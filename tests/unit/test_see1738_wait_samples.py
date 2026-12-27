@@ -6,6 +6,7 @@ Owner 2026-12-12 裁决：样本落盘在项目 `.qa-cache` 下、按选面键�
 门槛 5）；不进 resume key。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -13,10 +14,9 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 
 class TestHostWaitSamplePersistence:

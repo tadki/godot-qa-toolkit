@@ -15,6 +15,7 @@ Round1 变异矩阵 28 存活点的补强判据，按缺口簇组织：
 - parity 腿与 worker 冷跑回退的脚本门。
 """
 
+
 from __future__ import annotations
 
 import sys
@@ -23,7 +24,8 @@ from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+
 
 from godot_qa_toolkit import cli
 from godot_qa_toolkit.mutation import directdrive, killbail

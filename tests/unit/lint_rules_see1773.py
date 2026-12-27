@@ -27,7 +27,7 @@ from pathlib import Path
 
 def iter_src_py():
     """(rel, path)：src/ 全树 Python 文件，rel 带 ``src/`` 仓相对前缀。"""
-    src = Path(__file__).resolve().parents[2] / "src"
+    src = Path(__file__).parents[2] / "src"
     for p in sorted(src.rglob("*.py")):
         yield "src/" + p.relative_to(src).as_posix(), p
 

@@ -2,6 +2,7 @@
 runtime 映射选面钉（mapping line / full-face fail-loud / summary 披露）。
 """
 
+
 from __future__ import annotations
 
 import sys
@@ -9,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import executor
 import godot_qa_toolkit.mutation.runner as runner_mod
@@ -71,7 +71,7 @@ def _plain_project(tmp_path: Path) -> Path:
 
 def test_runner_mapping_selection_line(tmp_path, capsys):
     """SEE-1581：新鲜映射 → 选择目录 + stderr 一行运行面披露。"""
-    from attribution_fixtures import write_map
+    from tests.unit.attribution_fixtures import write_map
     root = _dilution_project(tmp_path)
     # §SPEC-029：宇宙全集绑定（svc 其余生产文件进 file_sha256）
     write_map(root, {"svc/aux.gd": ["test_svc_clock.gd::test_0"],
@@ -129,7 +129,7 @@ def test_summary_carries_test_selection(tmp_path, monkeypatch):
     target = root / "calc.gd"
     target.write_text("func add(a, b):\n\tif a > b:\n\t\treturn a - b\n"
                       "\treturn a + b\n", encoding="utf-8")
-    from attribution_fixtures import write_map
+    from tests.unit.attribution_fixtures import write_map
     # §SPEC-029：宇宙全集绑定
     write_map(root, {"calc.gd": ["test_save.gd::test_ok"],
                      "svc/svc_clock.gd": [], "svc/orphan.gd": [],

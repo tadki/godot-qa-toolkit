@@ -5,6 +5,7 @@ host_exit_no_response、elapsed_s 如实（< 等待上限）；真等满上限�
 超时仍是 timeout。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -14,10 +15,9 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 from godot_qa_toolkit.gutexec.resident import (  # noqa: E402
     WorkerLegResult, WorkerSession)

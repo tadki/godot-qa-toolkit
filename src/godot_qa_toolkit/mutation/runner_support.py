@@ -6,8 +6,8 @@ import os
 import sys
 import time
 from pathlib import Path
-from ..source_io import anchor_to_project_root
-from .ops import (  # noqa: F401
+from godot_qa_toolkit.source_io import anchor_to_project_root
+from godot_qa_toolkit.mutation.ops import (  # noqa: F401
     Mutant,
     _apply_arm_swap,
     _apply_mutation,
@@ -25,7 +25,7 @@ from .ops import (  # noqa: F401
     _tree_depth_walk,
     mk_guard_not,
 )
-from ..gutexec.engine import (
+from godot_qa_toolkit.gutexec.engine import (
     forget_temp,
     godot_command,
     detect_binary_kind,
@@ -36,16 +36,16 @@ from ..gutexec.engine import (
     register_temp,
     spawn_godot,
 )
-from .identity import (COLD_SCHEME, INJECT_SCHEME,
+from godot_qa_toolkit.mutation.identity import (COLD_SCHEME, INJECT_SCHEME,
                        WORKER_SCHEME, identity_pack, killer_certificate,
                        suspected_orphan)
-from ..stagetiming import StageClock, reconcile, self_rss_peak_mb
-from .constants import DEFAULT_TIMEOUT_S
-from .worker_channel import (RouteDriftError, build_worker_disclosure,
+from godot_qa_toolkit.stagetiming import StageClock, reconcile, self_rss_peak_mb
+from godot_qa_toolkit.mutation.constants import DEFAULT_TIMEOUT_S
+from godot_qa_toolkit.mutation.worker_channel import (RouteDriftError, build_worker_disclosure,
                              degraded_worker_disclosure, identity_for_target,
                              resolve_exec_scheme,
                              run_worker_legs, worker_enabled)
-from .reporting import (
+from godot_qa_toolkit.mutation.reporting import (
     BaselineRedUnskipped,
     _attention_note, _classify_mutant_run, _mutant_record,
     _no_sites_result, _record_invalid_mutants, _require_baseline_snapshot,
@@ -54,9 +54,9 @@ from .reporting import (
     _mutation_report,
     _valid_mutants,
     classify_worker_leg, line_text_of,)
-from .planner import dry_run_estimate, plan_execution
-from .scopemanifest import build_manifest
-from .runhelp import (  # noqa: F401
+from godot_qa_toolkit.mutation.planner import dry_run_estimate, plan_execution
+from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+from godot_qa_toolkit.mutation.runhelp import (  # noqa: F401
     _attach_killed_certificate,
     _auto_scan_tests_glob,
     _auto_scan_tests_glob_meta,
@@ -77,13 +77,13 @@ from .runhelp import (  # noqa: F401
     _tally,
     adaptive_timeout_for,
 )
-from . import caliperchunks, killbail
-from ..attrmap import face_events
+from godot_qa_toolkit.mutation import caliperchunks, killbail
+from godot_qa_toolkit.attrmap import face_events
 
 
 def note_shell_diagnostics(result) -> None:
     """冷腿/冷直驱腿的诊断收集（截断前取，公用入口单源）。"""
-    from ..gutexec import diagnostics as _diag
+    from godot_qa_toolkit.gutexec import diagnostics as _diag
     _ledger_record(_diag.gut_diagnostics(result.stdout or "",
                                          result.stderr or ""), "mutation")
 
@@ -99,7 +99,7 @@ def note_shadowio_leg_diagnostics() -> None:
     桶并清空来源桶（防重复计入）。SEE-1773 返修2 分桶后吸收语义经持有
     者 merge_scope 单源（原跨域手写吸收协议的持有者内化）；调用点钉
     （truth_select 两处经 runner.* 属性解析）与函数级 patch 缝不变。"""
-    from ..gutexec.diagnostics_ledger import merge_scope
+    from godot_qa_toolkit.gutexec.diagnostics_ledger import merge_scope
     merge_scope("measurement", "mutation")
 
 
@@ -156,9 +156,9 @@ def _record_normal_duration(tests_glob: "str | None", verdict: dict,
         return
     if (verdict or {}).get("verdict") in ("timeout", "run_error"):
         return
-    from .killbail import (parse_gut_timing_marker,
+    from godot_qa_toolkit.mutation.killbail import (parse_gut_timing_marker,
                            parse_scripts_progress)
-    from .host_wait import face_key, record_normal_run
+    from godot_qa_toolkit.mutation.host_wait import face_key, record_normal_run
     progress = parse_scripts_progress(tail)
     if progress is not None and progress[0] != progress[1]:
         return  # kill-bail 早停：未跑完整选面，不当样本
@@ -172,9 +172,9 @@ def _hang_meta() -> "tuple[dict, int | None, str | None]":
 
     R2-返修 C：每次尝试各取各的（`_LAST_LEG_TAIL` 与 `last_resolution`
     在每次腿跑完时被刷新）。"""
-    from .host_wait import last_resolution as _last_hw
-    from .killbail import parse_scripts_progress
-    from . import runner  # 活绑定：_LAST_LEG_TAIL 由 runner 侧腿收尾刷新
+    from godot_qa_toolkit.mutation.host_wait import last_resolution as _last_hw
+    from godot_qa_toolkit.mutation.killbail import parse_scripts_progress
+    from godot_qa_toolkit.mutation import runner  # 活绑定：_LAST_LEG_TAIL 由 runner 侧腿收尾刷新
     res = _last_hw() or {}
     hung = killbail.parse_host_hung_marker(runner._LAST_LEG_TAIL or "")
     waited = (int(hung.get("waited_ms") or 0) or None) if hung else None
@@ -195,8 +195,8 @@ def _recheck_and_archive(verdict: dict, tests_glob: "str | None",
     # 键上双计样本（不再依赖「目录形态宿主恰好不打 marker」不触发）。
     if direct_scripts is None:
         return
-    from .killbail import (parse_gut_timing_marker, parse_scripts_progress)
-    from . import runner  # 活绑定：_LAST_LEG_TAIL 由 runner 侧腿收尾刷新
+    from godot_qa_toolkit.mutation.killbail import (parse_gut_timing_marker, parse_scripts_progress)
+    from godot_qa_toolkit.mutation import runner  # 活绑定：_LAST_LEG_TAIL 由 runner 侧腿收尾刷新
     tail = runner._LAST_LEG_TAIL
     if tail is None:
         return
@@ -207,7 +207,7 @@ def _recheck_and_archive(verdict: dict, tests_glob: "str | None",
         return  # kill-bail 早停：未跑完整选面，不当样本（K-R2）
     ms = parse_gut_timing_marker(tail)
     if ms:
-        from .host_wait import face_key, record_normal_run
+        from godot_qa_toolkit.mutation.host_wait import face_key, record_normal_run
         key = face_key(tests_glob, direct_scripts)
         record_normal_run(key, ms)
 
@@ -222,7 +222,7 @@ def _nontermination_kill(m, base: dict, original_src: str) -> dict:
 
 
 def _hang_face_of(tests_glob, direct_scripts) -> tuple:
-    from .host_wait import face_key
+    from godot_qa_toolkit.mutation.host_wait import face_key
     return (face_key(tests_glob, direct_scripts),
             "scripts" if direct_scripts is not None else "dir")
 
@@ -230,7 +230,7 @@ def _hang_face_of(tests_glob, direct_scripts) -> tuple:
 def _test_filter_disclosure(active_allow) -> dict:
     """SEE-1610 §SPEC-JSON：test_filter 摘要披露（开关 + 实际下发规模；
     逐腿 kept/removed/whole_script_fallback 在 verdict.test_face）。"""
-    from . import runner  # 活绑定：_ACTIVE_ALLOW_SCOPE 由 runner 侧刷新
+    from godot_qa_toolkit.mutation import runner  # 活绑定：_ACTIVE_ALLOW_SCOPE 由 runner 侧刷新
     at = active_allow or []
     return {
         "enabled": killbail.resolve_test_filter(),
@@ -250,7 +250,7 @@ def _map_parity_gate(slot_info: dict, precomputed_baseline) -> None:
         return
     for ev in slot_info.get("worker_fatal_events") or []:
         if str(ev).startswith("mode parity gate"):
-            from ..attrmap.verdict_source import BaselineSourceError
+            from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
 
             raise BaselineSourceError(
                 "baseline_map_mismatch: attribution-map verdict "
@@ -281,7 +281,7 @@ def _mutant_slot_disclosures(slot_info: dict, idpack: dict, slot,
         len(bail_scripts) if bail_scripts is not None else None)
     # SEE-1610 §SPEC-JSON：test_filter 摘要披露（开关 + 实际下发规模；
     # 逐腿 kept/removed/whole_script_fallback 在 verdict.test_face）。
-    from . import runner  # 活绑定：_ACTIVE_ALLOW_TESTS 由 runner 侧刷新
+    from godot_qa_toolkit.mutation import runner  # 活绑定：_ACTIVE_ALLOW_TESTS 由 runner 侧刷新
     slot_info["test_filter"] = _test_filter_disclosure(
         runner._ACTIVE_ALLOW_TESTS)
 
@@ -291,7 +291,7 @@ def _map_reds_dirty(red_map) -> bool:
     集经 executor 填入 _BASELINE_RED_MAP）——map 红集非空时视同基线脏，
     启用 skip 与 parity 门（负对照：map 谎报红 → parity 腿全脸实测绿 →
     失配整批作废）。"""
-    from ..attrmap.verdict_source import baseline_source as _bs
+    from godot_qa_toolkit.attrmap.verdict_source import baseline_source as _bs
 
     return _bs() == "map" and bool(red_map)
 
@@ -398,7 +398,7 @@ def _cold_direct_decision(kb_effective: bool, project_root: str,
     None = 既有 beacon+gut_cmdln 路径（face/gut 缺失具名落在
     kill_bail_face）。宿主启用条件：bail 开启，或基线脏（§SPEC-P2-R1
     红测试物理跳过必须在可控宿主内进行，gut_cmdln 无法按单测过滤）。"""
-    from .worker_channel import gut_direct_drive_available
+    from godot_qa_toolkit.mutation.worker_channel import gut_direct_drive_available
 
     scripts, face_kind = killbail.face_scripts(project_root, tests_glob)
     gut_ok = gut_direct_drive_available(project_root)
@@ -438,7 +438,7 @@ _ENV_CHECK_BASELINE = "GQT_MUTATION_CHECK_BASELINE"
 # （返修2：按域分桶）；本名保留为退役兼容别名（绑定 mutation 桶的 list
 # 对象，承载既有测试直接操作面与 runner.py 再导出缝），域内写读一律走
 # record/snapshot/take/clear（显式 scope）。
-from ..gutexec.diagnostics_ledger import ledger_list as _ledger_list
-from ..gutexec.diagnostics_ledger import record as _ledger_record
+from godot_qa_toolkit.gutexec.diagnostics_ledger import ledger_list as _ledger_list
+from godot_qa_toolkit.gutexec.diagnostics_ledger import record as _ledger_record
 
 _LAST_GUT_DIAGNOSTICS = _ledger_list("mutation")

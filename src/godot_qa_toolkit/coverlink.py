@@ -16,7 +16,7 @@ writer/reader/prefilter 层已物理退役（A04）；盘上残留 /1 条目按 
 """
 
 from __future__ import annotations
-from .digest import canonical_sha256, sha256_file
+from godot_qa_toolkit.digest import canonical_sha256, sha256_file
 
 import hashlib
 import json
@@ -25,7 +25,7 @@ import sys
 import time
 from pathlib import Path
 
-from .timing import binary_kind_tag, project_relative, store_key
+from godot_qa_toolkit.timing import binary_kind_tag, project_relative, store_key
 
 # 退役的 /1 手动 schema 字面量：仅保留为盘上残留条目的拒绝守卫
 # （_projection_cache_basic_reject），不再有任何写入/读取路径。
@@ -163,9 +163,9 @@ def _canonical_sha256(obj) -> str:
 
 
 # SEE-1771 r5：current_tests_face 单一实现本体在 map_facts（治理单点锚）
-from .map_facts import (ATTRIBUTION_SCHEMA, arms_valid,  # noqa: E402
+from godot_qa_toolkit.map_facts import (ATTRIBUTION_SCHEMA, arms_valid,  # noqa: E402
                         current_tests_face)  # 再导出给消费方
-from .timing import COLD_SCHEME  # noqa: E402 — 中立词汇再导出
+from godot_qa_toolkit.timing import COLD_SCHEME  # noqa: E402 — 中立词汇再导出
 
 
 def _projection_binding(doc: dict, rel: str) -> dict | None:
@@ -194,7 +194,7 @@ def _projection_toolchain_drift(root: Path, doc: dict) -> "str | None":
     stored = doc.get("report_recipe_hash")
     if not (isinstance(stored, str) and stored):
         return None
-    from .toolchain_face import current_report_recipe_hash
+    from godot_qa_toolkit.toolchain_face import current_report_recipe_hash
 
     computed = current_report_recipe_hash(str(root))
     if computed is None or computed == stored:
@@ -277,7 +277,7 @@ def _projection_map_reject(
     测试面摘要 / 探针面。任一失配返回拒绝原因——消费侧回退不过滤；
     通过返回 None。S-10：map_fp 在场时地图级三族摘要直接用一次装载时
     算齐的缓存值（逐文件查询不再复算整图摘要），逐文件 sha 仍逐文件。"""
-    from .map_facts import arms_valid
+    from godot_qa_toolkit.map_facts import arms_valid
 
     if map_fp is None:
         map_fp = projection_map_fingerprints(root, doc, tests_face)

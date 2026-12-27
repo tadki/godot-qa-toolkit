@@ -12,6 +12,7 @@
 零 commit、零 push。
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -22,9 +23,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "src"))
-sys.path.insert(0, str(REPO))
+REPO = Path(__file__).parents[2]
 
 from tests.support import r6_replay_flow as flow  # noqa: E402
 from tests.support import replay_seam as rs  # noqa: E402

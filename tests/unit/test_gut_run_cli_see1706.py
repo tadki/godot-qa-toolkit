@@ -10,19 +10,20 @@
 - ``tool`` 恒 ``"gut.run"``；信封恰好四个基础键。
 """
 
+
 from __future__ import annotations
 
 import json
 import sys
 from pathlib import Path
 
+
 from godot_qa_toolkit import cli_preflight
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 
 def _parser():

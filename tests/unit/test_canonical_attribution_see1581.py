@@ -8,6 +8,7 @@
 - 默认关闭路径报告零新增键（既有输出形状不变）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -463,7 +464,7 @@ class FakeGodot:
 
 
 def _recipe_and_targets(project: Path, tmp_path: Path):
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(project)
     from godot_qa_toolkit.measurement.recipe import build_recipe
 

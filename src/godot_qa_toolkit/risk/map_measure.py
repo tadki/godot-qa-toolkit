@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..digest import sha256_text
+from godot_qa_toolkit.digest import sha256_text
 
 
 def _read_latest_map_doc(map_path: Path) -> "tuple":
@@ -61,11 +61,11 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
     按 0 处理（具名不抛）。地图不可读 → 具名 run_error（不伪造覆盖）。"""
     from pathlib import Path as _P
 
-    from ..coverage.mapping import (filter_selection_face,
+    from godot_qa_toolkit.coverage.mapping import (filter_selection_face,
                                     gherkin_projection_lines)
-    from ..coverage.union import UNION_VERSION, union_file
-    from ..digest import canonical_json
-    from ..coverlink import (map_fp_for_doc,
+    from godot_qa_toolkit.coverage.union import UNION_VERSION, union_file
+    from godot_qa_toolkit.digest import canonical_json
+    from godot_qa_toolkit.coverlink import (map_fp_for_doc,
                                       project_coverage_from_map)
 
     root = _P(project_root)

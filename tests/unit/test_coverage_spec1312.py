@@ -10,9 +10,8 @@ from pathlib import Path
 
 import pytest
 
-import attribution_fixtures
+import tests.unit.attribution_fixtures as attribution_fixtures
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.coverage.runner import (
     _collect_executable_lines,
@@ -113,7 +112,7 @@ def _sink_writer_spy(monkeypatch, proj, content: str) -> dict:
 
 
 def _mapped_project(tmp_path, gd_text="func add(a, b):\n\tvar c = a + b\n\treturn c\n"):
-    import attribution_fixtures as fx
+    import tests.unit.attribution_fixtures as fx
 
     proj = tmp_path / "proj"
     proj.mkdir()
@@ -139,7 +138,7 @@ def _write_raw_map(project_root, rel, instrumentable, covered_lines,
     """Raw test-attribution/6 doc with full control（哨兵/车道测试用）。"""
     import hashlib
 
-    import attribution_fixtures as fx
+    import tests.unit.attribution_fixtures as fx
 
     fx.install_recipe(project_root)
     # C3-R23（R1）：工具链面进新鲜判定——夹具携带真实注入域存储哈希

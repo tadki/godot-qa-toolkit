@@ -22,6 +22,7 @@ glob 规模全量披露。估算不替代实测。
         --out /tmp/see1587-line-benchmark.json
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -34,10 +35,8 @@ import sys
 import time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
-if str(SRC) not in sys.path:
-    sys.path.insert(0, str(SRC))
 
 DEFAULT_GODOT = os.environ.get("GQT_GODOT_BIN", str(Path.home() / "gqt-probe-bin" / "godot"))
 PROGRESS_RE = re.compile(

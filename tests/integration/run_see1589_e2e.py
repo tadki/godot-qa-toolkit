@@ -20,6 +20,7 @@ KOL 只读：脚本只读 `--kol-root`，所有写入发生在副本自身 `.qa-
 环境装配复用 `run_see1589_benchmark.py`（同一 Godot/PYTHONPATH 口径）。
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -32,7 +33,7 @@ import time
 import traceback
 from pathlib import Path
 
-from run_see1589_benchmark import (DEFAULT_GODOT, REPO, SRC, _env,
+from tests.integration.run_see1589_benchmark import (DEFAULT_GODOT, REPO, SRC, _env,
                                   _map_line_coverage, _sites)
 
 API = [sys.executable, "-m", "godot_qa_toolkit.cli"]

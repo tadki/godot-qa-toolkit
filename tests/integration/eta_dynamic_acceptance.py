@@ -28,6 +28,7 @@
       [--max-initial-error 0.30] [--max-online-error 0.10]
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -80,10 +81,6 @@ def _loadavg() -> float:
 def build_project(root: Path, gut_dir: "str | None") -> None:
     """合成工程（轻量、真实引擎可跑）：目标 + 绿测 + GUT + gherkin 元数据
     （auto-prepare 建图需要）+ recipe。"""
-    tests_unit = Path(__file__).resolve().parent.parent / "unit"
-    for p in (str(tests_unit),):
-        if p not in sys.path:
-            sys.path.insert(0, p)
     gut = gut_dir or os.environ.get("GQT_FORMS_GUT_DIR", "")
     if not gut or not Path(gut, "gut_cmdln.gd").is_file():
         raise RuntimeError("real GUT addon unavailable — 设 GQT_FORMS_GUT_DIR")
@@ -104,8 +101,8 @@ def build_project(root: Path, gut_dir: "str | None") -> None:
         f"\tassert_eq(C.new().score(-5), {_expected(-5)})\n"
         f"\tassert_eq(C.new().score(0), {_expected(0)})\n")
     shutil.copytree(gut, root / "addons" / "gut")
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     install_recipe(root)
     ensure_addon_metadata(root)
 
@@ -118,7 +115,7 @@ def _cli_env(run_root: Path, godot: str) -> dict:
         env[k] = str(run_root / "home" / k)
     env["TMPDIR"] = str(run_root / "tmp")
     Path(env["TMPDIR"]).mkdir(parents=True, exist_ok=True)
-    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2] / "src")
+    env["PYTHONPATH"] = str(Path(__file__).parents[2] / "src")
     return env
 
 
@@ -644,7 +641,7 @@ def _cli_run_all(args: argparse.Namespace) -> int:
     try:
         _head = subprocess.run(["git", "rev-parse", "HEAD"],
                                capture_output=True, text=True,
-                               cwd=Path(__file__).resolve().parents[2],
+                               cwd=Path(__file__).parents[2],
                                timeout=30).stdout.strip()
     except (OSError, subprocess.TimeoutExpired) as e:
         print(f"REFUSE: git rev-parse failed ({e}) — 证据必须绑定提交头",

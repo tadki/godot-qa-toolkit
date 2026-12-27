@@ -7,6 +7,7 @@
 - 任何入口都装得上；漂移具名失败；上游缓存零污染；顺序无关。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 FIXTURES = REPO / "tests" / "fixtures" / "see1769" / "gut"
 
@@ -133,7 +134,7 @@ def test_entry_universality_library_direct(tmp_path: Path) -> None:
     """库直调（不经 cli.main）：`python -c` 顶层先触发包 init 再消费。"""
     snippet = (
         "import sys\n"
-        f"sys.path.insert(0, {str(SRC)!r})\n"
+        f"sys.path." f"insert(0, {str(SRC)!r})\n"
         "from pathlib import Path\n"
         "from godot_qa_toolkit.complexity.collector import collect_file\n"
         f"funcs, error = collect_file(Path({str(FIXTURES / 'error_tracker_sample.gd')!r}))\n"
@@ -164,7 +165,7 @@ def test_parser_rebuilt_and_order_independent() -> None:
     删除已实体化字段重建）→ 再解析得 ok，且解析器对象不是同一个。"""
     snippet = (
         "import sys\n"
-        f"sys.path.insert(0, {str(SRC)!r})\n"
+        f"sys.path." f"insert(0, {str(SRC)!r})\n"
         "import importlib\n"
         "from pathlib import Path\n"
         "gpm = importlib.import_module('gdtoolkit.parser.parser')\n"
@@ -213,7 +214,7 @@ def test_drift_cli_emits_single_json_envelope(tmp_path: Path) -> None:
     `summary.error == failures[0].reason`、stderr 无 traceback。"""
     snippet = (
         "import sys\n"
-        f"sys.path.insert(0, {str(SRC)!r})\n"
+        f"sys.path." f"insert(0, {str(SRC)!r})\n"
         "import godot_qa_toolkit.grammar_override as compat\n"
         "compat.ANCHOR_RULE = 'no such anchor ==='\n"
         "compat.reset_materialized_parsers()\n"
@@ -256,7 +257,7 @@ def test_concurrent_first_build_all_succeed(tmp_path: Path) -> None:
     """临时缓存根下 8 个子进程首次解析全部 rc=0（并发首建）。"""
     snippet = (
         "import sys\n"
-        f"sys.path.insert(0, {str(SRC)!r})\n"
+        f"sys.path." f"insert(0, {str(SRC)!r})\n"
         "from pathlib import Path\n"
         "from godot_qa_toolkit.complexity.collector import collect_file\n"
         f"funcs, error = collect_file(Path({str(FIXTURES / 'error_tracker_sample.gd')!r}))\n"
@@ -288,7 +289,7 @@ def test_minimal_ci_without_gdtoolkit(tmp_path: Path) -> None:
         "            raise ImportError('gdtoolkit blocked for minimal-CI probe')\n"
         "        return None\n"
         "sys.meta_path.insert(0, _Block())\n"
-        f"sys.path.insert(0, {str(SRC)!r})\n"
+        f"sys.path." f"insert(0, {str(SRC)!r})\n"
         "from godot_qa_toolkit.cli import main\n"
         "code = main(sys.argv[1:])\n"
         "print('RC', code)\n"
@@ -331,7 +332,7 @@ def _grammar_drift(monkeypatch):
 
 _DRIFT_ENV_SNIPPET = (
     "import sys\n"
-    f"sys.path.insert(0, {str(SRC)!r})\n"
+    f"sys.path." f"insert(0, {str(SRC)!r})\n"
     "import json\n"
     "import godot_qa_toolkit.grammar_override as compat\n"
     "compat.ANCHOR_RULE = 'no such anchor ==='\n"

@@ -16,10 +16,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .. import digest
-from .. import toolchain_face
-from ..map_facts import features_disk_sha256, gherkin_feature_of
-from ..map_plan import Factor, FactorReport, PlanInputs, RefreshPlan, decide
+from godot_qa_toolkit import digest
+from godot_qa_toolkit import toolchain_face
+from godot_qa_toolkit.map_facts import features_disk_sha256, gherkin_feature_of
+from godot_qa_toolkit.map_plan import Factor, FactorReport, PlanInputs, RefreshPlan, decide
 from . import ledger_key as lk
 from . import ledger_store as ls
 
@@ -74,8 +74,8 @@ def _gherkin_active() -> bool:
     ``run_switches``，与 orchestrator.gherkin_arm_disabled 同实现）；
     上次写回留下的 valid/invalid/disabled/无状态一律不豁免。退役旧变量
     在场按领域异常具名拒绝（不裸 ValueError 给 status）。"""
-    from .. import run_switches
-    from ..map_errors import MapContractError
+    from godot_qa_toolkit import run_switches
+    from godot_qa_toolkit.map_errors import MapContractError
 
     if run_switches.retired_acceptance_disabled_set():
         raise MapContractError(

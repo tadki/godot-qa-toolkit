@@ -13,6 +13,7 @@ HIGH-2 回归：自动管理的约定默认 attribution map 遇旧 schema / 无�
 `--attribution-map` 只读透传——绝不重建/删除，schema 不符仍 fail-loud。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -24,10 +25,11 @@ import pytest
 from godot_qa_toolkit.attrmap import map_source as ams
 from godot_qa_toolkit.attrmap import map_build as amb
 
+
 from godot_qa_toolkit import cli
 from godot_qa_toolkit.mutation import runner, truth_select
 
-from attribution_fixtures import install_recipe
+from tests.unit.attribution_fixtures import install_recipe
 
 GD_TARGET = "func add(a, b):\n\treturn a + b\n"
 OLD_SCHEMA = "canonical-test-attribution/4"

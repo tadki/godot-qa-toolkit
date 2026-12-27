@@ -15,12 +15,12 @@ from pathlib import Path
 
 # SEE-1665：插桩探针在源码文本中的唯一标识——残留检测的判定串。
 # 单源在 coverage/probe.PROBE_PREFIX（生成器侧中立叶），本模块只 import。
-from ..coverage.probe import PROBE_PREFIX as PROBE_RESIDUE_MARK
+from godot_qa_toolkit.coverage.probe import PROBE_PREFIX as PROBE_RESIDUE_MARK
 
 
 # MeasurementError/GutTimeoutError 唯一定义在 measurement/errors.py
 # （P1b 归位）；本模块 re-export 供历史测试缝兼容，新消费方直取 errors。
-from .errors import GutTimeoutError, MeasurementError
+from godot_qa_toolkit.measurement.errors import GutTimeoutError, MeasurementError
 
 
 def file_key8(relpath: str) -> str:
@@ -498,7 +498,7 @@ def require_clean_stage_face(root: Path, *, recovered: int, rewrite_face,
     计数传入（保持既有测试的 patch 面零变化）；`pg_text_fn` 延迟求值
     （diagnose 腿 2 的 project.godot 读取——保持既有求值顺序：生产面
     枚举之后、守卫判定之前才读，其余入口不读）。"""
-    from .classify import gd_universe
+    from godot_qa_toolkit.measurement.classify import gd_universe
 
     candidates = [*gd_universe(root), *rewrite_face]
     pg_text = pg_text_fn() if pg_text_fn is not None else None

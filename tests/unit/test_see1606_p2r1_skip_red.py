@@ -5,6 +5,7 @@
 通道无法物理跳过的面 + 基线脏 → 具名拒绝（不退回「跑了但不算」）。
 """
 
+
 from __future__ import annotations
 
 import sys
@@ -15,7 +16,6 @@ import json
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import directdrive, killbail
 from godot_qa_toolkit.mutation import merging

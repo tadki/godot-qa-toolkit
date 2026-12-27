@@ -6,7 +6,6 @@ from godot_qa_toolkit.attrmap import map_source as ams
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import runner as mrunner
 
@@ -157,7 +156,7 @@ class TestDiffVsMutateAllConsistency:
         # A09：证书复用隔离——coverage 过滤关断
         # A09：killed 复用唯一依据 = 新鲜运行时映射证书——首跑前与源码
         # 变更后各刷新一次映射（模拟生产 map 刷新）；coverage 过滤关断。
-        import attribution_fixtures as _fx
+        import tests.unit.attribution_fixtures as _fx
         from godot_qa_toolkit.mutation import truth_select as _ts
 
         def _seed_map():

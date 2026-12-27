@@ -14,7 +14,7 @@ SEE-1594 S1：direct coverage 的 sink/`--recover` 执行面已随旧 GUT 路径
 """
 
 from __future__ import annotations
-from ..digest import sha256_text as _digest_text
+from godot_qa_toolkit.digest import sha256_text as _digest_text
 
 import hashlib
 import json
@@ -24,8 +24,8 @@ import time
 import uuid
 from pathlib import Path
 
-from ..registry.functions import build_file_registry
-from ..registry.manifest import build_probe_manifest_v2
+from godot_qa_toolkit.registry.functions import build_file_registry
+from godot_qa_toolkit.registry.manifest import build_probe_manifest_v2
 
 EVIDENCE_VERSION = "coverage-evidence/2"
 SINK_PREFIX = "qa-coverage-hits-"

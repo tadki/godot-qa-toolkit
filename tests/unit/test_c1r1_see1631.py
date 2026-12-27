@@ -1,6 +1,7 @@
 """SEE-1631 C1-R1：invalid 标签真实性（§SPEC-018）、无效臂消费防护
 （§SPEC-015）、feature 臂增量对齐 gut_full（§SPEC-016）的行为判据。"""
 
+
 from __future__ import annotations
 
 import json
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-import attribution_fixtures
+import tests.unit.attribution_fixtures as attribution_fixtures
 
 
 # --------------------------------------------------------------------------
@@ -181,8 +182,7 @@ def test_timeout_first_cause_consistent():
 
 def _doc_with_gherkin_state(tmp_path: Path, state: str, invalid_reason=None):
     import sys
-    sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe, line_facts_map
+    from tests.unit.attribution_fixtures import install_recipe, line_facts_map
 
     (tmp_path / "tests").mkdir(exist_ok=True)
     (tmp_path / "tests" / "test_a.gd").write_text(
@@ -317,7 +317,7 @@ def test_increment_carries_invalid_state_without_whitewash(tmp_path):
 
 def _baseline_with_gherkin(tmp_path: Path) -> dict:
     from godot_qa_toolkit.measurement.attribution import ATTRIBUTION_SCHEMA
-    from attribution_fixtures import install_recipe
+    from tests.unit.attribution_fixtures import install_recipe
     from godot_qa_toolkit.measurement.recipe import build_recipe, recipe_hash
 
     install_recipe(tmp_path)

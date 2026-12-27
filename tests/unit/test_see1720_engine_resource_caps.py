@@ -9,6 +9,7 @@
 上限机制本身是被测行为：本文件用真实进程，不走 spawn 接缝 mock。
 """
 
+
 from __future__ import annotations
 
 import os
@@ -217,7 +218,6 @@ class _TimedOutGate:
 
 MIDDLE_SPAWNER = textwrap.dedent("""
     import sys, threading, time
-    sys.path.insert(0, %r)
     from godot_qa_toolkit.gutexec import engine
     marker = sys.argv[1]
 
@@ -225,7 +225,7 @@ MIDDLE_SPAWNER = textwrap.dedent("""
         try:
             engine.spawn_godot(
                 [sys.executable, "-c",
-                 "import time; time.sleep(15); #%%s" %% marker],
+                 "import time; time.sleep(15); #%s" % marker],
                 capture_output=True, text=True, timeout=60)
         except Exception:
             pass
@@ -249,7 +249,7 @@ MIDDLE_SPAWNER = textwrap.dedent("""
             break
         time.sleep(0.05)
     time.sleep(30)
-""" % str(Path(__file__).resolve().parents[2] / "src"))
+""")
 
 
 def test_engine_dies_with_gqt_process():

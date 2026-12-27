@@ -5,6 +5,7 @@ reason REQUIRED (empty reason = illegal recipe), hash stability (same input
 same hash) and sensitivity (any byte change changes it), acceptance feature
 scan with per-feature sha256, and toolchain version folding."""
 
+
 from __future__ import annotations
 
 import json
@@ -42,7 +43,7 @@ def kol_like(tmp_path: Path) -> Path:
         (features / f"feature_{i}.feature").write_text(
             f"Feature: f{i}\n  Scenario: s{i}\n    Given a\n", encoding="utf-8"
     )
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 
@@ -192,7 +193,7 @@ def test_exclude_res_scheme_entry_parses_colons_correctly():
     (root / "addons" / "gqt_gherkin" / "features").mkdir(parents=True)
     (root / "addons" / "gqt_gherkin" / "features" / "a.feature").write_text(
         "Feature: a\n", encoding="utf-8")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     recipe, error = build_recipe(
         root, exclusions=[{"scope": args.exclude[0].split(":", 1)[0]
@@ -272,7 +273,7 @@ def test_recipe_hash_path_independent_same_content_two_paths(tmp_path: Path):
         (features / "feature_0.feature").write_text(
             "Feature: f0\n", encoding="utf-8")
 
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(src_a)
     ensure_addon_metadata(src_b)
     r_a, err_a = build_recipe(src_a)

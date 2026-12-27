@@ -1,0 +1,12 @@
+# 全机共用的本地磁盘缓存（Bazel 8.9.0：--disk_cache 是路径型参数——裸写会
+# 吞下一行选项、`=` 空值等于关闭、`=true` 会建名叫 true 的目录；显式路径且
+# `~` 展开为各机 $HOME，各 worktree 与 CI runner 各自指向同一个盘缓存目录）。
+build --disk_cache=~/.cache/bazel-disk-cache
+# 仓库根不保留 bazel-* 便捷链接（.gitignore 兜底忽略 bazel-*）。
+build --symlink_prefix=/
+# 抖动即红：失败重试不掩盖抖动（Bazel 原生重试次数钉 1）。
+common --flaky_test_attempts=1
+# 本机 16 核：`bazel test //...` 默认按核数并发 16 个 sandbox，而多个测试自身
+# 还会起子进程（lark 解析 / mutation worker 池）→ 满载时计时敏感用例（BDD 60s
+# 场景超时、stage_timings 对账）抖动。限到 8 路并发（官方本地测试并发旋钮）。
+test --local_test_jobs=8

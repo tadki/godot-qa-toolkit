@@ -6,6 +6,7 @@ explicitly`），exit 1、单个 ok=false JSON。显式 `--project-root` 分支
 行为不变（不存在的显式路径仍是具名的 project root not found）。
 """
 
+
 from __future__ import annotations
 
 import json

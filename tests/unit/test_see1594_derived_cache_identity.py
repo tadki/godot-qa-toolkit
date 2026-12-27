@@ -11,6 +11,7 @@
   退化形态（裸名）歧义 fail-loud。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -22,7 +23,7 @@ import pytest
 from godot_qa_toolkit.attrmap import map_source as ams
 
 import godot_qa_toolkit.gutexec.engine as inject
-import attribution_fixtures as fx
+import tests.unit.attribution_fixtures as fx
 from godot_qa_toolkit.measurement.recipe import build_recipe
 from godot_qa_toolkit import coverlink
 from godot_qa_toolkit.mutation import prefilter
@@ -486,7 +487,7 @@ class TestS3UnifiedPrefilter:
     parity）；summary.coverage_prefilter 唯一 writer 形状契约。"""
 
     def _seeded(self, tmp_path):
-        import attribution_fixtures as fx
+        import tests.unit.attribution_fixtures as fx
         from godot_qa_toolkit.mutation.identity import identity_pack
         from godot_qa_toolkit.gutexec.engine import detect_binary_kind
         proj = _proj(tmp_path)
@@ -541,6 +542,7 @@ class TestS3UnifiedPrefilter:
         """A07 反例：no tests_glob（全脸）→ 具名 miss 披露 + 不过滤。"""
         from types import SimpleNamespace
 
+        
         from godot_qa_toolkit import coverlink
         from godot_qa_toolkit.mutation import prefilter
         proj = self._seeded(tmp_path)
@@ -571,6 +573,7 @@ class TestS3UnifiedPrefilter:
         （真实 capsys 断言，非仅 membership）。"""
         from types import SimpleNamespace
 
+        
         from godot_qa_toolkit import coverlink
         from godot_qa_toolkit.mutation import prefilter
         from godot_qa_toolkit.mutation import executor, planner
@@ -612,6 +615,7 @@ class TestS3UnifiedPrefilter:
         不静默归入 pool。"""
         from types import SimpleNamespace
 
+        
         from godot_qa_toolkit import coverlink
         from godot_qa_toolkit.mutation import prefilter
         proj = self._seeded(tmp_path)

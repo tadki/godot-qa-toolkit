@@ -16,9 +16,8 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import attribution_fixtures as fx
+import tests.unit.attribution_fixtures as fx
 from godot_qa_toolkit.measurement.recipe import build_recipe
 from godot_qa_toolkit import coverlink
 from godot_qa_toolkit.mutation import executor, planning, planner

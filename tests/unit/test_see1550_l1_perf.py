@@ -16,7 +16,6 @@ import pytest
 
 from godot_qa_toolkit.attrmap import map_source as ams
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import shadow, shadowpool
 from godot_qa_toolkit.mutation.identity import identity_pack
@@ -66,7 +65,7 @@ def _write_project(tmp_path):
     target.write_text(SRC)
     # SEE-1594 A05：/2 种子绑定当前映射——recipe 必须可构建（防 lru_cache
     # 把 recipe 不可构建期的 None 缓存毒化绑定校验）
-    import attribution_fixtures as _fx
+    import tests.unit.attribution_fixtures as _fx
     from godot_qa_toolkit.mutation import truth_select as _truth
     _fx.install_recipe(proj)
     ams._fresh_recipe_hash.cache_clear()
@@ -76,7 +75,7 @@ def _write_project(tmp_path):
 
 def _seed(proj, target, covered, instrumentable, identity=None):
     """SEE-1594 A04/A05：store 层唯一合法种子 = 绑定映射的 /2 派生缓存。"""
-    import attribution_fixtures as _fx
+    import tests.unit.attribution_fixtures as _fx
     return _fx.seed_projection(
         proj, target, {"test_x.gd::test_x": {"calc.gd": sorted(covered)}},
         scripts=["res://tests/test_x.gd"],

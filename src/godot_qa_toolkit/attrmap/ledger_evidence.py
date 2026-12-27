@@ -14,7 +14,7 @@ def _res(ident: str) -> str:
 
 def gherkin_paused() -> bool:
     """Gherkin 臂当前运行时停用（记录冻结且豁免/写回跳过/投影 disabled）。"""
-    from .. import run_switches
+    from godot_qa_toolkit import run_switches
 
     return run_switches.gherkin_arm_disabled_fact()
 

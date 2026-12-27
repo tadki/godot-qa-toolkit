@@ -17,8 +17,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .. import digest
-from .. import toolchain_face
+from godot_qa_toolkit import digest
+from godot_qa_toolkit import toolchain_face
 from . import ledger_store as ls
 from .ledger_key import norm_rel, strip_rel_keep, compute_record_key
 

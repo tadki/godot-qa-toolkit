@@ -7,6 +7,7 @@
 - P1 gate：map 源下 attribution_map_missing_or_stale 不再阻断（自动续新）。
 """
 
+
 from __future__ import annotations
 from godot_qa_toolkit.attrmap import map_build as amb
 
@@ -17,14 +18,13 @@ import pytest
 
 from godot_qa_toolkit.map_errors import MapContractError
 
-from attribution_fixtures import install_recipe
+from tests.unit.attribution_fixtures import install_recipe
 
 
 def _fresh_map(tmp_path: Path, files: dict[str, str]) -> dict:
     import hashlib
     import sys as _sys
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import _feature_sha_of
+    from tests.unit.attribution_fixtures import _feature_sha_of
     from godot_qa_toolkit.measurement.attribution import ATTRIBUTION_SCHEMA
     from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
 

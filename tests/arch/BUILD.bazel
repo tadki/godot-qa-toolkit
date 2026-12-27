@@ -1,0 +1,9 @@
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(
+        ["*.py"],
+        allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)

@@ -6,6 +6,7 @@
   `--core-tests` 按给定目录取面，不回落全量面）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -100,6 +101,7 @@ def test_map_level_fingerprints_computed_once(tmp_path, monkeypatch):
     root = _project(tmp_path)
     calls = {"n": 0}
 
+    
     from godot_qa_toolkit import coverlink as cl
     real_fp = cl.projection_map_fingerprints
 

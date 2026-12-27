@@ -5,6 +5,7 @@
 exit 0/1。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -17,7 +18,7 @@ import pytest
 from godot_qa_toolkit.arch.collector import collect_file, collect_paths
 from godot_qa_toolkit.arch.gate import run_arch_gate
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 
 
 GOOD_CORE = "extends RefCounted\nvar hp: int = 10\nfunc damage(n: int) -> int:\n\treturn hp - n\n"
@@ -127,7 +128,11 @@ def test_collect_paths_directory(tmp_path: Path) -> None:
 # ---------- CLI 判据（§SPEC-1426-01 形态） ----------
 
 def _run_cli(*argv: str) -> tuple[int, dict]:
-    env = {"PYTHONPATH": str(REPO / "src"), "PATH": "/usr/bin:/bin:/usr/local/bin"}
+    import os
+    env = {"PYTHONPATH": os.environ.get("PYTHONPATH") or str(REPO / "src"),
+           "PATH": "/usr/bin:/bin:/usr/local/bin"}
+    if os.environ.get("GQT_PERF_BUDGET_DIR"):
+        env["GQT_PERF_BUDGET_DIR"] = os.environ["GQT_PERF_BUDGET_DIR"]
     r = subprocess.run(
         [sys.executable, "-m", "godot_qa_toolkit.cli", *argv],
         capture_output=True, text=True, env=env, cwd=REPO,

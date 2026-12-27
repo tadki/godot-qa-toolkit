@@ -4,18 +4,19 @@
 `measure risk --core-tests` 的帮助写明只进 coverage_diagnostic 诊断块。
 """
 
+
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
+
 from godot_qa_toolkit import cli_preflight
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 class TestSpec008HelpTexts:
     def _help(self, argv, monkeypatch, capsys):

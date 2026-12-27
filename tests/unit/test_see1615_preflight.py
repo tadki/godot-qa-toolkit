@@ -14,6 +14,7 @@ mutation 执行阶段自身的 verdict 基线（_precompute_baselines）不在�
 范围（§SPEC-019 仅限 map 构建入口）。
 """
 
+
 from __future__ import annotations
 
 import inspect

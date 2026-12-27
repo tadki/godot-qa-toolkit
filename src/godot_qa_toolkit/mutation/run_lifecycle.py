@@ -14,12 +14,12 @@ def reset_run_state(project_root: str) -> None:
 
     串行入口（executor.run_mutation_serial）与并行入口
     （executor.run_mutation_files）共用；操作序列逐字一致。"""
-    from ..gutexec.diagnostics_ledger import clear as _ledger_clear
+    from godot_qa_toolkit.gutexec.diagnostics_ledger import clear as _ledger_clear
     _ledger_clear("mutation")
     import uuid
-    from . import hang_registry
+    from godot_qa_toolkit.mutation import hang_registry
     hang_registry.configure(project_root, uuid.uuid4().hex)
-    from .host_wait import configure, reset_history
+    from godot_qa_toolkit.mutation.host_wait import configure, reset_history
     reset_history()
     configure(project_root)
 
@@ -28,15 +28,15 @@ def project_run_diagnostics(summary: dict) -> None:
     """将 gut_diagnostics、hang_events、host_wait 三键投影进 summary。
 
     无诊断 / 无解析零键增量（与并行投影同口径）。"""
-    from ..gutexec.diagnostics_ledger import snapshot as _ledger_snapshot
+    from godot_qa_toolkit.gutexec.diagnostics_ledger import snapshot as _ledger_snapshot
     _diag = _ledger_snapshot("mutation")
     if _diag:
         summary["gut_diagnostics"] = _diag
-    from . import hang_registry
+    from godot_qa_toolkit.mutation import hang_registry
     _hrows = hang_registry.rows_this_run()
     if _hrows:
         summary["hang_events"] = _hrows
-    from .host_wait import last_resolution
+    from godot_qa_toolkit.mutation.host_wait import last_resolution
     _hw = last_resolution()
     if _hw:
         summary["host_wait"] = dict(_hw)

@@ -18,6 +18,7 @@
 任一断言失败 = 旧双路径回归（不是现状打印）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -28,8 +29,8 @@ import pytest
 
 from godot_qa_toolkit.attrmap import map_source as ams
 
-SRC = Path(__file__).resolve().parents[2] / "src" / "godot_qa_toolkit"
-TESTS = Path(__file__).resolve().parent
+SRC = Path(__file__).parents[2] / "src" / "godot_qa_toolkit"
+TESTS = Path(__file__).parent
 
 
 def _src_texts() -> dict[str, str]:
@@ -134,6 +135,7 @@ def test_manual_store_and_projection_store_never_impersonate(tmp_path):
     /1 schema 条目对投影消费面不可见（schema 分流拒绝）。"""
     import json as _json
 
+    
     from godot_qa_toolkit import coverlink
 
     proj = tmp_path / "proj"
@@ -227,7 +229,7 @@ def test_write_map_fixture_produces_line_primary_doc(tmp_path):
     """行为级复核：共享 fixture write_map 产出 /6 行级主真值文档（含行事实
     与反查），消费面（ams.load_map）可装载。"""
     from godot_qa_toolkit.mutation import truth_select
-    from attribution_fixtures import write_map
+    from tests.unit.attribution_fixtures import write_map
 
     proj = tmp_path / "proj"
     (proj / "tests").mkdir(parents=True)

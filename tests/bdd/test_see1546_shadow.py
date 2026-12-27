@@ -5,6 +5,7 @@ CI never needs a real engine. Real-Godot evidence is collected separately
 (§SPEC-009 run with the coverage runner on the KOL tree).
 """
 
+
 from __future__ import annotations
 
 import pytest
@@ -20,7 +21,7 @@ from godot_qa_toolkit.risk.identity import (
 )
 from godot_qa_toolkit.risk.shadow import run_shadow
 
-from ._support import fail_step as _fail
+from tests.bdd._support import fail_step as _fail
 
 scenarios("features/see1546_shadow.feature")
 

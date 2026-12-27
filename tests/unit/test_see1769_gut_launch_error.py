@@ -9,6 +9,7 @@
 - 多分片里拉起失败的片：`shards[].status` 与 `failures[].reason` 同词。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -20,10 +21,9 @@ from pathlib import Path
 from godot_qa_toolkit.gutexec import RunResult
 from godot_qa_toolkit import cli_preflight
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 
 def _make_project(tmp_path: Path) -> Path:

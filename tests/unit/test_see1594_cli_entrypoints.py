@@ -1,11 +1,13 @@
 """SEE-1594 §SPEC-020：无参数 git diff 入口 + `<file>#<lines>` 行级地址。"""
 
+
 from __future__ import annotations
 
 import argparse
 import subprocess
 
 import pytest
+
 
 from godot_qa_toolkit import cli
 

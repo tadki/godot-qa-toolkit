@@ -3,6 +3,7 @@
 替身放在引擎输出层（宿主 marker / 腿记录），判定走产品代码。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -12,10 +13,9 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 _K_FACE = "res://.gqt-attr-select/f1/"
 

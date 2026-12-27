@@ -5,6 +5,7 @@
 录播夹具），逐条登记于 Doc 阶段文档（本测试是代码侧守门）。
 """
 
+
 from __future__ import annotations
 
 import re
@@ -12,7 +13,7 @@ from pathlib import Path
 
 from godot_qa_toolkit.gherkin.addon import GQT_VERSION
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 CURRENT_VERSION = "0.4.5"
 
 # 允许保留旧版本值的文件（历史/兼容性样本）——其余当前声明面必须 = 0.4.5。

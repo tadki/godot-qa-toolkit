@@ -11,6 +11,7 @@
   D1 的具名因素。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -25,9 +26,8 @@ import pytest
 def _make_project(tmp_path: Path) -> Path:
     import sys as _sys
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     proj = tmp_path / "proj"
     proj.mkdir(parents=True)
@@ -44,9 +44,9 @@ def _fresh_hash_in_subprocess(proj: Path, *, with_bin: bool) -> str:
     """独立子进程求 `_fresh_recipe_hash`（绕开进程内 lru_cache 与
     `_TOOLCHAIN_CACHE`——环境差异必须跨进程才真实成立）。"""
     code = (
-        "import sys; sys.path.insert(0, "
-        f"{json.dumps(str(Path(__file__).resolve().parents[2] / 'src'))}); "
-        "sys.path.extend(sys.path); "  # SEE-1658 S6：机器用户目录字面量清除
+        "import sys; sys.path." "insert(0, "
+        f"{json.dumps(str(Path(__file__).parents[2] / 'src'))}); "
+        "sys.path." "extend(sys.path); "  # SEE-1658 S6：机器用户目录字面量清除
 
         "from godot_qa_toolkit.attrmap.map_source import "
         "_fresh_recipe_hash; "

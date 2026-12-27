@@ -6,6 +6,7 @@ M3 落的兼容面钉改写为**反向钉**——旧名字不再可导入，且�
 单源）。
 """
 
+
 from __future__ import annotations
 
 import importlib
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
 OLD_MODULES = (

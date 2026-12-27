@@ -6,6 +6,7 @@ manifest 契约）、独立 HOME/TMPDIR、沿用 GlobalGodotGate 并发闸（D12
 
 零真 Godot：引擎拉起一律公开 `shadowio.spawn_godot` 桩。"""
 
+
 from __future__ import annotations
 
 import hashlib

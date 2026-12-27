@@ -11,6 +11,7 @@
 测试自包含：`make_addon_project` 现场构造，零 Godot。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -19,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from gherkin_fixtures import FEATURE, make_addon_project
+from tests.unit.gherkin_fixtures import FEATURE, make_addon_project
 
 from godot_qa_toolkit.gherkin.compile import compile_feature
 

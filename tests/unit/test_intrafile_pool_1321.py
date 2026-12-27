@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import executor
 from godot_qa_toolkit.mutation.runner import run_mutation
@@ -131,7 +130,7 @@ class TestIntraFileJobs:
         jobs=2（收集数 3 > 2）保证走分片路径——SEE-1413 起总数 ≤ jobs 退串行。"""
         proj, files = _write_project(tmp_path)
         from pathlib import Path as _P
-        from attribution_fixtures import write_map
+        from tests.unit.attribution_fixtures import write_map
         rel = _P(files[0]).resolve().relative_to(_P(proj).resolve()).as_posix()
         # §SPEC-029：宇宙全集绑定（other.gd 进 file_sha256）
         write_map(_P(proj), {rel: ["test_save.gd::test_ok"],

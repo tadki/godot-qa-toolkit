@@ -11,7 +11,9 @@ BARE_GLOBAL_RANDOM 名单（规格枚举未含，规则 v1 范围决策，建议
 按开放枚举加法演进）。
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 

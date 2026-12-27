@@ -18,6 +18,7 @@
 （本脚本不进 pytest，也不接 CI——形状扫描器与真机门是另外两件事。）
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -27,7 +28,7 @@ import re
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 SCAN_ROOTS = ("src", "tests", "benchmarks")
 

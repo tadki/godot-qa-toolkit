@@ -9,6 +9,7 @@
   fail-loud；accept CLI 别名不存在。
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -39,7 +40,7 @@ from godot_qa_toolkit.measurement.recipe import (
     verify_recipe,
 )
 
-from gherkin_fixtures import make_addon_project, write_feature
+from tests.unit.gherkin_fixtures import make_addon_project, write_feature
 
 
 @pytest.fixture()

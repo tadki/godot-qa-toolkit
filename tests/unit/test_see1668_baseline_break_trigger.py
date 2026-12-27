@@ -12,7 +12,6 @@ import sys
 import types
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import runner as runner_mod
 from godot_qa_toolkit.mutation.reporting import _break_on_baseline_result

@@ -9,6 +9,7 @@
 新增失败测试续新之后，同一条 full 面 mutation 数字与基线一致，
 `skip-red marked=N/N`（请求跳过几个红测就物理跳过几个）。"""
 
+
 from __future__ import annotations
 
 import json
@@ -132,8 +133,6 @@ def r6_template(tmp_path_factory):
     # GQT_GODOT_BIN 优先；真空 stub 不算真引擎）
     godot = require_real_godot()
     _here = str(Path(__file__).parent)
-    if _here not in sys.path:
-        sys.path.insert(0, _here)
     root = tmp_path_factory.mktemp("r6proj_tpl") / "proj"
     build_case_project(root)
     from tests.support.real_godot import RealProjectTemplate, \

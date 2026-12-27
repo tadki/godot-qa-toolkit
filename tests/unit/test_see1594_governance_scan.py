@@ -4,6 +4,7 @@
 扫描器本体 = tests/integration/check_see1594_governance.py（独立 stdlib
 实现，此处以合成树直接驱动其函数）。"""
 
+
 from __future__ import annotations
 
 import importlib.util
@@ -12,9 +13,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-_SCANNER = (Path(__file__).resolve().parents[1] / "integration"
+_SCANNER = (Path(__file__).parents[1] / "integration"
             / "check_see1594_governance.py")
 
 

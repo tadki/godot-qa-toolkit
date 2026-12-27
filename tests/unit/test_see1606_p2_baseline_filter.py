@@ -5,6 +5,7 @@ false）：默认继续跑变异批次，基线失败的测试不参与 kill 判
 显式开开关时基线有失败即中止（fail-loud，零 mutant GUT）。
 """
 
+
 from __future__ import annotations
 
 import sys
@@ -12,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.mutation import merging

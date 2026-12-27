@@ -13,11 +13,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .. import digest
-from ..digest import canonical_sha256
-from ..map_errors import MapContractError
-from . import ledger_store as ls
-from .ledger_store import (ARM_GHERKIN, ARM_GUT, DECL_RESERVED_KEY,
+from godot_qa_toolkit import digest
+from godot_qa_toolkit.digest import canonical_sha256
+from godot_qa_toolkit.map_errors import MapContractError
+from godot_qa_toolkit.attrmap import ledger_store as ls
+from godot_qa_toolkit.attrmap.ledger_store import (ARM_GHERKIN, ARM_GUT, DECL_RESERVED_KEY,
                            LANE_SCRIPT, LANE_TEST, PROBE_SOURCE,
                            decl_deps_digest)
 
@@ -54,7 +54,7 @@ def compute_record_key(identity: str, command_shape, input_digests: dict,
 def env_subkey_provider(root, arm, lane) -> dict:
     """公开默认实现（SEE-1806 三层子键）：经 toolchain_face 公开薄包装
     取 common + 本臂层；签名不变。"""
-    from ..toolchain_face import env_subkeys
+    from godot_qa_toolkit.toolchain_face import env_subkeys
 
     return env_subkeys(str(Path(root).resolve()), arm, lane)
 
@@ -69,7 +69,7 @@ def is_default_env_subkey_provider(provider) -> bool:
 
 def batch_env_subkey(project_root):
     """一轮写回共用的默认环境子键求值上下文（局部状态，无模块级缓存）。"""
-    from ..toolchain_face import batch_env_subkeys
+    from godot_qa_toolkit.toolchain_face import batch_env_subkeys
 
     return batch_env_subkeys(str(Path(project_root).resolve()))
 
@@ -151,7 +151,7 @@ def _bfs_classify(tgt, visited, prod_fold, index, helpers, assets):
 
 def _bfs_helpers_assets(root, rel, prod_fold, gd_index):
     """GUT helper/mock BFS（深度 ≤2）：返回 (helpers, assets)。"""
-    from .. import gdself
+    from godot_qa_toolkit import gdself
 
     index = gd_index if gd_index is not None else gdself.build_index(root)
     helpers: set = set()

@@ -22,57 +22,57 @@ from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
 
-from ..source_io import anchor_targets_to_project_root
-from . import cost_priors, shadow
-from .ops import _collect_mutations
-from .reporting import (SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP, _mutant_record,
+from godot_qa_toolkit.source_io import anchor_targets_to_project_root
+from godot_qa_toolkit.mutation import cost_priors, shadow
+from godot_qa_toolkit.mutation.ops import _collect_mutations
+from godot_qa_toolkit.mutation.reporting import (SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP, _mutant_record,
                         _valid_mutants, reused_nontermination_killed_ids)
-from ..coverlink import (COVERAGE_PREFILTER_MISS_STATES,
+from godot_qa_toolkit.coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         COVERAGE_PREFILTER_SOURCES, MAP_PATH_UNRESOLVED,
                         coverage_prefilter_summary, selection_map_path)
-from .prefilter import apply_coverage_prefilter
-from .identity import certificate_valid, identity_pack
-from .baseline import (_BASELINE_FAILURE_REASONS, _baseline_key,
+from godot_qa_toolkit.mutation.prefilter import apply_coverage_prefilter
+from godot_qa_toolkit.mutation.identity import certificate_valid, identity_pack
+from godot_qa_toolkit.mutation.baseline import (_BASELINE_FAILURE_REASONS, _baseline_key,
                        _run_baseline_snapshot)
-from .progress import new_run_id
-from .resume2 import ResumeStoreV2
-from .diffengine import budget_on_retry, plan_diff, untouched_ranges
-from .scopemanifest import build_manifest
-from .shadow import qa_disk_bytes
-from ..stagetiming import (StageClock, merge_execution_stages,
+from godot_qa_toolkit.mutation.progress import new_run_id
+from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
+from godot_qa_toolkit.mutation.diffengine import budget_on_retry, plan_diff, untouched_ranges
+from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+from godot_qa_toolkit.mutation.shadow import qa_disk_bytes
+from godot_qa_toolkit.stagetiming import (StageClock, merge_execution_stages,
                           reconcile,
                           self_rss_peak_mb)
-from .runner import (_auto_scan_tests_glob_meta, _resolve_auto_glob,
+from godot_qa_toolkit.mutation.runner import (_auto_scan_tests_glob_meta, _resolve_auto_glob,
                      _res_path_of, DEFAULT_BASELINE_DIRTY_TRIGGER,
                      run_mutation)
 # SEE-1814 §SPEC-008 Tidy：并行/干跑披露块落 runner_dryrun（零行为抽取，
 # 语义就近；本模块只做薄调用，传出的实参与顺序不变）。
-from .runner_dryrun import (_dry_run_envelope_with_perf,
+from godot_qa_toolkit.mutation.runner_dryrun import (_dry_run_envelope_with_perf,
                             _parallel_perf_disclosure)
 
 # SEE-1796 Code 2A（§SPEC-008/011/022）：动态封顶/原因码/披露块的决策
 # 单源在 gutexec.perf 公开面；executor 只做薄调用与参数传递。
-from ..gutexec import perf
+from godot_qa_toolkit.gutexec import perf
 
 # SEE-1754 Tidy：ETA 聚合胶水物理迁至 eta_online 模块（零行为拆分，同
 # SEE-1594 BTIDY 先例）；再导出保持既有 executor.* 引用面与 patch 缝。
-from .eta_online import (_merge_eta_dynamic, _pick_latest_checkpoints,  # noqa: F401
+from godot_qa_toolkit.mutation.eta_online import (_merge_eta_dynamic, _pick_latest_checkpoints,  # noqa: F401
     _pick_latest_final, _run_level_checkpoints, _tail_ctx)
 
 
 # SEE-1770 §SPEC-003：seam 二选一——executor 命名空间的
 # _apply_coverage_prefilter 改绑 planner 侧适配器（唯一活适配器，
 # planning 版已删）；串行（planner）与并行（planning._x）同一解析点。
-from .planner import _apply_coverage_prefilter  # noqa: F401 — patch 缝
+from godot_qa_toolkit.mutation.planner import _apply_coverage_prefilter  # noqa: F401 — patch 缝
 # SEE-1594 BTIDY：规划/合并簇物理迁移至 planning/merging 模块（零行为拆分）；
 # 再导出保持既有 executor.* 引用面与 monkeypatch seam（替身钉死契约）。
-from .planning import (  # noqa: F401
+from godot_qa_toolkit.mutation.planning import (  # noqa: F401
     _attach_chunk_selection, _auto_scan_tests_glob, _ensure_shared_baseline,
     _fn_group_chunks, _fid_of_line, _line_group_chunks, _plan_file_chunks,
     _precompute_baselines, _prepare_baseline_root, _provision_farm_slot,
     _slice_retry_ids, _warn_serial_fallback, _warn_site_scale,
 )
-from .merging import (  # noqa: F401
+from godot_qa_toolkit.mutation.merging import (  # noqa: F401
     _accumulate_chunk, _attention_details, _chunk_worker, _file_summary,
     _merge_results, _order_results, _see1550_disclosures,
     _truncation_disclosure, strip_internal_result_keys,
@@ -80,7 +80,7 @@ from .merging import (  # noqa: F401
 
 # SEE-1754 Tidy：impl 编排支撑物理迁至 executor_impl 模块（零行为
 # 拆分，同 SEE-1594 BTIDY 先例）；再导出保持既有引用面与 patch 缝。
-from .executor_impl import (  # noqa: F401
+from godot_qa_toolkit.mutation.executor_impl import (  # noqa: F401
     _dry_run_list, _serial_fast_path, _detect_binary_kind, _group_by_file,
     _guard_baseline, _impl_prep, _settled_error, _settled_no_sites,
     _settled_all_uncovered, _red_map_from_snapshots, _build_chunks,
@@ -169,7 +169,7 @@ def prewarm_import(project_root: str) -> dict:
     if not os.path.isfile(os.path.join(project_root, "project.godot")):
         return {"decision": "skipped_non_project", "import_calls": 0,
                 "reason": "no_project_godot"}
-    from ..gutexec import _prewarm as prewarm_proof
+    from godot_qa_toolkit.gutexec import _prewarm as prewarm_proof
     return prewarm_proof.prewarm_with_proof(project_root)
 
 
@@ -204,14 +204,14 @@ def run_mutation_files(
     投影进 summary（多文件语义归 run，逐文件不投影）。
     """
     # SEE-1772 §SPEC-007 I17：run 从零收口 run_lifecycle.reset_run_state。
-    from .run_lifecycle import reset_run_state
+    from godot_qa_toolkit.mutation.run_lifecycle import reset_run_state
     reset_run_state(project_root)
     # §SPEC-PLANFIRST：默认 run 的第一步 = plan（静态穷查 ≤10s）——
     # error 级问题即停并列问题（不跑任何重活）；无问题自动进入 prepare。
     # §SPEC-032/D1：CLI 已跑过 plan 时直接复用（收敛重复 static_plan）
     plan = precomputed_plan
     if plan is None:
-        from .plancheck import static_plan
+        from godot_qa_toolkit.mutation.plancheck import static_plan
         plan = static_plan(project_root, files[0] if files else None,
                            tests_glob)
     plan_errors = [p for p in plan["problems"] if p["severity"] == "error"]
@@ -223,7 +223,7 @@ def run_mutation_files(
         # SEE-1623 M7：信封归一——plan 只在 summary（顶层 plan/error 键
         # 撤销），failures 恒在场（§SPEC-1312 flat 契约）。
         # SEE-1772 §SPEC-007 I6：信封构造收口 plancheck 公开单源。
-        from .plancheck import build_plan_blocked_payload
+        from godot_qa_toolkit.mutation.plancheck import build_plan_blocked_payload
         return build_plan_blocked_payload(
             plan, results=[{"file": f, "ok": False,
                             "summary": {"error": "plan_blocked",
@@ -313,7 +313,7 @@ def _project_run_fields(envelope: dict, results: list) -> None:
             envelope["stage_reconciliation"]
     # §SPEC-010 + §SPEC-023 + §SPEC-019 + SEE-1772 §SPEC-007 I17：
     # 尾投影收口 run_lifecycle.project_run_diagnostics。
-    from .run_lifecycle import project_run_diagnostics
+    from godot_qa_toolkit.mutation.run_lifecycle import project_run_diagnostics
     project_run_diagnostics(results[0]["summary"])
 
 
@@ -322,7 +322,7 @@ def _project_eta_dynamic(envelope: dict, results: list, project_root: str,
     """各 shard 的在线动态 ETA 合并投影；候选在合并覆盖前取
     （尾段回填复用候选 history）。"""
     # 候选须在合并覆盖 results[0] 之前取（否则尾段回填读到空 history）。
-    from ..timing import project_relative as _pr_eta
+    from godot_qa_toolkit.timing import project_relative as _pr_eta
     _cands = [r.get("summary", {}).get("eta_dynamic") or {}
               for r in results]
     dyn = _merge_eta_dynamic(_cands,
@@ -345,7 +345,7 @@ def _record_eta_actual_and_tail(envelope: dict, results: list,
         return
     summary = results[0]["summary"]
     ea = summary.get("eta_actual") or {}
-    from .eta import make_eta_actual
+    from godot_qa_toolkit.mutation.eta import make_eta_actual
     ea.update(make_eta_actual(
         scope="command_wall", wall_s=round(float(wall), 3),
         channel="parallel", jobs=max(int(envelope.get("jobs") or 1), 1),
@@ -361,7 +361,7 @@ def _record_eta_actual_and_tail(envelope: dict, results: list,
     # record_file_leg 的落盘形态见 ``_emit_leg_sample``。
     last_done, _phase, _step, _tail, _overh = _impl_calibration_numbers(
         envelope, summary, wall, _cands)
-    from ..timing import project_relative as _pr
+    from godot_qa_toolkit.timing import project_relative as _pr
     _res = "res://" + _pr(project_root, files[0])
     ea["calibration_recorded"] = bool(_emit_leg_sample(
         project_root, _res, last_done, _phase, _step, _tail, _overh))
@@ -427,7 +427,7 @@ def _impl_overhead(envelope: dict, wall: float, executed: int,
     静态模型经 priors/map 独立加回——overhead 样本先扣除防双计；
     slot_sync/worker_boot 等经常性项留在 overhead。"""
     import math as _math
-    from ..stagetiming import ETA_FIXED_STAGE_KEYS
+    from godot_qa_toolkit.stagetiming import ETA_FIXED_STAGE_KEYS
     _st = envelope.get("stage_timings") or {}
     _one_shot = sum(float(_st.get(k) or 0.0) for k in ETA_FIXED_STAGE_KEYS)
     _work = max(1, _math.ceil(executed / jobs_eff)) * step
@@ -441,7 +441,7 @@ def _emit_leg_sample(project_root: str, res: str, last_done: "float | None",
                      overh: "float | None") -> bool:
     """record_file_leg 单写者落盘（有完成点带 post_run_s；否则仅相位/步长）。
     返回 record_file_leg 的真实落盘结果（§SPEC-034 calibration_recorded）。"""
-    from .eta import record_file_leg as _rfl
+    from godot_qa_toolkit.mutation.eta import record_file_leg as _rfl
     if last_done is not None:
         return _rfl(project_root, res, {
             "leg_s": 0.0, "post_run_s": tail,
@@ -514,7 +514,7 @@ def _gate_serial_dispatch(files, project_root, *, budget, timeout_s,
                                                   jobs))
     if total == 0 or 0 < total <= jobs or cost_serial:
         # SEE-1809 返修：串行面改走 resolve_entry_plan 复用入口窗口。
-        from ..gutexec import perf
+        from godot_qa_toolkit.gutexec import perf
         serial_plan = perf.resolve_entry_plan("mutation_serial", serial_request(timeout_s, project_root))
         with perf.hold(serial_plan) as serial_hold:
             r = run_mutation(files[0], project_root, budget=budget,
@@ -535,7 +535,7 @@ def _gate_serial_dispatch(files, project_root, *, budget, timeout_s,
                              kill_bail=kill_bail)
             r["summary"].setdefault("jobs", 1)
             r["summary"]["perf"] = serial_hold.disclosure()
-            from .testscan import selection_disclosure
+            from godot_qa_toolkit.mutation.testscan import selection_disclosure
             r["summary"].update(selection_disclosure(selection_meta))
             # SEE-1717 §SPEC-012：退串行形态具名披露（位点数≤jobs 或成本
             # 先验触发；用户显式请求 > 1 时才披露——--jobs 1 即请求本身）。
@@ -725,7 +725,7 @@ def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:
     """
     if not v2ctx:
         return
-    from ..timing import project_relative
+    from godot_qa_toolkit.timing import project_relative
 
     for r in results:
         ctx = v2ctx.get(r.get("summary", {}).get("file"))
@@ -747,7 +747,7 @@ def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:
             r["summary"]["site_decisions"] = ctx["site_decisions"]
         # SEE-1754 §SPEC-007：load_time 位点具名随 summary 单列（零位点零键）
         if ctx.get("load_time"):
-            from .planner import load_time_disclosure as _ltd
+            from godot_qa_toolkit.mutation.planner import load_time_disclosure as _ltd
             disc = _ltd(ctx["load_time"])
             if disc:
                 r["summary"]["load_time"] = disc

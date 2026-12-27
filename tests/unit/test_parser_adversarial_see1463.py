@@ -10,6 +10,7 @@
 本文件两用例分别钉死上述顺序与分支（对原实现绿、对变异体红）。
 """
 
+
 from __future__ import annotations
 
 import pytest

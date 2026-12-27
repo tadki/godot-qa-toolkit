@@ -40,7 +40,7 @@ import sys
 import time
 from pathlib import Path
 
-from ..digest import sha256_file
+from godot_qa_toolkit.digest import sha256_file
 
 SCHEMA = "gqt-prewarm-proof/1"
 PROOF_DIRNAME = ".qa-cache/gqt-prewarm"

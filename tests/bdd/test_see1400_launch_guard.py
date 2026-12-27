@@ -1,6 +1,8 @@
 """SEE-1400 launch-failure guard scenarios on pytest-bdd."""
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 
@@ -9,9 +11,9 @@ from pytest_bdd import given, scenarios, then, when
 
 from godot_qa_toolkit.mutation import runner as mrunner
 
-from ._support import fail_step as _fail
-from ._support import make_gut_project as make_project
-from ._support import run_mutation
+from tests.bdd._support import fail_step as _fail
+from tests.bdd._support import make_gut_project as make_project
+from tests.bdd._support import run_mutation
 
 scenarios("features/see1400_launch_guard.feature")
 

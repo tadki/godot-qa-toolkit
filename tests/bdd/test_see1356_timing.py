@@ -1,5 +1,6 @@
 """SEE-1356 timing-store budget negotiation, hosted by pytest-bdd."""
 
+
 from __future__ import annotations
 
 import time
@@ -11,8 +12,8 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from godot_qa_toolkit.mutation import runner as mut
 from godot_qa_toolkit.timing import TimingStore
 
-from ._support import fail_step as _fail
-from ._support import make_gut_project
+from tests.bdd._support import fail_step as _fail
+from tests.bdd._support import make_gut_project
 
 scenarios("features/see1356_timing.feature")
 

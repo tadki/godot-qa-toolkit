@@ -5,11 +5,12 @@ chunk 携带组内 tests_allow、verdict 披露（冷通道 marker → test_face
 worker 腿 allow_info → 同键）、summary test_filter 披露计数派生。
 """
 
+
 from __future__ import annotations
 
 import pytest
 
-import attribution_fixtures
+import tests.unit.attribution_fixtures as attribution_fixtures
 
 from godot_qa_toolkit.mutation import killbail
 from godot_qa_toolkit.mutation import truth_select as _ts  # noqa: F401 — 先导破环

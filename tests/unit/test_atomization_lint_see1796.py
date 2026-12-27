@@ -4,6 +4,7 @@
 基线卫生自检绿（基线恰与真实树一致）。
 """
 
+
 from __future__ import annotations
 
 import ast
@@ -12,9 +13,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-import lint_rules_see1796 as rules
+import tests.unit.lint_rules_see1796 as rules
 
 
 def _tree(src: str):

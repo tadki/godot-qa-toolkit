@@ -12,13 +12,12 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation.identity import CERT_SCHEMA
 from godot_qa_toolkit.mutation.ops import OPS_VERSION
 from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 
 
 class TestVersionBump:

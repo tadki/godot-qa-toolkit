@@ -7,6 +7,7 @@
 「refresh the map」（按构造不可能成功）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -89,7 +90,7 @@ def _map_fixture(tmp_path, monkeypatch):
     data/bulk.gd。src/a.gd：宇宙内未绑定（refresh 可救）；
     tests/test_x.gd：宇宙外非生产文件（refresh 按构造不可能救）。"""
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    from attribution_fixtures import write_map
+    from tests.unit.attribution_fixtures import write_map
 
     root = tmp_path / "proj"
     (root / "src").mkdir(parents=True)

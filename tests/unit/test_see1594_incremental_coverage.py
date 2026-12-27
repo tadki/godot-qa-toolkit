@@ -9,6 +9,7 @@
 - 畸形 arms_state / instrumentable_lines → 具名 run_error，不裸 traceback。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -20,7 +21,7 @@ import pytest
 from godot_qa_toolkit.attrmap import map_source as ams
 from godot_qa_toolkit.attrmap import map_build as amb
 
-import attribution_fixtures as fx
+import tests.unit.attribution_fixtures as fx
 import godot_qa_toolkit.gutexec.engine as inject
 from godot_qa_toolkit.coverage.mapping import (CoverageMappingError,
                                                 project_file_coverage)
@@ -274,7 +275,7 @@ class TestMalformedArmsState:
         import hashlib
 
         from godot_qa_toolkit.measurement.recipe import build_recipe
-        import attribution_fixtures as fx
+        import tests.unit.attribution_fixtures as fx
 
         fx.install_recipe(proj)
         recipe, error = build_recipe(proj)

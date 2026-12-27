@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from gdtoolkit.parser import parser as gdtoolkit_parser
-from ..grammar_override import GrammarDriftError
+from godot_qa_toolkit.grammar_override import GrammarDriftError
 
 # ---------------------------------------------------------------------------
 # 变异算子表

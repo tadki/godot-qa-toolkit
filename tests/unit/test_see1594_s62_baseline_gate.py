@@ -9,6 +9,7 @@
   携带 baseline_failures_meta。
 """
 
+
 from __future__ import annotations
 
 import sys
@@ -17,7 +18,6 @@ from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 _GUT_OK_OUTPUT = (
     "Godot Engine v4.4.1.stable.official\n"
@@ -45,8 +45,8 @@ class TestS62LazyAcquireBaseline:
     def test_no_run_stream_fails_loud(self, monkeypatch, tmp_path):
         """6c：无 GUT 运行流（rc 异常且无失败清单）→ MeasurementError
         fail-loud，不得按空基线静默继续。"""
-        from godot_qa_toolkit.measurement import baseline as mb, \
-            orchestrator as orch
+        from godot_qa_toolkit.measurement import (
+            baseline as mb, orchestrator as orch)
         monkeypatch.setattr(mb, "_run_one_gut", _fake_gut(
             1, "Godot Engine v4.4.1 — nothing ran"))
         with pytest.raises(orch.MeasurementError, match="no run stream"):
@@ -54,8 +54,8 @@ class TestS62LazyAcquireBaseline:
 
     def test_launch_failure_fails_loud(self, monkeypatch, tmp_path):
         """6c：引擎启动失败 → fail-loud，不得静默返回空基线。"""
-        from godot_qa_toolkit.measurement import baseline as mb, \
-            orchestrator as orch
+        from godot_qa_toolkit.measurement import (
+            baseline as mb, orchestrator as orch)
         monkeypatch.setattr(mb, "_run_one_gut", _fake_gut(
             255, "Failed to load resource: res://project.godot"))
         with pytest.raises(orch.MeasurementError, match="fail-loud"):
@@ -66,8 +66,8 @@ class TestS62LazyAcquireBaseline:
         """6c 补形：输出含 GUT 运行流证据（`* test_x` 行，不被启动失败
         判定捕获）但无 Run Summary / [Failed] / [Passed] 任一标记 →
         无运行流 fail-loud，不得当空基线静默继续。"""
-        from godot_qa_toolkit.measurement import baseline as mb, \
-            orchestrator as orch
+        from godot_qa_toolkit.measurement import (
+            baseline as mb, orchestrator as orch)
         noise = ("Godot Engine v4.4.1\n"
                  "res://tests/unit/test_game.gd\n"
                  "- test_ok\n")
@@ -78,8 +78,8 @@ class TestS62LazyAcquireBaseline:
     def test_meta_shape_contract(self, monkeypatch, tmp_path):
         """6d：meta 形状 = {method, lazy, face, pairs, count, sha256,
         wall_s}；pairs 为 (script, test) 字符串对；count == len(pairs)。"""
-        from godot_qa_toolkit.measurement import baseline as mb, \
-            orchestrator as orch
+        from godot_qa_toolkit.measurement import (
+            baseline as mb, orchestrator as orch)
         monkeypatch.setattr(mb, "_run_one_gut", _fake_gut(
             1, _GUT_OK_OUTPUT))
         pairs, meta = mb.acquire_lazy_baseline(
@@ -97,8 +97,8 @@ class TestS62LazyAcquireBaseline:
         assert isinstance(meta["sha256"], str) and len(meta["sha256"]) == 64
 
     def test_face_default_when_no_gdir(self, monkeypatch, tmp_path):
-        from godot_qa_toolkit.measurement import baseline as mb, \
-            orchestrator as orch
+        from godot_qa_toolkit.measurement import (
+            baseline as mb, orchestrator as orch)
         monkeypatch.setattr(mb, "_run_one_gut", _fake_gut(0, "[Passed]"))
         _pairs, meta = mb.acquire_lazy_baseline(tmp_path, [], 60)
         assert meta["face"] == "gutconfig_default"
@@ -114,9 +114,7 @@ class TestS62LazyAcquireBaseline:
 
     def test_gutconfig_face_args_merged(self):
         """同面参数 = recipe gut_face dirs 并集（与分片计划同源）。"""
-        from godot_qa_toolkit.measurement.orchestrator import (
-    gutconfig_face_args,
-)
+        from godot_qa_toolkit.measurement.orchestrator import gutconfig_face_args
         assert gutconfig_face_args(
             {"gut_face": {"dirs": ["res://tests/a", "res://tests/b"]}}) \
             == ["-gdir=res://tests/a,res://tests/b"]

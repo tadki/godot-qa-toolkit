@@ -15,7 +15,6 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).parent.parent.parent
-sys.path.insert(0, str(REPO / "src"))
 
 from godot_qa_toolkit.doctor import (
     check_install,

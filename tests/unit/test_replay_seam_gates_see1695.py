@@ -9,6 +9,7 @@
 每条钉对应一个变异点（§SPEC-028 变异矩阵 M5-S 系列），缺失即空壳。
 """
 
+
 from __future__ import annotations
 
 import pytest

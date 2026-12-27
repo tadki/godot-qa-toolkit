@@ -8,7 +8,6 @@ budget 按差分后 retry 数计，强制披露 retry_total/executed/untouched�
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import pytest
 
@@ -164,7 +163,7 @@ class TestDiffDefaultOn:
         # （共享快照/预算重试/prefilter 复用）——显式回退 cold 源；
         # map 源行为由 test_c2_verdict_source_see1631.py 专属覆盖。
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
-        import attribution_fixtures as _fx
+        import tests.unit.attribution_fixtures as _fx
         from godot_qa_toolkit.mutation import truth_select as _ts
         _fx.install_recipe(proj)
         _fx.line_facts_map(proj, {"test_x.gd::test_x": {"calc.gd": [2, 3]}},
@@ -212,7 +211,7 @@ class TestBudgetOnRetryEndToEnd:
 
         # A09：killed 复用唯一依据 = 新鲜运行时映射证书——首跑前与源码
         # 变更后各刷新一次映射（模拟生产 map 刷新）；coverage 过滤关断。
-        import attribution_fixtures as _fx
+        import tests.unit.attribution_fixtures as _fx
         from godot_qa_toolkit.mutation import truth_select as _ts
 
         def _seed_map():

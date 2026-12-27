@@ -8,14 +8,14 @@ import hashlib
 import re
 from pathlib import Path
 
-from ..gd_ast_utils import max_leaf_line
+from godot_qa_toolkit.gd_ast_utils import max_leaf_line
 
 
 # P1a（§SPEC-005）：类型/常量直取中立叶与 registry.lines/gdtoolkit，
 # 不再经运行时模块回指 runner（instrument 到 runner 的回指边已拆）。
-from .model import BranchItem, BranchSet, ExecutableLine
-from .probe import PROBE_PREFIX, _SINK_DIR_MARKER
-from ..registry.lines import (
+from godot_qa_toolkit.coverage.model import BranchItem, BranchSet, ExecutableLine
+from godot_qa_toolkit.coverage.probe import PROBE_PREFIX, _SINK_DIR_MARKER
+from godot_qa_toolkit.registry.lines import (
     EXECUTABLE_NODE_NAMES as _EXECUTABLE_NODE_NAMES,
     IF_BRANCH_NODES as _IF_BRANCH_NODES,
     elif_head_anchors as _elif_head_anchors,

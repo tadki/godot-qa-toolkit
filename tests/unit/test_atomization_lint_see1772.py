@@ -19,6 +19,7 @@ cli.py 只含入口名与再导出、两个共享模块驻留名字钉死、入�
 基线条目，以及 L4–L10 各自的违规写法，各判红并点名。
 """
 
+
 from __future__ import annotations
 
 import ast
@@ -285,6 +286,7 @@ def test_l3_offenders_all_includes_both_violation_and_hygiene():
 
 # ───────────── L4–L8 cli 家族边界契约（§SPEC-006 定稿 4.3） ──────────────
 
+
 from pathlib import Path  # noqa: E402
 
 from tests.unit.lint_rules_see1772 import (  # noqa: E402
@@ -299,7 +301,7 @@ from tests.unit.lint_rules_see1772 import (  # noqa: E402
 
 def test_l4_real_tree_single_write_exit():
     """正门：家族内只有 cli_envelope 直接写 stdout。"""
-    files = [(rel, Path(__file__).resolve().parents[2] / "src"
+    files = [(rel, Path(__file__).parents[2] / "src"
               / "godot_qa_toolkit" / rel.split("/")[-1])
              for rel, _ in []] or None
     # 真树跑法
@@ -404,7 +406,7 @@ def test_l6_negative_cycle_is_red(tmp_path):
 
 
 def test_l7_real_tree_entry_purity():
-    cli = Path(__file__).resolve().parents[2] / "src" / "godot_qa_toolkit" \
+    cli = Path(__file__).parents[2] / "src" / "godot_qa_toolkit" \
         / "cli.py"
     assert entry_purity_offenders("src/godot_qa_toolkit/cli.py", cli) == []
 
@@ -450,7 +452,7 @@ def test_l9_real_tree_zero_private_imports():
     from pathlib import Path as _P
     files = cli_family_files() + [
         ("src/godot_qa_toolkit/gutrun.py",
-         _P(__file__).resolve().parents[2] / "src" / "godot_qa_toolkit"
+         _P(__file__).parents[2] / "src" / "godot_qa_toolkit"
          / "gutrun.py")]
     problems = entry_private_import_offenders(files)
     assert not problems, "L9 违规：\n" + "\n".join(problems)

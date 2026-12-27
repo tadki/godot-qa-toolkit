@@ -16,6 +16,7 @@
   披露。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -24,10 +25,9 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 import godot_qa_toolkit.gutrun as gutrun, godot_qa_toolkit.cli_preflight as cli_preflight
 from godot_qa_toolkit.gutexec import (LegSpec, RunResult, Selection,

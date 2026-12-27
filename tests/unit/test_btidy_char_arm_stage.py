@@ -5,6 +5,7 @@
 拆分后断言逐项不变（仅允许符号移动后的 patch 目标指向调整）。
 """
 
+
 from __future__ import annotations
 
 import json

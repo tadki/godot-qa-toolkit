@@ -6,6 +6,7 @@ GQT_HOST_HUNG）；cold 分类把 marker 转具名 run_error（统一 JSON）；
 spawn 超时下限兜底（_adaptive_timeout 缺失/为 0 时不得立即超时）。
 """
 
+
 from __future__ import annotations
 
 from godot_qa_toolkit.mutation import killbail

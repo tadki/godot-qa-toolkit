@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import ledger_key as lk
-from . import ledger_store as ls
+from godot_qa_toolkit.attrmap import ledger_key as lk
+from godot_qa_toolkit.attrmap import ledger_store as ls
 
 FEATURES_REL_PREFIX = "addons/gqt_gherkin/features/"
 
@@ -47,7 +47,7 @@ def _feature_key_of_record(rec: dict) -> "str | None":
     key = rec.get("feature_key")
     if key:
         return str(key)
-    from ..map_facts import gherkin_feature_of
+    from godot_qa_toolkit.map_facts import gherkin_feature_of
 
     return gherkin_feature_of(str(rec.get("identity")))
 
@@ -128,9 +128,9 @@ def _load_usable_map(root, out):
     """``read_map_doc_soft`` + ``assert_map_fresh``（公开函数）判整体
     新鲜；不可用/缺席/失配时填 ``out``（具名 details、整体 stale 且保留
     数据不拒查）并返回 None。"""
-    from ..map_errors import BaselineSourceError
-    from .map_fresh import assert_map_fresh
-    from .map_source import SelectionError, read_map_doc_soft
+    from godot_qa_toolkit.map_errors import BaselineSourceError
+    from godot_qa_toolkit.attrmap.map_fresh import assert_map_fresh
+    from godot_qa_toolkit.attrmap.map_source import SelectionError, read_map_doc_soft
 
     try:
         path, doc = read_map_doc_soft(root)
@@ -167,7 +167,7 @@ def _map_hits(arm, rel, line, tests, script_windows) -> None:
 
 def _feature_add(ident, features) -> None:
     """身份 → feature 键入集（无键身份跳过）。"""
-    from ..map_facts import gherkin_feature_of
+    from godot_qa_toolkit.map_facts import gherkin_feature_of
 
     key = gherkin_feature_of(str(ident))
     if key:
@@ -314,7 +314,7 @@ def select_tests(project_root, changed_files=None, *,
     ``static``/``declared`` 只在 ``scripts`` 上只增不减并入。S1：共享
     局部 sha/provider/gd_index。各扫描段以本函数作用域内的闭包实现
     （捕获本批共享缓存与 ``_add``）。"""
-    from .. import gdself
+    from godot_qa_toolkit import gdself
 
     root = str(Path(project_root).resolve())
     sha_cache: dict = {}

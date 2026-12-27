@@ -5,6 +5,7 @@
 新鲜映射仍会被正常消费。
 """
 
+
 from __future__ import annotations
 from godot_qa_toolkit.attrmap import map_source as ams
 
@@ -31,7 +32,7 @@ def install_recipe(project_root) -> None:
             "dirs": ["res://tests/"], "include_subdirs": True,
             "prefix": "test_"}), encoding="utf-8")
     # SEE-1624 单根：recipe 构建前置 addon 元数据（schema/harness/validator）
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(project_root)
 
 

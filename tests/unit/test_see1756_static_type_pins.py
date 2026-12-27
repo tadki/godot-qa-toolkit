@@ -5,6 +5,7 @@
 全部为行为断言：给定声明事件/脚本/工程，断言解析出的类型。
 """
 
+
 from pathlib import Path
 
 import pytest

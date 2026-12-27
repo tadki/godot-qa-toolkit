@@ -6,7 +6,9 @@ D3 §SPEC-026  懒基线吸收 partial 落到臂文档与 arms_state；
 D4 §SPEC-027  baseline_skip 生效后空差集 = 真实 survived（不落 suspect）。
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 

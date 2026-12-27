@@ -16,6 +16,7 @@
   以契约错误类型（MapContractError）出 `refresh`，旧图字节不变。
 """
 
+
 from __future__ import annotations
 from godot_qa_toolkit.attrmap import map_build as amb
 

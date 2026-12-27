@@ -12,6 +12,7 @@
   `conftest` 用例级复位隔离（上一用例遗留的 scope/块不得进入下一用例）。
 """
 
+
 from __future__ import annotations
 
 import concurrent.futures
@@ -21,7 +22,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.attrmap import map_build
 from godot_qa_toolkit.attrmap import map_generate

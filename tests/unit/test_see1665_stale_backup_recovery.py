@@ -15,6 +15,7 @@ SEE-1660 原 #1 同族统一修）。
 测试自包含：临时目录现场构造，零 Godot。
 """
 
+
 from __future__ import annotations
 
 import json

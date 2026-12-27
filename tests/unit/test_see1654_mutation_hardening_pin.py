@@ -38,6 +38,7 @@
   形态守卫（防夹具漂移）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -47,7 +48,7 @@ from types import SimpleNamespace
 
 import pytest
 
-FORMS_TEMPLATE = Path(__file__).resolve().parents[1] / "fixtures" / \
+FORMS_TEMPLATE = Path(__file__).parents[1] / "fixtures" / \
     "see1550_forms"
 
 
@@ -78,9 +79,8 @@ def _real_build_arm(tmp_path, monkeypatch):
     shutil.copytree(gut_src, root / "addons" / "gut")
     import sys as _sys
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     install_recipe(root)
     ensure_addon_metadata(root)

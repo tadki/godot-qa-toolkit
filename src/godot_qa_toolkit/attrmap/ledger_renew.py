@@ -17,8 +17,8 @@ import tempfile
 import time as _time
 from pathlib import Path
 
-from ..map_errors import MapContractError
-from ..map_plan import RefreshPlan
+from godot_qa_toolkit.map_errors import MapContractError
+from godot_qa_toolkit.map_plan import RefreshPlan
 
 # 裁定 D：某臂全部在册身份都过期（R 或 M 命中、该臂无未过期记录）且
 # 在册身份数不少于本阈值时，该臂改用现行完整测量通道（分片并行）。
@@ -160,7 +160,7 @@ def _run_full_channel(root: str, baseline: dict, timeout_s: int,
                       gherkin_shards: int = 4) -> dict:
     """现行完整测量通道（分片并行，产物写私有路径，不覆盖兼容图；
     结果只入账本逐记录写回，不借整臂 prune）。"""
-    from ..toolchain_face import build_recipe
+    from godot_qa_toolkit.toolchain_face import build_recipe
     from .map_generate import measure_map_doc
     from .map_source import load_map_file
 
@@ -254,7 +254,7 @@ def _validate_full_product(product: dict, state: dict, plan) -> None:
 
 def _evidence_ident(ident: str, gut_ev, gh_ev, gut_scripts: set,
                     gh_features: set) -> None:
-    from ..map_facts import gherkin_feature_of
+    from godot_qa_toolkit.map_facts import gherkin_feature_of
     from .ledger_evidence import has_identity_evidence
 
     table = "method_heads" if "::" in ident else "script_heads"
@@ -345,7 +345,7 @@ def _round_outcome(root: str, produced: dict, full_arms: dict, *,
 
 def _carry_mismatches(exc: Exception, state: dict) -> MapContractError:
     """异常转换时一并带上 .mismatches / .stale_records（不丢属性）。"""
-    from ..map_errors import carry_failure_attrs
+    from godot_qa_toolkit.map_errors import carry_failure_attrs
 
     if isinstance(exc, MapContractError):
         if getattr(exc, "mismatches", None) is None:
@@ -383,7 +383,7 @@ def _scope_measure_step(root: str, targets: dict,
                         ) -> dict:
     """③ 只插新纳入/变化目标文件的一次测量（打桩点 measure_map_doc，
     仅把目标文件作为 targets）。返回产物（供合并与簿记复用）。"""
-    from ..toolchain_face import build_recipe
+    from godot_qa_toolkit.toolchain_face import build_recipe
     from .map_generate import measure_map_doc
     from .map_source import load_map_file
 
@@ -512,7 +512,7 @@ def _missing_idents(state: dict) -> set:
 
 def _reassert_scope_book(root: str, *, added, recheck) -> None:
     """增量写回后重申差集簿记（写回可能覆盖 target_files/file_sha）。"""
-    from ..toolchain_face import scope_rules_snapshot
+    from godot_qa_toolkit.toolchain_face import scope_rules_snapshot
     from .ledger_scope import update_after_scope_diff
 
     heads = _read_heads(root)
@@ -564,7 +564,7 @@ def _scope_measure_and_merge(root: str, state: dict, outcome: dict,
 
 
 def _update_scope_book(root: str, state: dict, product: dict) -> None:
-    from ..toolchain_face import scope_rules_snapshot
+    from godot_qa_toolkit.toolchain_face import scope_rules_snapshot
     from .ledger_scope import update_after_scope_diff
 
     heads = _read_heads(root)

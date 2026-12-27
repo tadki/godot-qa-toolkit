@@ -8,6 +8,7 @@ attribution_usable），stderr 列不可测文件与原因。臂 invalid 等真�
 exit 1；单臂暂停路径与归属路径语义零变化。
 """
 
+
 from __future__ import annotations
 
 import json

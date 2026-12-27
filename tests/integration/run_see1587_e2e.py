@@ -14,6 +14,7 @@ projection_live；SEE-1594 A04 已退役 coverage_store），非常态 store mis
 退出码：0 = PASS；1 = FAIL（证据 JSON 仍落盘）。
 """
 
+
 from __future__ import annotations
 from godot_qa_toolkit.attrmap import map_source as ams
 
@@ -27,7 +28,7 @@ import sys
 import time
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parents[2] / "src"
+SRC = Path(__file__).parents[2] / "src"
 DEFAULT_GODOT = os.environ.get("GQT_GODOT_BIN", str(Path.home() / "gqt-probe-bin" / "godot"))
 PROJECTION_SOURCES = {"projection_store", "projection_live"}
 

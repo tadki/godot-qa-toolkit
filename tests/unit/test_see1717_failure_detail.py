@@ -6,6 +6,7 @@ probe-gut-stream.out）。gherkin run 的 `Unexpected Errors:` 形态补引擎
 续行与 backtrace 归属的 ERROR 首行；reason 首条断言消息语义不变。
 """
 
+
 from __future__ import annotations
 
 import types

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..gutexec.face import collect_test_scripts, gutconfig_face, norm
+from godot_qa_toolkit.gutexec.face import collect_test_scripts, gutconfig_face, norm
 
 
 def norm_exclusion_path(entry: str) -> str:

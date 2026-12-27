@@ -1,6 +1,7 @@
 """SEE-1546 WP1a unit tests: def-token sanitization, Class-block filtering,
 and the raw-GDScript-AST decision-point parity oracle (§SPEC-001/002/004)."""
 
+
 from __future__ import annotations
 
 import tokenize
@@ -27,7 +28,7 @@ from godot_qa_toolkit.complexity.sanitizer import (
     sanitize_python_ir_identifiers,
 )
 from tests.support.kol_snapshot import (
-    KOL_REPO,
+    should_skip_without_kol,
     PREEXISTING_VIOLATIONS,
     SEVEN_FILE_COUNTS,
     SEVEN_PARITY_LAMBDA_GAP,
@@ -38,7 +39,7 @@ from tests.support.kol_snapshot import (
 )
 
 _SKIP_NO_KOL = pytest.mark.skipif(
-    KOL_REPO is None,
+    should_skip_without_kol(),
     reason="KOL tree not found (set KOL_ROOT or SEE1288_REPO) — "
            "real-tree reconciliation skipped",
 )

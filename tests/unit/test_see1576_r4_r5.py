@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import executor
 from godot_qa_toolkit.mutation.ops import _collect_mutations
@@ -238,7 +237,7 @@ def test_r5_run_mutation_relative_dry_run_anchored(tmp_path, monkeypatch):
 
 def test_r5_coverage_relative_target_anchored(tmp_path, monkeypatch):
     """§SPEC-610：coverage 相对路径锚定到 project_root（映射投影语义）。"""
-    import attribution_fixtures as fx
+    import tests.unit.attribution_fixtures as fx
 
     proj, target = _write_project(tmp_path)
     fx.write_map(Path(proj), {"calc.gd": ["test_save.gd::test_a"]})
@@ -256,7 +255,7 @@ def test_r5_coverage_relative_target_anchored(tmp_path, monkeypatch):
 
 def test_r5_coverage_absolute_target_unaffected(tmp_path, monkeypatch):
     """§SPEC-610：coverage 绝对路径直过（锚定只作用于相对路径）。"""
-    import attribution_fixtures as fx
+    import tests.unit.attribution_fixtures as fx
 
     proj, target = _write_project(tmp_path)
     fx.write_map(Path(proj), {"calc.gd": ["test_save.gd::test_a"]})

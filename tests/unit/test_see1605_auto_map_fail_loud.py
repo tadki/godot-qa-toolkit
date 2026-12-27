@@ -6,6 +6,7 @@
 半成品（默认 map 位置无产物）。`--skip-measure` 静态 dry run 不受影响。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -17,7 +18,6 @@ import pytest
 
 from godot_qa_toolkit.attrmap import map_source as ams
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import truth_select as ts
 from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
@@ -55,7 +55,7 @@ def _mk_virgin(root: Path) -> Path:
         "Feature: F\n  Scenario Outline: s\n    Then hp is <left>\n"
         "    # types: <hp>:int, <left>:numeric\n    Examples:\n"
         "      | hp | left |\n      | 10 | 7    |\n", encoding="utf-8")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
 
     return root

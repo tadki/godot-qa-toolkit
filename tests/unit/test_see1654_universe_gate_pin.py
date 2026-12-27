@@ -28,6 +28,7 @@ renew=False 调用不命中门）上为红（实得
 monkeypatch 证明零白跑。
 """
 
+
 from __future__ import annotations
 
 import pytest
@@ -42,7 +43,7 @@ def _universe_fixture(tmp_path, monkeypatch):
     测量臂 boom（零白跑）。"""
     import json as _json
 
-    from attribution_fixtures import write_map
+    from tests.unit.attribution_fixtures import write_map
 
     root = tmp_path / "proj"
     root.mkdir()

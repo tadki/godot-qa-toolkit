@@ -7,6 +7,7 @@ PH2/PI2/PI4/PF3/PF4/PJ1~PJ4 存活）。本文件只加测试，不弱化任何
 的机器钉，注入坏实现必须变红。
 """
 
+
 from __future__ import annotations
 from godot_qa_toolkit.attrmap import map_build as amb, map_source as ams
 

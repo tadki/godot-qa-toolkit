@@ -5,6 +5,7 @@
 排序开关与 C 均由 env 单点解析；C 注入宿主 cfg/req。
 """
 
+
 from __future__ import annotations
 
 import json

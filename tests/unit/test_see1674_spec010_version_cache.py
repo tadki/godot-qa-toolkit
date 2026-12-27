@@ -18,7 +18,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.measurement.toolchain import inject_toolchain
 from godot_qa_toolkit.gutexec import version_probe as identity

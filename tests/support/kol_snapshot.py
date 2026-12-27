@@ -8,6 +8,7 @@ vs gdtoolkit 原生 AST func_def 节点数，parity mismatch 必须为 0）重�
 下面的计数钉。
 """
 
+
 from __future__ import annotations
 
 import io
@@ -76,13 +77,10 @@ def kol_repo_root() -> "Path | None":
             break
     if root is None:
         # 本工作区双仓并排布局：gqt/../KingOfLikes-Godot
-        root = Path(__file__).resolve().parents[2].parent / "KingOfLikes-Godot"
+        root = Path(__file__).parents[2].parent / "KingOfLikes-Godot"
     if not all((root / d).is_dir() for d in ("systems", "scenes", "autoload")):
         return None
     return root
-
-
-KOL_REPO = kol_repo_root()
 
 
 def _git_archive(repo: Path, sha: str) -> "bytes | None":
@@ -127,9 +125,84 @@ def materialize_kol_snapshot(repo: Path, dest: Path,
 
 @pytest.fixture(scope="module")
 def kol_snapshot(tmp_path_factory) -> Path:
-    """module 级只读快照夹具（bdd see1546 与 unit 真树钉共用）。"""
+    """module 级只读快照夹具（bdd see1546 与 unit 真树钉共用）。
+
+    SEE-1819：缺 KOL 树即红（fail-loud，不跳过）——先查本地 tar 快照
+    （Bazel 工作区文件登记的 third_party/ 树 1 tar，sha256 钉死；
+    见 SNAPSHOT_TAR_BASENAME / SNAPSHOT_TAR_SHA256），再退回 KOL 检出
+    git archive；两者都取不到或摘要/目录缺失即 pytest.fail。"""
+    dest = tmp_path_factory.mktemp("kol_snapshot")
+    tar_path = _local_snapshot_tar()
+    if tar_path is not None:
+        return materialize_kol_tar(tar_path, dest)
     repo = kol_repo_root()
     if repo is None:
-        pytest.skip("KOL tree not found — real-tree checks skipped")
-    dest = tmp_path_factory.mktemp("kol_snapshot")
+        pytest.fail(
+            "KOL tree not found — real-tree checks fail loudly (SEE-1819): "
+            "neither the pinned snapshot tar nor a KOL checkout "
+            "(KOL_ROOT/SEE1288_REPO) is available",
+            pytrace=False)
     return materialize_kol_snapshot(repo, dest)
+
+
+# SEE-1819：树 1 快照 tar（沙箱外取自 KOL 固定 SHA，工作区文件登记）。
+SNAPSHOT_TAR_BASENAME = "kol-232a1580.tar.gz"
+SNAPSHOT_TAR_SHA256 = (
+    "3dc46d80e9da06ca1958d0916812f24c3d6b24ffa9f8f2c8fa89755b82c5eff8")
+_TREE1_REQUIRED_DIRS = ("systems", "scenes", "autoload")
+
+
+def _local_snapshot_tar() -> "Path | None":
+    """定位本地 tar 快照：$SEE1819_KOL_TAR → 仓根 third_party/。"""
+    env = os.environ.get("SEE1819_KOL_TAR")
+    if env:
+        p = Path(env)
+        if not p.is_file():
+            pytest.fail(
+                f"SEE1819_KOL_TAR points to missing file: {p}", pytrace=False)
+        return p
+    p = Path(__file__).parents[2] / "third_party" / SNAPSHOT_TAR_BASENAME
+    if p.is_file():
+        return p
+    return None
+
+
+def materialize_kol_tar(tar_path: Path, dest: Path) -> Path:
+    """校验 tar 摘要并解包到 dest；摘要不符/缺目录即具名失败（不跳过）。"""
+    import hashlib
+
+    digest = hashlib.sha256(tar_path.read_bytes()).hexdigest()
+    if digest != SNAPSHOT_TAR_SHA256:
+        pytest.fail(
+            f"KOL snapshot tar sha256 mismatch: {tar_path} expected "
+            f"{SNAPSHOT_TAR_SHA256}, got {digest}", pytrace=False)
+    with tarfile.open(tar_path, mode="r:gz") as tf:
+        try:
+            tf.extractall(dest, filter="data")
+        except TypeError:  # Python < 3.12 无 filter 参数
+            tf.extractall(dest)
+    roots = [d for d in dest.iterdir() if d.is_dir()]
+    root = roots[0] if len(roots) == 1 else dest
+    missing = [d for d in _TREE1_REQUIRED_DIRS if not (root / d).is_dir()]
+    if missing:
+        pytest.fail(
+            f"KOL snapshot tar missing required dirs {missing}: {tar_path}",
+            pytrace=False)
+    return root
+
+
+def kol_snapshot_available() -> bool:
+    """SEE-1819：KOL 树可得性 = 本地 tar 快照或 KOL 检出任一在位。"""
+    return _local_snapshot_tar() is not None or kol_repo_root() is not None
+
+
+def in_bazel_lane() -> bool:
+    """SEE-1819 D-006：Bazel 车道判定（runfiles 环境在位）——该车道下
+    KOL 输入取不到一律 fail-loud，绝不 skip。"""
+    return bool(os.environ.get("TEST_SRCDIR") or os.environ.get("RUNFILES_DIR"))
+
+
+def should_skip_without_kol() -> bool:
+    """原生车道（非 Bazel）：树不可得时保留既有模块级 skip 语义。
+    Bazel 车道：不 skip（由 fixture 的 fail-loud 兜底）。"""
+    return not kol_snapshot_available() and not in_bazel_lane()

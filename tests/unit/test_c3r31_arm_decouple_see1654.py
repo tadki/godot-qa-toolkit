@@ -22,6 +22,7 @@ feature 臂记 invalid（`arms_state.gherkin` = invalid + 具名原因，
 GUT 判定行复用 test_c3r19 的真实形态新鲜地图工厂。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -37,7 +38,6 @@ import pytest
 def _make_project(tmp_path: Path) -> Path:
     import sys as _sys
 
-    _sys.path.insert(0, str(Path(__file__).parent))
     from tests.unit.map_contract_fixtures import _make_project
 
     return _make_project(tmp_path)
@@ -46,7 +46,6 @@ def _make_project(tmp_path: Path) -> Path:
 def _fresh_doc(proj: Path) -> dict:
     import sys as _sys
 
-    _sys.path.insert(0, str(Path(__file__).parent))
     from tests.unit.map_contract_fixtures import _fresh_doc
 
     return _fresh_doc(proj)
@@ -55,7 +54,6 @@ def _fresh_doc(proj: Path) -> dict:
 def _write_map(proj: Path, doc: dict) -> Path:
     import sys as _sys
 
-    _sys.path.insert(0, str(Path(__file__).parent))
     from tests.unit.map_contract_fixtures import _write_map
 
     return _write_map(proj, doc)
@@ -197,7 +195,7 @@ def test_increment_artifact_invalid_arm_shape(tmp_path):
     baseline = _fresh_doc(proj)
     # 基线含 feature 臂行事实与 gherkin 判定行（真实形态：恢复 C3-R27
     # 轮验证过的身份构造——第二段为真实编译命名派生）
-    from gherkin_verdict_fixtures import _ident_of, _test_name
+    from tests.unit.gherkin_verdict_fixtures import _ident_of, _test_name
 
     gh_ident = _ident_of(_test_name("50×50 最坏混合布局单秒稳态求解 p95 预算"))
     baseline["arms"]["gherkin"] = {
@@ -259,7 +257,7 @@ def test_leg_success_recomputes_arm_state(tmp_path):
     from godot_qa_toolkit.measurement.increment import (
         _build_increment_artifact,
     )
-    from gherkin_verdict_fixtures import _ident_of, _test_name
+    from tests.unit.gherkin_verdict_fixtures import _ident_of, _test_name
 
     gh_ident = _ident_of(_test_name("50×50 最坏混合布局单秒稳态求解 p95 预算"))
     fresh_gherkin = {"feature_to_lines": {"demo": {"prod.gd": [7]}},
@@ -295,8 +293,7 @@ def test_compile_suite_failure_cleans_private_suite(tmp_path, monkeypatch):
     实测 5 个残留目录的根因——失败路径早于调用方 try/finally）。"""
     import sys as _sys
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from gherkin_fixtures import make_addon_project
+    from tests.unit.gherkin_fixtures import make_addon_project
     from godot_qa_toolkit.gherkin.suite import SuiteError
     from godot_qa_toolkit.measurement import increment_runner as irr
 

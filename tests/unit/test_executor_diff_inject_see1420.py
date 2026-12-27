@@ -14,7 +14,6 @@ import pytest
 
 from godot_qa_toolkit.attrmap import map_source as ams
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import executor
 from godot_qa_toolkit.mutation.ops import _collect_mutations
@@ -263,7 +262,7 @@ def test_parallel_reuse_coverage_keeps_non_instrumentable_sites(
                                          "elapsed": 5.0})
 
     from godot_qa_toolkit.mutation import truth_select as _truth
-    import attribution_fixtures as _fx
+    import tests.unit.attribution_fixtures as _fx
     # 位点行 2/3/4；2、3 covered 且可插桩；行 4 不可插桩（探针面外）
     # SEE-1594 A04/A05：种子 = 绑定映射的 /2 派生缓存。
     # S2.1：显式 --tests 下 map 派生 prefilter 跳过 → 全量执行，

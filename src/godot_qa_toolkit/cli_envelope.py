@@ -26,7 +26,7 @@ def _emit(result: dict) -> int:
     #   优先；② 入口门已持计划（perf.entry_plan）时按其 disclosure 兜底
     #   （嵌套 hold 仅 _depth 计数，零新 ask、零新租约）。已有 perf 或
     #   失败信封不落（零键增量）；登记块读后清，防跨命令残留。
-    from .gutexec import perf as _perf
+    from godot_qa_toolkit.gutexec import perf as _perf
     block = _perf.command_perf_block()
     _perf.clear_command_perf_block()
     if result.get("ok") and isinstance(result.get("summary"), dict) \

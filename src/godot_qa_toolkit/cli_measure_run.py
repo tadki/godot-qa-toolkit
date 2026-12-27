@@ -13,7 +13,7 @@ import argparse
 
 from pathlib import Path
 
-from . import cli_envelope, cli_preflight
+from godot_qa_toolkit import cli_envelope, cli_preflight
 
 
 def _measure_timeout_arg_error(args: argparse.Namespace) -> str | None:
@@ -50,33 +50,33 @@ def _attribution_usable(attribution_out, run_started: float,
                         project_root: str | None = None) -> bool:
     """薄委托（SEE-1772 §SPEC-007 I14）：A22 中央校验判定域在
     measurement.run_exit.attribution_usable——保留模块级 patch 缝。"""
-    from .measurement.run_exit import attribution_usable
+    from godot_qa_toolkit.measurement.run_exit import attribution_usable
     return attribution_usable(attribution_out, run_started,
                               project_root=project_root)
 
 def _acceptance_paused_single_arm(report: dict) -> bool:
     """薄委托（SEE-1772 §SPEC-007 I13）：判定域在
     measurement.run_exit.acceptance_paused_single_arm。"""
-    from .measurement.run_exit import acceptance_paused_single_arm
+    from godot_qa_toolkit.measurement.run_exit import acceptance_paused_single_arm
     return acceptance_paused_single_arm(report)
 
 def _all_arms_valid(report: dict) -> bool:
     """薄委托（SEE-1772 §SPEC-007 I13）：判定域在
     measurement.run_exit.all_arms_valid。"""
-    from .measurement.run_exit import all_arms_valid
+    from godot_qa_toolkit.measurement.run_exit import all_arms_valid
     return all_arms_valid(report)
 
 def _dual_arm_uncertified(report: dict, attribution_out,
                           attribution_usable: bool) -> bool:
     """薄委托（SEE-1772 §SPEC-007 I13）：判定域在
     measurement.run_exit.dual_arm_uncertified。"""
-    from .measurement.run_exit import dual_arm_uncertified
+    from godot_qa_toolkit.measurement.run_exit import dual_arm_uncertified
     return dual_arm_uncertified(report, attribution_out, attribution_usable)
 
 def union_certified(report: dict) -> bool:
     """薄委托（SEE-1772 §SPEC-007 I13）：判定域在
     measurement.run_exit.union_certified。"""
-    from .measurement.run_exit import union_certified
+    from godot_qa_toolkit.measurement.run_exit import union_certified
     return union_certified(report)
 
 def _measure_run_summary(report: dict, attribution_out,
@@ -84,7 +84,7 @@ def _measure_run_summary(report: dict, attribution_out,
     """薄委托（SEE-1772 §SPEC-007 I13）：摘要组装 + 退出判定域在
     measurement.run_exit.measure_run_summary——既有 patch 缝（模块级
     本名替换）经 cmd_measure_run 的模块全局查名继续生效。"""
-    from .measurement.run_exit import measure_run_summary
+    from godot_qa_toolkit.measurement.run_exit import measure_run_summary
     return measure_run_summary(report, attribution_out, attribution_usable)
 
 def _load_baseline_failures(bf_path) -> tuple:
@@ -121,7 +121,7 @@ def _load_run_recipe(args: argparse.Namespace) -> "tuple[dict | None, dict | Non
     """recipe 装载与校验（原 cmd_measure_run 头段搬移）。§SPEC-019：
     recipe 校验（输入契约）先于项目根解析，保持既有错误优先级。
     返回 (recipe, error)：error 非 None 即调用方 `cli_envelope._emit` 后终止。"""
-    from .measurement.recipe import verify_recipe
+    from godot_qa_toolkit.measurement.recipe import verify_recipe
 
     recipe_path = Path(args.recipe)
     recipe, _e = cli_envelope.read_json_document(recipe_path)
@@ -143,8 +143,8 @@ def _run_measurement_or_emit(args: argparse.Namespace, roots, targets,
     """run_measurement 调用 + MeasurementError 信封（原主体 try 块搬移）。
     返回 (report, attribution_out, error)：error 非 None 即调用方 `cli_envelope._emit`
     后终止。"""
-    from .measurement.orchestrator import MeasurementError, run_measurement
-    from .gutexec.perf import BudgetUnavailableError, BudgetWaitTimeoutError
+    from godot_qa_toolkit.measurement.orchestrator import MeasurementError, run_measurement
+    from godot_qa_toolkit.gutexec.perf import BudgetUnavailableError, BudgetWaitTimeoutError
 
     test_attribution, attribution_out, attribution_causal = (
         _attribution_args(args))
@@ -227,7 +227,7 @@ def _measure_run_inputs(args: argparse.Namespace) -> "tuple[list | None, object,
         getattr(args, "baseline_failures", None))
     if _bf_err is not None:
         return None, None, None, _bf_err
-    from .measurement.recipe import load_intolerant_config as _lic
+    from godot_qa_toolkit.measurement.recipe import load_intolerant_config as _lic
     _it_err, intolerant_config = _lic(
         getattr(args, "intolerant_tests", None))
     if _it_err is not None:
@@ -246,7 +246,7 @@ def _measure_run_launch_ready(args: argparse.Namespace) -> "int | None":
 def cmd_measure_run(args: argparse.Namespace) -> int:
     import time as _time
 
-    from .measurement.exclusion_face import unmatched_exclusions
+    from godot_qa_toolkit.measurement.exclusion_face import unmatched_exclusions
 
     from pathlib import Path as _P
 
@@ -315,8 +315,8 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
 # 输入契约与 verify_recipe。门序为外部行为，逐字保留，不抽公共前置段。
 
 def cmd_measure_suite(args: argparse.Namespace) -> int:
-    from .measurement.exclusion_face import unmatched_exclusions
-    from .measurement.recipe import build_recipe
+    from godot_qa_toolkit.measurement.exclusion_face import unmatched_exclusions
+    from godot_qa_toolkit.measurement.recipe import build_recipe
 
     rc = cli_preflight._resolve_project_root_or_contract("measure.suite", args)
     if rc is not None:
@@ -382,7 +382,7 @@ def _diagnose_summary(report: dict) -> dict:
 def _diagnose_gate(report: dict) -> tuple[bool, list[dict]]:
     """薄委托（SEE-1772 §SPEC-007 I15）：门判定域在
     measurement.diagnose.diagnose_gate——保留模块级 patch 缝。"""
-    from .measurement.diagnose import diagnose_gate
+    from godot_qa_toolkit.measurement.diagnose import diagnose_gate
     return diagnose_gate(report)
 
 def cmd_measure_diagnose(args: argparse.Namespace) -> int:
@@ -391,11 +391,11 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
 
     from pathlib import Path as _P
 
-    from .measurement.diagnose import (
+    from godot_qa_toolkit.measurement.diagnose import (
         MeasurementError,
         run_measurement_diagnose,
     )
-    from .measurement.recipe import verify_recipe
+    from godot_qa_toolkit.measurement.recipe import verify_recipe
 
     rc = cli_preflight._resolve_project_root_or_contract(
         "measure.diagnose", args,
@@ -427,7 +427,7 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
                       "summary": {"error": "no .gd targets under roots"},
                       "failures": [{"reason": "no .gd targets"}]})
     keys = [k.strip() for k in args.features.split(",") if k.strip()]
-    from .gutexec.perf import BudgetUnavailableError, BudgetWaitTimeoutError
+    from godot_qa_toolkit.gutexec.perf import BudgetUnavailableError, BudgetWaitTimeoutError
     try:
         report = run_measurement_diagnose(
             args.project_root, targets, recipe, keys,
@@ -459,5 +459,5 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
 def _gd_targets_under_roots(roots: list[Path]) -> list[str]:
     """SEE-1772 §SPEC-007 I2：枚举收口 source_io.enumerate_gd_files；
     本包装为既有 patch 缝保留（同名委托）。"""
-    from .source_io import enumerate_gd_files
+    from godot_qa_toolkit.source_io import enumerate_gd_files
     return enumerate_gd_files(roots)

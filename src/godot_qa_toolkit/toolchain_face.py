@@ -16,7 +16,7 @@ from pathlib import Path as _Path
 
 def build_recipe(project_root: str):
     """当前树 ``build_recipe`` 公开薄包装（账本完整测量通道复用）。"""
-    from .measurement.recipe import build_recipe as _build
+    from godot_qa_toolkit.measurement.recipe import build_recipe as _build
 
     return _build(_Path(project_root))
 
@@ -30,7 +30,7 @@ def fresh_recipe_hash(project_root: str) -> "str | None":
     强制 full；现从哈希基中剔除 toolchain（pristine = 磁盘树面，与环境
     无关）。工具链面由 `current_report_recipe_hash` 承担。
     """
-    from .measurement.recipe import build_recipe, recipe_hash as _raw
+    from godot_qa_toolkit.measurement.recipe import build_recipe, recipe_hash as _raw
     recipe, error = build_recipe(_Path(project_root))
     if error is not None:
         return None
@@ -45,8 +45,8 @@ def current_report_recipe_hash_cached(project_root: str,
     `_current_report_recipe_hash`；缓存层唯一在消费侧包装——本叶保持
     无缓存纯实现契约）。第二参是缓存键的一部分（`GQT_GODOT_BIN` 选择
     值），本实现自身不消费它。"""
-    from .measurement.toolchain import inject_toolchain
-    from .measurement.recipe import build_recipe
+    from godot_qa_toolkit.measurement.toolchain import inject_toolchain
+    from godot_qa_toolkit.measurement.recipe import build_recipe
 
     recipe, error = build_recipe(_Path(project_root))
     if error is not None:
@@ -58,7 +58,7 @@ def current_report_recipe_hash_cached(project_root: str,
 def env_subkeys(project_root: str, arm: str, lane: str) -> dict:
     """三层环境子键公开薄包装（SEE-1806；实现单源在
     measurement.env_subkey，账本域只经本叶取用）。"""
-    from .measurement.env_subkey import env_subkeys as _impl
+    from godot_qa_toolkit.measurement.env_subkey import env_subkeys as _impl
     return _impl(project_root, arm, lane)
 
 
@@ -72,7 +72,7 @@ def batch_env_subkeys(project_root: str):
         def _patched(_root, arm, lane):
             return env_subkeys(project_root, arm, lane)
         return _patched
-    from .measurement.env_subkey import batch_env_subkeys as _impl
+    from godot_qa_toolkit.measurement.env_subkey import batch_env_subkeys as _impl
     return _impl(project_root)
 
 
@@ -80,8 +80,8 @@ def gut_test_scripts(project_root: str) -> list:
     """GUT 当前执行面脚本（`res://` 形态；thick wrapper 供 attrmap 读）。"""
     from pathlib import Path
 
-    from .gutexec.face import collect_test_scripts, gutconfig_face
-    from .measurement.classify import tests_exclude_entries
+    from godot_qa_toolkit.gutexec.face import collect_test_scripts, gutconfig_face
+    from godot_qa_toolkit.measurement.classify import tests_exclude_entries
 
     root = Path(project_root).resolve()
     face = gutconfig_face(root)
@@ -91,7 +91,7 @@ def gut_test_scripts(project_root: str) -> list:
 
 def gherkin_excluded_feature_keys(project_root: str) -> list:
     """scope `tests.exclude` 排除的 feature 键（Gherkin 执行面口径）。"""
-    from .measurement.classify import tests_exclude_entries
+    from godot_qa_toolkit.measurement.classify import tests_exclude_entries
 
     _dirs, features = tests_exclude_entries(project_root)
     return sorted({str(e.get("value") or "") for e in features})
@@ -99,7 +99,7 @@ def gherkin_excluded_feature_keys(project_root: str) -> list:
 
 def production_content_files(project_root: str) -> list:
     """生产内容类文件（rel 形态；当前范围规则下的现值）。"""
-    from .measurement.classify import production_content_files as _impl
+    from godot_qa_toolkit.measurement.classify import production_content_files as _impl
 
     return _impl(project_root)
 
@@ -107,14 +107,14 @@ def production_content_files(project_root: str) -> list:
 def surface_lines_for_rel(project_root: str, rel: str) -> "list | None":
     """单文件可插桩行全集（coverage.instrument 于 ledger 差集簿记复用；
     不可插桩返回 None）。中立叶延迟 import coverage 域，不新增跨域边。"""
-    from .coverage.instrument import surface_lines_for_rel as _impl
+    from godot_qa_toolkit.coverage.instrument import surface_lines_for_rel as _impl
 
     return _impl(project_root, rel)
 
 
 def production_gd_universe(project_root: str) -> list:
     """生产 `.gd` 宇宙盘上 rel 形态（classify 既有边；ledger 差集用）。"""
-    from .measurement.classify import gd_universe
+    from godot_qa_toolkit.measurement.classify import gd_universe
 
     return sorted(str(p).removeprefix("res://")
                   for p in gd_universe(project_root))
@@ -122,7 +122,7 @@ def production_gd_universe(project_root: str) -> list:
 
 def scope_rules_snapshot(project_root: str) -> dict:
     """生产规则 ``(kind, value)`` 快照（去 reason；缺席 → 空规则）。"""
-    from .measurement.classify import load_scope_rules
+    from godot_qa_toolkit.measurement.classify import load_scope_rules
 
     rules, _sha = load_scope_rules(project_root)
     prod = (rules or {}).get("production") if isinstance(rules, dict) else {}

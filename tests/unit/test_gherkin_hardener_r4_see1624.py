@@ -15,6 +15,7 @@ Round-1 语义变异在 R4 修复面的下列位点存活（现有断言面缺�
 - R10 mutate 基线轮真实消费面：ANSI 前缀测试流不被误判为无流
 """
 
+
 from __future__ import annotations
 
 import json
@@ -23,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from gherkin_fixtures import make_addon_project, write_feature
+from tests.unit.gherkin_fixtures import make_addon_project, write_feature
 
 
 @pytest.fixture()

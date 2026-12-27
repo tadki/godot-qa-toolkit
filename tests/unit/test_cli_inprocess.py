@@ -7,12 +7,14 @@ closing that blind spot without replacing the subprocess suite (which pins
 real interpreter behaviour: exit codes, stderr-only caller errors).
 """
 
+
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
 import pytest
+
 
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser

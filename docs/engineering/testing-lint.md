@@ -1,8 +1,8 @@
 # 测试侧约定：静态 lint 门与新增真机用例
 
-本文讲四件事：静态 lint 门查什么（S1–S8、L1–L10、E1–E4 与 D1–D5，其中 L1–L10
-的架构分层背景见 [module-map.md](../architecture/module-map.md) §2.2 与 §3）、未定义名静态门怎么跑、
-以及新增真机用例怎么写。S/L/E/D 家族共用同一套
+本文讲：静态 lint 门查什么（S1–S8、L1–L10、E1–E4 与 D1–D5，其中 L1–L10
+的架构分层背景见 [module-map.md](../architecture/module-map.md) §2.2 与 §3）、18 条用例上限与
+Bazel 静态门目标、未定义名静态门怎么跑、以及新增真机用例怎么写。S/L/E/D 家族共用同一套
 `lint_rules_*` / `test_atomization_lint_*` 组织形态；
 车道归属、CI 触发与常用命令见 [README.md](README.md)；真机组的正式跑法见
 [testing-gate.md](testing-gate.md)。
@@ -20,14 +20,14 @@ Python 3.12 单档）跑的就是快车道，所以每次都过这道门。
 
 | 规则 | 查什么 |
 |---|---|
-| S1 | `real_godot` 已注册；带它的用例条数等于钉死值 `MARKED_COUNT_PIN`（现值 70）。增删真机用例须同一 PR 改钉死值 |
+| S1 | `real_godot` 已注册；带它的用例条数等于钉死值 `MARKED_COUNT_PIN`（定义在 `test_atomization_lint_see1658.py`，现值 74）。增删真机用例须同一 PR 改钉死值 |
 | S1b | `--strict-markers` 真生效：未注册的 marker 让收集报错 |
 | S2 | 不得有引擎可用性 skip（`pytest.skip` / `skipif` / `xfail`，含把理由放进变量的写法）；不得自带探测（`shutil.which("godot")`，真机用例里直读 `GQT_GODOT_BIN`）。`tests/support/` 不受限 |
 | S3 | 真机用例实际能拿到的非 function 夹具只能来自只读模板工厂白名单或已登记的 `tmp_path_factory`；覆盖签名、`usefixtures`、function 夹具转手与 autouse，识别位置参数、关键字和模块常量 scope。显式消费链上的白名单夹具按**实际生效定义是否引用模板工厂**判定，不是只认名字 |
 | S4 | 不得 import 其它 `test_*` 模块。跨文件共享的 helper 放 `tests/support/` |
 | S5 | 标记文件不得直接用 `subprocess` 拉引擎；识别模块/成员别名与多轮赋值别名、`run` / `Popen` / `call` / `check_call` / `check_output` / `getoutput` / `getstatusoutput`、探测调用绑定的引擎变量和字面量引擎 argv。只拦引擎调用，`python -m` CLI、`cp`、Python 假宿主等非引擎子进程不误报 |
 | S6 | 不得写死本机路径（`/mnt/d/GodotProjects`、`/home/jerry`，含同一位置的用户名、挂载点、Windows 盘符等别种拼法） |
-| S7 | 全部携带 `real_godot` 标记的文件（`_iter_marked_files()` 实测当前 26 个）中，真机用例可达的引擎子进程 env 只经 `engine_subprocess_env` 构造；AST 拦截整表复制、展开、合并、裸别名与整表传递等语义等价变体，不按几个字面量匹配 |
+| S7 | 全部携带 `real_godot` 标记的文件（`_iter_marked_files()` 实测当前 27 个）中，真机用例可达的引擎子进程 env 只经 `engine_subprocess_env` 构造；AST 拦截整表复制、展开、合并、裸别名与整表传递等语义等价变体，不按几个字面量匹配 |
 | S8 | `src/` 内直接拉起 Godot 进程的代码只允许出现在 `gutexec/engine.py`（spawn_godot / run_godot / spawn_resident_worker 原语）。扫描 subprocess 过程创建调用（模块/成员别名与 `<expr>.subprocess` 接缝链都认），argv 判定：argv[0] 非字面量（`sys.executable` 除外）、字面量引擎名、`--headless --import` 特征三类任一命中；实参只看位置实参（与 S5 同口径），`run(args=[…])` 这类关键字写法不在识别面内；git / stat / cp / find / pip 等非引擎子进程不误报。豁免是固定具名条目（文件 + 类限定函数名），当前为空：`gherkin/mutate_runner.py` 的 `_spawn_worker` 经 `engine.spawn_worker_engine` 拉起，`gutexec/resident.py` 的进程创建已并入 `engine.py`；往这两处放回直接拉起的代码都会判红并点名文件与行。新增豁免时每条必须恰好命中一次，零命中或多命中判红 |
 
 S3 的「实际生效定义」按 pytest 解析顺序判定：测试模块内的定义优先于 conftest；
@@ -44,7 +44,7 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 作实参都在检查内；单键读取允许。少数非引擎或已登记适配器按「文件 + 函数名」显式
 豁免（`_S7_ALLOW_FUNCS`），不靠缩小扫描面放行。
 
-已知边界：S3 尚未建模类内用例的类级夹具消费者上下文；当前 26 个标记文件没有
+已知边界：S3 尚未建模类内用例的类级夹具消费者上下文；当前 27 个标记文件没有
 类级夹具定义，新增这种结构前必须先补规则与负对照。S2 的 env 直读检查只作用于
 带 marker 的用例模块。模板内容是否被写、克隆是否与模板共享 inode、用例前后的
 `GQT_*` 环境键与登记全局是否零差异，由运行态门（[testing-gate.md](testing-gate.md)）
@@ -110,11 +110,78 @@ python3 tests/arch/see1771_scc/graph_scan.py --out /tmp/archi-see1782-g.json
 python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/archi-see1782-g.json --require-clean
 ```
 
+## Bazel 适配 lint 与门目标
+
+以下规则的计数与目标数核对基准为 2026-12-27 在 `203a416f` 实测。
+
+**导入与路径写法约定**（grep 判据，实测计数均为 `0`）：
+
+- **不改 `sys.path`**：`src`、`tests`、`benchmarks` 全树不得有 `sys.path.insert` / `append` / `extend`
+  （含 `conftest.py` 与 `tests/support/`）。Bazel 靠 runfiles 与 `PYTHONPATH` 提供导入路径，
+  原生靠 `--import-mode=importlib` 与 `PYTHONPATH="$PWD/src"`；integration/bdd 另有 E4c 门。
+- **不对 `__file__` 解析绝对路径**：`tests/` 内不得对 `__file__` 调 `resolve()` / `absolute()` 或
+  `realpath(__file__…)` 找仓内文件（防解析穿 runfiles 符号链接脱离执行根），用 `Path(__file__).parents[…]`。
+
+```bash
+# sys.path 改写检查：期望输出 0（rc=0）
+/usr/bin/grep -rnE "sys\.path\.(insert|append|extend)" src tests benchmarks --include='*.py' | wc -l
+
+# __file__ 路径解析检查：期望输出 0（rc=0）
+/usr/bin/grep -rnE "__file__\)?\.(resolve|absolute)\(\)|realpath\(__file__" tests --include='*.py' | wc -l
+```
+
+**每测试文件 18 条上限与存量基线只降不升**：
+
+- **单一规则源**：`tools/lint/see1819_cap_rule.py`（`CAP = 18`，依赖方向 `tests → tools`）；
+  `tests/conftest.py` 钩子与 `tools/lint/see1819_cap.py` 都加载它。
+- **计数口径**：默认 `not real_godot`（跳过带该标记的项）下每文件 pytest 收集条数，参数化与 BDD 展开计入。
+- **基线格式**：`tests/test_count_baseline_see1819.txt` 每行 `<上限> <tests/…py>`（单空格分隔），
+  路径严格升序、不重复，空行与 `#` 注释跳过；当前 **102** 条（实测）。格式错误报 `BAD_LINE` / `DUP` / `UNSORTED`。
+- **判定**：未登记文件 ≤18，超出报 `UNLISTED_GT18`（文案同时点名实际条数与上限 `18`）；登记文件 ≤ 登记上限，
+  超出报 `CAP_EXCEEDED`。基线 `cap` 只降不升，新文件不加基线。
+- **两个执行面**：
+  - 收集钩子（原生与 Bazel 两侧都执行）：`pytest_collection_modifyitems` 先调
+    `tests.bdd.plugin.pytest_collection_modifyitems` 再查本次收集文件（`check_stale=False`，
+    单文件/子集不查未收集到的基线条目），违规抛 `pytest.UsageError` 非零退出。
+    `SEE1819_CAP_REPORT_ONLY=1` 仅供全树脚本跳过钩子统一评估。
+  - 全树脚本 `tools/lint/see1819_cap.py`：进程内 `pytest.main --collect-only` 统计全树，
+    以 `check_stale=True` 评估（多查 `STALE_ENTRY`：登记文件收集为 0 即陈旧须摘除）。
+    末行 `manifest_entries=<N> checked_files=<M> PASS|FAIL`，rc 0 / 1。须在基线都能收集时跑：
+    基线含 `test_complexity_wp1a_see1546.py`（cap 44）与 `test_risk_see1546.py`（cap 35），
+    原生无 KOL tar 且无 KOL 检出时两文件跳过收集为 0 会报 `STALE_ENTRY`（Bazel 不跳过）。
+    实测两棵 KOL tar 在位时输出 `manifest_entries=102 checked_files=516 PASS`、rc=0
+    （`checked_files` 是有非 `real_godot` 用例的文件数；526 减它差的 10 个是纯 `real_godot` 文件）。
+- **拆分文件现状（均 ≤18 条、不占基线，拆分只移动代码不改断言）**：`tests/unit/` 下
+  `test_canonical_input_contract_see1546_part01` 至 `_part16`（16 片）、
+  `test_see1811_harden_perf_cov_part01` 至 `_part06`（6 片），以及
+  `test_see1806_ledger_renew_part01` / `_part02` 与 `test_see1806_test_marker_part01` / `_part02`
+  （各 2 片，扩展名均为 `.py`）。
+
+```bash
+# 全树 18 条与基线核对（两棵 KOL tar 在位时末行为 manifest_entries=102 checked_files=516 PASS，rc=0）
+PYTHONPATH="$PWD/src" python3 tools/lint/see1819_cap.py
+```
+
+**Bazel 静态门、新鲜度与名单目标**：5 个手写 `py_test` 门（下表前三个静态门加 `requirements_test`、
+`kol_targets_manifest_test`）均带 `fast` 标签，经根 `see1819_gate_*.py` wrapper 调 `tools/` 实现。
+
+| 目标 | 规则与扫描面 | 通过输出（均 rc=0）与负控 |
+|---|---|---|
+| `//:ruff_f821_test` | `tools/lint/ruff_f821_gate.py` 用锁内 `@pypi//ruff`（`ruff==0.17.7`）runfiles 里的 ruff 二进制跑 `ruff check --select F821 src tests`（扫描面 `src` 与 `tests`，不同于 `ci-pytest.yml` 扫 `.`） | `ruff F821 clean`；负控引入未定义名时输出含 `F821`、rc=1 |
+| `//:import_gate_test` | `tools/gates/import_gate.py` 先 `python -m compileall -q` 扫 runfiles 内 `src/godot_qa_toolkit`，再经 `//tools/gates:gqt_cli` 跑 `LEAVES` 19 个 `--help`（清单与 `ci-pytest.yml` Import gate 相同） | `import gate: compileall + 19 leaves PASS`；叶子 import 失败时打印详情、rc=1 |
+| `//:complexity_gate_test` | `tools/gates/complexity_gate.py` 经 `//tools/gates:gqt_cli` 跑 `gqt measure complexity tests/fixtures/complex.gd --warn 10 --max 15`（`complex.gd` 经 `data` 挂入） | `complexity gate PASS`；夹具超限时打印 JSON 详情、rc=1 |
+| `//:gazelle_test` | 官方 `gazelle_test` 生成的 `sh_test` 比对 Gazelle 账本与源树是否同步 | 实测标签含 `external`、`no-cache`、`no-sandbox`，每次执行 |
+| `//:requirements_test` | `tools/lint/requirements_lock_check.py` 离线核对 `.in` 与锁（规则见 [testing-bazel.md](testing-bazel.md)「加依赖与更新锁」） | `requirements: .in=27 lock=27 PASS`；不一致报对应码并 rc=1 |
+| `//:gazelle_python_manifest_test` | `test_suite` 包住官方派生 `go_test` 目标 `:gazelle_python_manifest.test`（不能用 `alias` 替代），校验 `gazelle_python.yaml` 新鲜度 | rc=0（`test_suite` 展开执行该 `go_test`） |
+| `//:kol_targets_manifest_test` | `tools/lint/kol_targets_manifest_check.py` 核对 `KOL_TARGET_LABELS` 与 `bazel/kol_targets_see1819.txt` | `kol_targets: 4 entries PASS`；不一致报 `MISMATCH`、rc=1 |
+
 ## 未定义名静态门（F821）
 
 位置是 `ci-pytest.yml` 的 `pytest-unit` 作业：安装之后、导入检查之前跑下面这条
 命令。本地与 CI 是同一把尺子，Ruff 经 test extra 钉版带入（`ruff==0.17.7`），CI
-的五处安装点都走 `pip install -e '.[test]'`。
+的 `Install` 步骤走 `pip install -e '.[test]'`（该作业为 Python 3.12 单档，只有这一处
+安装步骤）。本 PR 未改 `ci-pytest.yml` 的这道原生门；同一 ruff 版本的 Bazel 目标形态
+`//:ruff_f821_test`（扫 `src` 与 `tests`）见上文「Bazel 适配 lint 与门目标」。
 
 ```bash
 # 未定义名静态门：全树扫描；通过时输出 All checks passed!，退出码 0
@@ -126,11 +193,11 @@ ruff check --select F821 .
 - **排除面**：`pyproject.toml` 的 `[tool.ruff] extend-exclude` 只排除
   `KingOfLikes-Godot`。`ci-pytest` 在这道门之前把 KOL 检出到这个目录，KOL 自身的
   未定义名不属于本仓的门；gqt 自己的扫描面不变。
-- **契约测试**：`tests/unit/test_ci_workflow_contract.py` 钉住四件事——
-  `on.pull_request.types` 是显式四值 `[opened, synchronize, reopened, ready_for_review]`
-  （draft PR 不跑检查，转 ready 时由 `ready_for_review` 触发）；draft 跳过与
-  `workflow_dispatch` 保留；步骤 `f821-undefined-names-gate` 在 `Install` 之后，
-  命令逐字是 `ruff check --select F821 .`；test extra 钉了 `ruff==`。
+- **契约测试**：`tests/unit/test_ci_workflow_contract.py` 钉住 `on.pull_request.types`
+  是显式四值 `[opened, synchronize, reopened, ready_for_review]`（draft PR 不跑检查，
+  转 ready 时由 `ready_for_review` 触发）、draft 跳过与 `workflow_dispatch` 保留、步骤
+  `f821-undefined-names-gate` 在 `Install` 之后且命令逐字是 `ruff check --select F821 .`、
+  test extra 钉了 `ruff==`，并钉住矩阵仅 `['3.12']`、`timeout-minutes` 为 `15`。
 
 ## 新增真机用例
 

@@ -13,6 +13,7 @@
   store 已退役）；显式 `--tests` 披露未使用行级选面。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -25,6 +26,7 @@ import pytest
 
 from godot_qa_toolkit.mutation.truth_lines import SELECT_ROOT
 
+
 from godot_qa_toolkit import cli
 from godot_qa_toolkit import coverlink
 from godot_qa_toolkit.mutation import planner, runner, truth_select
@@ -34,7 +36,7 @@ from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
 from godot_qa_toolkit.mutation.truth_select import parse_lines_spec
 from godot_qa_toolkit import cli_mutation_run
 
-from attribution_fixtures import install_recipe
+from tests.unit.attribution_fixtures import install_recipe
 
 SRC = ("extends RefCounted\n"
        "\n"
@@ -158,7 +160,7 @@ def _map_doc(proj: Path, target: Path,
              extra_script_lines: "dict[str, dict[int, list[int]]] | None" = None
              ) -> dict:
     """构造与磁盘绑定的 /6 映射（行事实主真值；含 tests_face/file_sha256）。"""
-    import attribution_fixtures
+    import tests.unit.attribution_fixtures as attribution_fixtures
     from godot_qa_toolkit.measurement.recipe import build_recipe
     recipe, error = build_recipe(proj)
     assert error is None, error

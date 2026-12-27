@@ -1,5 +1,6 @@
 """Tests: unparseable files are structural failures, not crashes (SEE-1268)."""
 
+
 from pathlib import Path
 
 from godot_qa_toolkit.complexity.gate import run_gate

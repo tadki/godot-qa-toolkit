@@ -22,13 +22,13 @@ from dataclasses import dataclass, field
 
 from gdtoolkit.gd2py import convert_code
 
-from ..gdtoolkit_compat import ensure_parser_cache_dir
+from godot_qa_toolkit.gdtoolkit_compat import ensure_parser_cache_dir
 
 ensure_parser_cache_dir()
 
-from ..complexity.convert_errors import convert_and_validate
-from ..registry.functions import build_file_registry
-from ..registry.manifest import build_probe_manifest_v2
+from godot_qa_toolkit.complexity.convert_errors import convert_and_validate
+from godot_qa_toolkit.registry.functions import build_file_registry
+from godot_qa_toolkit.registry.manifest import build_probe_manifest_v2
 
 
 @dataclass(frozen=True)
@@ -121,7 +121,7 @@ def _uses_sanitized_projection(gd_source: str) -> bool:
     """SEE-1769 §SPEC-003 收窄：只有被改名的**函数名或类声明名**才让文件
     不可评分——局部变量改名（如 `var from`）不影响资格（radon 名与
     registry 名仍逐一对得上）。语法漂移不吞：具名上抛。"""
-    from ..grammar_override import GrammarDriftError
+    from godot_qa_toolkit.grammar_override import GrammarDriftError
 
     try:
         python_code = convert_code(gd_source)
@@ -130,7 +130,7 @@ def _uses_sanitized_projection(gd_source: str) -> bool:
     except Exception:
         return False
     try:
-        from ..complexity.sanitizer import sanitize_python_ir
+        from godot_qa_toolkit.complexity.sanitizer import sanitize_python_ir
 
         _code, report = sanitize_python_ir(python_code)
     except GrammarDriftError:

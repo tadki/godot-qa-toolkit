@@ -4,7 +4,9 @@
 8 元组、worker 生命周期异常 → XDG 清理后重抛。拆分后断言不变。
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 

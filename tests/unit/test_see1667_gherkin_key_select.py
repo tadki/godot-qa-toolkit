@@ -8,6 +8,7 @@ key 漏跑都具名拒绝。目录里只有本 key 时沿用 -gdir 整目录（�
 一致）。同型点 `gherkin mutate --key` 共用同一选跑机制。
 """
 
+
 from __future__ import annotations
 
 import pytest
@@ -25,7 +26,7 @@ def _make_project(tmp_path):
     root = tmp_path / "proj"
     (root / "addons" / "gut").mkdir(parents=True)
     (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 
@@ -35,7 +36,7 @@ def _compile_two_keys(project):
 
     from godot_qa_toolkit.gherkin.compile import compile_feature
 
-    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    from tests.unit.gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
     addon = project / "addons" / "gqt_gherkin"
     addon.mkdir(parents=True, exist_ok=True)
     (addon / "schema.json").write_text(
@@ -61,7 +62,7 @@ def _fake_gut(monkeypatch, stdout: str, returncode: int = 0):
     def fake_run(*a, **k):
         argv = [str(x) for x in (a[0] if a else [])]
         if any("validator.gd" in x for x in argv):
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         calls.append(argv)
         rc_val, out_val = returncode, stdout
@@ -116,7 +117,7 @@ def test_single_key_keeps_whole_dir_form(tmp_path, monkeypatch):
     project = _make_project(tmp_path)
     from godot_qa_toolkit.gherkin.compile import compile_feature
 
-    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    from tests.unit.gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
     addon = project / "addons" / "gqt_gherkin"
     addon.mkdir(parents=True, exist_ok=True)
     (addon / "schema.json").write_text(
@@ -212,7 +213,7 @@ Feature: M
         clean = name != "second"
         from godot_qa_toolkit.gherkin.compile import compile_feature
 
-        from gherkin_fixtures import ensure_addon_metadata  # noqa: F401
+        from tests.unit.gherkin_fixtures import ensure_addon_metadata  # noqa: F401
         suite, error = compile_feature(f, project, write=True, clean=clean)
         assert error is None
     from godot_qa_toolkit.gherkin import mutate_runner as mr
@@ -220,7 +221,7 @@ Feature: M
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
 
         class R:
@@ -241,7 +242,7 @@ def test_single_key_whole_dir_form_no_new_summary_key(tmp_path, monkeypatch):
     project = _make_project(tmp_path)
     from godot_qa_toolkit.gherkin.compile import compile_feature
     import json as _json
-    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    from tests.unit.gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
     addon = project / "addons" / "gqt_gherkin"
     addon.mkdir(parents=True, exist_ok=True)
     (addon / "schema.json").write_text(_json.dumps(VALID_SCHEMA),
@@ -290,7 +291,7 @@ def test_launch_failure_takes_precedence_over_reconciliation(tmp_path,
     def fake_run(*a, **k):
         argv = [str(x) for x in (a[0] if a else [])]
         if any("validator.gd" in x for x in argv):
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         class R:
             returncode = 127

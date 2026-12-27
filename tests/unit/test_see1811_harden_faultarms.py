@@ -4,6 +4,7 @@
 零私有名引用（E4a 零新增键）；行为断言：具名失败、保守计数、零账本。
 """
 
+
 from __future__ import annotations
 
 import concurrent.futures
@@ -15,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.gutexec import perf
 
@@ -108,6 +108,13 @@ class TestSee1811HardenFaultArms:
         assert perf.peek_root() is None
         zeros = perf.peek_committed_or_zeros()
         assert zeros["mem_mib"] == 0 and zeros["scan_complete"] is True
+        # 「默认根在场」的只读判据做进程内等价替身（monkeypatch isdir 仅对
+        # 默认根路径答 True）——不再依赖别处副作用在宿主共享的
+        # /var/tmp/gqt-perf-<uid> 里留下目录（跨进程/跨运行共享，不在此写）。
+        real_isdir = os.path.isdir
+        monkeypatch.setattr(
+            os.path, "isdir",
+            lambda p: str(p).startswith("/var/tmp/gqt-perf-") or real_isdir(p))
         monkeypatch.delenv("GQT_PERF_BUDGET_DIR", raising=False)
         default_root = perf.peek_root()
         assert isinstance(default_root, str)

@@ -13,8 +13,8 @@ import json
 import re
 from pathlib import Path
 
-from .. import digest
-from ..gutexec import engine, face, version_probe
+from godot_qa_toolkit import digest
+from godot_qa_toolkit.gutexec import engine, face, version_probe
 from . import classify, toolchain
 
 MISSING = "missing"

@@ -7,6 +7,7 @@ freeze, the ranking sort direction, the coverage-runner `hits_lines` exposure
 contract, and the metadata-less census skip.
 """
 
+
 from __future__ import annotations
 
 import json
@@ -14,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from lark import Tree
+
 
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser
@@ -516,7 +518,7 @@ def test_spec024_private_census_symbol_debt_gate():
     only legal measurement adapter until PR-C removes it)."""
     import subprocess
 
-    repo = Path(__file__).resolve().parent.parent.parent
+    repo = Path(__file__).parent.parent.parent
     pattern = (
         r"from ..coverage.runner import .*( _EXECUTABLE_NODE_NAMES"
         r"|_collect_executable_lines|_node_line|_paren_depths)"
@@ -614,7 +616,7 @@ def test_default_measure_fails_loud_when_bundle_count_is_zero(
 ):
     """D-WP2C-1 fail-loud（映射语义）：本 run 未产出任何新 bundle（evidence
     写入被抑制）→ measure 抛 RuntimeError（evidence 丢失不静默）。"""
-    import attribution_fixtures as fx
+    import tests.unit.attribution_fixtures as fx
     import godot_qa_toolkit.coverage.evidence as evidence_mod
     from godot_qa_toolkit.risk import shadow as shadow_mod
 
@@ -645,7 +647,7 @@ def test_default_measure_snapshot_excludes_preexisting_bundles(
 ):
     """D-WP2C-1 snapshot-diff guard（映射语义）：共享 evidence dir 里的历史
     bundle 不得计入本次 run 的 diff——每次 run 都定位到自己的 bundle。"""
-    import attribution_fixtures as fx
+    import tests.unit.attribution_fixtures as fx
     from godot_qa_toolkit.risk import shadow as shadow_mod
 
     proj = tmp_path / "proj"

@@ -15,7 +15,7 @@ from lark.exceptions import LarkError
 from radon.complexity import cc_visit
 from radon.visitors import Function
 
-from .convert_errors import (
+from godot_qa_toolkit.complexity.convert_errors import (
     ConvertError,
     classify_failure,
     convert_and_validate,
@@ -79,7 +79,7 @@ def collect_paths_with_stats(
         # 复核返工 R1：不可读目录按不可读文件同纪律进 unparseable；
         # 输出顺序保持基点口径——全部 .gd 排序在前、全部 .py 排序在后
         # （单趟遍历后按后缀过滤，子序与原两趟遍历逐一相同）。
-        from ..scanwalk import iter_files
+        from godot_qa_toolkit.scanwalk import iter_files
         if p.is_dir():
             walked, unreadable = iter_files(p, (".gd", ".py"))
             files = ([f for f in walked if f.name.endswith(".gd")]

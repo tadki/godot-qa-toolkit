@@ -1,5 +1,6 @@
 """Shared pytest fixtures and the BDD migration hooks."""
 
+
 from __future__ import annotations
 
 import sys
@@ -14,7 +15,154 @@ from godot_qa_toolkit.attrmap import map_source as ams
 from tests.bdd.plugin import *
 
 # 测试辅助模块（attribution_fixtures 等）与被测用例同目录
-sys.path.insert(0, str(Path(__file__).parent / "unit"))
+
+_REPO_ROOT = Path(__file__).parent.parent
+
+# SEE-1819：Bazel 车道 runfiles 的 tests/<pkg>/ 下会有 rules_python pytest_test
+# 生成的入口脚本 <name>_boot.py（顶层无守卫直接 pytest_bazel.main(args)）——
+# 它不是测试模块，收集时必须排除（原生车道无此文件，零影响）。
+collect_ignore_glob = ["*_boot.py"]
+
+
+def _load_cap_rule():
+    """tools/lint/see1819_cap_rule.py（单一规则源；依赖方向 tests → tools）。"""
+    import importlib.util
+    rule_path = _REPO_ROOT / "tools" / "lint" / "see1819_cap_rule.py"
+    spec = importlib.util.spec_from_file_location("see1819_cap_rule", rule_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _see1819_propagate_bazel_syspath_to_subprocesses() -> None:
+    """SEE-1819：Bazel 沙箱下测试子进程（sys.executable -m …）的
+    PYTHONPATH 继承：hub 第三方包与 src 都在 runfiles 树里，原生 runner
+    不经 sys.path 之外的环境导出。pytest_configure 阶段把 runfiles 内
+    全部 site-packages 与 _main/src 追加进 os.environ["PYTHONPATH"]，
+    子进程继承。原生环境（无 runfiles）零变化。"""
+    sd = os.environ.get("TEST_SRCDIR") or ""
+    runfiles = os.environ.get("RUNFILES_DIR") or (sd if sd else "")
+    if not runfiles:
+        return
+    parts: "list[str]" = []
+    main_src = Path(runfiles) / "_main" / "src"
+    if main_src.is_dir():
+        parts.append(str(main_src))
+    for sp in sorted(Path(runfiles).glob("*/site-packages")):
+        parts.append(str(sp))
+    if not parts:
+        return
+    existing = os.environ.get("PYTHONPATH", "")
+    merged = os.pathsep.join(parts + ([existing] if existing else []))
+    os.environ["PYTHONPATH"] = merged
+
+
+def _see1819_bazel_lane_defaults() -> None:
+    """SEE-1819 Bazel 车道两处环境适配（原生零变化）：
+
+    1. `GQT_PERF_BUDGET_DIR`：预算账本默认 `/var/tmp/gqt-perf-<uid>`，沙箱下
+       只读 → 指到可写的 TEST_TMPDIR 子目录（env 覆盖开关是产品既有契约）。
+    2. `__main__.__spec__`：rules_python 的 pytest_test 启动模板无
+       `if __name__ == "__main__"` 守卫，multiprocessing spawn/forkserver
+       子进程按 `__file__` 重跑 `__main__` 会二次进 pytest；原生
+       `python -m pytest` 的 `__main__.__spec__`（pytest.__main__）非空、
+       spawn 的 `_fixup_main_from_name` 直接返回。Bazel 车道补同名 spec
+       等价对齐（不改测试语义）。
+    """
+    sd = os.environ.get("TEST_SRCDIR") or ""
+    runfiles = os.environ.get("RUNFILES_DIR") or sd
+    if not runfiles:
+        return
+    import tempfile
+    tmp = os.environ.get("TEST_TMPDIR") or tempfile.gettempdir()
+    os.environ.setdefault("GQT_PERF_BUDGET_DIR", str(Path(tmp) / "gqt-perf"))
+    import sys
+    main_mod = sys.modules.get("__main__")
+    if main_mod is not None and getattr(main_mod, "__spec__", None) is None:
+        import importlib.machinery
+        main_mod.__spec__ = importlib.machinery.ModuleSpec("__main__", None)
+
+
+_see1819_propagate_bazel_syspath_to_subprocesses()
+_see1819_bazel_lane_defaults()
+
+
+def _see1819_clear_lru_caches() -> None:
+    """SEE-1819：Bazel 车道下 pytest-bazel 以 `tmp_path_retention_policy=failed`
+    在用例通过后即刻删除其 tmp 目录，名称截断到 30 字符同名前缀的两个用例
+    会拿到同一个 tmp_path；src 里按路径字符串 lru_cache 的函数因此会返回
+    上一个用例的旧值（原生 tmp 目录逐个编号不复用，无此现象）。用例间清
+    这些缓存，恢复原生等价语义。"""
+    import importlib
+    for modname in ("godot_qa_toolkit.attrmap.map_source",
+                    "godot_qa_toolkit.mutation.sitefold",
+                    "godot_qa_toolkit.mutation.channel_router",
+                    "godot_qa_toolkit.mutation.truth_select"):
+        try:
+            mod = importlib.import_module(modname)
+        except Exception:
+            continue
+        for obj in list(vars(mod).values()):
+            clear = getattr(obj, "cache_clear", None)
+            if callable(clear):
+                try:
+                    clear()
+                except Exception:
+                    pass
+
+
+@pytest.fixture(autouse=True)
+def _see1819_bazel_tmp_path_cache_reset():
+    """Bazel 车道：每用例后清进程级 lru_cache（见上游注释）。"""
+    yield
+    if os.environ.get("TEST_SRCDIR"):
+        _see1819_clear_lru_caches()
+
+
+def pytest_collection_modifyitems(session, config: pytest.Config, items) -> None:
+    """先跑 BDD 插件的同名钩子（star import 来的 plugin 钩子被本定义遮蔽，
+    原实现依赖它建 config._gqt_bdd_collection），再做 SEE-1819 §SPEC-A15
+    18 条上限 + 存量基线只降不升。
+
+    收集完成后按文件计「默认 not real_godot 口径」的收集条数，违规即
+    `pytest.UsageError` 使本 pytest 进程以非零码退出（A9 的单目标负控
+    因此变红并点名当前条数与上限 18）。计数与核对规则见
+    tools/lint/see1819_cap_rule.py（与 tools/lint/see1819_cap.py 同源）。
+    环境变量 SEE1819_CAP_REPORT_ONLY=1 时只跳过本钩子（tools/lint/
+    see1819_cap.py 统一评估并打印）。"""
+    from tests.bdd.plugin import pytest_collection_modifyitems as _bdd_collect
+
+    _bdd_collect(session, config, items)
+    if os.environ.get("SEE1819_CAP_REPORT_ONLY") == "1":
+        return
+    rule = _load_cap_rule()
+
+    counts: "dict[str, int]" = {}
+    for item in items:
+        if item.get_closest_marker("real_godot"):
+            continue
+        rel = item.nodeid.split("::", 1)[0]
+        if rel.startswith("tests/") and rel.endswith(".py"):
+            counts[rel] = counts.get(rel, 0) + 1
+    try:
+        caps = rule.load_baseline(_REPO_ROOT / rule.BASELINE_RELPATH)
+    except (OSError, ValueError) as exc:
+        raise pytest.UsageError(f"SEE-1819 基线条目错误: {exc}")
+    errors = rule.check_counts(counts, caps, check_stale=False)
+    if errors:
+        raise pytest.UsageError("SEE-1819 条数上限/基线违规:\n" + "\n".join(errors))
+
+
+@pytest.fixture(autouse=True)
+def _see1819_home_isolated(tmp_path_factory, monkeypatch):
+    """SEE-1819：Bazel 车道内测试 HOME 指向各测试独立临时目录。
+
+    M-3：只在 Bazel 环境生效（TEST_SRCDIR 在位）；原生 pytest 行为不变
+    （测试写 ~/.cache 等属于既定历史形态）。Bazel 8.x 沙箱 HOME 为空会
+    解析到只读挂载点 → 在此隔离到 tmp。"""
+    if not os.environ.get("TEST_SRCDIR"):
+        return
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -105,7 +253,10 @@ import os as _os
 @pytest.fixture(autouse=True)
 def _guard_repo_root_qa_cache():
     yield
-    root = _os.getcwd()
+    try:
+        root = _os.getcwd()
+    except OSError:
+        return  # SEE-1819：用例把 cwd 删了（teardown 期 getcwd 失败）——无 .qa-cache 可清
     cache = _os.path.join(root, ".qa-cache")
     if not _os.path.isdir(cache):
         return

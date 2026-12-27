@@ -1,0 +1,238 @@
+load("@rules_python//python:defs.bzl", "py_binary")
+load("//bazel:defs.bzl", "pytest_test")
+
+py_binary(
+    name = "_see1726_order_arm",
+    srcs = ["_see1726_order_arm.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit/attrmap",
+    ],
+)
+
+py_binary(
+    name = "check_see1594_governance",
+    srcs = ["check_see1594_governance.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "check_see1594_shape",
+    srcs = ["check_see1594_shape.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "check_see1654_structure",
+    srcs = ["check_see1654_structure.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "check_see1659_renew_pin",
+    srcs = ["check_see1659_renew_pin.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "check_see1706_old_names",
+    srcs = ["check_see1706_old_names.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "check_see1754_kol_reconcile",
+    srcs = ["check_see1754_kol_reconcile.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/mutation"],
+)
+
+py_binary(
+    name = "check_see1794_gdself_kol",
+    srcs = ["check_see1794_gdself_kol.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit:gdself"],
+)
+
+py_binary(
+    name = "eta_dynamic_acceptance",
+    srcs = ["eta_dynamic_acceptance.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/mutation",
+        "//tests/unit:attribution_fixtures",
+        "//tests/unit:gherkin_fixtures",
+    ],
+)
+
+py_binary(
+    name = "record_c3r6_replay",
+    srcs = ["record_c3r6_replay.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//tests/support:r6_replay_flow",
+        "//tests/support:real_godot",
+        "//tests/support:replay_seam",
+    ],
+)
+
+py_binary(
+    name = "run_mutation_acceptance",
+    srcs = ["run_mutation_acceptance.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":run_see1589_benchmark",
+        ":run_see1589_e2e",
+        "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:timing",
+    ],
+)
+
+py_binary(
+    name = "run_see1587_e2e",
+    srcs = ["run_see1587_e2e.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/attrmap"],
+)
+
+py_binary(
+    name = "run_see1587_line_benchmark",
+    srcs = ["run_see1587_line_benchmark.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/mutation",
+    ],
+)
+
+py_binary(
+    name = "run_see1589_benchmark",
+    srcs = ["run_see1589_benchmark.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/mutation"],
+)
+
+py_binary(
+    name = "run_see1589_e2e",
+    srcs = ["run_see1589_e2e.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":run_see1589_benchmark",
+        "//src/godot_qa_toolkit:timing",
+        "//src/godot_qa_toolkit/mutation",
+    ],
+)
+
+py_binary(
+    name = "run_see1594_mapping_perf",
+    srcs = ["run_see1594_mapping_perf.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:__init__",
+        "//src/godot_qa_toolkit/coverage:mapping",
+        "//src/godot_qa_toolkit/measurement:baseline",
+        "//src/godot_qa_toolkit/measurement:increment",
+        "//src/godot_qa_toolkit/measurement:orchestrator",
+        "//src/godot_qa_toolkit/measurement:recipe",
+        "//src/godot_qa_toolkit/mutation",
+    ],
+)
+
+py_binary(
+    name = "run_see1615_hang",
+    srcs = ["run_see1615_hang.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/mutation"],
+)
+
+py_binary(
+    name = "run_see1615_perf1",
+    srcs = ["run_see1615_perf1.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/mutation",
+        "//tests/unit:gherkin_fixtures",
+    ],
+)
+
+py_binary(
+    name = "run_see1615_perf2",
+    srcs = ["run_see1615_perf2.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/measurement:recipe",
+        "//src/godot_qa_toolkit/mutation",
+    ],
+)
+
+py_binary(
+    name = "run_see1619_gherkin_perf",
+    srcs = ["run_see1619_gherkin_perf.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/measurement:gherkin_perf"],
+)
+
+pytest_test(
+    name = "test_see1691_mutation_e2e",
+    srcs = ["test_see1691_mutation_e2e.py"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
+        "//tests/support:r6_replay_flow",
+        "//tests/support:real_godot",
+        "//tests/unit:attribution_fixtures",
+        "//tests/unit:gherkin_fixtures",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1726_caliper_parallel",
+    srcs = ["test_see1726_caliper_parallel.py"],
+    deps = [
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
+        "//tests/support:real_godot",
+        "//tests/unit:attribution_fixtures",
+        "//tests/unit:gherkin_fixtures",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1796_cross_process_budget",
+    srcs = ["test_see1796_cross_process_budget.py"],
+    deps = [
+        "//src/godot_qa_toolkit/gutexec",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(
+        ["*.py"],
+        allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "data_tree",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "*.py",
+            "BUILD.bazel",
+            "**/__pycache__/**",
+            "**/*.pyc",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
+)

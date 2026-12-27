@@ -1,5 +1,6 @@
 """Collection-time pytest-bdd step-resolution audit (SEE-1468 M0b)."""
 
+
 from __future__ import annotations
 
 import json

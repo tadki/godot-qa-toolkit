@@ -15,6 +15,7 @@
 - M12: perf resume 校验 doc，旧报告具名拒绝
 """
 
+
 from __future__ import annotations
 
 import json
@@ -24,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from gherkin_fixtures import make_addon_project, write_feature
+from tests.unit.gherkin_fixtures import make_addon_project, write_feature
 
 VALID_R2_SCHEMA = {
     "schema": "gqt-gherkin-addon/1.0",

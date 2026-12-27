@@ -1,12 +1,14 @@
 """SEE-1546 WP3 PR-A hardener: canonical recipe builder + cmd_measure_suite error
 lanes (§SPEC-034). Test-side only; product code untouched."""
 
+
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
 import pytest
+
 
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser
@@ -37,7 +39,7 @@ def kol_like(tmp_path: Path) -> Path:
         (features / f"feature_{i}.feature").write_text(
             f"Feature: f{i}\n  Scenario: s{i}\n    Given a\n", encoding="utf-8"
         )
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 
@@ -55,7 +57,7 @@ def kol_like(tmp_path: Path) -> Path:
         (features / f"feature_{i}.feature").write_text(
             f"Feature: f{i}\n  Scenario: s{i}\n    Given a\n", encoding="utf-8"
         )
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 

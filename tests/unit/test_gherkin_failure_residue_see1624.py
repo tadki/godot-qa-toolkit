@@ -11,6 +11,7 @@
 5. `gherkin run --gherkin-probe-keys demo` + validator 红（DEF-2）
 """
 
+
 from __future__ import annotations
 
 import io
@@ -21,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from gherkin_fixtures import (
+from tests.unit.gherkin_fixtures import (
     make_addon_project,
     write_feature,
 )
@@ -123,7 +124,7 @@ def test_probe_validator_red_json_contract_zero_residue(
         project: Path, monkeypatch) -> None:
     import subprocess as sp
 
-    from gherkin_fixtures import fake_validator_process
+    from tests.unit.gherkin_fixtures import fake_validator_process
 
     red = fake_validator_process(ok=False, reason="V2 harness.gd missing")
     calls: list = []

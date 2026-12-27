@@ -13,6 +13,7 @@ Owner 2026-12-12 裁决：样本落盘在项目 `.qa-cache` 下、按选面键�
 永远攒不满 5，`source` 恒为 default；交付头：第二次运行 derived。
 """
 
+
 from __future__ import annotations
 
 import contextlib
@@ -26,10 +27,9 @@ import pytest
 
 from godot_qa_toolkit.attrmap import map_source as ams
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 from tests.support.real_godot import (  # noqa: E402
     engine_import_project, engine_subprocess_env, require_gut_addon_src,

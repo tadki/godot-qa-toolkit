@@ -23,6 +23,7 @@ fail-loud 契约：KOL 副本不可读 / 找不到样本 / 映射不完整或不
 投影拒绝 → 具名原因 + 非零退出；绝不把「找不到样本」当 PASS。
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -34,9 +35,7 @@ import sys
 import time
 from pathlib import Path
 
-SRC = str(Path(__file__).resolve().parents[2] / "src")
-if SRC not in sys.path:
-    sys.path.insert(0, SRC)
+SRC = str(Path(__file__).parents[2] / "src")
 
 SAMPLE_LIMIT = 3          # 投影抽样文件数（有界 smoke，非全量）
 MIN_TARGETS_FOR_MAP = 1   # 全量构建至少需要的 target 数
@@ -155,7 +154,7 @@ def _verify_baseline(kol_root: Path, recipe: dict, timeout: int,
 def _repo_state() -> dict:
     """被测仓（harness 所在 worktree）的锚状态：commit/describe/tree/
     脏标记——锚必须能标识实际被测代码（§SPEC-026）。"""
-    repo = Path(__file__).resolve().parents[2]
+    repo = Path(__file__).parents[2]
 
     def _git(*a: str) -> str | None:
         try:
@@ -228,11 +227,11 @@ def main(argv: list[str] | None = None) -> int:
     # 证据有效性守卫：harness 必须测量本 worktree 的实现——多 worktree
     # 机器上 stale editable egg-link 会劫持 import（README 约定
     # PYTHONPATH=src），错树证据比无证据更糟 → fail-loud。
-    _pkg_root = Path(godot_qa_toolkit.__file__).resolve().parent.parent
-    if _pkg_root != (Path(__file__).resolve().parents[2] / "src"):
+    _pkg_root = Path(godot_qa_toolkit.__file__).parent.parent
+    if _pkg_root != (Path(__file__).parents[2] / "src"):
         return _fail(f"measuring the wrong tree: imported godot_qa_toolkit "
                      f"from {_pkg_root} — run with PYTHONPATH="
-                     f"{Path(__file__).resolve().parents[2] / 'src'} "
+                     f"{Path(__file__).parents[2] / 'src'} "
                      f"(README worktree convention)")
     env_anchor["gqt_package"] = str(_pkg_root)
 

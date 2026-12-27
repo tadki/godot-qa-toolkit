@@ -1,0 +1,50 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
+
+py_library(
+    name = "isolation_contracts",
+    srcs = ["isolation_contracts.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "isolation_probe",
+    srcs = ["isolation_probe.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//tests/support:real_godot",
+        "@pypi//pytest",
+    ],
+)
+
+py_binary(
+    name = "isolation_runner",
+    srcs = ["isolation_runner.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [":isolation_contracts"],
+)
+
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(
+        ["*.py"],
+        allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "data_tree",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "*.py",
+            "BUILD.bazel",
+            "**/__pycache__/**",
+            "**/*.pyc",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
+)

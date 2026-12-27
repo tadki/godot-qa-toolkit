@@ -21,11 +21,11 @@ import tempfile
 import time
 from pathlib import Path
 
-from ..source_io import anchor_to_project_root
+from godot_qa_toolkit.source_io import anchor_to_project_root
 
 # 变异算子机制在 ops.py（runner <800 行约束拆分）；re-export 保持既有
 # import / monkeypatch 名称空间稳定。
-from .ops import (  # noqa: F401
+from godot_qa_toolkit.mutation.ops import (  # noqa: F401
     Mutant,
     _apply_arm_swap,
     _apply_mutation,
@@ -44,7 +44,7 @@ from .ops import (  # noqa: F401
     mk_guard_not,
 )
 
-from ..gutexec.engine import (
+from godot_qa_toolkit.gutexec.engine import (
     forget_temp,
     godot_command,
     detect_binary_kind,
@@ -55,24 +55,24 @@ from ..gutexec.engine import (
     register_temp,
     spawn_godot,
 )
-from . import beacon, shadow, shadowpool
-from .shadow import SlotProvisionError
-from .identity import (COLD_SCHEME, INJECT_SCHEME,
+from godot_qa_toolkit.mutation import beacon, shadow, shadowpool
+from godot_qa_toolkit.mutation.shadow import SlotProvisionError
+from godot_qa_toolkit.mutation.identity import (COLD_SCHEME, INJECT_SCHEME,
                        WORKER_SCHEME, identity_pack, killer_certificate,
                        suspected_orphan)
-from .channel_router import CHANNEL_WORKER, route_target
-from ..stagetiming import StageClock, reconcile, self_rss_peak_mb
+from godot_qa_toolkit.mutation.channel_router import CHANNEL_WORKER, route_target
+from godot_qa_toolkit.stagetiming import StageClock, reconcile, self_rss_peak_mb
 # SEE-1717 T-2：默认超时常量迁中性模块 mutation/constants.py（runner↔
 # merging 模块级环的解法）；runner 命名空间保持 DEFAULT_TIMEOUT_S 可用。
-from .constants import DEFAULT_TIMEOUT_S
-from .worker_channel import (RouteDriftError, build_worker_disclosure,
+from godot_qa_toolkit.mutation.constants import DEFAULT_TIMEOUT_S
+from godot_qa_toolkit.mutation.worker_channel import (RouteDriftError, build_worker_disclosure,
                              degraded_worker_disclosure, identity_for_target,
                              resolve_exec_scheme,
                              run_worker_legs, worker_enabled)
 # 统一 mutant 明细记录形态（SEE-1416 扩列）、结果塑形契约与统一报告构建
 # （SEE-1550 tidy 迁入）在 reporting.py（<800 行纪律拆分先例）；调用方留在
 # runner，by-value import 经本命名空间解析——既有 monkeypatch seam 零变化。
-from .reporting import (
+from godot_qa_toolkit.mutation.reporting import (
     BaselineRedUnskipped,
     _attention_note, _classify_mutant_run, _mutant_record,
     _no_sites_result, _record_invalid_mutants, _require_baseline_snapshot,
@@ -81,20 +81,20 @@ from .reporting import (
     _mutation_report,
     _valid_mutants,
     classify_worker_leg, line_text_of,)
-from ..gutexec.engine import GlobalGodotGate
-from .diffengine import make_entry
-from ..coverlink import selection_map_path
-from .planner import dry_run_estimate, plan_execution
-from .progress import make_reporter
-from .resume2 import ResumeStoreV2
-from .scopemanifest import build_manifest
-from ..timing import (explicit_timing_meta, project_relative,
+from godot_qa_toolkit.gutexec.engine import GlobalGodotGate
+from godot_qa_toolkit.mutation.diffengine import make_entry
+from godot_qa_toolkit.coverlink import selection_map_path
+from godot_qa_toolkit.mutation.planner import dry_run_estimate, plan_execution
+from godot_qa_toolkit.mutation.progress import make_reporter
+from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
+from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+from godot_qa_toolkit.timing import (explicit_timing_meta, project_relative,
                       resolve_budget, suggested_action, suggested_action_kind)
 
 # SEE-1754 Tidy：runner 支撑层物理迁至 runner_support / runner_dryrun
 # 模块（零行为拆分，同 SEE-1594 BTIDY 先例）；再导出保持既有引用面与
 # patch 缝。
-from .runner_dryrun import (  # noqa: F401
+from godot_qa_toolkit.mutation.runner_dryrun import (  # noqa: F401
     _caliper_serial_perf_disclosure,
     _check_baseline_requested,
     _core_caliper,
@@ -107,7 +107,7 @@ from .runner_dryrun import (  # noqa: F401
     _godot_project_path,
     _try_caliper_parallel,
 )
-from .runner_support import (  # noqa: F401
+from godot_qa_toolkit.mutation.runner_support import (  # noqa: F401
     note_shell_diagnostics,
     note_leg_diagnostics,
     note_shadowio_leg_diagnostics,
@@ -148,7 +148,7 @@ DEFAULT_BASELINE_DIRTY_TRIGGER = "--break-on-baseline-failure"
 
 # SEE-1594 BTIDY：glob/util/loop 支撑簇物理迁移至 runhelp（零行为拆分）；
 # 再导出保持既有 runner.* 引用面与 monkeypatch seam。
-from .runhelp import (  # noqa: F401
+from godot_qa_toolkit.mutation.runhelp import (  # noqa: F401
     _attach_killed_certificate,
     _auto_scan_tests_glob,
     _auto_scan_tests_glob_meta,
@@ -169,9 +169,9 @@ from .runhelp import (  # noqa: F401
     _tally,
     adaptive_timeout_for,
 )
-from . import caliperchunks, killbail
-from ..attrmap import face_events
-from ..gutexec.parse import (
+from godot_qa_toolkit.mutation import caliperchunks, killbail
+from godot_qa_toolkit.attrmap import face_events
+from godot_qa_toolkit.gutexec.parse import (
     GUT_SCRIPT_RES_PATH,
     _GUT_RUN_EVIDENCE,
     _looks_like_godot_launch_failure,
@@ -184,9 +184,9 @@ from ..gutexec.parse import (
 # `runner.spawn_godot` / `runner.GlobalGodotGate` / 模块级 `_ACTIVE_*`）
 # 的唯一消费点，执行本体经 RunRequest 注入接缝值（调用时读取，不做顶层
 # 直接绑定短路）。
-from ..gutexec.cold import _gut_extra_args  # noqa: E402,F401 — 同名转发
-from ..gutexec.cold import run_once as _gutexec_run_once, record_py_worker_sample  # noqa: E402 — SEE-1802 采样点 1
-from ..gutexec.types import RunRequest, Selection  # noqa: E402
+from godot_qa_toolkit.gutexec.cold import _gut_extra_args  # noqa: E402,F401 — 同名转发
+from godot_qa_toolkit.gutexec.cold import run_once as _gutexec_run_once, record_py_worker_sample  # noqa: E402 — SEE-1802 采样点 1
+from godot_qa_toolkit.gutexec.types import RunRequest, Selection  # noqa: E402
 
 
 def _run_gut_on_project(project_root: str, timeout_s: int = 600,
@@ -312,7 +312,7 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
     s = result.get("summary") if isinstance(result, dict) else None
     if isinstance(s, dict):
         # SEE-1589 A：有效选面唯一判别点（串行/卡尺/显式 --tests 同源）。
-        from .testscan import resolve_selection_mode
+        from godot_qa_toolkit.mutation.testscan import resolve_selection_mode
         s.setdefault("selection_mode", resolve_selection_mode(
             select_mode, selection_meta or {}, select_ids, select_lines))
         # SEE-1717 §SPEC-017：低超时标记仅在用户显式压低时落键。
@@ -347,9 +347,9 @@ def _baseline_health_precondition(project_root: str,
                 "reason": "check_baseline_not_requested"}
     try:
         # P4b（§SPEC-005 r2.7）：懒基线唯一实现迁 measurement/baseline
-        from ..measurement.baseline import acquire_lazy_baseline, \
+        from godot_qa_toolkit.measurement.baseline import acquire_lazy_baseline, \
             gutconfig_face_args
-        from ..measurement.recipe import build_recipe
+        from godot_qa_toolkit.measurement.recipe import build_recipe
         recipe, err = build_recipe(Path(project_root))
         if err is not None:
             return {"status": "unknown",
@@ -371,13 +371,13 @@ def _dry_run_static_preconditions(project_root, timeout_s) -> dict:
     """dry-run 的只读静态前置探测（_core_dry_run 机械抽取，探测顺序与
     证据文本不变）：import 缓存缺失清单、gut_cmdln 在场性、引擎二进制
     可解析性（解析失败具名落块）、基线健康。"""
-    from .shadow import _IMPORT_ARTIFACTS
+    from godot_qa_toolkit.mutation.shadow import _IMPORT_ARTIFACTS
     godot_dir = Path(project_root) / ".godot"
     import_missing = [n for n in _IMPORT_ARTIFACTS
                       if not (godot_dir / n).exists()]
     gut_cmdln = Path(project_root) / "addons" / "gut" / "gut_cmdln.gd"
     try:
-        from ..gutexec.engine import godot_command
+        from godot_qa_toolkit.gutexec.engine import godot_command
         godot_bin = godot_command()
         godot_ok, godot_evidence = Path(godot_bin).is_file(), str(godot_bin)
     except Exception as e:  # noqa: BLE001 — 解析失败具名落块（只读探测）
@@ -445,7 +445,7 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
     `file#lines` 行寻址走差分复用（SEE-1691 §SPEC-004）。
     返回 (store2, prior_entries, reused, untouched, disclosures,
     executed_list, results_uncovered)；零执行且零复用 → None（零 GUT）。"""
-    from .planner import scene_hash_for, store_face_digest
+    from godot_qa_toolkit.mutation.planner import scene_hash_for, store_face_digest
     store2 = resume2_store if resume2_store is not None else ResumeStoreV2(
         project_root, str(path), tests_glob, binary_kind=binary_kind,
         identity=identity,
@@ -489,7 +489,7 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
             return None
         return (store2, prior_entries, reused, untouched, disclosures,
                 executed_list, results_uncovered)
-    from .testscan import selection_disclosure
+    from godot_qa_toolkit.mutation.testscan import selection_disclosure
     # §SPEC-613：自动选测披露（弱选测时 weak=true 随 summary 透出）。
     disclosures.update(selection_disclosure(selection_meta))
     # SEE-1717 §SPEC-022：类型感知过滤计数（ctx 收集期累计；未过滤零键）。
@@ -746,7 +746,7 @@ def _run_single_mutant(m: Mutant, path, project_root: str, original_src: str,
         return injected  # 注入失败 run_error 契约
     _ACTIVE_ENV, _ = mutant_env(str(cfg_path), user_dir)
     if direct_scripts is not None:
-        from . import directdrive
+        from godot_qa_toolkit.mutation import directdrive
         _ACTIVE_SCRIPT = directdrive.host_script_res(slot.root)
     else:
         _ACTIVE_SCRIPT = beacon.beacon_script_res(slot.root)
@@ -829,7 +829,7 @@ def _run_single_mutant_with_recheck(m, path, project_root: str,
     瞬时。§SPEC-023(a)：两次未被判成瞬时的卡住（含热一次 + 冷一次、
     跨轮累计，登记表落在 `hang_registry`）→ 判击杀，理由具名「变异体
     导致不终止」。"""
-    from . import hang_registry
+    from godot_qa_toolkit.mutation import hang_registry
     verdict = _run_single_mutant(
         m, path, project_root, original_src, backup, tests_glob, seq,
         baseline_failures, baseline_dirty, slot=slot, auto_name=auto_name,
@@ -940,8 +940,8 @@ def _synthesized_map_baseline(path, project_root, tests_glob):
     合成前再校验一致性，漂移即具名 fail-loud（不静默退化、run 期零续新，
     §SPEC-032 ④：D1 run 只读）。引擎重新导入已在 CLI prepare 链中先于
     refresh 完成（C3-R11 退回2 根因修复：侧车纳入 map 指纹）。"""
-    from ..attrmap.map_source import mode as _map_mode
-    from ..attrmap.verdict_source import (
+    from godot_qa_toolkit.attrmap.map_source import mode as _map_mode
+    from godot_qa_toolkit.attrmap.verdict_source import (
         BaselineSourceError, baseline_source, map_baseline_snapshots,
     )
 
@@ -969,7 +969,7 @@ def _worker_branch_baseline(baseline_failures, baseline_dirty,
     executor 填入 _BASELINE_RED_MAP，ProcessPool 子进程全局不复用）——
     map 红集非空时视同基线脏并填充失败集/红对，让 worker parity 门拿到
     真实期望集（负对照：map 谎报红 → 整批作废）。"""
-    from ..attrmap.verdict_source import baseline_source as _bs
+    from godot_qa_toolkit.attrmap.verdict_source import baseline_source as _bs
 
     wf_baseline_failures = baseline_failures
     wf_dirty = baseline_dirty
@@ -1017,7 +1017,7 @@ def _loop_baseline(workdir, path, project_root, tests_glob, timeout_s,
     # §SPEC-P2-R1-D2：红测试身份 = 脚本归属 + 测试名（裸名跨脚本删除是
     # D2 缺陷根因）。脚本限定集供跳过与同名列 kill 判定使用。
     global _BASELINE_RED_MAP
-    from ..gutexec.parse import parse_failures_with_scripts
+    from godot_qa_toolkit.gutexec.parse import parse_failures_with_scripts
     qualified = parse_failures_with_scripts(baseline_tail)
     _BASELINE_RED_MAP = {(scr, name) for scr, name in qualified
                          if scr and scr != "*"}
@@ -1047,7 +1047,7 @@ def _loop_legs(path, project_root, original_src, backup, mutants, tests_glob,
 
     def _ownership():
         if not ownership_holder:
-            from .truth_lines import ownership_for
+            from godot_qa_toolkit.mutation.truth_lines import ownership_for
             ownership_holder.append(
                 ownership_for(str(project_root), str(path)))
         return ownership_holder[0]
@@ -1061,10 +1061,10 @@ def _loop_legs(path, project_root, original_src, backup, mutants, tests_glob,
             # 与 beacon 同款隔离）。播种不得区分 worker/冷分支——worker 分
             # 支的 cold canary/cold 腿同样可能走直驱宿主（D1-R1 未播种挂
             # 死路径）。
-            from . import directdrive
+            from godot_qa_toolkit.mutation import directdrive
             directdrive.seed_direct_host(slot.root)
         if use_worker:
-            from .worker_channel import execute_worker_branch
+            from godot_qa_toolkit.mutation.worker_channel import execute_worker_branch
             wf_baseline_failures, wf_dirty, wf_red_pairs = \
                 _worker_branch_baseline(baseline_failures, baseline_dirty,
                                         red_pairs)
@@ -1242,13 +1242,13 @@ def _run_mutant_loop_with_aborts(path, project_root, original_src, backup,
         # C3-R29（D7）：文案指向实际触发的旗标（--fail-on-red-baseline
         # 与本旗标通道合流后共用此出口；SEE-1668 SEE-1660 原 #8 改显式
         # 传参——不再读模块级全局）。
-        from .reporting import _break_on_baseline_result
+        from godot_qa_toolkit.mutation.reporting import _break_on_baseline_result
         return _break_on_baseline_result(str(path), e.names,
                                          trigger=baseline_break_trigger)
     except _BaselineSkipUnsupportedFace as e:
         # §SPEC-P2-R1：基线脏 ∧ 冷通道面无法物理跳过 → 具名拒绝（结构性
         # 限制的最小可执行方案：拒绝，不退回「跑了但不算」）。
-        from .reporting import _baseline_skip_unsupported_result
+        from godot_qa_toolkit.mutation.reporting import _baseline_skip_unsupported_result
         return _baseline_skip_unsupported_result(str(path), e.names,
                                                  e.face_kind)
     except BaselineRedUnskipped as e:
@@ -1257,7 +1257,7 @@ def _run_mutant_loop_with_aborts(path, project_root, original_src, backup,
         # 的判定一并撤除（A1 后分片同键同目录，方向安全：只缩小复用）。
         if store2 is not None:
             store2.purge_file_entries()
-        from .reporting import _baseline_dirty_unskipped_result
+        from godot_qa_toolkit.mutation.reporting import _baseline_dirty_unskipped_result
         return _baseline_dirty_unskipped_result(str(path), e.names)
     except _BaselineLaunchFailure as e:
         return _run_error_result(
@@ -1302,14 +1302,14 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
     （progress ctx 的 command_started_monotonic），与本值不同基。
     executed = 实际执行位点数；
     腿样本 = 去固定项后按轮折算，供 dry-run 的 project_history 校准。"""
-    from ..timing import project_relative
-    from .executor import effective_jobs
+    from godot_qa_toolkit.timing import project_relative
+    from godot_qa_toolkit.mutation.executor import effective_jobs
     jobs_eff = int(s.get("jobs") or effective_jobs(jobs) or 1)
     executed = int(s.get("executed") or s.get("mutants") or 0)
     if executed <= 0:
         return
     stages = s.get("stage_timings") or {}
-    from ..stagetiming import ETA_FIXED_STAGE_KEYS
+    from godot_qa_toolkit.stagetiming import ETA_FIXED_STAGE_KEYS
     fixed_s = sum(float(stages.get(k) or 0.0) for k in ETA_FIXED_STAGE_KEYS)
     # §SPEC-023：腿 = 每**执行位点**均摊（编排 chunk worker 串行跑自己
     # 的分片；旧 rounds 折算在 worker 上高估 ~jobs 倍，实证 0.77→8.4）。
@@ -1331,7 +1331,7 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
         _work = executed * step_s + fixed_s
         impl_overhead_s = round(max(wall_s - _work, 0.0), 3)
     target_res = "res://" + project_relative(project_root, file_path)
-    from .eta import make_eta_actual, record_file_leg
+    from godot_qa_toolkit.mutation.eta import make_eta_actual, record_file_leg
     sample = {
         "leg_s": round(leg_s, 3), "jobs": jobs_eff, "executed": executed,
         "wall_s": round(wall_s, 3),

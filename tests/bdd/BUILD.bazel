@@ -1,0 +1,231 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//bazel:defs.bzl", "pytest_test")
+
+py_library(
+    name = "__init__",
+    srcs = ["__init__.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "_support",
+    srcs = ["_support.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/mutation"],
+)
+
+py_library(
+    name = "collection",
+    srcs = ["collection.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "@pypi//pytest",
+        "@pypi//pytest_bdd",
+    ],
+)
+
+py_library(
+    name = "contract",
+    srcs = ["contract.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":_support",
+        "@pypi//pytest",
+        "@pypi//pytest_bdd",
+    ],
+)
+
+py_library(
+    name = "plugin",
+    srcs = ["plugin.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":collection",
+        ":contract",
+        "@pypi//pytest",
+        "@pypi//pytest_bdd",
+    ],
+)
+
+pytest_test(
+    name = "test_migration_contract",
+    srcs = ["test_migration_contract.py"],
+    deps = [
+        ":_support",
+        ":collection",
+        ":contract",
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bdd",
+    ],
+)
+
+pytest_test(
+    name = "test_see1288_fork_cli",
+    srcs = ["test_see1288_fork_cli.py"],
+    deps = [
+        "//tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bdd",
+    ],
+)
+
+pytest_test(
+    name = "test_see1356_timing",
+    srcs = ["test_see1356_timing.py"],
+    deps = [
+        ":_support",
+        "//src/godot_qa_toolkit:timing",
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bdd",
+    ],
+)
+
+pytest_test(
+    name = "test_see1400_global_gate",
+    srcs = ["test_see1400_global_gate.py"],
+    deps = [
+        ":_support",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bdd",
+    ],
+)
+
+pytest_test(
+    name = "test_see1400_launch_guard",
+    srcs = ["test_see1400_launch_guard.py"],
+    deps = [
+        ":_support",
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bdd",
+    ],
+)
+
+pytest_test(
+    name = "test_see1405_gdself",
+    srcs = ["test_see1405_gdself.py"],
+    deps = [
+        ":_support",
+        "//src/godot_qa_toolkit:gdself",
+        "//tests:conftest",
+        "@pypi//pytest_bdd",
+    ],
+)
+
+pytest_test(
+    name = "test_see1405_keys",
+    srcs = ["test_see1405_keys.py"],
+    deps = [
+        ":_support",
+        "//src/godot_qa_toolkit:timing",
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
+        "@pypi//pytest_bdd",
+    ],
+)
+
+pytest_test(
+    name = "test_see1413_default_parallel",
+    srcs = ["test_see1413_default_parallel.py"],
+    deps = [
+        ":_support",
+        "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
+        "//tests/support:summary_keys",
+        "@pypi//pytest",
+        "@pypi//pytest_bdd",
+        "@pypi//typing_extensions",
+    ],
+)
+
+pytest_test(
+    name = "test_see1546_shadow",
+    srcs = ["test_see1546_shadow.py"],
+    deps = [
+        ":_support",
+        "//src/godot_qa_toolkit/risk:contract",
+        "//src/godot_qa_toolkit/risk:formula",
+        "//src/godot_qa_toolkit/risk:identity",
+        "//src/godot_qa_toolkit/risk:shadow",
+        "//tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bdd",
+    ],
+)
+
+pytest_test(
+    name = "test_see1546_wp1a",
+    srcs = ["test_see1546_wp1a.py"],
+    deps = [
+        ":_support",
+        "//src/godot_qa_toolkit/complexity:collector",
+        "//src/godot_qa_toolkit/complexity:gd_ast_oracle",
+        "//src/godot_qa_toolkit/complexity:sanitizer",
+        "//tests:conftest",
+        "@pypi//gdtoolkit",
+        "@pypi//pytest_bdd",
+        "@pypi//radon",
+    ],
+)
+
+pytest_test(
+    name = "test_see1546_wp1a_kol",
+    srcs = ["test_see1546_wp1a_kol.py"],
+    deps = [
+        ":_support",
+        "//src/godot_qa_toolkit/complexity:collector",
+        "//src/godot_qa_toolkit/complexity:gate",
+        "//src/godot_qa_toolkit/complexity:gd_ast_oracle",
+        "//tests:conftest",
+        "//tests/support:kol_snapshot",
+        "@pypi//pytest",
+        "@pypi//pytest_bdd",
+    ],
+)
+
+pytest_test(
+    name = "test_see1546_wp1b",
+    srcs = ["test_see1546_wp1b.py"],
+    deps = [
+        ":_support",
+        "//src/godot_qa_toolkit/complexity:parity",
+        "//src/godot_qa_toolkit/coverage:runner",
+        "//src/godot_qa_toolkit/registry:functions",
+        "//src/godot_qa_toolkit/registry:manifest",
+        "//src/godot_qa_toolkit/registry:snapshot",
+        "//tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bdd",
+    ],
+)
+
+pytest_test(
+    name = "test_see1550_forms",
+    srcs = ["test_see1550_forms.py"],
+    deps = [
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
+        "//tests/support:real_godot",
+        "@pypi//pytest",
+        "@pypi//pytest_bdd",
+    ],
+)
+
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(
+        ["*.py"],
+        allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)

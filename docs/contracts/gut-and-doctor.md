@@ -25,7 +25,7 @@
 - **`failures[]` 形态**：`ok=true` 时 `[]`。`failed` 片逐条带片号 + 脚本 + 用例名（`{shard, script, test, detail?}`；`detail` 为有界 400 字的失败明细，口径见本文「失败明细」条，无明细的条目零键增量）；运行流的通配归属（`*`）在具体脚本归属在场时让位，同名去重；无任何归属时回退 `{shard, reason: "tests_failed"}`。`timeout` / `launch_error` / `not_run` / `run_error` / `gate_wait_timeout` 片给 `{shard, reason, detail?}`（`detail` 为捕获 tail 的末 400 字——超时片的可观测限制见 [../runbook/gut.md](../runbook/gut.md)「已知边界」）。片内异常给 `{shard, reason: <原因码>, detail}`。
 - **冷通道拉起失败归因**：冷通道片 `rc≠0` 且输出无 GUT 运行证据（`* test_…` / `[Passed|Failed|Pending|Risky]`，即 `gutexec/parse.py` 的 `_GUT_RUN_EVIDENCE` 判据）时 `status="launch_error"`、`reason="launch_error"`——二进制无法启动、立即非零退出、wrapper 失败与加载失败同归此态。**判定边界**：判定面 = 引擎失败 marker 集（`attempt to open script` / `file not found` / `failed loading resource` / `error: failed to load script`，`_GODOT_LAUNCH_ERROR_MARKERS`）**或**「无任何运行流证据」——两者任一命中且无运行流证据即 `launch_error`；marker 集只是诊断面引用（coverage 侧保留），不是必要条件。**有运行证据的真实测试失败**（`_GUT_RUN_EVIDENCE` 命中）维持 `status="failed"` / `reason="tests_failed"`，绝不因输出含 marker 被升格。多分片时同词落到 `shards[].status` 与 `failures[].reason`。
 - **退出码**：全部片 `passed` → 0。任一测试失败 / 超时 / 拉起失败 / 零测试片（`not_run`）/ 等槽超限（`gate_wait_timeout`）/ 引擎或 GUT 或项目根不可用 / 空选面 / 选面条目非法或越界 / 被 SIGINT 中断 → 1（具名 JSON，零 traceback）。用法错（`--jobs` < 1、`gqt gut` 不带子命令、未知旗标、缺 `--project-root`）→ 2（stdout 无 JSON）。引擎原始输出不进 stdout。
-- **不污染**：每条腿跑在隔离 `user://` 下，真实用户目录零写入；真实项目树只在 [envelope.md](envelope.md)「写入边界」所列路径内写入（影子槽）。冷腿直接在项目根上跑引擎与手动 `gut_cmdln` 一致；槽的硬链接语义见 [envelope.md](envelope.md)「`gqt gut run` 的写入边界与槽硬链接语义」。
+- **不污染**：每条腿跑在隔离 `user://` 下，真实用户目录零写入；真实项目树只在 [envelope.md](envelope.md)「写入边界」所列路径内写入（影子槽）。冷腿直接在项目根上跑引擎与手动 `gut_cmdln` 一致；冷腿另在真实项目树的 `addons/` 下临时写一个当前测试标记钩子文件，运行结束即删（见第 3 节）；槽的硬链接语义见 [envelope.md](envelope.md)「`gqt gut run` 的写入边界与槽硬链接语义」。
 
 - **失败明细**：`gqt gut run` 的 `failures[]` 每条失败测试条目带 `detail`（**有界 400 字**）——断言消息（`[Failed]:` + `at line N`）、`Unexpected Errors` 的引擎续行（`[N] <engine…>`）、backtrace 首帧归属到该测试名的引擎 `ERROR:` 块首行（引擎 stderr 段先截 200 字，整体再截 400 字）。`gqt gherkin run` 的 `failures[].detail` = 首条断言消息，引擎 stderr 有归属片段时追加 ` || engine: <片段>`（**拼接后整体截 400 字**，断言消息在前、引擎片段在后；`reason` 同时嵌入该 detail）。无明细的条目零键增量，成功路径零变化。
 
@@ -48,3 +48,12 @@
   2. 要刷新**打包元数据**时：发版 / 版本号变更、依赖声明或 `[project.scripts]` 入口点变化之后——editable 安装的源码随树即时生效（`import` 直接读树），但 `pip show` 的版本与 `importlib.metadata.version("godot-qa-toolkit")` 要到重装后才更新——`measurement/toolchain.py::inject_toolchain` 注入 recipe 的 `toolchain.gqt_version` 读的就是这个元数据，元数据滞后时它报的仍是安装时的版本。
   3. **不需要重跑**的情况：同一检出里 HEAD 普通前进（提交、pull、rebase 合并、repo-sync 把远端 master 同步进主检出）——editable 安装读的就是当前树的源码，`gitlink_head` 只是该树 HEAD 的记录，HEAD 变化本身不要求重装。
 - 错配处置：仅 `mismatch` / `not_installed` 按 `fix_hint` 在目标检出根重跑 `scripts/install.sh`，不要手改 site-packages；`toolkit_root_not_gqt_checkout` 与环境变量路径失效的 `skipped` 先纠正或取消 `GQT_TOOLKIT_ROOT`，不重装，也不回退到 cwd 探测。
+
+## 3. 「当前测试」标记（`gqt gut run` 与 `gqt gherkin run` 的非插桩运行）
+
+- **开启面**：`gqt gut run` 的冷分片与常驻分片、`gqt gherkin run` 与其 `--suite-dir` 目录运行默认带标记，没有开关旗标（`--help` 不列）。mutation、`gherkin mutate`、validator 预检与 measurement 对照腿不带，argv 与请求文件逐字节不变。信封与 `summary` 键集不因标记变化。
+- **读法（三键 meta）**：`Engine.get_meta("gqt_cov_slot")` 只在测试体内大于 0，此时 `Engine.get_meta("gqt_cov_ctx_registry")[slot-1]` 是 `"test\t<脚本 res 路径>::<测试名>"`；`before_all` / `after_all`、测试之间、脚本之间 `gqt_cov_slot` 为 0。`gqt_cov_phase` 同窗（体内 1、体外 0），只作维护、不是契约。键名与归属钩子相同，归属钩子不改。
+- **冷通道与 gherkin 入口**：在真实项目根写钩子文件 `res://addons/gqt_test_mark_<run_id>.gd`（`<run_id>` 每次运行新生成），经 argv 键 `-gpre_run_script=<该 res 路径>` 交给 GUT；该键插在第一个 `-gexit` 之前，没有 `-gexit` 则追加在末尾。钩子连 GUT 9.6 的五个信号：`start_script`、`start_test`、`end_test`、`end_script`、`end_run`。
+- **常驻通道**：不写钩子文件；宿主按请求键 `"mark_current_test": true` 直连同一组信号，读法同上。
+- **写入边界与清理**：项目树内只有上述钩子文件；并发两次运行各写各的唯一文件名。运行结束（含超时与异常退出）删除本运行的钩子文件与同名 `.uid` 边车，只删自己创建的文件。
+- **与账本的关系**：标记不进记录 key、不进环境子键；账本侧接口见 [ledger-interface.md](ledger-interface.md)。

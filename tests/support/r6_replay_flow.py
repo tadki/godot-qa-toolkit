@@ -570,44 +570,64 @@ def run_case_replay(case: str, manifest: dict, proj: Path,
         _engine._BINARY_KIND_CACHE = saved_kind
 
 
-def realign_ledger_toolchain(root: Path) -> None:
-    """SEE-1813 §SPEC-018：回放时账本的工具链身份对齐（与
-    ``realign_template_map_toolchain`` 同一哲学，产品代码零改动）。
-
-    回放环境的 ``report_recipe_hash`` 与录制值不同（版本升级/换环境）时，
-    账本记录的 ``env_subkey`` 与重算 key 判定会失配 → 回放走未录制的
-    引擎腿。这里按当前进程工具链身份重写账本：记录对象的
-    ``env_subkey.report_recipe_hash`` 与重算 key、heads 两张指针表、heads
-    meta 的 ``report_recipe_hash``。计算不可得或无账本 → 保持存面不伪造。"""
+def _realign_ledger_record(root, table, ident, key) -> "str | None":
+    from godot_qa_toolkit import toolchain_face
     from godot_qa_toolkit.attrmap import ledger_store as ls
     from godot_qa_toolkit.attrmap.ledger_key import compute_record_key
+
+    obj = ls.read_object(str(root), key)
+    if not isinstance(obj, dict):
+        return None
+    arm = str(obj.get("arm") or ls.arm_of_identity(ident))
+    lane = str(obj.get("lane") or (
+        "script" if table == "script_heads" else "test"))
+    env = toolchain_face.env_subkeys(str(root), arm, lane)
+    new = dict(obj, env_subkey=env)
+    new["key"] = compute_record_key(
+        obj.get("identity", ident), obj.get("command_shape"),
+        obj.get("input_files") or {}, env_subkey=env)
+    if new["key"] == key and obj.get("env_subkey") == env:
+        return None
+    ls.write_object(str(root), new)
+    return new["key"]
+
+
+def _realign_heads_meta(heads: dict, root: Path) -> dict:
+    current = rs._current_toolchain_report_hash(root)
+    if current and (heads.get("meta") or {}).get(
+            "report_recipe_hash") != current:
+        return {"report_recipe_hash": current}
+    return {}
+
+
+def _collect_realign_updates(heads: dict, root: Path) -> dict:
+    updates = {"method_heads": {}, "script_heads": {}}
+    for table in ("method_heads", "script_heads"):
+        for ident, key in (heads.get(table) or {}).items():
+            new_key = _realign_ledger_record(root, table, ident, key)
+            if new_key is not None:
+                updates[table][ident] = new_key
+    return updates
+
+
+def realign_ledger_toolchain(root: Path) -> None:
+    """SEE-1806：回放时账本的环境子键对齐（三层子键版；与
+    ``realign_template_map_toolchain`` 同一哲学，产品代码零改动）。
+
+    回放环境与录制值不同（版本升级/换路径/换环境）时，账本记录的
+    ``env_subkey`` 与重算 key 判定会失配 → 回放走未录制的引擎腿。这里按
+    当前三层 provider 重写每条记录的 ``env_subkey`` 与重算 key，并同步
+    更新 heads 两张指针表（``env_subkey`` 变化的记录指针一并更新），不
+    依赖 ``meta.env_subkeys``；有当前工具链身份时对齐 heads meta 的
+    ``report_recipe_hash``。无账本或记录对象缺席 → 保持原样不伪造。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
 
     heads = ls.read_heads(str(root))
     if heads is None:
         return
-    current = rs._current_toolchain_report_hash(root)
-    if not current:
-        return
-    updates = {"method_heads": {}, "script_heads": {}}
-    for table in ("method_heads", "script_heads"):
-        for ident, key in (heads.get(table) or {}).items():
-            obj = ls.read_object(str(root), key)
-            if not isinstance(obj, dict):
-                continue
-            env = dict(obj.get("env_subkey") or {})
-            if env.get("report_recipe_hash") == current:
-                continue
-            env["report_recipe_hash"] = current
-            obj = dict(obj, env_subkey=env)
-            obj["key"] = compute_record_key(
-                obj.get("identity", ident), obj.get("command_shape"),
-                obj.get("input_files") or {}, env_subkey=env)
-            ls.write_object(str(root), obj)
-            updates[table][ident] = obj["key"]
-    meta_update: dict = {}
-    if (heads.get("meta") or {}).get("report_recipe_hash") != current:
-        meta_update["report_recipe_hash"] = current
-    if meta_update or updates["method_heads"] or updates["script_heads"]:
+    updates = _collect_realign_updates(heads, root)
+    meta_update = _realign_heads_meta(heads, root)
+    if meta_update or any(updates.values()):
         ls.merge_heads(str(root), {**{k: v for k, v in updates.items() if v},
                                    "meta": meta_update})
 

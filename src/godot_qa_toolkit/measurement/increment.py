@@ -545,12 +545,14 @@ def run_attribution_increment(project_root: "str | Path",
                               = DEFAULT_RERUN_FULL_FACE_RATIO,
                               plan: "object" = None,
                               shard_width: int = 6,
-                              gherkin_shards: int = 4) -> dict:
+                              gherkin_shards: int = 4,
+                              current_env_hashes: bool = False) -> dict:
     """C3-R14（§SPEC-032③）插桩互斥外壳：增量腿同样把插桩文本写进源
     树，与测量臂共用 `<root>/.qa-cache/probe-rw.lock` 串行化。
     `plan`（C3-R32）：`map_plan.RefreshPlan`——两臂各自的动作与整份失效
     面随计划传入，腿只执行、不再决策（`_arm_full_gate` /
-    `gherkin_arm_full_reason` 形参删除）。"""
+    `gherkin_arm_full_reason` 形参删除）。SEE-1806：账本路径传
+    ``current_env_hashes=True``，产物两环境哈希取现值（缺省继承旧行为）。"""
     from .backup import probe_rw_lock
 
     if plan is None:
@@ -580,7 +582,8 @@ def run_attribution_increment(project_root: "str | Path",
             calibration_every=calibration_every,
             rerun_full_face_ratio=rerun_full_face_ratio,
             plan=plan, shard_width=shard_width,
-            gherkin_shards=gherkin_shards)
+            gherkin_shards=gherkin_shards,
+            current_env_hashes=current_env_hashes)
 
 
 def _load_baseline_with_conservation(baseline_path: str | Path) -> dict:
@@ -765,7 +768,8 @@ def _run_attribution_increment_locked(
         rerun_full_face_ratio: float
         = DEFAULT_RERUN_FULL_FACE_RATIO,
         plan: "object" = None, shard_width: int = 6,
-        gherkin_shards: int = 4) -> dict:
+        gherkin_shards: int = 4,
+        current_env_hashes: bool = False) -> dict:
     """增量重建主入口（含产物落盘与 provenance）。C3-R14：插桩互斥
     外壳。C3-R32：两臂动作与失效面随计划传入（`plan.inputs`），本函数
     只执行——GUT 臂重跑 `plan.gut.rerun`，feature 臂按 `plan.feature`
@@ -855,7 +859,8 @@ def _run_attribution_increment_locked(
         gherkin_arm_invalid_reason=arm_invalid_reason,
         gut_excluded_tests=gut_excluded,
         gh_uninstrumented=gh_comparison, gut_uninstrumented=gut_cmp,
-        suspected_draft=suspected_draft)
+        suspected_draft=suspected_draft,
+        current_env_hashes=current_env_hashes)
     return _increment_emit(root, out_path, artifact, merged, classes, rerun,
                            invalidation, arm_exec_s, t0)
 
@@ -1730,7 +1735,7 @@ def _build_increment_artifact(baseline: dict, merged: dict, recipe: dict,
                               root: Path, classes: dict, rerun_list: list[str],
                               invalidation: dict, since_full: int,
                               arm_exec_s: float,
-                              executions: list[dict] | None = None,
+                              executions: list[dict] | None = None, *,
                               merged_gherkin: "dict | None" = None,
                               gh_exec_s: float = 0.0,
                               gh_executions: "list[dict] | None" = None,
@@ -1741,7 +1746,8 @@ def _build_increment_artifact(baseline: dict, merged: dict, recipe: dict,
                               gut_excluded_tests: "list[str] | None" = None,
                               gh_uninstrumented: "dict | None" = None,
                               gut_uninstrumented: "dict | None" = None,
-                              suspected_draft: "list | None" = None
+                              suspected_draft: "list | None" = None,
+                              current_env_hashes: bool = False
                               ) -> dict:
     removed = set(classes.get("prod_removed") or [])
     carried_gherkin, merged_verdicts, gh_state_out = \
@@ -1759,10 +1765,15 @@ def _build_increment_artifact(baseline: dict, merged: dict, recipe: dict,
         excluded_tests=(sorted(gut_excluded_tests)
                         if gut_excluded_tests else None))
     targets = _effective_targets(baseline, root, removed)
+    env_pristine = baseline.get("recipe_hash_pristine")
+    if current_env_hashes:
+        from ..toolchain_face import fresh_recipe_hash
+
+        env_pristine = fresh_recipe_hash(str(root))
     return {
         "schema_version": ATTRIBUTION_SCHEMA,
         "report_recipe_hash": recipe["recipe_hash"],
-        "recipe_hash_pristine": baseline.get("recipe_hash_pristine"),
+        "recipe_hash_pristine": env_pristine,
         # C3-R28（D4）：建图时事实沿基线继承（配置面可构建性由全量重建
         # 重新写入；增量不改写）
         "recipe_buildable": baseline.get("recipe_buildable"),

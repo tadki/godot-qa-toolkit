@@ -138,6 +138,11 @@ class RunRequest:
     # rc=None；True = TimeoutExpired 原样上抛——runner 旧外壳经此保持既有
     # 异常契约，行为逐位不变）。
     raise_on_timeout: bool = False
+    # SEE-1806 批 6：非插桩运行的「当前测试」标记（缺省关闭；关闭时
+    # argv 与工程树逐字节不变）。开启的调用点只有 gutrun 冷/常驻分片
+    # 与 gherkin run/suite_dir；mutation、mutate、validator、measurement
+    # 对照腿不开。
+    mark_current_test: bool = False
     spawn: Callable | None = None
     command: Callable | None = None
     project_path: Callable | None = None
@@ -195,6 +200,8 @@ class LegSpec:
     pre_run_scripts: tuple[Callable, ...] = ()
     extra_argv: tuple[str, ...] = ()
     isolation: str | None = None
+    # SEE-1806 批 6：同 ``RunRequest.mark_current_test``（缺省关闭）。
+    mark_current_test: bool = False
     payload: dict = field(default_factory=dict)
 
 

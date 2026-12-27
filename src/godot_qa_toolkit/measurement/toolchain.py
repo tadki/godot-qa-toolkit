@@ -12,15 +12,22 @@ from pathlib import Path
 
 from ..gutexec.engine import godot_command
 
+def gherkin_ops_version() -> str:
+    """当前 Gherkin ops 版本（单源在本模块，measurement 新模块经公开名
+    读取，不新增跨域 import 边）。"""
+    from ..gherkin import OPS_VERSION
+
+    return OPS_VERSION
+
+
 def inject_toolchain(root: Path, recipe: dict) -> dict:
     """PR-A L1 预留的编排器职责：测量时注入真实 toolchain 版本并重算
     recipe_hash（注入路径下版本变化即 recipe 变化）。加载态先 verify
     （防篡改），注入后重 hash 再作为测量身份。"""
     import re as _re
 
-    from ..gherkin import OPS_VERSION
     toolchain = dict(recipe.get("toolchain", {}))
-    toolchain["ops_version"] = OPS_VERSION
+    toolchain["ops_version"] = gherkin_ops_version()
     try:
         from importlib.metadata import version as _pkg_version
         toolchain["gqt_version"] = _pkg_version("godot-qa-toolkit")

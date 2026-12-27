@@ -161,6 +161,13 @@ detail omits the key.
    printed before the timeout are still passed through via `gut_diagnostics`
    (when present). To locate a hang, reproduce it locally with that shard's
    scripts (isolated HOME, reusing or widening `--timeout`).
+5. **Runs carry a current-test mark**: `gut run` (cold and resident shards)
+   marks the running test through three engine metas — `gqt_cov_slot` is > 0
+   only inside a test body — and there is no flag to turn it off. A cold
+   shard writes one temporary hook file at `addons/gqt_test_mark_<run_id>.gd`
+   in the real project tree and removes it (and its `.uid` sidecar) when the
+   run ends. Field-level contract:
+   [gut-and-doctor.md](../contracts/gut-and-doctor.md) §3.
 
 A resident unresponsive leg (host exit or leg-level timeout) writes back its
 actual wait as `elapsed_s`.

@@ -55,6 +55,7 @@ def _create_map_via_refresh(proj: Path, monkeypatch) -> dict:
     """无地图项目走契约 `refresh` 创建腿：`_ensure_generate` 打桩写
     `_fresh_doc`（决策 19 形态），mkdir/装填/装填后校验全真。"""
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     doc = _fresh_doc(proj)
 
     def fake_generate(root, out, *a, **k):
@@ -131,6 +132,7 @@ def test_spec058_increment_map_write_creates_self_ignore(
     (proj / "prod.gd").write_text(
         "extends Node\nfunc f(a):\n\treturn a\n", encoding="utf-8")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     from godot_qa_toolkit.measurement import increment as inc_mod
 
     called: list = []

@@ -254,9 +254,10 @@ def test_red_verdict_shape_and_zero_line_green_excluded(tmp_path):
     assert proj_doc["test_verdicts"] == verdicts
 
 
-def test_export_only_when_fresh_and_atomic(tmp_path):
+def test_export_only_when_fresh_and_atomic(tmp_path, monkeypatch):
     """export_legacy_map 自守：账本记录不新鲜不导出；新鲜时原子导出且
     磁盘图与投影一致。"""
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     proj = _proj(tmp_path)
     doc = _doc(proj, gut_idents=["res://tests/unit/test_a.gd::test_a"])
     li.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}))
@@ -412,7 +413,11 @@ def test_h6c_script_window_zero_hit_cleared(tmp_path):
     # 增量产物：窗口车道零命中（script_to_lines 键删除形态）
     doc2 = _doc(proj, script_idents=[])
     doc2["increment"] = {"rerun_scripts": ["tests/unit/test_a.gd"],
-                         "dropped_scripts": [], "rerun_executions": [],
+                         "dropped_scripts": [],
+                         "rerun_executions": [
+                             {"script": "tests/unit/test_a.gd", "rc": 0,
+                              "evidence": {"executed": [script],
+                                           "pairs": [], "failing": []}}],
                          "gherkin_rerun_features": [],
                          "gherkin_dropped_features": [],
                          "increments_since_full": 1}
@@ -421,6 +426,31 @@ def test_h6c_script_window_zero_hit_cleared(tmp_path):
             if r["identity"] == script][0]
     assert rec2["lines"] == {}, "H-6(c)：零命中窗口行已清"
     assert rec2["key"] != rec1["key"]
+
+
+def test_h6c_planned_rerun_without_exec_evidence_keeps_window(tmp_path):
+    """SEE-1818 §SPEC-007 M42（防洗白对照，script 车道）：计划重跑但无任何
+    执行证据（``rerun_executions`` 为空、行表与判定表均无）→ 夹具窗口
+    旧指针与旧行不动，不补 ``lines={}`` 零行记录洗白。"""
+    proj = _proj(tmp_path)
+    script = "res://tests/unit/test_a.gd"
+    doc1 = _doc(proj, script_idents=[script])
+    li.ingest_writeback(str(proj), None, doc1, frozenset({"gut_full"}))
+    ptr1 = ls.read_heads(str(proj))["script_heads"][script]
+    rec1 = [r for r in ls.current_records(str(proj), lane="script")
+            if r["identity"] == script][0]
+    assert rec1["lines"].get("prod.gd"), "基线窗口行在案"
+    doc2 = _doc(proj, script_idents=[])
+    doc2["increment"] = {
+        "rerun_scripts": ["tests/unit/test_a.gd"], "dropped_scripts": [],
+        "rerun_executions": [], "gherkin_rerun_features": [],
+        "gherkin_dropped_features": [], "increments_since_full": 1}
+    li.ingest_writeback(str(proj), doc1, doc2, frozenset())
+    heads = ls.read_heads(str(proj))
+    assert heads["script_heads"][script] == ptr1, "无执行证据：旧指针不动"
+    rec2 = [r for r in ls.current_records(str(proj), lane="script")
+            if r["identity"] == script][0]
+    assert rec2["lines"] == rec1["lines"], "无执行证据：旧行保留不补零行"
 
 
 def test_h6_invariant_no_drift_projection_matches_artifact(tmp_path):

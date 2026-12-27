@@ -1,17 +1,17 @@
-"""SEE-1813 §SPEC-018：回放身份对齐——账本记录在漂移后的工具链哈希下仍判新鲜。
+"""SEE-1813 §SPEC-018 / SEE-1806：回放身份对齐——三层环境子键下的账本新鲜。
 
-判别用例：模拟回放环境 ``report_recipe_hash`` 与录制值不同（版本升级/
-换环境）：
+判别用例：模拟回放环境与录制值不同（版本升级/换环境）：
 - 缺口：未对齐时 ``collect_ledger_record_mismatches`` 把记录判
-  ``env_subkey`` 失配（``field=report_recipe_hash``）与 ``key_mismatch``；
+  ``env_subkey`` 失配（``field=common.godot.version``）与 ``key_mismatch``；
 - 修复：``realign_ledger_toolchain``（测试支撑，与地图对齐同一哲学，产
-  品代码零改动）按当前工具链身份重写记录 ``env_subkey``/key、heads 指针
-  与 heads meta 的 ``report_recipe_hash`` → 判新鲜；
+  品代码零改动）按当前三层 provider 重写记录 ``env_subkey``/key、heads
+  指针与 heads meta 的 ``report_recipe_hash`` → 判新鲜；
 - 三条 c3r6 回放用例在模拟漂移下与真实身份下结果一致（不漂移）。
 """
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 
 from godot_qa_toolkit import toolchain_face
@@ -19,7 +19,6 @@ from godot_qa_toolkit.attrmap import ledger_ingest as li
 from godot_qa_toolkit.attrmap import ledger_key as lk
 from godot_qa_toolkit.attrmap import ledger_store as ls
 from godot_qa_toolkit.measurement import toolchain as _tc
-from godot_qa_toolkit.toolchain_face import fresh_recipe_hash
 
 from tests.support import r6_replay_flow as flow
 from tests.support import replay_seam as rs
@@ -31,8 +30,10 @@ _orig_inject = _tc.inject_toolchain
 
 
 def _recorded_provider(root, arm, lane):
-    return {"recipe_hash_pristine": fresh_recipe_hash(root),
-            "report_recipe_hash": RECORDED}
+    env = copy.deepcopy(
+        toolchain_face.env_subkeys(str(root), arm, lane))
+    env["common"]["godot"]["version"] = RECORDED
+    return env
 
 
 def _simulate_replay_hash(monkeypatch, proj: Path, value: str) -> None:
@@ -72,7 +73,10 @@ def test_simulated_drift_marks_ledger_stale_without_realign(tmp_path,
     mm = lk.collect_ledger_record_mismatches(str(proj))
     assert mm["fresh"] is False, "缺口：漂移未对齐时记录判失配"
     env = [m for m in mm["mismatches"] if m.get("kind") == "env_subkey"]
-    assert env and env[0].get("field") == "report_recipe_hash"
+    assert {m.get("field") for m in env} == {"common.godot.version"}, env
+    assert (env[0].get("expected"), env[0].get("actual")) == (
+        RECORDED, toolchain_face.env_subkeys(
+            str(proj), "gut_full", "test")["common"]["godot"]["version"])
     kinds = {m.get("kind") for m in mm["mismatches"]}
     assert "key_mismatch" in kinds
 
@@ -81,14 +85,18 @@ def test_realign_ledger_toolchain_makes_records_fresh(tmp_path, monkeypatch):
     proj = _ledger_recorded(tmp_path)
     _simulate_replay_hash(monkeypatch, proj, CURRENT)
     assert lk.collect_ledger_record_mismatches(str(proj))["fresh"] is False
+    old_key = next(iter(
+        ls.read_heads(str(proj))["method_heads"].values()))
     flow.realign_ledger_toolchain(proj)
     mm = lk.collect_ledger_record_mismatches(str(proj))
     assert mm["fresh"] is True, mm["mismatches"][:3]
     heads = ls.read_heads(str(proj))
     assert heads["meta"]["report_recipe_hash"] == CURRENT
     _ident, key = next(iter(heads["method_heads"].items()))
+    assert key != old_key
     obj = ls.read_object(str(proj), key)
-    assert obj["env_subkey"]["report_recipe_hash"] == CURRENT
+    assert obj["env_subkey"] == toolchain_face.env_subkeys(
+        str(proj), "gut_full", "test")
     assert obj["key"] == key
 
 

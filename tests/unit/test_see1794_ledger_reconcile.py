@@ -224,9 +224,9 @@ class TestH6dReconcile:
 
     def test_delete_test_script_drops_pointers_no_fallback(
             self, tmp_path, monkeypatch):
-        """判据 1：删除测试脚本 → 方法与夹具两车道旧指针剔除（S5a）、
-        投影无它；公开 refresh（带被删脚本 files）无 ledger_fallback 且
-        fresh、already_fresh=False 证明收口真实执行（HIGH-1 回归）。"""
+        """判据 1：删除测试脚本 + 写回对账后，方法与夹具两车道旧指针
+        剔除（S5a）、投影无它；公开 refresh 在账本逐记录判据下已新鲜
+        （无全量回退）、指针保持剔除。"""
         from godot_qa_toolkit.attrmap import map_status
 
         proj = _proj(tmp_path)
@@ -246,12 +246,12 @@ class TestH6dReconcile:
         proj_doc = lp.project_legacy_doc(str(proj))
         assert ident_b not in proj_doc["test_verdicts"]
         assert ident_b not in proj_doc["arms"]["gut_full"]["test_to_lines"]
-        heads_before_refresh = ls.read_heads(str(proj))
-        out = _run_fake_refresh(proj, ["tests/unit/test_b.gd"], monkeypatch)
-        assert out["already_fresh"] is False, "HIGH-1：收口真实执行"
+        out = _run_fake_refresh(proj, ["tests/unit/test_b.gd"], monkeypatch,
+                                expect_already_fresh=True)
+        assert out["fresh"] is True
         heads = ls.read_heads(str(proj))
         assert ident_b not in heads["method_heads"], \
-            "HIGH-1：refresh 后方法指针仍剔（对账在收口内）"
+            "refresh 后方法指针仍剔"
         assert "res://tests/unit/test_b.gd" not in heads["script_heads"]
         assert map_status.status(str(proj), [])["fresh"] is True
 
@@ -269,7 +269,9 @@ class TestH6dReconcile:
             dropped_scripts=["tests/unit/test_b.gd"])
         li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
                             frozenset())
-        out = _run_fake_refresh(proj, [], monkeypatch)
+        out = _run_fake_refresh(proj, [], monkeypatch,
+                                expect_already_fresh=True)
+        assert out["fresh"] is True
         assert map_status.status(str(proj), [])["fresh"] is True
         heads = ls.read_heads(str(proj))
         assert "res://tests/unit/test_b.gd" not in heads["script_heads"]
@@ -295,6 +297,7 @@ class TestH6dReconcile:
                                                 monkeypatch):
         """判据 2b：删 feature 形态经公开 refresh（带与不带 files）无
         全量回退。"""
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
         _fresh_full_ledger(proj)
         gh_ident = "gherkin://feature/demo::s0"
@@ -326,6 +329,7 @@ class TestH6dReconcile:
         整图门）；公开 refresh 无 ledger_fallback。"""
         from godot_qa_toolkit.attrmap import map_status
 
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
         _fresh_full_ledger(proj)
         gh_ident = "gherkin://feature/demo::s0"
@@ -358,6 +362,7 @@ class TestH6dReconcile:
             proj, gut_idents=["res://tests/unit/test_a.gd::test_a"],
             script_idents=["res://tests/unit/test_a.gd"])
         doc2["increment"]["rerun_scripts"].append("tests/unit/test_b.gd")
+        doc2["test_verdicts"][ident_b] = {"verdict": "green"}
         li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
                             frozenset())
         rec_b = [r for r in ls.current_records(str(proj), lane="test")
@@ -388,6 +393,7 @@ class TestH6dReconcile:
         gh_arm["file_to_tests"] = {}
         gh_arm["test_to_files"] = {}
         gh_arm["pairs"] = 0
+        doc2["test_verdicts"][gh_ident] = {"verdict": "green"}
         li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
                             frozenset())
         rec = [r for r in ls.current_records(str(proj), lane="test")
@@ -398,6 +404,35 @@ class TestH6dReconcile:
             "addons/gqt_gherkin/features/demo.feature"
         proj_doc = lp.project_legacy_doc(str(proj))
         assert gh_ident not in proj_doc["arms"]["gherkin"]["test_to_lines"]
+
+    def test_gherkin_planned_rerun_without_exec_evidence_keeps_pointer(
+            self, tmp_path):
+        """SEE-1818 §SPEC-007（防洗白对照，Gherkin 车道）：feature 计划重跑
+        但无任何执行证据（行表与判定表均无）→ 旧指针不动、旧行不洗白。"""
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        gh_ident = "gherkin://feature/demo::s0"
+        doc2 = _increment_artifact(
+            proj, gut_idents=["res://tests/unit/test_a.gd::test_a",
+                              "res://tests/unit/test_b.gd::test_b"],
+            script_idents=["res://tests/unit/test_a.gd",
+                           "res://tests/unit/test_b.gd"],
+            gherkin_rerun=["demo"])
+        gh_arm = doc2["arms"]["gherkin"]
+        gh_arm["test_to_lines"] = {}
+        gh_arm["line_to_tests"] = {}
+        gh_arm["file_to_tests"] = {}
+        gh_arm["test_to_files"] = {}
+        gh_arm["pairs"] = 0
+        ptr0 = ls.read_heads(str(proj))["method_heads"][gh_ident]
+        li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
+                            frozenset())
+        heads = ls.read_heads(str(proj))
+        assert heads["method_heads"].get(gh_ident) == ptr0, \
+            "无执行证据：旧指针不动"
+        rec = [r for r in ls.current_records(str(proj), lane="test")
+               if r["identity"] == gh_ident][0]
+        assert rec["lines"].get("prod.gd"), "旧行保留不洗白"
 
     def test_fixture_lane_pointer_removed_via_script_heads(self, tmp_path):
         """判据 5：Gherkin 夹具车道指针剔除落在 script_heads（S5a/S7/S8
@@ -428,13 +463,16 @@ class TestH6dReconcile:
                            "res://tests/unit/test_b.gd"])
         doc3["arms_state"]["gherkin"] = {"state": "invalid",
                                          "invalid_reason": "x"}
+        before2 = ls.read_heads(str(proj2))
         li.ingest_writeback(str(proj2), _full_ledger_doc(proj2), doc3,
                             frozenset())
         heads2 = ls.read_heads(str(proj2))
-        assert gh_ident not in heads2["method_heads"], \
-            "S7：invalid 方法指针剔除"
-        assert gh_window not in heads2["script_heads"], \
-            "S7：invalid 夹具窗口指针走 script_heads"
+        assert heads2["method_heads"] == before2["method_heads"], \
+            "SEE-1806 批 4：invalid 不再整臂剔方法指针"
+        assert heads2["script_heads"] == before2["script_heads"], \
+            "SEE-1806 批 4：invalid 不再整臂剔夹具窗口指针"
+        assert heads2["meta"]["arms_state"]["gherkin"]["state"] == "valid", \
+            "部分重跑失败臂状态沿用旧值"
 
     def test_migration_rerun_no_stale_identity(self, tmp_path):
         """判据 6：迁移场景（无账本）重跑不留下旧身份（S5×S6 回归）。"""

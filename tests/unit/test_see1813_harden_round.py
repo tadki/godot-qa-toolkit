@@ -93,26 +93,29 @@ class TestHardenRound1:
             per[p] = per.get(p, 0) + 1
         assert per and max(per.values()) <= 1, per
 
-    def test_default_env_subkey_provider_carries_both_faces(self, tmp_path):
-        """R2/裁定⑤：默认 ``env_subkey_provider`` 两面齐全且各面等于其
-        源（磁盘树面 ``fresh_recipe_hash``、工具链面
-        ``current_report_recipe_hash``）。"""
+    def test_default_env_subkey_provider_carries_three_layers(self, tmp_path):
+        """SEE-1806：默认 ``env_subkey_provider`` 经 ``toolchain_face``
+        公开薄包装返回三层子键（common + 本臂层）。"""
         from godot_qa_toolkit import toolchain_face
 
         root = str(Path(_bfs_proj(tmp_path)).resolve())
         env = lk.env_subkey_provider(root, "gut_full", "test")
-        assert set(env) == {"recipe_hash_pristine",
-                            "report_recipe_hash"}, env
-        assert env["recipe_hash_pristine"] == \
-            toolchain_face.fresh_recipe_hash(root)
-        assert env["report_recipe_hash"] == \
-            toolchain_face.current_report_recipe_hash(root)
+        assert env == toolchain_face.env_subkeys(root, "gut_full", "test")
+        assert set(env) == {"common", "gut_full"}, env
+        assert set(env["common"]) == {"godot", "gqt_version",
+                                      "instrumentation_sha256", "autoloads"}
+        gherkin = lk.env_subkey_provider(root, "gherkin", "test")
+        assert gherkin == toolchain_face.env_subkeys(root, "gherkin", "test")
+        assert set(gherkin) == {"common", "gherkin"}, gherkin
+        assert gherkin["common"] == env["common"]
 
-    def test_export_legacy_map_stale_records_no_write(self, tmp_path):
+    def test_export_legacy_map_stale_records_no_write(self, tmp_path,
+                                                      monkeypatch):
         """R3 自守：``export_legacy_map`` 账本记录不新鲜 → 返回 None 且
         绝不写/改 ``attribution-map.json``（哨兵字节不变）。"""
         from godot_qa_toolkit.attrmap import ledger_projection as lp
 
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
         doc = _fresh_doc(proj)
         _build_ledger(proj, doc)
@@ -129,11 +132,12 @@ class TestHardenRound1:
 
     def test_r3_full_arms_complete_no_second_full_rebuild(
             self, tmp_path, monkeypatch):
-        """R3：``full_arms`` 已为两臂全集时补不齐直接具名失败——不再
-        二次全量（measure 恰一次、文案为 first_round 形态）。"""
+        """SEE-1806：账本逐记录判据下，旧六面缺 feature_sha256 不使账本
+        过期——建图恰一次、无全量兜底、refresh 成功。"""
         from godot_qa_toolkit.attrmap import map_generate
 
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
         calls = {"measure": 0}
 
@@ -146,10 +150,10 @@ class TestHardenRound1:
             return {"mode": "full"}
 
         monkeypatch.setattr(map_generate, "measure_map_doc", _stub_measure)
-        with pytest.raises(MapContractError) as ei:
-            mc.refresh(str(proj), [], timeout_s=60)
+        out = mc.refresh(str(proj), [], timeout_s=60)
+        assert out["fresh"] is True
+        assert "ledger_fallback" not in out
         assert calls["measure"] == 1, calls
-        assert "after full rebuild" in str(ei.value)
 
     def test_select_tests_excludes_other_file_mismatches(self, tmp_path):
         """R5：``expired_unfilled`` 只收本次变更文件失配的记录——其它

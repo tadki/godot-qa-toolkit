@@ -3,21 +3,16 @@
 自 ``ledger_key`` 拆出（行数硬线）：``ingest_writeback`` 及其增量/继承
 辅助、``records_from_arm`` 族、耗时窗口读取。单向链
 ``ledger_store → ledger_key → ledger_ingest``（本模块可 import
-ledger_key 公开名与 ``_norm_rel``/``arm_of`` 模内助手，``ledger_key``
+ledger_key 公开名（含 ``norm_rel``/``arm_of``），``ledger_key``
 不模块级回 import 本模块——D4 无环）。
 
 H-6 三处全覆盖（增量与迁移写回后投影各表 == 产物各表）：
-- (a) 本轮重跑集合内、在产物 ``test_verdicts`` 而不在产物行表的身份
-  （红绿同样处理）一律补 ``lines={}`` 新记录替换旧指针——重跑转红且
-  零行不再滞留旧绿记录；
-- (b) 无 ``heads`` 首次走增量时，每条未整臂重跑臂把基线文档全部身份
-  继承进账本（两车道行表 + verdicts 中该臂不在行表的红原始键；
-  Gherkin 用 ``feature_rels`` 解析 ``feature_path``；``input_files``
-  取基线快照不洗白；已重跑与已剔除不继承）；
-- (c) 夹具窗口车道零命中同样补 ``lines={}`` 新记录（after 行表空键或
-  基线有而产物已清键两形态）。
-LOW-6：产物无 ``increment`` 键时清 ``meta.increment``（merge None=删
-键），投影不再导出过期增量块。"""
+- (a) 重跑集合内、在产物 ``test_verdicts`` 而不在产物行表的身份补
+  ``lines={}`` 新记录替换旧指针；
+- (b) 无 ``heads`` 首次走增量时，未整臂重跑臂继承基线全部身份
+  （``input_files`` 取基线快照不洗白）；
+- (c) 夹具窗口车道零命中同样补 ``lines={}`` 新记录。
+LOW-6：产物无 ``increment`` 键时清 ``meta.increment``（merge None=删键），投影不再导出过期增量块。"""
 
 from __future__ import annotations
 
@@ -25,7 +20,8 @@ import json
 from pathlib import Path
 
 from . import ledger_store as ls
-from .ledger_key import _norm_rel, arm_of, compute_record_key
+from .ledger_evidence import gherkin_paused
+from .ledger_key import norm_rel, arm_of, compute_record_key
 from .ledger_store import (ARM_GHERKIN, ARM_GUT, DECL_RESERVED_KEY,
                            LANE_SCRIPT, LANE_TEST)
 
@@ -212,14 +208,16 @@ def load_duration_window(root, t_start=None) -> "dict[str, float]":
 # ───────────────── ingest_writeback（R4/H-6 驱动） ─────────────────
 
 
-def _memoized_env_subkey_provider(provider):
-    """MEDIUM-3：同批写回内环境子键按（臂，车道）只求值一次——两面配方
-    摘要不随记录数重复算；provider 同参同值语义不变，仅调用次数收敛
-    （局部 memo 不跨求值、无模块级可变状态，与 S1 ``sha_cache`` 同口径）。"""
-    if provider is None:
-        from .ledger_key import env_subkey_provider as _default
+def _memoized_env_subkey_provider(provider, root=None):
+    """MEDIUM-3/SEE-1806：同批写回内环境子键按（臂，车道）只求值一次；
+    默认 provider 走 ``batch_env_subkey`` 共享一批评值上下文，自定义或
+    打桩 provider 仍每槽位恰调一次（H-1；局部 memo 无模块级状态）。"""
+    from . import ledger_key as _lk
 
-        provider = _default
+    if provider is None:
+        provider = _lk.env_subkey_provider
+    if root is not None and _lk.is_default_env_subkey_provider(provider):
+        provider = _lk.batch_env_subkey(root)
     memo: "dict[tuple[str, str], dict]" = {}
 
     def _memoized(root, arm, lane):
@@ -239,8 +237,8 @@ def _writeback_prep(root, full_arms, before_doc, after_doc, after_arms,
     heads_before = ls.read_heads(root)
     durations = load_duration_window(root, t_start)
     deps = ls.load_decl_deps(root)
-    provider = _memoized_env_subkey_provider(env_subkey_provider)
-    target_files = [_norm_rel(t) for t in _seq(after_doc, "target_files")]
+    provider = _memoized_env_subkey_provider(env_subkey_provider, root)
+    target_files = [norm_rel(t) for t in _seq(after_doc, "target_files")]
     verdicts = _of(after_doc, "test_verdicts")
     inc = _of(after_doc, "increment")
     states = _of(after_doc, "arms_state")
@@ -262,32 +260,18 @@ def _writeback_prep(root, full_arms, before_doc, after_doc, after_arms,
             "sha_cache": sha_cache, "feature_rels": feature_rels}
 
 
-def _invalid_gherkin_removals(heads_before) -> "tuple[list, list]":
-    """H-2：Gherkin 臂 invalid——旧指针按车道整臂剔除清单。"""
-    remove_methods: "list[str]" = []
-    remove_scripts: "list[str]" = []
-    for table, bucket in (("method_heads", remove_methods),
-                          ("script_heads", remove_scripts)):
-        for ident in _of(heads_before, table):
-            if arm_of(ident) == ARM_GHERKIN:
-                bucket.append(str(ident))
-    return remove_methods, remove_scripts
-
-
 def _writeback_arm_records(root, before_doc, after_doc, after_arms,
                            prep) -> "tuple[list, list, list]":
-    """两臂遍历：invalid 剔除、缺席对账、整臂重建、增量（次序不变）。"""
+    """两臂遍历：invalid 跳过、缺席对账、整臂重建、增量（次序不变）。"""
     records: "list[dict]" = []
     remove_methods: "list[str]" = []
     remove_scripts: "list[str]" = []
     for arm in (ARM_GUT, ARM_GHERKIN):
-        # H-2：invalid 判定先于 payload 在场检查——invalid 臂可能不在
-        # after_arms 出场，旧指针仍须整臂剔除
+        # SEE-1806 批 4：Gherkin invalid/停用跳过该臂写回（防洗白）
         if arm == ARM_GHERKIN and \
                 _of(prep["states"], arm).get("state") == "invalid":
-            _rm, _rs = _invalid_gherkin_removals(prep["heads_before"])
-            remove_methods.extend(_rm)
-            remove_scripts.extend(_rs)
+            continue
+        if arm == ARM_GHERKIN and gherkin_paused():
             continue
         payload = after_arms.get(arm)
         if not isinstance(payload, dict):
@@ -345,6 +329,23 @@ def _writeback_meta(after_doc, after_arms, prep) -> dict:
     doc = after_doc or {}
     meta = {k: doc[k] for k in _META_KEYS if k in doc}
     meta.update(_meta_unattributed(after_arms, prep))
+    states = meta.get("arms_state")
+    if isinstance(states, dict) and \
+            _of(states, ARM_GHERKIN).get("state") == "invalid":
+        # 部分重跑失败：Gherkin 臂状态沿用旧值（无旧值则移除该臂状态）
+        old_states = _of(_of(prep["heads_before"], "meta"), "arms_state")
+        states = dict(states)
+        if ARM_GHERKIN in old_states:
+            states[ARM_GHERKIN] = old_states[ARM_GHERKIN]
+        else:
+            states.pop(ARM_GHERKIN, None)
+        meta["arms_state"] = states
+    if gherkin_paused():
+        old_states = _of(_of(prep["heads_before"], "meta"), "arms_state")
+        if isinstance(states, dict) and ARM_GHERKIN in old_states:
+            states = dict(states)
+            states[ARM_GHERKIN] = old_states[ARM_GHERKIN]
+            meta["arms_state"] = states
     if "baseline_failures_meta" not in doc:
         # 全量产物无基线元数据 → 清残留（与引擎图键缺席同形）
         meta["baseline_failures_meta"] = None
@@ -399,22 +400,13 @@ def ingest_writeback(project_root, before_doc, after_doc, full_arms, *,
                      env_subkey_provider=None, t_start=None) -> dict:
     """刷新产物 → 账本写回（首轮懒迁移）。
 
-    - ``after_doc`` 无 ``arms.gut_full`` dict → 不动作返回 ``read_heads``；
-    - ``full_arms`` 中的臂整臂全量重建记录并以 ``prune_arms`` 剔除消失
-      身份（R4）；未整臂重跑臂只更新本轮实际跑成部分 + 零命中身份清边
-      （H-6(a)(c)，红绿同样处理），未重跑记录指针与 ``input_files``
-      一律不动（防洗白）；
-    - 无 ``heads`` 首次走增量：每条未整臂重跑臂全量继承基线身份
-      （H-6(b)，含 verdicts 红原始键与 Gherkin ``feature_path``）；
-    - ``target_files``/``instrumentable_lines`` 写 ``heads`` 顶层（11.1）；
-      ``meta`` 快照 + ``calibration`` 更新；产物无 ``increment`` 键时清
-      ``meta.increment``（LOW-6）；
-    - ``file_identities`` 在含 ``gut_full`` 的 ``full_arms`` 时复用本轮
-      共享 ``gdself`` 索引刷新（H-1：整个写回恰好建一次索引）；
-    - 环境子键经批内 memo 按（臂，车道）至多求值一次（MEDIUM-3：
-      配方摘要不随记录数重算）；
-    - Gherkin 臂 ``state=="invalid"`` 时按 ``heads_before`` 旧指针整臂
-      剔除（H-2：判定先于 payload 在场检查）。
+    - ``full_arms`` 臂整臂重建并以 ``prune_arms`` 剔除消失身份（R4）；
+      其余臂只更新本轮跑成部分 + 零命中清边，未重跑记录不动（防洗白）；
+    - 无 ``heads`` 首次走增量：未整臂重跑臂全量继承基线身份（H-6(b)）；
+    - ``target_files``/``instrumentable_lines``/``meta``/``calibration``
+      写 ``heads``；``file_identities`` 在含 ``gut_full`` 全量时刷新；
+    - 环境子键批内按（臂，车道）至多求值一次（MEDIUM-3）；
+    - Gherkin ``invalid``：跳过该臂（旧指针与臂状态沿用旧值，不整臂剔）。
 
     返回写回后的 ``heads``。"""
     root = str(Path(project_root).resolve())
@@ -478,19 +470,12 @@ def _incremental_gherkin_arm(root, arm, payload, before_doc, inc, states,
     s2l = _of(payload, "script_to_lines")
     t2f = _of(payload, "test_to_functions")
     s2f = _of(payload, "script_to_functions")
-    gh_state = _of(states, arm)
-
-    def _invalid_lane_removals() -> "tuple[list, list]":
-        # S7：整臂剔除按车道分流（夹具窗口指针在 script_heads）
-        return ([str(ident) for ident in t2l],
-                [str(ident) for ident in s2l])
-
-    if gh_state.get("state") == "invalid":
-        remove_methods, remove_scripts = _invalid_lane_removals()
-        return records, remove_methods, remove_scripts
     rerun = {str(k) for k in _seq(inc, "gherkin_rerun_features")}
     dropped = {str(k) for k in _seq(inc, "gherkin_dropped_features")}
     seen_gh: "set[str]" = set()
+    from .ledger_evidence import has_identity_evidence as _has_ev
+    _row_idents = {str(k) for k in t2l} | {str(k) for k in s2l}
+    _verdict_idents = {str(k) for k in verdicts}
 
     def _rebuild(ident, lane, stale):
         by_rel = {} if stale else ((t2l.get(ident) if lane == LANE_TEST
@@ -518,17 +503,23 @@ def _incremental_gherkin_arm(root, arm, payload, before_doc, inc, states,
             seen_gh.add(ident)
 
     def _heads_reconcile():
-        # H-6(d)/S5a+S5b：旧指针对账——剔除集合（dropped）从所在表移
-        # 除；重跑集合（rerun）未处理的补 lines={} 替换（feature_path
-        # 反查不到则移除）
+        # H-6(d)/S5a+S5b：旧指针对账——dropped 从所在表移除、rerun
+        # 未处理的补 lines={} 替换（feature_path 反查不到则移除）
         def _one(ident, key, bucket):
             if key in dropped:
                 bucket.append(ident)
                 seen_gh.add(ident)
             elif key in rerun:
                 lane = LANE_TEST if "::" in ident else LANE_SCRIPT
+                table = ("method_heads" if lane == LANE_TEST
+                         else "script_heads")
                 if _get(feature_rels, key) is None:
                     bucket.append(ident)
+                elif not _has_ev(
+                        ident, table=table, row_idents=_row_idents,
+                        verdict_idents=_verdict_idents,
+                        executed=set(), pairs=set()):
+                    return
                 else:
                     _rebuild(ident, lane, stale=True)
                 seen_gh.add(ident)
@@ -548,8 +539,7 @@ def _incremental_gherkin_arm(root, arm, payload, before_doc, inc, states,
         _pass_ident(ident, key)
     _heads_reconcile()
     if heads_before is None and isinstance(before_doc, dict):
-        # H-6(b)：首次迁移——Gherkin 基线身份全量继承（rerun/drop
-        # 之外全部；seen 只含本轮已重写/已剔除身份）
+        # H-6(b)：首次迁移——基线身份全量继承（rerun/drop 之外全部）
         before_payload = _of(_of(before_doc, "arms"), arm)
         before_verdicts = _of(before_doc, "test_verdicts")
         records.extend(_inherited_records(
@@ -564,9 +554,8 @@ def _incremental_gut_arm(root, arm, payload, before_doc, inc, states,
                          verdicts, durations, target_files, provider,
                          deps, heads_before, *, gd_index=None,
                          sha_cache=None):
-    """未整臂重跑的 GUT 臂：ran 重建、零命中清边（H-6(a)(c)）、旧指针
-    对账（H-6(d)）、首次迁移继承（H-6(b)）。各段以编排器作用域内的闭包
-    实现（捕获本批共享上下文）。"""
+    """未整臂重跑的 GUT 臂：ran 重建、零命中清边、旧指针对账、继承
+    （H-6(a)–(d)）。各段为编排器作用域内闭包（捕获本批共享上下文）。"""
     ran_bases, dropped_scripts = _gut_ran_context(inc, states)
     inherit = heads_before is None and isinstance(before_doc, dict)
     before_payload = _of(_of(before_doc, "arms"), arm)
@@ -578,6 +567,17 @@ def _incremental_gut_arm(root, arm, payload, before_doc, inc, states,
     s2l = _of(payload, "script_to_lines")
     t2f = _of(payload, "test_to_functions")
     s2f = _of(payload, "script_to_functions")
+    from .ledger_evidence import (
+        execution_evidence as _exec_ev, has_identity_evidence as _has_ev,
+    )
+    _executed, _pairs = _exec_ev(inc)
+    _row_idents = {str(k) for k in t2l} | {str(k) for k in s2l}
+    _verdict_idents = {str(k) for k in verdicts}
+
+    def _ev(ident, table):
+        return _has_ev(ident, table=table, row_idents=_row_idents,
+                       verdict_idents=_verdict_idents,
+                       executed=_executed, pairs=_pairs)
 
     def _build(ident, lane, by_rel, entry, fns, in_universe):
         records.append(_record_for_ident(
@@ -628,22 +628,25 @@ def _incremental_gut_arm(root, arm, payload, before_doc, inc, states,
             if ident in seen:
                 continue
             base = Path(ident.partition("::")[0]).name
-            if base in ran_bases:
+            if base in ran_bases and _ev(ident, "script_heads"):
                 _build(ident, LANE_SCRIPT, {}, {}, _seq(s2f, ident), False)
                 seen.add(ident)
 
     def _heads_reconcile():
-        # H-6(d)/S5a+S5b：所属脚本在剔除集合的从所在表移除；在本轮重跑
-        # 集合且未处理的补 lines={} 替换旧指针（判定取产物 verdicts，
-        # 没有就绿）。dropped_scripts 是完整 rel（C3-R24/决策 16：删除按
-        # 完整路径身份精确生效，收 basename 会在同名碰撞下把幸存脚本的
-        # 指针一并清掉——SEE-1817）；rerun_scripts 才是 basename 口径。
+        # H-6(d)/S5a+S5b：剔除集合从所在表移除；重跑集合未处理的补
+        # lines={} 替换旧指针（判定取产物 verdicts，没有就绿）。
+        # dropped_scripts 是完整 rel（SEE-1817：收 basename 会在同名
+        # 碰撞下误清幸存脚本）；rerun_scripts 才是 basename 口径。
         def _one(ident, table, bucket):
             script_seg = ident.partition("::")[0]
             if script_seg.removeprefix("res://") in dropped_scripts:
                 bucket.append(ident)
                 seen.add(ident)
             elif Path(script_seg).name in ran_bases:
+                if not _ev(ident, table):
+                    # 无执行证据（不在行表/判定表/rerun_executions）：
+                    # 旧指针不动，不补零行新记录
+                    return
                 entry = _of(verdicts, ident) if table == \
                     "method_heads" else {}
                 _build(ident,

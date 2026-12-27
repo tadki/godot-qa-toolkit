@@ -18,6 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from ..gutexec import test_mark
 from . import OPS_VERSION
 from .compile import GENERATED_DIR, WORKER_FILENAME, sha256_of
 from .addon import (AddonError, compile_preflight, features_root,
@@ -362,15 +363,19 @@ def run_suite(project_root: str | Path, feature_key: str,
         print_key_selection_notice(selection_disc)
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行零写真实用户目录。
-        r = _spawn_headless_once(
-            root, timeout_s,
-            ["res://addons/gut/gut_cmdln.gd", *sel_args],
-            # SEE-1811 §SPEC-023：perf 引擎门下沉共享拉起原语（四消费方
-            # 统一），此处不再单独传 engine_gate。
-            iso=isolated_godot_env,
-            gate=GlobalGodotGate,
-            spawn=spawn_godot,
-            cmd=godot_command, gate_wait=resolve_gate_wait_s)
+        # SEE-1806 批 6：用户发起的 gherkin run 带当前测试标记（唯一钩子
+        # 文件 stage 挂载，finally 只删自己；mutate/validator 不带键）。
+        with test_mark.stage(str(root)) as _mres:
+            r = _spawn_headless_once(
+                root, timeout_s,
+                test_mark.argv_with_hook(
+                    ["res://addons/gut/gut_cmdln.gd", *sel_args], _mres),
+                # SEE-1811 §SPEC-023：perf 引擎门下沉共享拉起原语（四消费方
+                # 统一），此处不再单独传 engine_gate。
+                iso=isolated_godot_env,
+                gate=GlobalGodotGate,
+                spawn=spawn_godot,
+                cmd=godot_command, gate_wait=resolve_gate_wait_s)
     except subprocess.TimeoutExpired as e:
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on generated suite") from e

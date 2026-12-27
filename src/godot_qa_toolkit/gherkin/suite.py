@@ -24,6 +24,7 @@ SEE-1624：features 只从 `addons/gqt_gherkin/features` 单根解析（缺根/
 
 from __future__ import annotations
 from ..digest import sha256_file
+from ..gutexec import test_mark
 
 import hashlib
 import json
@@ -362,12 +363,17 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
     rel = suite_dir.relative_to(root).as_posix()
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行不得写真实用户目录。
-        r = _spawn_headless_once(
-            root, timeout_s,
-            ["res://addons/gut/gut_cmdln.gd",
-             "-gdir=res://" + rel + "/generated", "-gexit"],
-            iso=isolated_godot_env, gate=GlobalGodotGate, spawn=spawn_godot,
-            cmd=godot_command, gate_wait=resolve_gate_wait_s)
+        # SEE-1806 批 6：按目录跑 suite 带当前测试标记（stage 挂载，finally
+        # 只删自己；mutate/validator 不带键）。
+        with test_mark.stage(str(root)) as _mres:
+            r = _spawn_headless_once(
+                root, timeout_s,
+                test_mark.argv_with_hook(
+                    ["res://addons/gut/gut_cmdln.gd",
+                     "-gdir=res://" + rel + "/generated", "-gexit"], _mres),
+                iso=isolated_godot_env, gate=GlobalGodotGate,
+                spawn=spawn_godot,
+                cmd=godot_command, gate_wait=resolve_gate_wait_s)
     except subprocess.TimeoutExpired as e:
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on private suite dir") from e

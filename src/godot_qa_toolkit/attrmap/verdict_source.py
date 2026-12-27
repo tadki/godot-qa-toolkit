@@ -161,7 +161,10 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
                                renew_budget_s: "int | float | None" = None,
                                renew_budget_source: str = "",
                                shard_width: int = 6,
-                               gherkin_shards: int = 4) -> None:
+                               gherkin_shards: int = 4,
+                               current_env_hashes: bool = False,
+                               skip_legacy_fresh_assert: bool = False
+                               ) -> None:
     """增量管线执行器（C3-R32：只执行计划，不再决策）。`plan` 是
     `map_plan.RefreshPlan`——GUT 臂按 `plan.gut`、feature 臂按
     `plan.feature` 执行；GUT 侧回退全量（face=content）在腿内直达
@@ -169,7 +172,10 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
     文件并入目标面）。§SPEC-029 表 #5 的不可定位变更已由计划在探测期
     判成 A-14（不再用异常做控制流）。
     SEE-1668 §SPEC-003：renew_deadline 三元组透传到回退全量的插桩制备
-    段边界（Owner 2-b）。"""
+    段边界（Owner 2-b）。
+    SEE-1806：账本路径传 ``current_env_hashes``（产物两环境哈希取现值）
+    与 ``skip_legacy_fresh_assert``（旧六面 assert 不作第二套判据，改
+    ``check_view_contract``）；缺省保持旧行为。"""
     from .map_source import load_map
     from ..measurement.increment import (
         IncrementError, run_attribution_increment,
@@ -220,13 +226,18 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
                                 shard_width=shard_width,
                                 gherkin_shards=gherkin_shards)
         else:
+            extra = {}
+            if current_env_hashes:
+                extra["current_env_hashes"] = True
             run_attribution_increment(
                 project_root, targets, recipe, path, changed, tmp,
                 timeout_s=timeout_s, plan=plan,
-                shard_width=shard_width, gherkin_shards=gherkin_shards)
+                shard_width=shard_width, gherkin_shards=gherkin_shards,
+                **extra)
         import os as _os
         tmp_doc = load_map(tmp)
-        assert_map_fresh(project_root, tmp_doc, targets)
+        if not skip_legacy_fresh_assert:
+            assert_map_fresh(project_root, tmp_doc, targets)
         # C3-R32/C-6（I7）：视图契约三断言前移到不可逆写入之前（纯函数
         # 单源 `map_view.check_view_contract`，P3b 起随值对象家；S9：
         # MapView 只在 map_contract 构造）——增量产物违反
@@ -294,8 +305,11 @@ def _verify_prepared(project_root: str, files: list[str]) -> str:
         # 异常类型分类（MutationSelectionError 等）在此无差异披露——
         # 两路同文，收敛为单一具名出口（疑似未完成的分类意图，已登记
         # 交 Leader 复核）。
-        raise BaselineSourceError(
-            f"prepare renewal still inconsistent: {e}") from e
+        from ..map_errors import carry_failure_attrs
+
+        raise carry_failure_attrs(
+            BaselineSourceError(
+                f"prepare renewal still inconsistent: {e}"), e) from e
     states = doc.get("arms_state") or {}
     if not states or all(st.get("state") not in ("valid", "disabled")
                          for st in states.values()):

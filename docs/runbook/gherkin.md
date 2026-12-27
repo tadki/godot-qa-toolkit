@@ -125,6 +125,10 @@ Write, cleanup, isolation and scratch-directory rules are listed in
   products under `gherkin/ir` and `gherkin/generated`, so only the last compiled
   key's products survive. Compile several features together with `--keys` (a
   private suite dir), or recompile each key immediately before running it.
+- **`run` carries a current-test mark**: `gherkin run` and `--suite-dir` runs
+  write one temporary hook file `addons/gqt_test_mark_<run_id>.gd` in the real
+  project tree and remove it when the run ends; `mutate` and the validator
+  do not. Contract: [gut-and-doctor.md](../contracts/gut-and-doctor.md) §3.
 
 ## Command reference (aligned with v0.4.5 `--help`)
 

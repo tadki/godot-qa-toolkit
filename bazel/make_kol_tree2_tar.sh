@@ -36,10 +36,16 @@ rm -rf "$WORK/tree/addons/godot_mcp"
 mkdir -p "$WORK/tree/addons/godot_mcp"
 git -C "$GODOT_MCP_DIR" archive "$GMCP_SHA" | tar -x -C "$WORK/tree/addons/godot_mcp"
 
-# 预构建 server/dist（node 可用时）；否则保留仓库内已提交的 dist 状态
-if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
-  (cd "$WORK/tree/addons/godot_mcp/server" && npm ci --prefer-offline >/dev/null 2>&1 && npm run build >/dev/null 2>&1) || true
+# 预构建 server/dist：必须 node+npm 都在场且构建成功（缺 node/npm 或构建失败
+# → 明确报错退出，不静默产出缺 dist 的 tar）。
+if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+  echo "make_kol_tree2_tar: node/npm not found in PATH — cannot build server/dist" >&2
+  exit 1
 fi
+(cd "$WORK/tree/addons/godot_mcp/server" && npm ci --prefer-offline >/dev/null 2>&1 && npm run build >/dev/null 2>&1) || {
+  echo "make_kol_tree2_tar: npm ci / npm run build failed in addons/godot_mcp/server" >&2
+  exit 1
+}
 rm -rf "$WORK/tree/addons/godot_mcp/server/node_modules"
 
 mkdir -p "$(dirname "$OUT")"

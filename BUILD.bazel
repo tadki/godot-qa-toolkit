@@ -12,6 +12,7 @@ load("@rules_python_gazelle_plugin//modules_mapping:def.bzl", "modules_mapping")
 # gazelle:exclude third_party
 # gazelle:exclude bazel
 # gazelle:exclude tools
+# gazelle:exclude desc
 
 # 根级门 wrapper 由手写 py_test 使用，不自动生成目标
 # gazelle:exclude see1819_gate_requirements.py

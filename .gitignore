@@ -18,3 +18,4 @@ third_party/
 
 # SEE-1819 §SPEC-A12：Bazel 便捷链接产物兜底忽略
 bazel-*
+/desc/

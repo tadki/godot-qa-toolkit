@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   affected-fast-pytest:
-    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'shared/SEE-1819'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.head_ref == 'shared/SEE-1819')
     name: Fast pytest (affected)
     runs-on: ubuntu-latest
     timeout-minutes: 30

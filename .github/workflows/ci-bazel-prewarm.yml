@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   prewarm:
-    if: github.event_name != 'pull_request' || github.head_ref == 'shared/SEE-1819'
+    if: github.event_name != 'pull_request' || (github.event.pull_request.draft != true && github.head_ref == 'shared/SEE-1819')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:

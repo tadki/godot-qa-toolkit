@@ -100,6 +100,9 @@ def test_double_hang_kills_with_registry(tmp_path, monkeypatch):
     monkeypatch.delenv("GQT_AUTO_IMPORT", raising=False)
     monkeypatch.delenv("GQT_MUTATION_BASELINE_SOURCE", raising=False)
     monkeypatch.delenv("GQT_MUTATION_WORKER", raising=False)
+    # 最小夹具无 Gherkin addon 声明（schema/validator 缺席，臂必 invalid）；
+    # 账本读门不豁免 invalid 臂的盘上 feature，故显式停用该臂对齐账本契约。
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     monkeypatch.setenv("GQT_MUTATION_HOST_WAIT_MS", "15000")
     from godot_qa_toolkit.cli import main
     buf = io.StringIO()

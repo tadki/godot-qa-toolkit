@@ -98,6 +98,9 @@ def _run_worker_mutation(root: Path, monkeypatch, tmp_path: Path,
     monkeypatch.delenv("GQT_AUTO_IMPORT", raising=False)
     monkeypatch.delenv("GQT_MUTATION_BASELINE_SOURCE", raising=False)
     monkeypatch.delenv("GQT_MUTATION_WORKER", raising=False)
+    # 最小夹具无 Gherkin addon 声明（schema/validator 缺席，臂必 invalid）；
+    # 账本读门不豁免 invalid 臂的盘上 feature，故显式停用该臂对齐账本契约。
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     if cold:
         # CR-H3 冷通道形态：显式关断 worker 路由。
         monkeypatch.setenv("GQT_MUTATION_WORKER", "0")

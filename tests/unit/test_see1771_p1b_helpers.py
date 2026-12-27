@@ -90,9 +90,10 @@ def test_toolchain_injection_single_definition():
     # 消费随迁——map_contract 门面不再直接消费 inject_toolchain）
     import godot_qa_toolkit.attrmap.map_status as ms
     _ms_src = inspect.getsource(ms)
-    # SEE-1819（P-3 收窄）：attrmap 对 measurement 的惰性导入按破环改为
-    # importlib 动态导入，断言收窄到当前代码实际使用的单一精确形态。
-    assert "import_module('godot_qa_toolkit.measurement.toolchain')" in _ms_src
+    # master SEE-1818 后 map_status 以函数内绝对 import 消费单源
+    # inject_toolchain（D3 白名单已登记该跨域边）；断言钉死该单一精确形态。
+    assert ("from godot_qa_toolkit.measurement.toolchain import "
+            "inject_toolchain") in _ms_src
 
 
 def _assert_decision_import_boundaries(ttree, _ast=None):

@@ -139,9 +139,9 @@ KOL 私有树在沙箱外物化成 tar，作为工作区文件登记：tar 在 `
 KOL_DIR=/path/to/KingOfLikes-Godot
 mkdir -p third_party
 
-# 生成树 1 tar（固定前缀，字节可复现）
+# 生成树 1 tar（固定前缀与绝对输出路径，字节可复现；相对 -o 会随 git -C 改变基准目录）
 git -C "$KOL_DIR" archive --format=tar.gz --prefix=KingOfLikes-Godot-232a158055fee6e17f7cb15cb2b62cb310f1090a/ \
-  232a158055fee6e17f7cb15cb2b62cb310f1090a -o third_party/kol-232a1580.tar.gz
+  232a158055fee6e17f7cb15cb2b62cb310f1090a -o "$PWD/third_party/kol-232a1580.tar.gz"
 
 # 核对 sha256 等于上表树 1 全值
 sha256sum third_party/kol-232a1580.tar.gz

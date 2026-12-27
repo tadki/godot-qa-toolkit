@@ -38,7 +38,10 @@ gqt measure map-update --project-root .
   inherited untouched, the map returns to fresh, and the ledger still records
   the planned rerun / dropped keys (`gherkin_leg_executions` is empty).
   `map-update` reports that invalid arm as a failure (see
-  [measure-map.md](measure-map.md) "Output & exit codes").
+  [measure-map.md](measure-map.md) "Output & exit codes"). On the ledger
+  path a failed leg fails `refresh` by name instead: valid GUT records are
+  written, the Gherkin pointers and arm state stay untouched (see
+  [measure-map-failures.md](measure-map-failures.md)).
 - Feature changes: editing or adding a feature reruns just
   that feature (`feature_sha256: changed=[…]` / `new=[…]`, `would_refresh` is
   `increment`); deleting one only purges its scenario identities and edges with
@@ -101,7 +104,7 @@ See [measure-map-failures.md](measure-map-failures.md).
   `attribution_map_missing_or_stale` plan problem carries them as
   `evidence.reason`, with `evidence.would_refresh` and `evidence.last_cost`.
 - With a ledger present, `status` additionally returns `mismatches` (structured
-  map-factor and record-mismatch entries, not truncated) and `stale_records`
+  record-mismatch entries — stale, missing and scope-diff — not truncated) and `stale_records`
   (`{identity, lane, key, reasons}`), appends `ledger_record:...` strings to
   `factors`, and reports `reason="ledger_records_stale"` when only ledger records
   are stale (`would_refresh` is `"increment"` in that case; without a ledger the

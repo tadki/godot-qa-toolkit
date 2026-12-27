@@ -175,6 +175,7 @@ py_library(
         "//src/godot_qa_toolkit:map_errors",
         "//src/godot_qa_toolkit:map_facts",
         "//src/godot_qa_toolkit:map_plan",
+        "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/coverage:evidence",
         "//src/godot_qa_toolkit/coverage:runner",
         "//src/godot_qa_toolkit/gherkin",
@@ -342,4 +343,15 @@ filegroup(
         allow_empty = True,
     ),
     visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "env_subkey",
+    srcs = ["env_subkey.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
 )

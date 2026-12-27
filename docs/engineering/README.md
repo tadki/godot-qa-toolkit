@@ -72,10 +72,9 @@ PR 改代码和对应分册，两者不一致时以代码为准。
   `pull_request` 的 `types` 显式为 `[opened, synchronize, reopened, ready_for_review]`：
   draft PR 不跑检查（job 级 `if`），转 ready 时由 `ready_for_review` 触发。安装之后
   先过未定义名静态门，见 [testing-lint.md](testing-lint.md)。
-  job ID 是 `pytest-unit`，Python 3.10 / 3.11 / 3.12 矩阵展开为以下三条
-  required checks，且与 master ruleset `25349180` 的 required contexts 逐字一致：
-  - `Fast pytest (unit + BDD, Python 3.10)`
-  - `Fast pytest (unit + BDD, Python 3.11)`
+  job ID 是 `pytest-unit`，只跑 Python 3.12 单档（job `timeout-minutes: 15`，
+  Owner 2026-12-27 裁决），展开为以下一条 required check，且与 master
+  ruleset `25349180` 的 required contexts 逐字一致：
   - `Fast pytest (unit + BDD, Python 3.12)`
 - `.github/workflows/ci-realmachine.yml` 的触发是两条 `schedule`（UTC 04:00 / 12:00）
   与 `workflow_dispatch`，不在 required checks 内，也不拦截 PR；作业、触发细节、

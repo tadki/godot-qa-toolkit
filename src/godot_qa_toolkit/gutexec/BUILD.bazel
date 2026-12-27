@@ -24,12 +24,14 @@ py_library(
         "parse.py",
         "perf.py",
         "resident.py",
+        "test_mark.py",
         "types.py",
         "version_probe.py",
         "workspace.py",
     ],
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit:digest"],
 )
 
 # keep

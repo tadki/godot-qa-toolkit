@@ -7,10 +7,14 @@ py_library(
     srcs = [
         "__init__.py",
         "face_events.py",
+        "ledger_evidence.py",
+        "ledger_gate.py",
         "ledger_ingest.py",
         "ledger_key.py",
         "ledger_projection.py",
         "ledger_query.py",
+        "ledger_renew.py",
+        "ledger_scope.py",
         "ledger_store.py",
         "map_build.py",
         "map_contract.py",
@@ -41,6 +45,8 @@ py_library(
         "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:increment",
+        "//src/godot_qa_toolkit/measurement:recipe",
+        "//src/godot_qa_toolkit/measurement:toolchain",
     ],
 )
 

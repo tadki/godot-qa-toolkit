@@ -386,6 +386,10 @@ py_library(
     imports = [".."],
     visibility = ["//:__subpackages__"],
     deps = [
+        "//src/godot_qa_toolkit/coverage:instrument",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:classify",
+        "//src/godot_qa_toolkit/measurement:env_subkey",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:toolchain",
     ],

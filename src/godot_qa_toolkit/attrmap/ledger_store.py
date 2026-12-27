@@ -47,6 +47,8 @@ _PRUNE_KEEP_METHODS = "prune_keep_methods"
 _PRUNE_KEEP_SCRIPTS = "prune_keep_scripts"
 _POINTER_KEYS = ("method_heads", "script_heads", "file_identities",
                  "target_files", "calibration", "instrumentable_lines")
+_LOCK_CONTENTION_ERRNOS = frozenset(
+    {errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK})
 
 
 def ledger_dir(project_root: str) -> Path:
@@ -302,7 +304,9 @@ def _heads_lock(project_root: str, timeout_s: float = 30.0):
             try:
                 _flock_nb(lf)
                 break
-            except OSError:
+            except OSError as e:
+                if e.errno not in _LOCK_CONTENTION_ERRNOS:
+                    raise
                 if time.monotonic() >= deadline:
                     raise MapLockWaitTimeoutError(
                         f"ledger heads lock wait exceeded {timeout_s}s on "

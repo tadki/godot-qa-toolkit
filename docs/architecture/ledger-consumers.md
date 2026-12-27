@@ -1,0 +1,110 @@
+# 原大图消费方盘点与第 4 块接入映射（架构现状）
+
+> **源码边界**：`src/godot_qa_toolkit/` 中读取归属地图（账本投影或兼容图文件 `.qa-cache/attribution-map.json`）的模块
+> **关联契约**：[ledger-interface.md](../contracts/ledger-interface.md)（统一接口）、[measure-map.md](../contracts/measure-map.md)、[measure-risk.md](../contracts/measure-risk.md)、[mutation-selection.md](../contracts/mutation-selection.md)
+> **关联决策**：[ADR-0029](../adr/0029-ledger-key-immutable-objects-and-transition-gates.md)、[ADR-0031](../adr/0031-ledger-single-source-read-gate-and-no-full-fallback.md)；终态要求见 SEE-1794《定案总计划》D18（Owner 裁决 2026-12-25）
+> **核对基准**：2026-12-27，源码 `27b3de24`。本文只写此刻为真的接入现状；第 5 节的接法是建议，不是已实现的行为。
+
+## 1. 职责边界
+
+- **负责**：登记仓内每个原大图消费方读什么、经哪个入口读、是否已在账本事实源上；给出原读取字段到账本来源的映射，以及第 4 块（SEE-1807）接入时每个消费方的落点与注意事项。
+- **不负责**：接口的定义（[ledger-interface.md](../contracts/ledger-interface.md)）；账本链路自身的结构（[ledger.md](ledger.md)）；接入的实施与选测规则（SEE-1807）。
+
+## 2. 结构与数据流
+
+```mermaid
+flowchart LR
+    OBJ[("ledger-v1：记录与指针")]
+    PROJ["ledger_projection：投影"]
+    MAP[("attribution-map.json：兼容导出")]
+    VIEW["map_read.view / map_status.status"]
+    A["A 类：经统一入口"]
+    B["B 类：直读文件或沿用整图判据"]
+    C["C 类：文件只作展示或在场探测"]
+
+    OBJ --> PROJ
+    PROJ -->|记录全 fresh| MAP
+    PROJ --> VIEW
+    VIEW --> A
+    MAP --> B
+    MAP -.-> C
+```
+
+读图：账本是事实源，兼容图文件是全 fresh 时导出的快照。A 类消费方只拿 `view()` / `status()` 返回的投影视图，不碰文件；B 类消费方直接读文件或用整图判据判新鲜；C 类消费方读文件只为展示或探测在场，新鲜度仍走账本判据。第 4 块的终点是运行期不再生成、读取、自检 `attribution-map.json`，届时 B、C 两类都要改接。
+
+盘点方法：对 `src/` 全量做 AST 扫描找出引用 `project_legacy_doc` / `export_legacy_map` / `_load_map_doc` / `load_map` / `map_path` / `read_map_doc_soft` / `view` / `status` 的函数，再对 `attrmap` 之外的模块 grep `from ..attrmap` 取 import 行，逐条读函数体核实。
+
+## 3. 盘点：三类消费方
+
+### 3.1 A 类：已经经统一入口（账本事实源 + 投影视图）
+
+| 消费方 | CLI 入口 | 入口与读取内容 |
+|---|---|---|
+| `coverage/mapping.py::_mapping_doc`、`coverage/runner.py::_cov_probes_evidence` | `gqt measure coverage`、`gqt measure risk` | `map_read.view()`：`MapView.doc` 的行表与快照面（经 `coverlink.project_coverage_from_map` 投影）与 `map_path`；不新鲜抛 `MapContractError`，转具名 `CoverageMappingError` |
+| `mutation/prefilter.py::prefilter_resolve_map` | `gqt mutation` | `map_read.view()`：`doc` 与 `map_path`；不可用即下沉披露、回退不过滤 |
+| `mutation/truth_lines.py::ownership_for`、`mutation/planning.py::_line_map_sets`、`mutation/planner.py::site_granularity` | `gqt mutation` | `map_read.view()`：行级真值所需的投影视图（`doc` 或 `projection_inputs`） |
+| `mutation/equivalent.py::_fresh_verdict_table` | `gqt mutation` | `map_read.view()` 取判定表；同函数另调 `verdict_source.map_baseline_snapshots`（属 B 类，见 3.2） |
+| `cli_measure_risk.py::_risk_targets_outside_map_universe` | `gqt measure risk` | `map_read.view()`：地图宇宙预检 |
+| `mutation/plancheck.py::_map_problem` | `gqt mutation`（plan 检查） | `map_contract.status`：`present` / `fresh` / `factors` / `would_refresh` / `last_cost` |
+| `cli_measure_map.py::cmd_measure_map_update` | `gqt measure map-update` | `map_contract.status` 与 `refresh` |
+| `cli_measure_coverage.py::cmd_measure_coverage` | `gqt measure coverage` | `map_contract.refresh`（prepare 适配） |
+
+### 3.2 B 类：仍直读兼容图文件或沿用整图判据
+
+| 消费方 | CLI 入口 | 现在怎么读、读什么 |
+|---|---|---|
+| `risk/map_measure.py::map_scan_measure`（`risk/shadow.py::run_shadow_from_paths` 调用） | `gqt measure risk` | 直接 `json.loads` 读 `<root>/.qa-cache/attribution-map.json`，不判新鲜。字段：`arms.gut_full.line_to_tests`、`arms.gherkin`、`tests_face`、`arms_state`（`gut_full.probes_fired` 与 `gherkin`）、`instrumentable_lines`、`recipe_hash_pristine`、`file_sha256`。读不到即具名 `run_error`，不伪造覆盖 |
+| `mutation/testscan.py::_attribution_scripts_from_map`（同模块 `explicit_face_warning` 调用） | `gqt mutation`（显式 `--tests` 的选面警示） | 直接 `json.loads` 读同一路径，取 `arms.gut_full.line_to_tests[rel]`；读不到返回 `None`，不警示 |
+| `mutation/truth_select.py::resolve_selection`（含 `_resolve_entry_doc`、`_evaluate`、`_line_group_load`、`_fn_group_load`） | `gqt mutation`（文件级选面） | `map_source.map_path` 加 `load_map` 直读文件；新鲜度用整图判据 `map_fresh.assert_map_fresh`，另查 `file_sha256[rel]` 与文件的绑定和 `arms_valid`；行事实取 `arms.gut_full`。选面元数据带 `mapping.path`，行级与函数级选面按该路径二次装载 |
+| `attrmap/verdict_source.py::map_baseline_snapshots`、`_verify_prepared` | `gqt mutation`（判定基线快照）、prepare 链尾 | `_load_map_doc` / `load_map` 直读加整图判据 `_assert_fresh`；`map_baseline_snapshots` 从判定表取红测条目合成基线，直接调用方是 `mutation/executor_impl.py::_build_chunks`、`mutation/equivalent.py::_fresh_verdict_table` 与 `mutation/runner.py`；`_verify_prepared` 的调用方是 `map_contract.prepare_map_for_baseline` 与 `verdict_source._prepare_build_missing` |
+| `attrmap/ledger_query.py::_load_usable_map` | `line_to_features`（无账本时） | 无 heads 时回退 `map_source.read_map_doc_soft` 加 `assert_map_fresh`；有账本不走此分支 |
+
+### 3.3 C 类：文件只作展示或在场探测，判据走账本
+
+| 消费方 | 入口 | 文件的用途 |
+|---|---|---|
+| `attrmap/map_status.py::_evaluate_fresh` | `status` / `view` | 导出图可读时只为取 `last_cost`；读不到改用投影。新鲜度只看 `ledger_gate.records_state` |
+| `attrmap/map_status.py::map_preview_state`（`mutation/runner_dryrun.py::_dry_run_plan_facts` 调用） | `gqt mutation --dry-run` | `load_map` 只探测文件在场与可解析；新鲜度经 `status` |
+| `attrmap/ledger_renew.py::_ledger_baseline` | `refresh` 的账本单轮 | 优先取账本投影；投影不可用时回退读默认导出文件作增量基线 |
+
+不在本盘点内的相关读写：兼容图的生成与整图续新（`map_build.py`、`verdict_source._prepare_*`）是写入方；`map_source.ledger()` 是自动建图事件台账，不是图内容；`cli_measure_risk.py` 与 `mutation/runner.py` 读 `map_source.mode()` 只取开关。
+
+## 4. 字段映射：原大图字段到账本来源
+
+投影（`ledger_projection.project_legacy_doc`）按下表把账本内容还原成兼容图的同名键；消费方读兼容图的某个键时，账本侧的来源是：
+
+| 兼容图字段 | 账本来源 | 现有公开读法 |
+|---|---|---|
+| `arms.gut_full.line_to_tests`、`test_to_lines`、`script_to_lines`、`test_to_functions`、`script_to_functions` | 当前指针记录（`arm="gut_full"`）的 `lines` 与 `functions`，`lane` 为 `test` 或 `script` | `map_read.line_to_features(root, rel, line)`（按行查，带过期标注）；整表只能取投影视图 |
+| `arms.gherkin` 的 `feature_to_lines`、`line_to_features` | 当前指针记录（`arm="gherkin"`）的 `lines`，按 feature 键反查 | `map_read.line_to_features` 的 `features` 列 |
+| `test_verdicts` | `lane="test"` 记录的 `verdict` / `classification` / `verdict_script` | `MapView` 的 `executable_reds()`；整表取投影视图 |
+| `arms_state` | `heads.meta.arms_state`（Gherkin 臂停用时投影成 `disabled`） | 投影视图；读门看运行时开关 |
+| `tests_face` | `heads.meta.tests_face` | 投影视图 |
+| `file_sha256`、`production_content_sha256`、`feature_sha256` | `heads.meta` 同名键 | 投影视图 |
+| `target_files`、`instrumentable_lines` | `heads` 顶层同名键 | 投影视图 |
+| `report_recipe_hash`、`recipe_hash_pristine`、`recipe_buildable` | `heads.meta` 同名键，导出时按当前现值对齐 | 投影视图 |
+| `increment`、`increments_since_full` | `heads.meta.increment` 与 `heads.calibration.increments_since_full` | 投影视图；`status` 的 `last_cost` |
+| 新鲜度（整图判据 `assert_map_fresh`） | `ledger_gate.records_state`：记录失配、缺记录、目标差集 | `map_status.status`、`map_read.view`（不新鲜抛 `MapContractError`） |
+
+逐条取记录的公开入口现有 `ledger_store.current_records(root, lane=None, arm=None)` 与 `ledger_key` 的 `records_covering_file(root, rel)`、`expired_records_by_file(root, rel)`（后两个在入口 [contract.md](../contract.md) 的测试 seam 登记里属非契约承诺面，接入前要先定去留）；按文件整表反查目前没有独立公开查询，只有投影。
+
+## 5. 第 4 块接入映射（建议，未实现）
+
+以下接法是给 SEE-1807 的建议，未实现、未定稿，以该 issue 的实施计划与 Owner 裁决为准。共同前提是 D18 的终点：消费方应接尽接，运行期不再生成、读取、自检 `attribution-map.json`。
+
+| 原消费方 / 读取字段 | 对应入口与字段映射 | 建议接法与注意事项 |
+|---|---|---|
+| `risk/map_measure.py::map_scan_measure`：整图 doc 与 `arms`、`tests_face`、`arms_state`、`instrumentable_lines` | `map_read.view()` 的 `MapView.doc`（投影同键） | 改为经 `view()` 取一次投影。保持单次装载（契约的装载计数锚）；不新鲜时的 `MapContractError` 转成现有具名 `run_error`。`arms_state.gut_full.probes_fired` 来自 `heads.meta.arms_state`，需确认写回链仍写入该键。`measure-risk.md`「单次装载」条须同 PR 改写 |
+| `mutation/testscan.py::_attribution_scripts_from_map`：`arms.gut_full.line_to_tests[rel]` | 按行查询 `map_read.line_to_features`，或投影的 `line_to_tests` | 改经 `view()`；现有语义是「映射不可读就不警示」，接入后要把 `MapContractError` 映射回 `None`，不能变成硬失败 |
+| `mutation/truth_select.py::resolve_selection`：`assert_map_fresh` 整图判据、`file_sha256[rel]`、`arms.gut_full` | `map_read.view()` 或 `map_status.status`；文件绑定改看 `target_files` 与记录的 `lines` | 新鲜度改走统一入口。选面的具名原因现在靠匹配 `assert_map_fresh` 的消息文本得出（`tests_face_drift`、`recipe_hash_stale` 等），要改成由 `status.mismatches` 的 `kind` 与 `reason` 映射。`mapping.path` 元数据与行级、函数级选面按路径二次装载的做法在文件停用后不成立，需换成不依赖文件的凭据（待裁）。`mutation-selection.md` 的相关条须同 PR 改 |
+| `verdict_source.map_baseline_snapshots`、`_verify_prepared`：`_load_map_doc` 加 `_assert_fresh` | 红集取 `lane="test"` 记录的 `verdict`（经 `MapView.executable_reds()`）；新鲜度取 `records_state` | 判定基线的来源不变（仍是地图红集），只换读取入口。`_verify_prepared` 是 prepare 链尾的一致性复检，可直接复用 `refresh` 的复检结果，避免第二套判据 |
+| `ledger_query._load_usable_map`（无账本回退） | 无 heads 时 `line_to_features` 现返回 `stale=true` 且 `details` 为 `map_missing` | 文件停用后无账本的项目没有图可读，回退分支应退役；是要求先建账还是保持软语义，待裁 |
+| `map_status._evaluate_fresh` 的 `last_cost`、`map_preview_state` 的在场探测、`ledger_renew._ledger_baseline` 的回退 | `last_cost` 取 `heads.meta.increment`；在场探测改 `ledger_store.read_heads` 是否为 `None`；增量基线只取投影 | 三处都是小改：去掉对文件的读取即可，判据与数据流不变 |
+
+接入顺序建议先改 C 类（无契约变化），再改 B 类中只读不判新鲜的两处（`risk/map_measure.py`、`mutation/testscan.py`），最后改带整图判据与选面元数据的 `mutation/truth_select.py` 与 `verdict_source`。每改一处，同步该域契约分册与对应测试的钉扎。
+
+## 6. 已知限制
+
+- **两套判据并存**：B 类的 `mutation/truth_select.py` 与 `verdict_source` 仍用整图判据判新鲜，与账本路径的 `records_state` 不同源；兼容图只在记录全 fresh 时导出，所以文件被读到的时刻两者结论一致，但 `truth_select` 报出的具名原因来自整图判据的消息文本（SEE-1818 代码审查与 ADR-0031 已知限制条）。
+- **直读文件的三处没有新鲜度保护**：`risk/map_measure.py` 与 `mutation/testscan.py` 不判新鲜，读到什么用什么；`measure risk` 的新鲜度由命令前置的预温与预检保证，`testscan` 的结果只用于警示。
+- **按文件整表反查缺公开查询**：现有公开入口只有按行的 `line_to_features` 与逐记录装载，B 类接入时若需要整表只能取投影视图，接口是否补一个按文件查询待 SEE-1807 定（待裁）。

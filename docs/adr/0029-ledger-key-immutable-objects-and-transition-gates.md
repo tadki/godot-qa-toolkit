@@ -1,6 +1,6 @@
 # ADR-0029：账本 key 内容寻址不可变对象与过渡期组合读门、一次全量回退
 
-- **状态**：Accepted（Owner 裁决与 Leader Atlas 复核裁定分项标注）
+- **状态**：Accepted（Owner 裁决与 Leader Atlas 复核裁定分项标注）；第3、4点见 ADR-0031
 - **日期**：2026-12-25
 - **关联**：SEE-1813（SEE-1794 第 2 块，承接 SEE-1810/1805），PR #137（Draft，`shared/SEE-1805`，`6dfc53a0`）；键形见 [measure-map.md](../contracts/measure-map.md)，制品见 [artifacts-and-cache.md](../architecture/artifacts-and-cache.md)，槽见 [gutexec.md](../architecture/gutexec.md) §2.6
 

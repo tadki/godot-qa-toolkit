@@ -5376,6 +5376,7 @@ pytest_test(
         ":attribution_fixtures",
         "//src/godot_qa_toolkit:digest",
         "//src/godot_qa_toolkit:gdself",
+        "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/attrmap",
         "//tests:conftest",
         "@pypi//pytest",
@@ -6058,4 +6059,167 @@ filegroup(
         ],
     ),
     visibility = ["//:__subpackages__"],
+)
+
+pytest_test(
+    name = "test_see1794_arm_split",
+    srcs = ["test_see1794_arm_split.py"],
+    deps = [
+        ":attribution_fixtures",
+        ":test_see1794_ledger_projection",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:increment",
+        "//src/godot_qa_toolkit/measurement:toolchain",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1794_env_disclosure",
+    srcs = ["test_see1794_env_disclosure.py"],
+    deps = [
+        ":test_see1794_env_subkeys",
+        ":test_see1794_ledger_projection",
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:increment",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1794_env_subkeys",
+    srcs = ["test_see1794_env_subkeys.py"],
+    deps = [
+        ":attribution_fixtures",
+        ":test_see1794_ledger_projection",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1794_global_config",
+    srcs = ["test_see1794_global_config.py"],
+    deps = [
+        ":test_see1794_env_subkeys",
+        ":test_see1794_ledger_projection",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:increment",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1794_ledger_query_api",
+    srcs = ["test_see1794_ledger_query_api.py"],
+    deps = [
+        ":test_see1794_ledger_read_api",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1806_env_subkey",
+    srcs = ["test_see1806_env_subkey.py"],
+    deps = [
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:classify",
+        "//src/godot_qa_toolkit/measurement:env_subkey",
+        "//src/godot_qa_toolkit/measurement:recipe",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1806_heads_lock",
+    srcs = ["test_see1806_heads_lock.py"],
+    deps = [
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1806_ledger_renew",
+    srcs = ["test_see1806_ledger_renew.py"],
+    deps = [
+        ":test_see1794_env_subkeys",
+        ":test_see1794_ledger_projection",
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:errors",
+        "//src/godot_qa_toolkit/measurement:increment",
+        "//src/godot_qa_toolkit/measurement:orchestrator",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1806_recipe_dedup",
+    srcs = ["test_see1806_recipe_dedup.py"],
+    deps = [
+        ":attribution_fixtures",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:recipe",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1806_test_marker",
+    srcs = ["test_see1806_test_marker.py"],
+    deps = [
+        "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:gdtoolkit_compat",
+        "//src/godot_qa_toolkit:gutrun",
+        "//src/godot_qa_toolkit/gutexec",
+        "//tests:conftest",
+        "//tests/support:ast_binding",
+        "//tests/support:real_godot",
+        "@pypi//gdtoolkit",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1818_harden_gaps",
+    srcs = ["test_see1818_harden_gaps.py"],
+    deps = [
+        ":test_see1794_env_subkeys",
+        ":test_see1794_ledger_projection",
+        ":test_see1806_env_subkey",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:env_subkey",
+        "//src/godot_qa_toolkit/measurement:increment",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
 )

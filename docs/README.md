@@ -1,9 +1,7 @@
 # gqt 文档索引
-
 本页是 gqt 仓库全部文档的入口：哪篇文档讲什么、归哪一类、按什么规范写。写或改文档之前先读[文档维护指引](doc-maintenance.md)；每一类的写作契约与格式模板在 `doc-specs/`。
 
 ## 1. 按问题找文档
-
 | 要做什么 | 读 |
 |---|---|
 | 了解项目是什么、怎么装 | [`README.md`](../README.md) |
@@ -18,7 +16,6 @@
 | 写或改任何文档 | [`docs/doc-maintenance.md`](doc-maintenance.md)（维护的单一入口：要写什么，读哪份规范，走哪条路径） |
 
 ## 2. 文档类别
-
 每篇文档只归属一类，同一类文档遵守同一份规范。
 
 | 类别 | 职责 | 路径 | 语言 | 篇幅上限 | 规范（写作契约 + 格式模板） |
@@ -37,7 +34,6 @@
 所有类别共同遵守[通用写作契约](doc-specs/_common.md)。KB 按 1000 字节计，用 `wc -c` 量。
 
 ## 3. 逐篇登记
-
 状态有三种：**就位**（路径、篇幅、语言符合类别契约）、**待迁移**（需要拆分、改写、移动或去重）、**规划中**（位置已定，文件尚未创建）。本页登记的文档当前全部就位，所以表中省略状态列；出现不符合类别契约的文档时，补上状态列并写明下一步。
 
 ### 3.1 门面与护栏
@@ -59,6 +55,7 @@
 | [`docs/architecture/mutation-eta.md`](architecture/mutation-eta.md) | mutation 的耗时估算：静态 ETA、在线 ETA、run 级读侧折叠、校准样本、模块落点 |
 | [`docs/architecture/gdself.md`](architecture/gdself.md) | 静态索引 `gdself`：收录范围、索引字段、反查与正查、来源与原因取值、闭包规则、依赖与已知限制 |
 | [`docs/architecture/perf.md`](architecture/perf.md) | 性能预算：动态并发上限、机器级账本、接入面、红线与读写矩阵 |
+| [`docs/architecture/ledger.md`](architecture/ledger.md)、[`docs/architecture/ledger-consumers.md`](architecture/ledger-consumers.md) | 账本：模块边界与依赖方向、判据单源 `records_state`、三层环境子键、当前测试标记、读写状态与已知限制；原大图消费方盘点（经统一入口、直读文件、只作展示三类）、原字段到账本来源的映射、第 4 块接入映射（建议） |
 
 ### 3.3 机器契约
 
@@ -77,6 +74,7 @@
 | [`measure-coverage.md`](contracts/measure-coverage.md) | `measure` coverage：行级映射投影、evidence bundle、遗留 sink 清理 |
 | [`measure-run.md`](contracts/measure-run.md) | `measure` suite / run / diagnose：套件定义、双臂编排、union 有效性、性能门、行级归属与增量 |
 | [`measure-map.md`](contracts/measure-map.md) | `measure` scope / map-update：测试地图与范围规则 |
+| [`ledger-interface.md`](contracts/ledger-interface.md) | 账本统一接口：判据单源 `records_state`、补跑计划、只读入口、`refresh` 账本单轮与 `executor`/`scope_diff`、投影导出、三层环境子键、指针短锁、Gherkin 臂停用与退役开关 |
 | [`measure-risk.md`](contracts/measure-risk.md) | `measure` risk：输入校验、资格披露、地图宇宙预检、单次装载 |
 | [`gut-and-doctor.md`](contracts/gut-and-doctor.md) | `gut run` 的选面、分片与通道路由、诊断透传；`doctor` 安装自检 |
 
@@ -114,6 +112,7 @@
 | [ADR-0028](adr/0028-gdself-full-path-sources-unindexed-targets-query-targets.md) | gdself 按完整路径字面量建边，未索引目标按路径可查，并提供正向查询 |
 | [ADR-0029](adr/0029-ledger-key-immutable-objects-and-transition-gates.md) | 账本 key 内容寻址不可变对象与过渡期组合读门、一次全量回退及导出边界 |
 | [ADR-0030](adr/0030-dynamic-concurrency-cap-via-perf-and-machine-ledger.md) | 并发与资源决策统一交给性能模块 perf，按可用内存与 CPU 负载动态裁定并以机器级账本协调多进程 |
+| [ADR-0031](adr/0031-ledger-single-source-read-gate-and-no-full-fallback.md) | 账本路径以逐记录判据为单源、环境子键分三层并取消全量回退（修订 ADR-0029 第 3、4 点） |
 
 ### 3.5 操作指南
 
@@ -185,7 +184,6 @@
 | `docs/doc-specs/*.md` | 通用写作契约一份，类别规范十份；入口 [\_common.md](doc-specs/_common.md) |
 
 ## 4. 不属于本文档体系的文本资产
-
 | 资产 | 性质 | 归谁管 |
 |---|---|---|
 | `features/*.feature` | pytest-bdd 规格，由 `tests/bdd/` 的用例消费 | 测试体系，见 [`docs/engineering/README.md`](engineering/README.md) |
@@ -195,7 +193,6 @@
 | 平台技能 `gqt-cli`、`gqt-mutation-guide` | 仓外的 gqt 用法文档 | 与本仓契约和 runbook 对应；修改须经 Owner 批准 |
 
 ## 5. 登记规则
-
 - 新增、移动、改名文档，或改变文档的类别，同一提交更新第 3 节。
 - `docs/` 下每篇文档都必须在登记表里。没登记的就是孤儿文档，发现即补登或归位。
 - 状态只取三种值之一；状态变化时写明下一步。

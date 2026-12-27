@@ -6160,23 +6160,6 @@ pytest_test(
 )
 
 pytest_test(
-    name = "test_see1806_ledger_renew",
-    srcs = ["test_see1806_ledger_renew.py"],
-    deps = [
-        ":test_see1794_env_subkeys",
-        ":test_see1794_ledger_projection",
-        "//src/godot_qa_toolkit:map_errors",
-        "//src/godot_qa_toolkit:toolchain_face",
-        "//src/godot_qa_toolkit/attrmap",
-        "//src/godot_qa_toolkit/measurement:errors",
-        "//src/godot_qa_toolkit/measurement:increment",
-        "//src/godot_qa_toolkit/measurement:orchestrator",
-        "//tests:conftest",
-        "@pypi//pytest",
-    ],
-)
-
-pytest_test(
     name = "test_see1806_recipe_dedup",
     srcs = ["test_see1806_recipe_dedup.py"],
     deps = [
@@ -6186,22 +6169,6 @@ pytest_test(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//tests:conftest",
-        "@pypi//pytest",
-    ],
-)
-
-pytest_test(
-    name = "test_see1806_test_marker",
-    srcs = ["test_see1806_test_marker.py"],
-    deps = [
-        "//src/godot_qa_toolkit:cli",
-        "//src/godot_qa_toolkit:gdtoolkit_compat",
-        "//src/godot_qa_toolkit:gutrun",
-        "//src/godot_qa_toolkit/gutexec",
-        "//tests:conftest",
-        "//tests/support:ast_binding",
-        "//tests/support:real_godot",
-        "@pypi//gdtoolkit",
         "@pypi//pytest",
     ],
 )
@@ -6220,6 +6187,60 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:env_subkey",
         "//src/godot_qa_toolkit/measurement:increment",
         "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1806_ledger_renew_part01",
+    srcs = ["test_see1806_ledger_renew_part01.py"],
+    deps = [
+        ":test_see1794_env_subkeys",
+        ":test_see1794_ledger_projection",
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:errors",
+        "//src/godot_qa_toolkit/measurement:increment",
+        "//src/godot_qa_toolkit/measurement:orchestrator",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1806_ledger_renew_part02",
+    srcs = ["test_see1806_ledger_renew_part02.py"],
+    deps = [
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1806_test_marker_part01",
+    srcs = ["test_see1806_test_marker_part01.py"],
+    deps = [
+        "//src/godot_qa_toolkit:gdtoolkit_compat",
+        "//src/godot_qa_toolkit/gutexec",
+        "//tests:conftest",
+        "//tests/support:ast_binding",
+        "@pypi//gdtoolkit",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1806_test_marker_part02",
+    srcs = ["test_see1806_test_marker_part02.py"],
+    deps = [
+        "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:gutrun",
+        "//src/godot_qa_toolkit/gutexec",
+        "//tests:conftest",
+        "//tests/support:real_godot",
         "@pypi//pytest",
     ],
 )

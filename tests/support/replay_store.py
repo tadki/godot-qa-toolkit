@@ -289,14 +289,14 @@ def verify_template_state(template: dict, name: str) -> None:
     if template.get("schema") != REPLAY_SCHEMA:
         raise RuntimeError(
             f"replay template {name}: schema {template.get('schema')!r}"
-            f" != {REPLAY_SCHEMA!r}")
+            f" != {REPLAY_SCHEMA!r}（防篡改拒绝）")
     snapshot = template.get("template_snapshot") or {}
     content = snapshot_content_digest(snapshot)
     if content != template.get("snapshot_content_sha256"):
         raise RuntimeError(
             f"replay template {name}: snapshot_content_sha256 mismatch "
             f"(declared={template.get('snapshot_content_sha256')!r} "
-            f"recomputed={content!r}) — 模板快照被篡改")
+            f"recomputed={content!r}) — 模板快照被篡改（防篡改拒绝）")
     roots = template.get("normalize_roots") or {}
     fingerprint = template_fingerprint(snapshot, roots.get("root", ""),
                                        roots.get("home", ""))
@@ -308,7 +308,7 @@ def verify_template_state(template: dict, name: str) -> None:
         raise RuntimeError(
             f"replay template {name}: template_fingerprint mismatch "
             f"(recomputed vs declared differ at: {diff[:8]}) — 模板快照"
-            f"与语义指纹不一致（篡改或指纹过期）")
+            f"与语义指纹不一致（篡改或指纹过期，防篡改拒绝）")
     from tests.support.replay_contract import contract_mismatch_message
 
     mismatch = contract_mismatch_message(template, name)
@@ -322,13 +322,14 @@ def verify_manifest(manifest: dict, name: str) -> None:
     if manifest.get("schema") != REPLAY_SCHEMA:
         raise RuntimeError(
             f"replay recording {name}: schema {manifest.get('schema')!r}"
-            f" != {REPLAY_SCHEMA!r}")
+            f" != {REPLAY_SCHEMA!r}（防篡改拒绝）")
     digest = semantic_digest(manifest)
     if digest != manifest.get("semantic_digest"):
         raise RuntimeError(
             f"replay recording {name}: semantic_digest mismatch "
             f"(manifest={manifest.get('semantic_digest')!r} "
-            f"recomputed={digest!r}) — 录制件被篡改或跨 schema 携带")
+            f"recomputed={digest!r}) — 录制件被篡改或跨 schema 携带"
+            f"（防篡改拒绝）")
     from tests.support.replay_contract import contract_mismatch_message
 
     mismatch = contract_mismatch_message(manifest, name)

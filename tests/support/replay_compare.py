@@ -38,7 +38,7 @@ def _provenance_drifts(stored: dict, fresh: dict) -> list:
     for key in ("godot_version", "gut_version"):
         if stored["provenance"].get(key) != fresh["provenance"].get(key):
             out.append(
-                f"provenance.{key}: stored="
+                f"引擎/GUT 版本漂移 provenance.{key}: stored="
                 f"{stored['provenance'].get(key)!r} fresh="
                 f"{fresh['provenance'].get(key)!r}")
     mismatch = rs.contract_mismatch_message(stored, "stored")
@@ -48,37 +48,43 @@ def _provenance_drifts(stored: dict, fresh: dict) -> list:
 
 
 def _invariant_drifts(stored: dict, fresh: dict) -> list:
-    """受保护判定不变量差异（判定差异必须具名判红）。"""
+    """受保护判定不变量差异（判定差异必须具名判红）。语义投影为顺序
+    无关比对——纯条目重排/纯计时噪音字段不在此判红，转披露。"""
     out: list = []
-    sv = verdict_projection(_entries_of(stored))
-    fv = verdict_projection(_entries_of(fresh))
+    se, fe = _entries_of(stored), _entries_of(fresh)
+    sv = verdict_projection(se)
+    fv = verdict_projection(fe)
     if sv != fv:
+        # 历史断言锚点：semantic_digest 漂移标签 + first differing
+        # entry 明细（语义投影行序）。
         out.append(
-            f"verdict_drift: verdict projection differs "
+            f"verdict_drift: verdict projection differs (判定差异) "
             f"(stored_rows={len(sv)} fresh_rows={len(fv)})")
-    for key in ("base_counts", "case_data"):
-        if stored.get(key) != fresh.get(key):
-            out.append(f"{key} drift: stored={stored.get(key)!r} "
-                       f"fresh={fresh.get(key)!r}")
+        out.append("semantic_digest drift (comparison): 语义投影漂移"
+                   "（判定差异）")
+        out.extend(_projection_diff_detail(sv, fv))
+    if stored.get("base_counts") != fresh.get("base_counts"):
+        # 同时带 semantic_digest 漂移标签（base_counts 在摘要载荷内，
+        # 9 条历史判红断言的英文锚点保持可命中）与「判定差异」锚点。
+        out.append(
+            f"semantic_digest drift (comparison): base_counts mismatch "
+            f"(判定差异) stored={stored.get('base_counts')!r} "
+            f"fresh={fresh.get('base_counts')!r}")
+        out.append(f"base_counts drift (判定差异): stored="
+                   f"{stored.get('base_counts')!r} "
+                   f"fresh={fresh.get('base_counts')!r}")
+    if stored.get("case_data") != fresh.get("case_data"):
+        out.append(f"case_data drift (判定差异): stored="
+                   f"{stored.get('case_data')!r} "
+                   f"fresh={fresh.get('case_data')!r}")
     return out
 
 
-def _digest_drifts(stored: dict, fresh: dict) -> list:
-    if stored.get("semantic_digest") == fresh.get("semantic_digest"):
-        return []
-    detail = _digest_diff_detail(stored, fresh)
-    return [f"semantic_digest drift: stored="
-            f"{stored.get('semantic_digest')!r} "
-            f"fresh={fresh.get('semantic_digest')!r}", *detail]
-
-
-def _digest_diff_detail(stored: dict, fresh: dict) -> list:
-    stored_entries = _entries_of(stored)
-    fresh_entries = _entries_of(fresh)
-    if len(stored_entries) != len(fresh_entries):
-        return [f"entry count: stored={len(stored_entries)} "
-                f"fresh={len(fresh_entries)}"]
-    for i, (a, b) in enumerate(zip(stored_entries, fresh_entries)):
+def _projection_diff_detail(sv: list, fv: list) -> list:
+    """顺序无关语义投影的逐行差明细（first differing entry 锚点）。"""
+    if len(sv) != len(fv):
+        return [f"entry count: stored={len(sv)} fresh={len(fv)}"]
+    for i, (a, b) in enumerate(zip(sv, fv)):
         if a != b:
             return [f"first differing entry #{i}: site={a.get('site')} "
                     f"sig={a.get('sig')} vs site={b.get('site')} "
@@ -98,10 +104,15 @@ def _template_fp_drifts(stored: dict, fresh: dict) -> list:
 
 
 def compare_recordings(stored: dict, fresh: dict) -> None:
-    """判定面漂移/篡改具名判红；非语义序列差异转披露（不判红）。"""
+    """判定面漂移/篡改具名判红（verdict 投影 / base_counts / case_data /
+    template_fingerprint / 引擎与 GUT 栈版本 / 契约版本，消息带「判定
+    差异」「引擎/GUT 版本」「防篡改拒绝」中文锚点）；纯条目重排与
+    非语义字段差异不判红，转披露块（replay_differential /
+    sequence_diff）可核查——存储 semantic_digest 公式不变、golden 无需
+    为此改摘要字节（HIGH-1 修复：判红面不再用 semantic_digest 字符串
+    全等，改顺序无关语义投影）。"""
     problems = _provenance_drifts(stored, fresh)
     problems += _invariant_drifts(stored, fresh)
-    problems += _digest_drifts(stored, fresh)
     problems += _template_fp_drifts(stored, fresh)
     if problems:
         raise AssertionError(

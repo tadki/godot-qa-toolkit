@@ -2,9 +2,10 @@
 
 case_b / case_d / case_e 改录制回放：场景步内的引擎调用（mutation 冷通道
 GUT、measurement 建图 GUT、命中合并读回）经本模块统一包装——record 模式
-包真引擎落录制件，replay 模式按 (site, 序) 消费录制件、零引擎返回。录制件
-由真实引擎生成并带来源（manifest.provenance），重录比对按 semantic_digest
-判一致，篡改与过期均具名失败。
+包真引擎落录制件，replay 模式按条目 (site, sig) 命中未消费录制条目、
+零引擎返回（顺序无关，运行时序列进披露）。录制件由真实引擎生成并带
+来源（manifest.provenance），重录比对收敛到语义投影/判定不变量
+（replay_compare.compare_recordings），篡改与过期均具名失败。
 
 约束映射：
 - 录制件真实性：record 只包真引擎（GQT_GODOT_BIN 解析的 real godot），
@@ -359,10 +360,12 @@ def _unrecorded_message(site: str, expected, unconsumed: list,
 
 
 class _SeamPlayer:
-    """replay 模式包装器（SEE-1823 D-002 解耦）：按录制条目索引的
-    未消费条目里找**站点与签名均相等**的一条消费——无数据依赖的纯内部
-    读调用顺序对调（或插入纯内存读）不因此误判；录制集里不存在的新
-    引擎输入具名 ReplayUnrecordedInput，绝不乱喂其它 entry 字节。"""
+    """replay 模式包装器（SEE-1823 D-002 解耦）：在未消费条目里找
+    **站点与签名均相等**的一条消费——无数据依赖的纯内部读调用顺序对调
+    （或插入纯内存读）不因此误判；录制集里不存在的新引擎输入具名
+    ReplayUnrecordedInput，绝不乱喂其它 entry 字节。每次消费把实际
+    返回的条目记录到 ``runtime_entries``（回放运行时序列），供披露面
+    与「录制序 vs 运行序」差异比对（HIGH-2 修复）。"""
 
     def __init__(self, manifest: dict, root: str, home: str):
         self.entries = manifest["entries"]
@@ -370,7 +373,7 @@ class _SeamPlayer:
         self.home = home
         self.consumed: set = set()
         self.consumed_order: list = []
-        self.cursor = 0
+        self.runtime_entries: list = []
         self._index: dict = {}
         for i, e in enumerate(self.entries):
             key = (e.get("site"), _canonical_key(e.get("sig")))
@@ -394,36 +397,38 @@ class _SeamPlayer:
                     site, expected, self.unconsumed, self.entries))
             self.consumed.add(idx)
             self.consumed_order.append(idx)
-            if idx == self.cursor:
-                self.cursor = idx + 1
-            return _entry_bytes(self.entries[idx], site, self.root,
-                                self.home)
+            entry = self.entries[idx]
+            self.runtime_entries.append(entry)
+            return _entry_bytes(entry, site, self.root, self.home)
 
         return wrapper
 
 
 class ReplayDisclosure:
-    """回放披露面（SEE-1823 D-002）：非语义序列差异不判红但可核查。"""
+    """回放披露面（SEE-1823 D-002）：非语义序列差异不判红但可核查。
 
-    def __init__(self, entries: list):
+    ``runtime_entries`` 是回放实际消费的条目序列（录制序 vs 运行序的
+    差异由此真实可比，HIGH-2 修复）。"""
+
+    def __init__(self, entries: list, runtime_entries: "list | None" = None,
+                 consumed_order: "list | None" = None):
         self.entries = entries
-        self.consumed: list = []
-
-    def record(self, idx: int) -> None:
-        self.consumed.append(idx)
+        self.runtime_entries = list(runtime_entries or [])
+        self.consumed = list(consumed_order or [])
 
     def summary(self) -> dict:
         unconsumed = [i for i in range(len(self.entries))
                       if i not in self.consumed]
+        order = self.consumed
         return {
             "total_entries": len(self.entries),
             "consumed_entries": len(self.consumed),
+            "runtime_entries": len(self.runtime_entries),
             "unconsumed_entries": [
                 {"index": i, "site": self.entries[i].get("site")}
                 for i in unconsumed],
             "order_changed": any(
-                self.consumed[i] > self.consumed[i + 1]
-                for i in range(len(self.consumed) - 1)),
+                order[i] > order[i + 1] for i in range(len(order) - 1)),
         }
 
 
@@ -473,8 +478,10 @@ class _SeamHarness:
         for owner, attr, real in reversed(self._backup):
             setattr(owner, attr, real)
         if exc[0] is None and isinstance(self._impl, _SeamPlayer):
-            self.disclosure = ReplayDisclosure(self._impl.entries)
-            self.disclosure.consumed = list(self._impl.consumed_order)
+            self.disclosure = ReplayDisclosure(
+                self._impl.entries,
+                runtime_entries=self._impl.runtime_entries,
+                consumed_order=self._impl.consumed_order)
             if self._impl.unconsumed:
                 first = self._impl.entries[self._impl.unconsumed[0]]
                 raise ReplayMismatch(

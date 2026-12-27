@@ -566,7 +566,10 @@ def run_case_replay(case: str, manifest: dict, proj: Path,
             # SEE-1813 §SPEC-018：账本与地图同哲学对齐（见函数说明）。
             realign_ledger_toolchain(proj)
             data = STEPS[case](proj, lambda a: _cli_inproc(a, proj))
-            finalize_replay_disclosure(manifest, h)
+        # 披露必须在 harness __exit__ 之后取（__exit__ 才写入
+        # disclosure.runtime_entries / consumed_order；窗口内取恒为
+        # None 回落空披露——HIGH-2 修复）。
+        finalize_replay_disclosure(manifest, h)
         return data
     finally:
         _engine._BINARY_KIND_CACHE = saved_kind
@@ -586,17 +589,23 @@ REPLAY_DISCLOSURE_KEY = "replay_disclosure"
 
 
 def replay_disclosure_of(manifest: dict, harness=None) -> dict:
-    """回放披露块：消费统计 + 归一化序列差（sequence_diff / unconsumed
-    _entries / order_changed），非语义变化进披露不判红。"""
+    """回放披露块：录制序 vs 本次运行真实消费序的归一化 sequence_diff
+    （HIGH-2 修复：不再自比恒空）+ 消费统计 + order_changed。非语义
+    变化进披露不判红。"""
     summary = harness.disclosure.summary() \
         if getattr(harness, "disclosure", None) else {}
-    entries = rs._digest_normalized_entries(manifest)
+    stored_entries = rs._digest_normalized_entries(manifest)
+    runtime_entries = rs._digest_normalized_entries(
+        {"entries": getattr(harness.disclosure, "runtime_entries", [])}) \
+        if getattr(harness, "disclosure", None) else stored_entries
     return {
         "replay_contract": rs.REPLAY_FINGERPRINT_CONTRACT,
-        "sequence_diff": rs.sequence_diff(entries, entries),
+        "sequence_diff": rs.sequence_diff(stored_entries, runtime_entries),
         "consumed_entries": summary.get("consumed_entries",
-                                        len(entries)),
-        "total_entries": summary.get("total_entries", len(entries)),
+                                        len(stored_entries)),
+        "runtime_entries": summary.get("runtime_entries",
+                                       len(runtime_entries)),
+        "total_entries": summary.get("total_entries", len(stored_entries)),
         "unconsumed_entries": summary.get("unconsumed_entries") or [],
         "order_changed": bool(summary.get("order_changed")),
     }

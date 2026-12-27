@@ -1,8 +1,9 @@
 """SEE-1823 D-002：回放比对收敛与未录制输入具名的快车道回归钉。
 
-覆盖：纯内部读重排（探针 B 机制）不判错序；未录制的新引擎输入具名
-ReplayUnrecordedInput 且绝不借用相邻录制条目字节（反向负控）；纯计时
-字段（探针 A 机制）不改判定投影；契约版本不一致具名提示需正式重录。
+覆盖：纯内部读重排（探针 B 机制）与纯计时字段（探针 A 机制）不判红且
+留非空披露；未录制的新引擎输入具名 ReplayUnrecordedInput 且绝不借用
+相邻录制条目字节（反向负控）；契约版本不一致具名提示需正式重录；
+判定数字/语义漂移必判红（「判定差异」中文锚点）。
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ def _cold_gut_entry(sig: dict, rc: int = 1, out: str = "{ROOT}/tail\n") -> dict:
 
 def test_player_reordered_internal_reads_pass():
     """D-002 探针 B 机制：纯内部读调用顺序对调（无数据依赖）仍按条目
-    命中回放——顺序差异由披露记录，不判红。"""
+    命中回放——运行时序列与录制序差异进披露（order_changed 可核查）。"""
     e1 = _cold_gut_entry({"root": "{ROOT}", "tests_glob": "res://a"})
     e2 = _cold_gut_entry({"root": "{ROOT}", "tests_glob": "res://b"})
     with rs.replay_seams({"entries": [e1, e2]}, "/proj", "/home") as h:
@@ -29,6 +30,7 @@ def test_player_reordered_internal_reads_pass():
     summary = h.disclosure.summary()
     assert summary["order_changed"] is True
     assert summary["consumed_entries"] == 2
+    assert summary["runtime_entries"] == 2
 
 
 def test_player_unrecorded_input_named_and_no_borrowed_bytes():
@@ -53,15 +55,15 @@ def test_player_added_timing_field_does_not_change_verdict_projection():
                  "closure": []},
          "result": {"ok": True, "rc": 0, "leg": 1,
                     "timings": {"gut_ms": 5}}}
-    m = {"entries": [e]}
-    base = rs.verdict_projection(rs._digest_normalized_entries(m))
+    base = rs.verdict_projection(rs._digest_normalized_entries(
+        {"entries": [e]}))
     e2 = {"site": "worker_leg", "sig": dict(e["sig"]),
           "result": {**e["result"],
                      "timings": {"gut_ms": 9999, "reload_ms": 8888},
                      "new_timer_field": 1}}
-    m2 = {"entries": [e2]}
-    assert rs.verdict_projection(rs._digest_normalized_entries(m2)) == base
-    assert rs.sequence_diverged(m, m2) is True
+    assert rs.verdict_projection(rs._digest_normalized_entries(
+        {"entries": [e2]})) == base
+    assert rs.sequence_diverged({"entries": [e]}, {"entries": [e2]}) is True
 
 
 def test_contract_mismatch_named():
@@ -76,26 +78,77 @@ def test_contract_mismatch_named():
     assert msg and "契约版本不同、需正式重录" in msg, msg
 
 
-def test_compare_recordings_verdict_drift_vs_timing_noise():
-    """比对口径：判定数字漂移具名判红；仅纯计时字段差异不判红且留
-    披露块（sequence_diff / replay_differential）。"""
+def test_compare_recordings_order_swap_positive_control():
+    """D-002 正面对照①：纯条目顺序对调（判定面不变）→
+    compare_recordings 不抛异常，compare_or_disclose 返回非空披露且
+    sequence_diff 非空（真实记录到顺序差异）。"""
     from tests.support import r6_replay_flow as flow
 
+    e1 = _cold_gut_entry({"root": "{ROOT}", "tests_glob": "res://a"})
+    e2 = _cold_gut_entry({"root": "{ROOT}", "tests_glob": "res://b"})
     stored = {"case": "case_x", "provenance": {
         "godot_version": "4.6.2", "gut_version": "9.6.0"},
         "replay_contract": rs.REPLAY_FINGERPRINT_CONTRACT,
-        "entries": [], "base_counts": {"killed": 1, "survived": 2},
+        "entries": [e1, e2], "base_counts": {"killed": 1, "survived": 2},
         "case_data": {}, "template_fingerprint": {}}
     stored["semantic_digest"] = rs.semantic_digest(stored)
-    noise = {**stored, "entries": [{"site": "mutation_cold_gut",
-                                    "sig": {"root": "{ROOT}"},
-                                    "rc": 1, "out": "x"}]}
-    noise["semantic_digest"] = rs.semantic_digest(noise)
+    fresh = {**stored, "entries": [e2, e1]}
+    fresh["semantic_digest"] = rs.semantic_digest(fresh)
+    disclosure = flow.compare_or_disclose(stored, fresh)
+    assert disclosure is not None, disclosure
+    diff = disclosure["sequence_diff"]
+    assert diff["first_difference"] is not None, diff
+    assert diff["stored_count"] == diff["fresh_count"] == 2
+
+
+def test_compare_recordings_timing_noise_positive_control():
+    """D-002 正面对照②：fresh 新增纯计时/非语义字段（判定投影不变）→
+    compare_recordings 不抛异常，披露块 sequence_diff 非空
+    （only_in_fresh 指到注入条目）。"""
+    from tests.support import r6_replay_flow as flow
+
+    e = _cold_gut_entry({"root": "{ROOT}", "tests_glob": "res://a"})
+    stored = {"case": "case_x", "provenance": {
+        "godot_version": "4.6.2", "gut_version": "9.6.0"},
+        "replay_contract": rs.REPLAY_FINGERPRINT_CONTRACT,
+        "entries": [e], "base_counts": {"killed": 1, "survived": 2},
+        "case_data": {}, "template_fingerprint": {}}
+    stored["semantic_digest"] = rs.semantic_digest(stored)
+    noisy = dict(e, probe_a_timing_ms=42)
+    fresh = {**stored, "entries": [noisy]}
+    fresh["semantic_digest"] = rs.semantic_digest(fresh)
+    disclosure = flow.compare_or_disclose(stored, fresh)
+    assert disclosure is not None, disclosure
+    diff = disclosure["sequence_diff"]
+    assert diff["first_difference"] is not None, diff
+    assert diff["only_in_fresh"], diff
+
+
+def test_compare_recordings_sig_drift_and_base_counts_named():
+    """历史 9 条判红断言兼容：sig 语义漂移消息含 semantic_digest drift
+    与 first differing entry；base_counts 漂移消息含 semantic_digest
+    drift 与 base_counts drift（判定差异锚点）。"""
+    from tests.support import r6_replay_flow as flow
+
+    e = _cold_gut_entry({"root": "{ROOT}", "tests_glob": "res://a"})
+    stored = {"case": "case_x", "provenance": {
+        "godot_version": "4.6.2", "gut_version": "9.6.0"},
+        "replay_contract": rs.REPLAY_FINGERPRINT_CONTRACT,
+        "entries": [e], "base_counts": {"killed": 1, "survived": 2},
+        "case_data": {}, "template_fingerprint": {}}
+    stored["semantic_digest"] = rs.semantic_digest(stored)
+    drifted = {**stored, "entries": [_cold_gut_entry(
+        {"root": "{ROOT}", "tests_glob": "drifted"})]}
+    drifted["semantic_digest"] = rs.semantic_digest(drifted)
     with pytest.raises(AssertionError) as ei:
-        flow.compare_recordings(stored, noise)
-    assert "verdict_drift" in str(ei.value), str(ei.value)
-    drift = {**stored, "base_counts": {"killed": 9, "survived": 0}}
-    drift["semantic_digest"] = rs.semantic_digest(drift)
+        flow.compare_recordings(stored, drifted)
+    msg = str(ei.value)
+    assert "semantic_digest drift" in msg, msg
+    assert "first differing entry" in msg, msg
+    counts = {**stored, "base_counts": {"killed": 9, "survived": 0}}
+    counts["semantic_digest"] = rs.semantic_digest(counts)
     with pytest.raises(AssertionError) as ei2:
-        flow.compare_recordings(stored, drift)
-    assert "base_counts drift" in str(ei2.value)
+        flow.compare_recordings(stored, counts)
+    msg2 = str(ei2.value)
+    assert "semantic_digest drift" in msg2, msg2
+    assert "base_counts drift" in msg2, msg2

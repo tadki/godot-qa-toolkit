@@ -16,7 +16,7 @@ pytest 用例；规则实现集中在 `tests/unit/lint_rules_see1658.py`（S1–
 识别）、`tests/unit/lint_rules_see1658_s5_s7.py`（S5、S7）和
 `tests/unit/lint_rules_see1658_s8.py`（S8）。它做纯 AST 与文本扫描，
 不需要 Godot，随默认的 `pytest tests/` 一起跑；CI（`.github/workflows/ci-pytest.yml`，
-Python 3.10 / 3.11 / 3.12 三档）跑的就是快车道，所以每次都过这道门。
+Python 3.12 单档）跑的就是快车道，所以每次都过这道门。
 
 | 规则 | 查什么 |
 |---|---|

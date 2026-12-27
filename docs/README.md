@@ -150,11 +150,12 @@
 | 文档 | 讲什么 |
 |---|---|
 | [`docs/engineering/README.md`](engineering/README.md) | 入口：两条车道、本库的测试放哪、CI 触发与必需检查、常用命令、分册导航 |
-| [`docs/engineering/testing-lint.md`](engineering/testing-lint.md) | 静态 lint 门 S1–S8、L1–L10、E1–E4 与 D1–D5、未定义名门 F821 与新增真机用例的写法 |
+| [`docs/engineering/testing-lint.md`](engineering/testing-lint.md) | 静态 lint 门 S1–S8、L1–L10、E1–E4 与 D1–D5、18 条用例上限与基线、未定义名门 F821、Bazel 门目标与新增真机用例写法 |
 | [`docs/engineering/testing-replay.md`](engineering/testing-replay.md) | 录制回放、重录比对、录制件的冻结约束 |
 | [`docs/engineering/testing-gate.md`](engineering/testing-gate.md) | 运行态门 standalone：判据、分片、聚合、清理 |
 | [`docs/engineering/testing-ci-gate.md`](engineering/testing-ci-gate.md) | 真机 CI 门：作业、触发、装 Godot 与升版、红源通知 |
 | [`docs/engineering/testing-eta-acceptance.md`](engineering/testing-eta-acceptance.md) | ETA 准确率验收：冻结 calibration 快照、全新 hold-out、`score` 判据 |
+| [`docs/engineering/testing-bazel.md`](engineering/testing-bazel.md) | Bazel 快车道：账本与新鲜度、依赖锁、KOL 输入与双车道、选测闭包、CI 阶段边界与常用命令 |
 | [`docs/engineering/add-checker.md`](engineering/add-checker.md) | 新增检查器的三层结构、步骤与通过判据 |
 
 ### 3.7 接入模板

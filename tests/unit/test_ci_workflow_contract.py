@@ -8,9 +8,11 @@
 - §SPEC-005：没有任何 workflow 保留面向 ``master`` 的 ``push`` 触发；
   ``ci-pytest`` 精确保留 ``pull_request`` + ``workflow_dispatch``，
   ``ci-realmachine`` 精确保留两条 ``schedule`` + ``workflow_dispatch``。
-- §SPEC-006：``pytest-unit`` 三条矩阵 job 的显示名逐版本渲染为
-  ``Fast pytest (unit + BDD, Python <version>)``；workflow 文件名、job id
-  与矩阵值不变。
+- §SPEC-006：``pytest-unit`` 矩阵 job 的显示名逐版本渲染为
+  ``Fast pytest (unit + BDD, Python <version>)``；workflow 文件名与 job id
+  不变。矩阵值与 job 超时由 Owner 2026-12-27 评论
+  ``01a2b567-94f9-7b4d-a10a-88282e6a3a10`` 裁决定为仅 Python 3.12、
+  ``timeout-minutes: 15``（取代原 SEE-1659/SEE-1718 三版本矩阵钉）。
 
 契约以 YAML 结构断言书写：这些文件里没有可执行行为，「行为」就是 GitHub
 读取到的触发器和 job 元数据，改任意一项都会改变 CI 的实际判定。
@@ -34,7 +36,7 @@ KOL_SECRET_EXPR = "${{ secrets.KOL_CHECKOUT_TOKEN }}"
 PYTEST_WORKFLOW = "ci-pytest.yml"
 REALMACHINE_WORKFLOW = "ci-realmachine.yml"
 
-PYTHON_VERSIONS = ["3.10", "3.11", "3.12"]
+PYTHON_VERSIONS = ["3.12"]
 PYTEST_JOB_ID = "pytest-unit"
 PYTEST_JOB_NAME_TEMPLATE = "Fast pytest (unit + BDD, Python ${{ matrix.python-version }})"
 
@@ -170,7 +172,8 @@ def test_ci_realmachine_triggers_are_two_schedules_and_dispatch() -> None:
 
 
 def test_pytest_job_display_name_reflects_fast_unit_and_bdd() -> None:
-    """§SPEC-006：三条矩阵 check 的显示名直接体现内容与 Python 版本。"""
+    """§SPEC-006：矩阵 check 显示名体现内容与 Python 版本；Owner 2026-12-27
+    裁决钉 job 超时 15 分钟与单 3.12 矩阵（评论 `01a2b567-94f9-7b4d-a10a-88282e6a3a10`）。"""
     doc = _load(PYTEST_WORKFLOW)
     assert doc.get("name") == "ci-pytest", "workflow 显示名被改动"
     jobs = doc["jobs"]
@@ -180,6 +183,9 @@ def test_pytest_job_display_name_reflects_fast_unit_and_bdd() -> None:
     matrix = job["strategy"]["matrix"]
     assert matrix["python-version"] == PYTHON_VERSIONS, (
         f"矩阵值被改动：{matrix['python-version']}"
+    )
+    assert job.get("timeout-minutes") == 15, (
+        f"job timeout-minutes 应为 15，实际 {job.get('timeout-minutes')!r}"
     )
     assert job.get("name") == PYTEST_JOB_NAME_TEMPLATE, (
         f"job 显示名模板应为 {PYTEST_JOB_NAME_TEMPLATE!r}，实际 {job.get('name')!r}"

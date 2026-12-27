@@ -7,10 +7,14 @@ src/godot_qa_toolkit/__init__.py relative-import-to-absolute 包初始化入口�
 src/godot_qa_toolkit/arch/collector.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/arch/gate.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/attrmap/face_events.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
+src/godot_qa_toolkit/attrmap/ledger_evidence.py relative-import-to-absolute master 合入新文件：跨包相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
+src/godot_qa_toolkit/attrmap/ledger_gate.py relative-import-to-absolute master 合入新文件：跨包相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/attrmap/ledger_ingest.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/attrmap/ledger_key.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/attrmap/ledger_projection.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/attrmap/ledger_query.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
+src/godot_qa_toolkit/attrmap/ledger_renew.py relative-import-to-absolute master 合入新文件：跨包相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
+src/godot_qa_toolkit/attrmap/ledger_scope.py relative-import-to-absolute master 合入新文件：跨包相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/attrmap/ledger_store.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/attrmap/map_build.py lazy-import-to-importlib 惰性跨包循环导入改 importlib 动态导入（破环；runfiles 由调用链保证）
 src/godot_qa_toolkit/attrmap/map_contract.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
@@ -53,6 +57,7 @@ src/godot_qa_toolkit/gherkin/mutate.py relative-import-to-absolute 相对 from-i
 src/godot_qa_toolkit/gherkin/mutate_runner.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/gherkin/run.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/gherkin/suite.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
+src/godot_qa_toolkit/gutexec/_prewarm.py relative-import-to-absolute master 合入新文件：跨包相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/gutrun.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/map_decision.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/map_facts.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
@@ -64,6 +69,7 @@ src/godot_qa_toolkit/measurement/baseline.py relative-import-to-absolute 相对 
 src/godot_qa_toolkit/measurement/classify.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/measurement/crapbuild.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/measurement/diagnose.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
+src/godot_qa_toolkit/measurement/env_subkey.py relative-import-to-absolute master 合入新文件：跨包相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/measurement/exclusion_face.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/measurement/increment.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/measurement/increment_runner.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）

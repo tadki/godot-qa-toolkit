@@ -61,6 +61,7 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         ":real_godot",
+        ":replay_compare",
         ":replay_seam",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:cli_preflight",
@@ -87,11 +88,25 @@ py_library(
     deps = ["//src/godot_qa_toolkit/gutexec"],
 )
 
+# keep（手写目标：srcs 被 gazelle exclude，防删除；replay_store 是
+# replay_seam 拆出的归一化/存储原语单源，无 import 环）
+py_library(
+    name = "replay_store",
+    srcs = ["replay_store.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":replay_contract",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
 py_library(
     name = "replay_seam",
     srcs = ["replay_seam.py"],
     visibility = ["//:__subpackages__"],
     deps = [
+        ":replay_contract",
+        ":replay_store",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
     ],
@@ -130,5 +145,21 @@ filegroup(
 py_library(
     name = "ast_binding",
     srcs = ["ast_binding.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "replay_compare",
+    srcs = ["replay_compare.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":replay_contract",
+        ":replay_seam",
+    ],
+)
+
+py_library(
+    name = "replay_contract",
+    srcs = ["replay_contract.py"],
     visibility = ["//:__subpackages__"],
 )

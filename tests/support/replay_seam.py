@@ -22,173 +22,53 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
-REPLAY_SCHEMA = "gqt-replay/1"
-
-# 挥发态剪除：影子槽/池/引擎槽位锁按 PID+时间戳命名，逐 run 不同；
-# 逐 run 自行重建，不在录制快照内（重录比对也不比它们）。
-# addons/gut 主体是引擎侧资源——回放零引擎、产品路径只消费项目文件与
-# map。例外（PRUNE_KEEP）：plugin.cfg / version.cfg 进入 recipe 工具链
-# 面哈希（_probe_toolchain 按文件字节哈希）；gut.gd 是直驱宿主可用性
-# 检查位。.godot 必须保留：prewarm 证明的 input/output digest 覆盖导入
-# 缓存树，剪掉会把回放侧的 fresh_skip 打成 re-import 双导入腿（实证）。
-PRUNE_GLOBS = (
-    "addons/gut", ".qa-cache/mutation-pool",
-    ".qa-cache/gqt-godot-slots", ".qa-cache/gqt-mutation-progress",
-    # SEE-1813 D-017：隔离槽/插桩备份同属运行期目录——不进模板快照
-    ".qa-cache/gqt-exec-slots", ".qa-cache/gqt-canonical-backups",
+from tests.support.replay_contract import (  # noqa: F401 — 公开再导出
+    REPLAY_FINGERPRINT_CONTRACT,
+    contract_mismatch_message,
+    sequence_diff,
+    verdict_projection,
+)
+from tests.support.replay_store import (  # noqa: F401 — 公开再导出（单源 store）
+    FINGERPRINT_SKIP_FILES as _FINGERPRINT_SKIP_FILES,
+    FINGERPRINT_SKIP_PREFIXES as _FINGERPRINT_SKIP_PREFIXES,
+    FINGERPRINT_VOLATILE_KEYS as _FINGERPRINT_VOLATILE_KEYS,
+    PRUNE_GLOBS,
+    PRUNE_KEEP,
+    REPLAY_SCHEMA,
+    _digest_normalized_entries,
+    _is_runtime_lock,
+    _normalize_map_json,
+    _pid_rank_normalize,
+    _sha256_text,
+    _sub_slash_prefix,
+    capture_provenance,
+    denormalize_text,
+    load_recording,
+    materialize_template,
+    normalize_text,
+    semantic_digest,
+    snapshot_content_digest,
+    snapshot_template,
+    template_fingerprint,
+    verify_manifest,
+    verify_template_state,
 )
 
 
-def _is_runtime_lock(rel: str) -> bool:
-    """`.qa-cache` 下运行时伴生的锁文件——按 `.lock` 后缀收口（不逐个
-    枚举）：§SPEC-023/024 的 `hang-registry.json.lock` /
-    `host-wait-samples.json.lock` 与旧的 `probe-rw.lock` /
-    `attribution-map.json.lock` / `gqt-prewarm/prewarm.lock` 同面，
-    逐 run 创建、不属于模板语义（§SPEC-031 D-1）。"""
-    return rel.startswith(".qa-cache/") and rel.endswith(".lock")
-PRUNE_KEEP = ("addons/gut/plugin.cfg", "addons/gut/version.cfg",
-              "addons/gut/gut.gd")
-
-_SLOT_RE = re.compile(r"slot-\d+-\d+-[0-9a-f]+")
-# 影子根/临时根归一：连同任意前置路径一起吞掉；前缀字符类 = 非引号/
-# 方括号/换行（SEE-1705 收口一）。SEE-1813 线性化：原单体正则的可选
-# 前缀对不含匹配的长单行是平方级回溯（干跑卡死根因）——匹配语义不变，
-# 拆为 tail 锚定匹配 + `_sub_slash_prefix` 线性展开（差分测试见证等价）。
-_SHADOW_TAIL_RE = re.compile(
-    r"gqt-shadow-[A-Za-z0-9_]+-\d+-[A-Za-z0-9_]+")
-_GQT_TAIL_RE = re.compile(r"gqt-(?:incr|shard|user)-[A-Za-z0-9_-]+")
-_UUID_RE = re.compile(
-    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-_GUT_TIME_RE = re.compile(r"\bTime\s+[0-9]+\.[0-9]+s")
-# 两类宿主脚本按 PID 隔离命名：beacon 宿主（mutation/beacon.py：
-# `.gqt_beacon_host_{pid}.gd`）与直驱宿主（mutation/directdrive.py：
-# `.gqt_direct_host_{pid}.gd`）——GDScript backtrace 会把各自的 res://
-# 路径写进捕获 out；PID 逐 run 不同，不归一即导致同代码连录
-# semantic_digest 漂移（§SPEC-004 M3 / D-001 实证根因：case_b/case_d
-# 由 beacon 形态触发、case_e 直驱路径另由 direct_host 形态触发）。
-_HOST_SCRIPT_RE = re.compile(r"\.gqt_(beacon|direct)_host_[0-9]+\.gd")
-# 直驱宿主回报本组实际耗时的 marker（§SPEC-019 K-1）——每次运行都不同，
-# 与 GUT 耗时行同类：数值换占位符、标记行保留，否则冷直驱输出文本
-# 无法跨 run 比对（c3r6 case_e 的 semantic_digest 漂移根因）。
-_GUT_TIMING_MARKER_RE = re.compile(r"(GQT_GUTTIMING gut_ms=)[0-9]+")
+def _canonical_key(x) -> str:
+    return json.dumps(x, ensure_ascii=False, sort_keys=True,
+                      default=str)
 
 
-def _sub_slash_prefix(text: str, tail: "re.Pattern[str]", repl: str) -> str:
-    """`(?:[^"'\\n\\[\\]]*/)?<tail>` 的线性等价 sub：最左起点、贪婪前缀
-    回溯至最右「`/` 紧邻 tail 命中」；逐字节等价 re.sub（差分见证）。"""
-    out, pos, n = [], 0, len(text)
-    while pos < n:
-        if text[pos] in "\"'\n[]":
-            out.append(text[pos])
-            pos += 1
-            continue
-        end = pos
-        while end < n and text[end] not in "\"'\n[]":
-            end += 1
-        occ = []
-        for q in range(pos, end):
-            if text[q] == "g" and text.startswith("gqt-", q):
-                m = tail.match(text, q)
-                if m:
-                    occ.append((q, m.end()))
-        slash = [len(occ)] * (len(occ) + 1)
-        for i in range(len(occ) - 1, -1, -1):
-            q = occ[i][0]
-            nxt = slash[i + 1]
-            slash[i] = nxt if nxt < len(occ) else (
-                i if q > pos and text[q - 1] == "/" else nxt)
-        cur = pos
-        lo = 0
-        while True:
-            j = slash[lo]
-            if j < len(occ) and occ[j][0] > cur:
-                out.append(repl)
-                cur = occ[j][1]
-            elif lo < len(occ):
-                out.append(text[cur:occ[lo][0]] + repl)
-                cur = occ[lo][1]
-            else:
-                break
-            while lo < len(occ) and occ[lo][0] < cur:
-                lo += 1
-        out.append(text[cur:end])
-        pos = end
-    return "".join(out)
+def _digest_entries_of(manifest_or_entries):
+    if isinstance(manifest_or_entries, dict):
+        return _digest_normalized_entries(manifest_or_entries)
+    return manifest_or_entries
 
 
-def _sha256_text(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def normalize_text(text: str, root: str, home: str) -> str:
-    """路径/时间归一：项目根/HOME 根换占位符；影子槽、影子根、增量/
-    分片/user 隔离临时根（连同各自的临时目录前缀）换占位符；uuid4 与
-    GUT Run Summary 墙钟行各自换占位符——录制件与语义摘要因此跨机器、
-    跨临时目录、跨 HOME 稳定。"""
-    text = text.replace(root, "{ROOT}").replace(home, "{HOME}")
-    text = _SLOT_RE.sub("{SLOT}", text)
-    text = _sub_slash_prefix(text, _SHADOW_TAIL_RE, "{SHADOW}")
-    text = _sub_slash_prefix(text, _GQT_TAIL_RE, "{GQT-TMP}")
-    text = _UUID_RE.sub("{UUID}", text)
-    text = _GUT_TIME_RE.sub("Time {T}s", text)
-    text = _HOST_SCRIPT_RE.sub(r".gqt_\1_host_{PID}.gd", text)
-    return _GUT_TIMING_MARKER_RE.sub(r"\1{GUT-MS}", text)
-
-
-def denormalize_text(text: str, root: str, home: str) -> str:
-    return text.replace("{ROOT}", root).replace("{HOME}", home)
-
-
-def _pid_rank_normalize(v):
-    """pid 键的 dict（JSON 编码为 __pairs__）→ 按 pid 升序秩重键——引擎
-    进程号逐 run 不同，载荷的归属结构按秩对齐后才可跨 run 比对。"""
-
-    def walk(x):
-        if isinstance(x, dict):
-            if "__pairs__" in x:
-                pairs = x["__pairs__"]
-                keys = [p[0] for p in pairs]
-                order = sorted(range(len(pairs)),
-                               key=lambda i: json.dumps(keys[i],
-                                                        sort_keys=True))
-                return {"__pidmap__": [
-                    [f"PID-{rank}", walk(pairs[i][1])]
-                    for rank, i in enumerate(order)]}
-            return {k: walk(v2) for k, v2 in x.items()}
-        if isinstance(x, list):
-            return [walk(i) for i in x]
-        return x
-
-    return walk(v)
-
-
-def _digest_normalized_entries(manifest: dict) -> list:
-    """语义摘要的 entries 归一面（worker 腿墙钟剔除、attr/registries
-    pid 秩归一）——semantic_digest 与重录逐条 diff 共用。"""
-    normalized = []
-    for e in manifest.get("entries", []):
-        if e.get("site") == "worker_leg":
-            e = {k: v for k, v in e.items() if k not in ("timings",
-                                                         "dir_wait_ms")}
-            res = dict(e.get("result") or {})
-            res.pop("timings", None)
-            res.pop("dir_wait_ms", None)
-            e = {**e, "result": res}
-        elif e.get("site") in ("attr_merged", "registries"):
-            e = {**e, "payload": _pid_rank_normalize(e.get("payload"))}
-        normalized.append(e)
-    return normalized
-
-
-def semantic_digest(manifest: dict) -> str:
-    """重录比对基准：entries（归一化后）+ 基线判定面 + 模板语义指纹。"""
-    payload = json.dumps({
-        "entries": _digest_normalized_entries(manifest),
-        "base_counts": manifest.get("base_counts"),
-        "template_fingerprint": manifest.get("template_fingerprint"),
-    }, ensure_ascii=False, sort_keys=True)
-    return _sha256_text(payload)
-
+def sequence_diverged(stored, fresh) -> bool:
+    """归一化条目序列是否发散（stored/fresh 可为 manifest 或条目列表）。"""
+    return _digest_entries_of(stored) != _digest_entries_of(fresh)
 
 # ────────────────────────────── 接缝登记 ──────────────────────────────
 
@@ -432,57 +312,119 @@ class ReplayMismatch(AssertionError):
     """回放签名/序不匹配——具名失败（非空壳底线）。"""
 
 
+def _entry_bytes(entry: dict, site: str, root: str, home: str):
+    """录制 entry → 回放返回值（同一 entry 字节的还原形态）。"""
+    if site == "mutation_cold_gut":
+        return (entry["rc"], denormalize_text(entry["out"], root, home))
+    if site == "measurement_gut":
+        return (SimpleNamespace(
+            returncode=entry["rc"],
+            stdout=denormalize_text(entry["out"], root, home),
+            stderr=denormalize_text(entry.get("err", ""), root, home)), 0.0)
+    if site == "worker_leg":
+        return _deserialize_leg(entry["result"])
+    if site == "attr_merged":
+        return _from_jsonable(entry["payload"])
+    if site == "registries":
+        return tuple(_from_jsonable(x) for x in entry["payload"])
+    return set(entry["hits"]), entry["probes_fired"]
+
+
+class ReplayUnrecordedInput(ReplayMismatch):
+    """SEE-1823 D-002：回放调用到录制集中不存在（sig 不在任何剩余录制
+    条目）的引擎输入——未录制输入具名失败，绝不返回其它 entry 字节。
+    诊断消息同时点出未命中输入与最可能关联的未消费录制条目（exhausted
+    / site drift / signature mismatch）供人判断原因。"""
+
+
+def _unrecorded_message(site: str, expected, unconsumed: list,
+                        entries: list) -> str:
+    diag = ""
+    if not unconsumed:
+        diag = "; entries exhausted（录制条目已全部消费）"
+    else:
+        idx = unconsumed[0]
+        nxt = entries[idx]
+        same_site = [e for e in (entries[i] for i in unconsumed)
+                     if e.get("site") == site]
+        if nxt.get("site") != site:
+            diag = (f"; nearest unconsumed entry #{idx} site drift: "
+                    f"recorded={nxt.get('site')} wrapping={site}")
+        elif same_site:
+            diag = (f"; signature mismatch at {site}[{idx}]: recorded="
+                    f"{same_site[0].get('sig')} replayed={expected}")
+    return (f"未录制输入/未命中 site: replay has no unconsumed entry for "
+            f"site={site} sig={expected} (recorded={len(entries)} "
+            f"unconsumed={len(unconsumed)}){diag}")
+
+
 class _SeamPlayer:
-    """replay 模式包装器：按录制序（单一全局游标）消费、逐条验站点与
-    签名，零引擎返回。"""
+    """replay 模式包装器（SEE-1823 D-002 解耦）：按录制条目索引的
+    未消费条目里找**站点与签名均相等**的一条消费——无数据依赖的纯内部
+    读调用顺序对调（或插入纯内存读）不因此误判；录制集里不存在的新
+    引擎输入具名 ReplayUnrecordedInput，绝不乱喂其它 entry 字节。"""
 
     def __init__(self, manifest: dict, root: str, home: str):
         self.entries = manifest["entries"]
         self.root = root
         self.home = home
+        self.consumed: set = set()
+        self.consumed_order: list = []
         self.cursor = 0
+        self._index: dict = {}
+        for i, e in enumerate(self.entries):
+            key = (e.get("site"), _canonical_key(e.get("sig")))
+            self._index.setdefault(key, []).append(i)
+
+    @property
+    def unconsumed(self) -> list:
+        return [i for i in range(len(self.entries))
+                if i not in self.consumed]
 
     def wrap(self, site: str, _real):
         sig_fn = _SIG_BY_SITE[site]
 
         def wrapper(*args, **kwargs):
-            idx = self.cursor
-            if idx >= len(self.entries):
-                raise ReplayMismatch(
-                    f"replay entries exhausted at site={site} "
-                    f"(recorded {len(self.entries)}); "
-                    f"sig={sig_fn(args, kwargs, self.root, self.home)}")
-            entry = self.entries[idx]
-            if entry["site"] != site:
-                raise ReplayMismatch(
-                    f"replay site drift at entry {idx}: "
-                    f"recorded {entry['site']}, wrapping {site} "
-                    f"sig={sig_fn(args, kwargs, self.root, self.home)}")
             expected = sig_fn(args, kwargs, self.root, self.home)
-            if entry["sig"] != expected:
-                raise ReplayMismatch(
-                    f"replay signature mismatch at {site}[{idx}]:\n"
-                    f"  recorded: {entry['sig']}\n  replayed: {expected}")
-            self.cursor = idx + 1
-            if site == "mutation_cold_gut":
-                return (entry["rc"],
-                        denormalize_text(entry["out"], self.root, self.home))
-            if site == "measurement_gut":
-                return (SimpleNamespace(
-                    returncode=entry["rc"],
-                    stdout=denormalize_text(entry["out"],
-                                            self.root, self.home),
-                    stderr=denormalize_text(entry.get("err", ""),
-                                            self.root, self.home)), 0.0)
-            if site == "worker_leg":
-                return _deserialize_leg(entry["result"])
-            if site == "attr_merged":
-                return _from_jsonable(entry["payload"])
-            if site == "registries":
-                return tuple(_from_jsonable(x) for x in entry["payload"])
-            return set(entry["hits"]), entry["probes_fired"]
+            key = (site, _canonical_key(expected))
+            bucket = self._index.get(key) or []
+            idx = next((i for i in bucket if i not in self.consumed), None)
+            if idx is None:
+                raise ReplayUnrecordedInput(_unrecorded_message(
+                    site, expected, self.unconsumed, self.entries))
+            self.consumed.add(idx)
+            self.consumed_order.append(idx)
+            if idx == self.cursor:
+                self.cursor = idx + 1
+            return _entry_bytes(self.entries[idx], site, self.root,
+                                self.home)
 
         return wrapper
+
+
+class ReplayDisclosure:
+    """回放披露面（SEE-1823 D-002）：非语义序列差异不判红但可核查。"""
+
+    def __init__(self, entries: list):
+        self.entries = entries
+        self.consumed: list = []
+
+    def record(self, idx: int) -> None:
+        self.consumed.append(idx)
+
+    def summary(self) -> dict:
+        unconsumed = [i for i in range(len(self.entries))
+                      if i not in self.consumed]
+        return {
+            "total_entries": len(self.entries),
+            "consumed_entries": len(self.consumed),
+            "unconsumed_entries": [
+                {"index": i, "site": self.entries[i].get("site")}
+                for i in unconsumed],
+            "order_changed": any(
+                self.consumed[i] > self.consumed[i + 1]
+                for i in range(len(self.consumed) - 1)),
+        }
 
 
 class _SeamHarness:
@@ -497,6 +439,7 @@ class _SeamHarness:
         impl = _SeamRecorder(entries, root, home) if mode == "record" \
             else _SeamPlayer({"entries": entries}, root, home)
         self._impl = impl
+        self.disclosure: "ReplayDisclosure | None" = None
 
     def __enter__(self):
         # 两阶段：先完成全部目标模块的导入/属性解析，再统一安装包装器。
@@ -529,19 +472,17 @@ class _SeamHarness:
     def __exit__(self, *exc):
         for owner, attr, real in reversed(self._backup):
             setattr(owner, attr, real)
-        # §SPEC-028（M5 hardener）：replay 结束时游标必须恰好走完录制
-        # 条目——产品少调一个接缝（漏调/条件分支早退）会让尾部条目不被
-        # 消费而断言照常绿（空壳残留通道）；注册表类空签名挡不住换参，
-        # 全消费是对齐底线。body 异常时保持原异常优先，不做本检查。
-        if exc[0] is None and isinstance(self._impl, _SeamPlayer) \
-                and self._impl.cursor < len(self._impl.entries):
-            nxt = self._impl.entries[self._impl.cursor].get("site")
-            raise ReplayMismatch(
-                f"replay entries not fully consumed: "
-                f"cursor={self._impl.cursor} "
-                f"recorded={len(self._impl.entries)} "
-                f"first_unconsumed={nxt} "
-                f"— 回放未触达全部接缝条目（漏调或早退）")
+        if exc[0] is None and isinstance(self._impl, _SeamPlayer):
+            self.disclosure = ReplayDisclosure(self._impl.entries)
+            self.disclosure.consumed = list(self._impl.consumed_order)
+            if self._impl.unconsumed:
+                first = self._impl.entries[self._impl.unconsumed[0]]
+                raise ReplayMismatch(
+                    f"replay entries not fully consumed: "
+                    f"consumed={len(self._impl.consumed)} "
+                    f"recorded={len(self._impl.entries)} "
+                    f"first_unconsumed={first.get('site')} — 回放未触达"
+                    f"全部接缝条目（漏调或早退）")
         return False
 
 
@@ -553,57 +494,7 @@ def replay_seams(manifest: dict, root: str, home: str) -> _SeamHarness:
     return _SeamHarness("replay", manifest["entries"], root, home)
 
 
-# ────────────────────────────── 录制件 IO ──────────────────────────────
 
-def capture_provenance(godot_bin: str, gut_src: Path) -> dict:
-    """来源三件：Godot 版本、GUT 版本（addon plugin.cfg）、gqt 提交
-    （生成时间/命令调用方补）。§SPEC-028（M5 hardener）：GUT 来源缺
-    plugin.cfg 或缺 version 时具名拒绝——原「写成 '?'」形态会让缺来源
-    的录制件带着残缺 provenance 通过落盘自检。SEE-1705 §SPEC-004⑤：
-    拉起经统一层 `engine.run_godot`（G6 门开启时可对账）。"""
-    from godot_qa_toolkit.gutexec.engine import run_godot
-
-    r = run_godot([godot_bin, "--version"], timeout=60)
-    import subprocess as sp
-
-    plugin_cfg = gut_src / "plugin.cfg"
-    if not plugin_cfg.is_file():
-        raise RuntimeError(
-            f"gut addon provenance unavailable: plugin.cfg not found "
-            f"under {gut_src} — 缺来源录制件不得生成")
-    m = re.search(r'version\s*=\s*"([^"]+)"',
-                  plugin_cfg.read_text(encoding="utf-8", errors="replace"))
-    if not m:
-        raise RuntimeError(
-            f"gut addon provenance unavailable: no version= in "
-            f"{plugin_cfg} — 缺来源录制件不得生成")
-    gut_ver = m.group(1)
-    commit = sp.run(["git", "rev-parse", "--short", "HEAD"],
-                    capture_output=True, text=True, timeout=30)
-    return {
-        "godot_version": (r.stdout or "").strip(),
-        "gut_version": gut_ver,
-        "gqt_commit": (commit.stdout or "").strip() or "unknown",
-    }
-
-
-def snapshot_template(root: Path, prune: bool = True) -> dict:
-    """模板态快照：prune 掉挥发态后的逐文件内容（相对路径 → 文本）。"""
-    snap: dict = {}
-    for p in sorted(root.rglob("*")):
-        if not p.is_file():
-            continue
-        rel = p.relative_to(root).as_posix()
-        if prune and (rel not in PRUNE_KEEP
-                      and (any(rel.startswith(g) for g in PRUNE_GLOBS)
-                           or _is_runtime_lock(rel))):
-            continue
-        try:
-            snap[rel] = p.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            snap[rel] = "___B64___" + __import__("base64").b64encode(
-                p.read_bytes()).decode("ascii")
-    return snap
 
 
 def _current_toolchain_report_hash(root: Path) -> "str | None":
@@ -616,7 +507,8 @@ def _current_toolchain_report_hash(root: Path) -> "str | None":
     不要求两侧该字段同值：跨 run 差异由模板指纹挥发键剔除
     （SEE-1751），不进指纹。"""
     try:
-        from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash_cached
+        from godot_qa_toolkit.attrmap.map_source import \
+            _current_report_recipe_hash_cached
 
         _current_report_recipe_hash_cached.cache_clear()
         return _current_report_recipe_hash_cached(str(root), "")
@@ -624,40 +516,16 @@ def _current_toolchain_report_hash(root: Path) -> "str | None":
         return None
 
 
-def materialize_template(root: Path, snapshot: dict) -> None:
-    """快照物化（真拷贝，无硬链接；二进制按 b64 前缀还原）。
-    §SPEC-028（M5 hardener）：快照键必须是项目内相对路径——绝对路径或
-    带 `..` 的键会写出目标目录之外，具名拒绝。"""
-    import base64
-
-    root.mkdir(parents=True, exist_ok=True)
-    for rel, content in snapshot.items():
-        rel_path = Path(rel)
-        if (not rel_path.parts) or rel_path.is_absolute() \
-                or ".." in rel_path.parts:
-            raise RuntimeError(
-                f"template snapshot key escapes project root: {rel!r} "
-                f"— 拒绝物化（绝对路径、空键或路径穿越）")
-        dest = root / rel_path
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if content.startswith("___B64___"):
-            dest.write_bytes(base64.b64decode(content[len("___B64___"):]))
-        else:
-            dest.write_text(content, encoding="utf-8")
-
-
+# SEE-1823 D-002：录制件存储/校验/归一化原语单源迁 replay_store（本模块
+# 头部再导出，消费面 rs.* 形态不变；store 自包含归一化/摘要原语，无环）。
 def realign_template_map_toolchain(root: Path) -> None:
     """SEE-1726 CI 修复：物化后的嵌入 map ``report_recipe_hash`` 重算为
     **当前进程工具链身份**（仅替换该一字段；不可得时保持存面）。
 
-    与 `_version_stub` 同一适配哲学：录制件回放的环境身份保真由
-    test-support 承担——stub 保 godot --version 身份（录制值），本函数
-    保 gqt 安装元数据身份（运行值）。必须在回放环境（CaseEnv，版本
-    stub 已生效）**之内**调用：godot/gut 面取录制值、gqt 包面取运行值，
-    与回放体内产品自算哈希同源；否则物化期与体内两算不一致，回放
-    开局即 stale → 走录制未覆盖的全量重建腿（PR #124 CI 三红根因）。
-    产品新鲜判定语义零改动；真机重录比对的可比性来自模板指纹
-    挥发键剔除该字段（SEE-1751），不要求两侧同函数对齐。"""
+    必须在回放环境（CaseEnv，版本 stub 已生效）**之内**调用：godot/gut
+    面取录制值、gqt 包面取运行值，与回放体内产品自算哈希同源；否则物化
+    期与体内两算不一致，回放开局即 stale → 走录制未覆盖的全量重建腿
+    （PR #124 CI 三红根因）。产品新鲜判定语义零改动。"""
     if not (root / ".qa-cache" / "attribution-map.json").is_file():
         return
     current = _current_toolchain_report_hash(root)
@@ -673,127 +541,3 @@ def realign_template_map_toolchain(root: Path) -> None:
     doc["report_recipe_hash"] = current
     map_path.write_text(json.dumps(doc, ensure_ascii=False),
                         encoding="utf-8")
-
-
-# 模板语义指纹的挥发键（逐 run 墙钟/计时字段）——进快照但不进指纹。
-# SEE-1751：report_recipe_hash 同属运行机身份面——含已安装 gqt 包版本
-# （版本 bump 即漂移；真机重录探针实测三例唯一语义漂移即此字段），进
-# 快照但不进指纹；其产品新鲜判定仍由回放体内现算对账，不由指纹把守。
-_FINGERPRINT_VOLATILE_KEYS = {
-    "wall_s", "arm_exec_s", "gherkin_leg_exec_s", "import_wall_s",
-    "probe_s", "timings", "dir_wait_ms", "leg_exec_s", "probe_wall_s",
-    "report_recipe_hash",
-}
-# 指纹跳过的文件：引擎二进制缓存（.godot，prewarm 证明以自身 digest
-# 钉它）、prewarm 证明（含逐 run digest）与 mutation resume-v2 台账
-# （文件名嵌项目路径、内容含逐 run 计时）——语义面之外。
-_FINGERPRINT_SKIP_PREFIXES = (".godot/",
-                              ".qa-cache/gqt-mutation-resume-v2/",
-                              ".qa-cache/ledger-v1/",
-                              # SEE-1754 §SPEC-022：在线动态 ETA 随进度分片
-                              # 落盘（逐 run/逐位点更新）——进度面整体不进
-                              # 语义指纹（PRUNE_GLOBS 之外的双保险；SEE-1813 D-017 账本同面）。
-                              ".qa-cache/gqt-mutation-progress/")
-_FINGERPRINT_SKIP_FILES = (".qa-cache/gqt-prewarm/proof.json",
-                           # §SPEC-023(c)/§SPEC-024：卡住登记表与等待上限
-                           # 样本表含逐 run 的时间与运行号（挥发面）——
-                           # 不进语义指纹，否则回放快照逐 run 抖动。
-                           ".qa-cache/hang-registry.json",
-                           ".qa-cache/host-wait-samples.json",
-                           # SEE-1754 §SPEC-019②：正式 run 回填的逐文件
-                           # ETA 腿样本（挥发计时缓存，逐 run 增长）——
-                           # 与上同面，不进语义指纹；SEE-1813 D-017：耗时缓存同面。
-                           ".qa-cache/gqt-mutation-file-timing.json", ".qa-cache/attr-durations-latest.json")
-
-
-def _normalize_map_json(text: str, root: str, home: str) -> str:
-    """map JSON 指纹归一：递归剔除挥发键 + 字符串路径归一。"""
-
-    def walk(v):
-        if isinstance(v, dict):
-            return {k: walk(x) for k, x in v.items()
-                    if k not in _FINGERPRINT_VOLATILE_KEYS}
-        if isinstance(v, list):
-            return [walk(x) for x in v]
-        if isinstance(v, str):
-            return normalize_text(v, root, home)
-        return v
-
-    try:
-        doc = json.loads(text)
-    except json.JSONDecodeError:
-        return normalize_text(text, root, home)
-    return json.dumps(walk(doc), ensure_ascii=False, sort_keys=True)
-
-
-def template_fingerprint(snapshot: dict, root: str, home: str) -> dict:
-    """语义指纹：逐文件归一化 sha256（挥发态已剪除；.godot 与 prewarm
-    证明不进指纹，map 走 JSON 挥发键剔除）。"""
-    out = {}
-    for rel, text in sorted(snapshot.items()):
-        if rel.startswith(_FINGERPRINT_SKIP_PREFIXES) \
-                or rel in _FINGERPRINT_SKIP_FILES \
-                or _is_runtime_lock(rel):
-            continue
-        if rel.endswith("attribution-map.json"):
-            out[rel] = _sha256_text(_normalize_map_json(text, root, home))
-        else:
-            out[rel] = _sha256_text(normalize_text(text, root, home))
-    return out
-
-
-def load_recording(case_dir: Path) -> dict:
-    return json.loads((case_dir / "manifest.json").read_text(
-        encoding="utf-8"))
-
-
-def snapshot_content_digest(snapshot: dict) -> str:
-    """快照全文内容摘要（R3）：逐 (相对路径, 内容) 对的 sha256——快照里
-    任一文件任何字节被改都会具名暴露，与语义指纹（跨 run 可比面）互补。"""
-    payload = json.dumps(sorted(snapshot.items()), ensure_ascii=False,
-                         sort_keys=True)
-    return _sha256_text(payload)
-
-
-def verify_template_state(template: dict, name: str) -> None:
-    """模板态自检（R3，§SPEC-008）：从 template_snapshot 重算全文内容
-    摘要与语义指纹，两者都必须与声明一致——只改指纹或只改快照任一文件
-    都具名拒绝。"""
-    if template.get("schema") != REPLAY_SCHEMA:
-        raise RuntimeError(
-            f"replay template {name}: schema {template.get('schema')!r}"
-            f" != {REPLAY_SCHEMA!r}")
-    snapshot = template.get("template_snapshot") or {}
-    content = snapshot_content_digest(snapshot)
-    if content != template.get("snapshot_content_sha256"):
-        raise RuntimeError(
-            f"replay template {name}: snapshot_content_sha256 mismatch "
-            f"(declared={template.get('snapshot_content_sha256')!r} "
-            f"recomputed={content!r}) — 模板快照被篡改")
-    roots = template.get("normalize_roots") or {}
-    fingerprint = template_fingerprint(snapshot, roots.get("root", ""),
-                                       roots.get("home", ""))
-    if fingerprint != template.get("template_fingerprint"):
-        diff = [r for r in sorted(set(fingerprint) | set(
-                    template.get("template_fingerprint") or {}))
-                if fingerprint.get(r) != (template.get(
-                    "template_fingerprint") or {}).get(r)]
-        raise RuntimeError(
-            f"replay template {name}: template_fingerprint mismatch "
-            f"(recomputed vs declared differ at: {diff[:8]}) — 模板快照"
-            f"与语义指纹不一致（篡改或指纹过期）")
-
-
-def verify_manifest(manifest: dict, name: str) -> None:
-    """用例件防篡改自检（§SPEC-008）：schema 与语义摘要逐项核对——内容
-    被改而摘要未同步（篡改）或跨 schema 携带即具名拒绝。"""
-    if manifest.get("schema") != REPLAY_SCHEMA:
-        raise RuntimeError(
-            f"replay recording {name}: schema {manifest.get('schema')!r}"
-            f" != {REPLAY_SCHEMA!r}")
-    digest = semantic_digest(manifest)
-    if digest != manifest.get("semantic_digest"):
-        raise RuntimeError(
-            f"replay recording {name}: semantic_digest mismatch "
-            f"(manifest={manifest.get('semantic_digest')!r} "
-            f"recomputed={digest!r}) — 录制件被篡改或跨 schema 携带")

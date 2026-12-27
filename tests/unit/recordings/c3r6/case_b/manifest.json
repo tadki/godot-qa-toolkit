@@ -2292,5 +2292,6 @@
   },
   "marked": "3/3"
  },
- "semantic_digest": "91b23c440c96db79c87bdcb539c0b7d9d2e960f7a63da50fcdce2056d3c6aeb0"
+ "semantic_digest": "91b23c440c96db79c87bdcb539c0b7d9d2e960f7a63da50fcdce2056d3c6aeb0",
+ "replay_contract": "replay-fingerprint/2"
 }

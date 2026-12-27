@@ -627,6 +627,14 @@ def test_see1823_csv_and_preload_content_in_record_inputs(tmp_path):
     assert "data/table.csv" in rec["input_files"]
     assert "data/ds.tres" in rec["input_files"]
     assert "other.tres" not in rec["input_files"]
+    grec = lk.make_record(
+        str(proj), lane="test", arm="gherkin",
+        identity="gherkin://feature/demo::s0",
+        script="res://addons/gqt_gherkin/features/demo.feature", lines={},
+        feature_key="demo",
+        feature_path="addons/gqt_gherkin/features/demo.feature")
+    assert "data/table.csv" not in grec["input_files"]
+    assert "data/ds.tres" not in grec["input_files"]
     base_key = rec["key"]
     (proj / "data" / "table.csv").write_text("k,v\nchanged\n",
                                              encoding="utf-8")
@@ -663,8 +671,9 @@ def test_see1823_content_plan_sources_and_full_channel_excluded(
     assert "gut_full" in ledger_renew.full_channel_arms(str(proj), state2)
 
 
-def test_see1823_csv_change_plan_zero_rerun(tmp_path, monkeypatch):
-    """D-001：未被消费的生产 CSV 变动只刷新内容指纹（零重跑增量回执）。"""
+def test_see1823_csv_change_plan_reruns_script(tmp_path, monkeypatch):
+    """D-001：未被消费的生产 CSV 变动也把过期记录所属脚本纳入真实增量
+    重跑（不得走未执行记录原地改 key 的旁路）。"""
     monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     proj = _content_proj(tmp_path)
     _put_ledger(proj, [_content_record(proj)],
@@ -674,8 +683,9 @@ def test_see1823_csv_change_plan_zero_rerun(tmp_path, monkeypatch):
     state, plan = ledger_gate.evaluate_ledger(str(proj))
     assert state["fresh"] is False
     assert plan.inputs.classes.get("content_changed") == ["data/table.csv"]
-    assert plan.inputs.gut_rerun == ()
-    assert plan.inputs.gut_sources == {}
+    assert plan.inputs.gut_rerun == ("test_a.gd",)
+    assert "ledger_record_expired" in (
+        plan.inputs.gut_sources.get("test_a.gd") or ())
     assert plan.would_refresh == "increment"
 
 
@@ -725,9 +735,10 @@ def test_see1823_tests_face_drift_mock_and_zero_record_delete(
                for m in state3["mismatches"])
 
 
-def test_see1823_writeback_refreshes_content_only_record_inputs(
+def test_see1823_unexecuted_record_not_laundered_on_writeback(
         tmp_path, monkeypatch):
-    """D-001：零重跑内容续新的写回只前进内容输入摘要与 key（不洗白）。"""
+    """D-001 HIGH-1 边界自守：未执行/无 _ev 证据的过期记录不得在写回
+    旁路被原地改写内容输入摘要与 key 冒充新鲜。"""
     monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     proj = _content_proj(tmp_path)
     rec = _content_record(proj)
@@ -739,9 +750,9 @@ def test_see1823_writeback_refreshes_content_only_record_inputs(
     after_doc = lp.project_legacy_doc(str(proj))
     li.ingest_writeback(str(proj), after_doc, after_doc, frozenset())
     state = ledger_gate.records_state(str(proj))
-    assert state["fresh"] is True
+    assert state["fresh"] is False
     cur = [r for r in ls.current_records(str(proj))
            if r["identity"] == rec["identity"]][0]
-    assert cur["key"] != rec["key"]
+    assert cur["key"] == rec["key"]
     assert cur["input_files"]["data/table.csv"] == \
-        _face_of(proj, ["data/table.csv"])["data/table.csv"]
+        rec["input_files"]["data/table.csv"]

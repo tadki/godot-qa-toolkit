@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from godot_qa_toolkit.attrmap import ledger_key as _lk
 from godot_qa_toolkit.attrmap import ledger_store as ls
 from godot_qa_toolkit.attrmap.ledger_evidence import gherkin_paused
 from godot_qa_toolkit.attrmap.ledger_key import norm_rel, arm_of, compute_record_key
@@ -413,11 +412,6 @@ def ingest_writeback(project_root, before_doc, after_doc, full_arms, *,
                            env_subkey_provider, t_start)
     records, remove_methods, remove_scripts = _writeback_arm_records(
         root, before_doc, after_doc, after_arms, prep)
-    before_content = _of(_of(prep.get("heads_before"), "meta"),
-                         "production_content_sha256")
-    records.extend(_lk.refresh_content_inputs(
-        root, before_content, _of(after_doc, "production_content_sha256"),
-        records, prep["sha_cache"]))
     meta = _writeback_meta(after_doc, after_arms, prep)
     heads = ls.put_records(
         root, records, meta_updates=meta,

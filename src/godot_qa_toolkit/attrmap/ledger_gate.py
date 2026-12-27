@@ -48,7 +48,8 @@ def _feature_key_of_record(rec) -> "str | None":
 def _cached_sha(root: str, rel: str, sha_cache: dict) -> str:
     if rel not in sha_cache:
         path = Path(root) / rel
-        sha_cache[rel] = digest.sha256_file(path) if path.is_file() else ""
+        sha_cache[rel] = digest.sha256_file(path) if path.is_file() \
+            else lk.MISSING
     val = sha_cache[rel]
     return "" if val == lk.MISSING else val
 
@@ -317,33 +318,26 @@ def _ctx_consumers(ctx: dict, rec: dict, rel: str) -> list:
 
 def _absorb_content_gut(root: str, rec: dict, acc: dict, mm: list,
                         ctx: dict) -> bool:
-    """内容输入失效记录：类 content_changed；有消费生产 gd 才重跑脚本
-    （来源 content_prod:<gd>），无消费者零重跑。"""
-    for rel in _content_files_of(mm, _ctx_content_rels(ctx)):
+    """内容输入失效记录：类 content_changed；脚本纳入 gut_rerun 经既有
+    增量腿真实重跑（有消费生产 gd 时来源 content_prod:<gd>，否则
+    ledger_record_expired）——绝不在写回旁路改未执行记录。"""
+    files = _content_files_of(mm, _ctx_content_rels(ctx))
+    for rel in files:
         acc["classes"]["content_changed"].add(rel)
     rel_script = _record_script_rel(rec)
     if not rel_script or not (Path(root) / rel_script).is_file():
         return False
     name = Path(rel_script).name
-    for rel in _content_files_of(mm, _ctx_content_rels(ctx)):
+    acc["gut_rerun"].add(name)
+    hit = False
+    for rel in files:
         for gd in _ctx_consumers(ctx, rec, rel):
-            acc["gut_rerun"].add(name)
             acc["sources"].setdefault(name, set()).add(
                 f"content_prod:{gd}")
-    return True
-
-
-def _absorb_content_feature(root: str, rec: dict, acc: dict, mm: list,
-                            ctx: dict) -> bool:
-    for rel in _content_files_of(mm, _ctx_content_rels(ctx)):
-        acc["classes"]["content_changed"].add(rel)
-    key = _feature_key_of_record(rec)
-    if not key or not _feature_exists(root, key, rec.get("feature_path")):
-        return False
-    for rel in _content_files_of(mm, _ctx_content_rels(ctx)):
-        if _ctx_consumers(ctx, rec, rel):
-            acc["feature_rerun"].add(key)
-            break
+            hit = True
+    if not hit:
+        acc["sources"].setdefault(name, set()).add(
+            "ledger_record_expired")
     return True
 
 
@@ -377,13 +371,7 @@ def _absorb_expired_gut(root: str, rec: dict, acc: dict,
         acc["classes"]["test_removed"].add(rel)
 
 
-def _absorb_expired_feature(root: str, rec: dict, acc: dict,
-                            mm: "list | None" = None,
-                            ctx: "dict | None" = None) -> None:
-    _record_content_classes(mm, acc, ctx)
-    if mm and ctx is not None and _content_only(mm, ctx):
-        if _absorb_content_feature(root, rec, acc, mm, ctx):
-            return
+def _absorb_expired_feature(root: str, rec: dict, acc: dict) -> None:
     key = _feature_key_of_record(rec)
     if not key:
         return
@@ -402,7 +390,7 @@ def _absorb_expired(root: str, rec: dict, acc: dict, mm: list,
     if arm == ls.ARM_GUT:
         _absorb_expired_gut(root, rec, acc, mm, ctx)
     elif arm == ls.ARM_GHERKIN:
-        _absorb_expired_feature(root, rec, acc, mm, ctx)
+        _absorb_expired_feature(root, rec, acc)
 
 
 def _absorb_missing_gut(root: str, item: dict, acc: dict) -> None:

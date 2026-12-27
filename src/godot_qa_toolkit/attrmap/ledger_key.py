@@ -220,61 +220,6 @@ def _prod_preload_rels(root, lines, prod_fold, content_rels,
     return out
 
 
-def _content_rels_nongd(root, sha_cache=None) -> set:
-    return {r for r in production_content_rels(root, sha_cache)
-            if not r.endswith(".gd")}
-
-
-def _refreshed_record(rec, keys, cur):
-    inputs = rec.get("input_files") or {}
-    changed = {k: cur[k] for k in keys if cur.get(k) != inputs[k]}
-    if not changed:
-        return None
-    new_inputs = dict(inputs)
-    new_inputs.update(changed)
-    new = dict(rec)
-    new["input_files"] = new_inputs
-    new["key"] = compute_record_key(
-        str(rec.get("identity") or ""), rec.get("command_shape"),
-        new_inputs, env_subkey=rec.get("env_subkey"))
-    return new
-
-
-def _refresh_one_content(rec, content_rels, root, sha_cache):
-    inputs = rec.get("input_files") or {}
-    keys = sorted(k for k in inputs if k in content_rels)
-    if not keys:
-        return None
-    cur = collect_input_digests(root, keys, sha_cache=sha_cache)
-    return _refreshed_record(rec, keys, cur)
-
-
-def _content_face_changed(before_content, after_content) -> bool:
-    return isinstance(before_content, dict) and \
-        before_content != after_content
-
-
-def refresh_content_inputs(root, before_content, after_content,
-                           new_records, sha_cache=None) -> list:
-    """SEE-1823 D-001：内容输入前进记录簿记（零重跑回执面）——未重跑、
-    未整臂重建的当期记录只把生产内容输入键摘要前进到现值并重算 key；
-    其它失配不动（不洗白）。"""
-    if not _content_face_changed(before_content, after_content):
-        return []
-    content_rels = _content_rels_nongd(root, sha_cache)
-    if not content_rels:
-        return []
-    skip = {str(r.get("identity")) for r in new_records}
-    out: list = []
-    for rec in ls.current_records(root):
-        if str(rec.get("identity") or "") in skip:
-            continue
-        new = _refresh_one_content(rec, content_rels, root, sha_cache)
-        if new is not None:
-            out.append(new)
-    return out
-
-
 def _consumer_gds(out_q: dict) -> set:
     return {str(c.get("res") or "").removeprefix("res://")
             for c in out_q.get("consumers") or []
@@ -339,9 +284,10 @@ def collect_record_inputs(root, identity, lane, lines, *,
     五类来源（定案 4.1 精确定义）：测试脚本本身、helper/mock BFS
     （非生产、非 GUT 可执行、深度 ≤2、生产不收集不穿透）、上次跑到的
     生产文件（``lines`` 键）、声明依赖文件、测试与第 1 层 helper 的
-    静态资源引用；SEE-1823 D-001 窄口径追加生产 CSV 内容文件与生产
-    代码 preload/load 的一层内容资源（如 ``data.tres``）。Gherkin 记录
-    不做 suite BFS，只取 feature 文件 + 声明 + 行覆盖。"""
+    静态资源引用；SEE-1823 D-001 窄口径对 GUT 记录追加生产 CSV 内容
+    文件与生产代码 preload/load 的一层内容资源（如 ``data.tres``）。
+    Gherkin 记录不做 suite BFS、不加上述内容超集，只取 feature 文件 +
+    声明 + 行覆盖。"""
     root = str(Path(root).resolve())
     rel = _record_script_rel(identity, script_rel, feature_path)
     helpers: set = set()
@@ -350,13 +296,13 @@ def collect_record_inputs(root, identity, lane, lines, *,
     if not str(identity).startswith("gherkin://"):
         helpers, assets = _bfs_helpers_assets(root, rel, prod_fold,
                                               gd_index)
+        content_rels = production_content_rels(root, sha_cache)
+        assets |= set(_csv_content_rels(root, sha_cache))
+        assets |= _prod_preload_rels(root, lines or {}, prod_fold,
+                                     content_rels, gd_index)
     declared_rels = _declared_rels_of(identity, rel, decl_deps)
-    content_rels = production_content_rels(root, sha_cache)
-    preload_rels = _prod_preload_rels(root, lines or {}, prod_fold,
-                                      content_rels, gd_index)
     all_rels = ({rel} | helpers | {str(k) for k in (lines or {})}
-                | set(declared_rels) | assets
-                | set(_csv_content_rels(root, sha_cache)) | preload_rels)
+                | set(declared_rels) | assets)
     inputs = collect_input_digests(root, sorted(all_rels),
                                    sha_cache=sha_cache)
     inputs[DECL_RESERVED_KEY] = decl_deps_digest(sorted(declared_rels))

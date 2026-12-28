@@ -351,6 +351,18 @@ def test_kol_tar_failfast_and_node20_order() -> None:
             assert "make_kol_tree2_tar.sh" in run
         full = (WORKFLOW_DIR / workflow).read_text(encoding="utf-8")
         assert "|| true" not in full and "|| echo" not in full, f"{workflow}: 全文不得含 || true / || echo 吞错"
+        # H-1 防回归：KOL tar 不得用 partial clone（--filter=），不得写 global git config；
+        # 三个来源 SHA 都必须显式 fetch 进临时仓库，并用局部 git config 注入鉴权。
+        assert "--filter=" not in run, f"{workflow}: KOL tar 不得使用 partial clone（--filter=）"
+        assert "config --global" not in run, f"{workflow}: KOL tar 不得写 git config --global"
+        for sha in ("232a158055fee6e17f7cb15cb2b62cb310f1090a",
+                    "ae05b3e52f3465530f09d0630949493a849586f5",
+                    "db4270e9fb1dca13fa87fd24923968a28a6c3e8c"):
+            assert sha in run, f"{workflow}: KOL tar 缺显式 fetch SHA {sha}"
+        assert "git -C /tmp/kol config url." in run and "git -C /tmp/godot-mcp config url." in run, (
+            f"{workflow}: KOL tar 缺局部 git config 鉴权注入"
+        )
+        assert "fetch --depth=1 origin" in run
     prewarm_text = (WORKFLOW_DIR / PREWARM_WORKFLOW).read_text(encoding="utf-8")
     assert "pull_request" not in prewarm_text, "prewarm 全文不得出现 pull_request"
 

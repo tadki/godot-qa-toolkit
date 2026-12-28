@@ -44,7 +44,9 @@ FORMS_TEMPLATE = Path(__file__).parent.parent / "fixtures" / "see1550_forms"
 def test_d12_prepare_real_targets_exist(tmp_path, monkeypatch):
     """D12 不打桩真路径：宇宙路径经 prepare 流入 run_measurement 后，
     map target_files 逐一真实存在（res:// 形态漏转换回归的常驻哨兵）。"""
+    import os
     import shutil
+    from pathlib import Path as _P
 
     gut_src = require_gut_addon_src()
     from godot_qa_toolkit.attrmap.map_contract import (
@@ -56,6 +58,7 @@ def test_d12_prepare_real_targets_exist(tmp_path, monkeypatch):
     shutil.copytree(gut_src, root / "addons" / "gut")
     # recipe 可构建 + features 元数据（install_recipe/ensure_addon_metadata
     # 为 batteries 同款夹具助手）
+    import sys as _sys
     from tests.unit.attribution_fixtures import install_recipe
     from tests.unit.gherkin_fixtures import ensure_addon_metadata
     install_recipe(root)
@@ -78,6 +81,7 @@ def test_d12_prepare_real_targets_exist(tmp_path, monkeypatch):
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     # ENV_MAP（显式）在 resolve 内以 override 参数表达；auto 门只看 mode
     monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+    import shutil as _sh
     real_godot = require_real_godot()
     monkeypatch.setenv("GQT_GODOT_BIN", real_godot)
     # conftest 单元面关掉了自动导入（防误呼真引擎）——本测真路径要 GUT
@@ -108,6 +112,9 @@ def test_d13_red_fixture_map_source_smoke(tmp_path, monkeypatch, capsys):
     """D13 真 Godot 冒烟：RED fixture（恒红测试 = verdict red/pre_existing）
     上 map 源 mutation——红测物理跳过生效（marked>=1）、killer 正常 kill、
     不得 16/16 全杀假 kill 回归。"""
+    import os
+    import shutil as _sh
+    from pathlib import Path as _P
 
     gut_src = require_gut_addon_src()
     real_godot = require_real_godot()
@@ -115,6 +122,8 @@ def test_d13_red_fixture_map_source_smoke(tmp_path, monkeypatch, capsys):
     from godot_qa_toolkit.attrmap.map_contract import (
         prepare_map_for_baseline,
     )
+    import hashlib
+    import sys as _sys
 
     root = tmp_path / "proj"
     shutil.copytree(FORMS_TEMPLATE, root)
@@ -189,11 +198,19 @@ def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
     """D10 真 Godot 反例（行选面）：两目录同名脚本同名测试（unit 绿
     killer / nested 红）——物理跳过只命中红测 wrapper（marked=1）；绿测
     留在 face 内参与判定（killer kill 在场）。"""
+    import os
+    import shutil as _sh
+    from pathlib import Path as _P
 
     gut_src = require_gut_addon_src()
     real_godot = require_real_godot()
 
+    from godot_qa_toolkit.attrmap.map_contract import (
+        prepare_map_for_baseline,
+    )
     from godot_qa_toolkit.mutation import directdrive
+    import hashlib
+    import sys as _sys
 
     root = tmp_path / "proj"
     shutil.copytree(FORMS_TEMPLATE, root)

@@ -21,6 +21,7 @@ def _real_project(tmp_path: Path):
     """真实 Godot 项目（含 addons/gut、mock）——真机段用（决策 19：
     基线取自真实建图产物）。"""
     import shutil
+    import sys
     from pathlib import Path
 
     root = tmp_path / "r1-proj"

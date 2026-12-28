@@ -80,6 +80,7 @@ def test_renewal_failure_named_json_all_entries(
         entry, extra, exc_name, tmp_path, monkeypatch):
     """续新失败四类 × 四入口：具名 JSON、零 traceback、退出码 1。"""
     proj = _bare_project(tmp_path)
+    import godot_qa_toolkit.cli as cli_mod
     import godot_qa_toolkit.attrmap.map_contract as mc
     from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
 

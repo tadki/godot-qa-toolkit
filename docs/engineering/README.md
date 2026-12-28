@@ -13,9 +13,9 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 | [testing-lint.md](testing-lint.md) | 静态 lint 门（S1–S8、L1–L10、E1–E4 与 D1–D5）、18 条用例上限与基线、未定义名静态门（F821）、Bazel 门目标与新增真机用例写法 |
 | [testing-replay.md](testing-replay.md) | 录制回放、重录比对、受录制件冻结约束的项 |
 | [testing-gate.md](testing-gate.md) | 运行态门 `standalone`：本机一条命令、分片、聚合、耗时表；Bazel 真机车道与真机影响因素盘点表 |
-| [testing-ci-gate.md](testing-ci-gate.md) | 真机 CI 巡检 `ci-realmachine`（作业、触发、装 Godot 与升版、红源通知）与 Bazel 门禁 CI（缓存模板、预热、git 鉴权、ruleset 切换与回滚） |
+| [testing-ci-gate.md](testing-ci-gate.md) | 真机 CI 门 `ci-realmachine`：作业、触发、装 Godot 与升版、红源通知、通路自检；Bazel 真机 CI 与 GUT 钉值 |
 | [testing-eta-acceptance.md](testing-eta-acceptance.md) | ETA 准确率验收：冻结 calibration 快照、全新 hold-out、`score` 判据 |
-| [testing-bazel.md](testing-bazel.md) | Bazel 快车道与真机车道：账本与新鲜度、依赖锁、KOL 输入与双车道、选测闭包、CI 门禁与缓存、常用命令 |
+| [testing-bazel.md](testing-bazel.md) | Bazel 快车道与真机车道：账本与新鲜度、依赖锁、KOL 输入与双车道、选测闭包、CI 阶段边界与常用命令 |
 
 本目录另有一篇 [add-checker.md](add-checker.md)，讲怎么新增检查器，不属于测试分册。
 
@@ -23,8 +23,8 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 
 | 车道 | 怎么选 | 用例 | 引擎 | 进 CI |
 |---|---|---|---|---|
-| 快车道 | 默认，`pytest tests/`；Bazel 形态 `bazel test --test_tag_filters=-real_godot //...`（见 [testing-bazel.md](testing-bazel.md)） | 未标记 `real_godot` 的全部用例，含录制回放用例 | conftest 注入的 stub，不拉真引擎 | Bazel 选测目标必需检查 `Fast pytest (affected)`（非 Draft PR，Draft 跳过、转 ready 触发）；原生全量对照 `native-fast-pytest`（每天两次，非必需） |
-| 真机组 | 显式选 `real_godot`；Bazel 形态 `bazel test --test_tag_filters=real_godot //... --local_test_jobs=4`；正式跑法经运行器 `isolation_runner standalone`（见 [testing-gate.md](testing-gate.md)） | 带 `real_godot` marker 的用例（`tests/real/` 17 个目标 + 原 10 个纯真机目标，共 27 目标 74 条），含重录比对 | 真实 Godot（引擎与 GUT 由 `bazel/real_inputs.bzl` 固定） | Bazel 选测目标必需检查 `Real-Godot tests (affected)`（非 Draft PR）；原生全量运行器 `ci-realmachine` 每天两次定时（非必需） |
+| 快车道 | 默认，`pytest tests/`；Bazel 形态 `bazel test --test_tag_filters=-real_godot //...`（见 [testing-bazel.md](testing-bazel.md)） | 未标记 `real_godot` 的全部用例，含录制回放用例 | conftest 注入的 stub，不拉真引擎 | 原生 pytest 是必需检查；Bazel 试跑暂非必需 |
+| 真机组 | 显式选 `real_godot`；Bazel 形态 `bazel test --test_tag_filters=real_godot //... --local_test_jobs=4`；正式跑法经运行器 `isolation_runner standalone`（见 [testing-gate.md](testing-gate.md)） | 带 `real_godot` marker 的用例（`tests/real/` 17 个目标 + 原 10 个纯真机目标，共 27 目标 74 条），含重录比对 | 真实 Godot（引擎与 GUT 由 `bazel/real_inputs.bzl` 固定） | 必需检查不跑；真机 CI 门每天两次定时；`ci-bazel` 的 `Real-Godot tests (affected)` 试跑非必需、仅本阶段非 Draft PR 与手动触发 |
 
 - **默认只跑快车道。** 未传 `-m` 时选择式是 `not real_godot`；命令行传了 `-m`
   就以传入的为准。两组不相交，并集是全部用例。
@@ -70,38 +70,31 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 
 ## CI 触发与必需检查
 
-- `.github/workflows/ci-bazel.yml`（workflow 名 `ci-bazel`）是 Bazel 选测门禁：
-  `pull_request`（`branches: [master]`，`types` 显式四值 `[opened, synchronize,
-  reopened, ready_for_review]`）与 `workflow_dispatch`，不配置 `push`；Draft PR 跳过
-  job，转 ready 由 `ready_for_review` 触发。**本 PR 换门目标必需检查**为下面两个 job
-  显示名，**ruleset `25349180` 于 Owner 终批后合并前同步切换**（切换前线上 ruleset 的
-  必需检查仍是旧名 `Fast pytest (unit + BDD, Python 3.12)`；取舍见
-  [ADR-0032](../adr/0032-bazel-ledger-selection-and-two-tier-ci.md)）：
-  - `Fast pytest (affected)`（job `affected-fast-pytest`，快车道选测）
-  - `Real-Godot tests (affected)`（job `affected-real-godot`，27 个真机目标选测）
-- `.github/workflows/ci-bazel-prewarm.yml` 只由 `schedule`（`17 3 * * *` UTC）与
-  `workflow_dispatch` 触发（无 `pull_request`），预热 master 作用域的三窄缓存供 PR
-  经 `restore-keys` 公共前缀读取；旧原生检查 `ci-pytest.yml` 在本 PR 换门中退役删除。
-- `.github/workflows/ci-realmachine.yml` 的触发是两条 `schedule`（UTC `0 4 * * *` /
-  `0 12 * * *`，即北京时间 12:00 / 20:00）与 `workflow_dispatch`，不在 ruleset
-  `25349180` 内，也不拦截 PR：原生 `standalone` 运行器跑每天两次全量真机
-  （`standalone-aggregate` 带 `always()`），原生对照 job `native-fast-pytest` 跑全量
-  快车道原生 pytest、三道静态门原生命令并上传两份合并报告兜底账本漏记（触发器细节、
-  红源通知与通路自检见 [testing-ci-gate.md](testing-ci-gate.md)）。门禁与缓存细节见
-  [testing-bazel.md](testing-bazel.md)「CI 阶段边界与门禁切换」与
+- `.github/workflows/ci-pytest.yml`（workflow 名 `ci-pytest`）的触发只有
+  `pull_request` 与 `workflow_dispatch`，不配置 `push`；PR 合入只跑一遍快速门禁。
+  `pull_request` 的 `types` 显式为 `[opened, synchronize, reopened, ready_for_review]`：
+  draft PR 不跑检查（job 级 `if`），转 ready 时由 `ready_for_review` 触发。安装之后
+  先过未定义名静态门，见 [testing-lint.md](testing-lint.md)。
+  job ID 是 `pytest-unit`，只跑 Python 3.12 单档（job `timeout-minutes: 15`，
+  Owner 2026-12-27 裁决），展开为以下一条 required check，且与 master
+  ruleset `25349180` 的 required contexts 逐字一致：
+  - `Fast pytest (unit + BDD, Python 3.12)`
+- `.github/workflows/ci-realmachine.yml` 的触发是两条 `schedule`（UTC 04:00 / 12:00）
+  与 `workflow_dispatch`，不在 required checks 内，也不拦截 PR；作业、触发细节、
+  红源通知与通路自检见 [testing-ci-gate.md](testing-ci-gate.md)。
+- Bazel 试跑工作流 `ci-bazel.yml`（job `Fast pytest (affected)` 与 `Real-Godot tests (affected)`）
+  与 `ci-bazel-prewarm.yml` 不在 ruleset `25349180` 内、非必需检查，仅对 `shared/SEE-1820`
+  的非 Draft PR 与手动触发生效，Draft PR 跳过其实际运行；必需检查未切到 Bazel，阶段 2 的
+  27 个真机目标（`real_godot`、无 `manual`）已接入 Bazel 真机车道与预热。详见
+  [testing-bazel.md](testing-bazel.md)「CI 阶段边界与试跑 workflow」与
   [testing-ci-gate.md](testing-ci-gate.md)「Bazel 真机车道与 GUT 钉值」。
-- 仓内所有 `actions/checkout` 的 KOL 检出 `repository` 均为 canonical slug
-  `Popkit-Games/KingOfLikes-Godot`，本地目录 `KingOfLikes-Godot`、secret 名
-  `KOL_CHECKOUT_TOKEN`（仅 `ci-realmachine.yml` 用 `actions/checkout` 检出 KOL）；
-  `ci-bazel.yml` 与预热的 KOL tar 步骤在 `/tmp/kol`、`/tmp/godot-mcp` 用同一 canonical
-  URL 加 `KOL_CHECKOUT_TOKEN` 拉钉值 SHA 现场制 tar。
-- `ci-bazel.yml` 两 job 与 `ci-bazel-prewarm.yml` 零 pip，只缓存 Bazel 本体、依赖下载
-  缓存与磁盘缓存三条窄路径（repos/disk 的 key 含 `${{ github.job }}` 隔离并带两行公共
-  前缀 `restore-keys`）；`ci-realmachine.yml` 原生作业缓存 pip（`native-fast-pytest`
-  键为 `pip-<os>-py3.12-<pyproject.toml 哈希>`），装 Godot 的三个作业另缓存 Godot 二进制。`Fast pytest (affected)`
-  不拉真引擎（conftest stub，GUT 路径在单测里 mock）；`Real-Godot tests (affected)` 的
-  引擎与 GUT 由 Bazel 仓库规则 `@godot_engine` / `@gut` 提供，不经 pip 或系统安装。
-  真机 CI 门的 Godot 缓存见 [testing-ci-gate.md](testing-ci-gate.md)。
+- 两个 workflow 中所有 KOL checkout 的 `repository` 均为 canonical slug
+  `Popkit-Games/KingOfLikes-Godot`；本地目录 `KingOfLikes-Godot`、secret 名
+  `KOL_CHECKOUT_TOKEN`。
+- 两条 workflow 都缓存 pip：`actions/cache@v4`，路径 `~/.cache/pip`，键是
+  `pip-<runner.os>-py<Python 版本>-<pyproject.toml 的哈希>`。必需检查不依赖
+  Godot：`ci-pytest.yml` 不装 Godot，mutation 与 coverage 的 GUT 路径在单测里全部
+  mock。真机 CI 门另缓存 Godot 二进制，见 [testing-ci-gate.md](testing-ci-gate.md)。
 
 ## 常用命令
 
@@ -117,10 +110,8 @@ PYTHONPATH="$PWD/src" python3 -m pytest tests/
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_see1606_p2r1_d2_battery.py -m real_godot
 PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot
 
-# Bazel 日常与门禁选测（在受管 worktree / 隔离副本跑，主检出里不跑 Bazel）
-bazel test --test_tag_filters=-real_godot //...
-bazel test //...
-bazel test --test_tag_filters=real_godot //... --local_test_jobs=4
+# Bazel 真机车道（原生选测与缓存；验收强制真跑加 --nocache_test_results）
+bazel test --test_tag_filters=real_godot //... --local_test_jobs=4 --test_output=summary
 
 # 静态 lint 门全家族单独跑：S1–S8、L1–L10、E1–E4、D1–D5（规则实现在 tests/unit/lint_rules_*.py）
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_atomization_lint_see1658.py \

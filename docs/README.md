@@ -113,8 +113,6 @@
 | [ADR-0029](adr/0029-ledger-key-immutable-objects-and-transition-gates.md) | 账本 key 内容寻址不可变对象与过渡期组合读门、一次全量回退及导出边界 |
 | [ADR-0030](adr/0030-dynamic-concurrency-cap-via-perf-and-machine-ledger.md) | 并发与资源决策统一交给性能模块 perf，按可用内存与 CPU 负载动态裁定并以机器级账本协调多进程 |
 | [ADR-0031](adr/0031-ledger-single-source-read-gate-and-no-full-fallback.md) | 账本路径以逐记录判据为单源、环境子键分三层并取消全量回退（修订 ADR-0029 第 3、4 点） |
-| [ADR-0032](adr/0032-bazel-ledger-selection-and-two-tier-ci.md) | 账本选测与两层 CI（取代 ADR-0014，关闭 Nx / Turborepo 旧提议） |
-| [ADR-0033](adr/0033-python-baseline-312.md) | Python 基线收敛为 3.12 |
 
 ### 3.5 操作指南
 
@@ -123,7 +121,8 @@
 | 分册 | 讲什么 |
 |---|---|
 | [`runbook/README.md`](runbook/README.md) | runbook 索引、命令树、通用调用约定、手工起引擎的隔离写法、等待上限 |
-| [`runbook/gherkin.md`](runbook/gherkin.md)、[`runbook/gherkin-failures.md`](runbook/gherkin-failures.md) | `gherkin` compile / run / mutate 的用法、命令参考与失败语义、写入清理边界 |
+| [`runbook/gherkin.md`](runbook/gherkin.md) | `gherkin` compile / run / mutate 的用法、输出、命令参考 |
+| [`runbook/gherkin-failures.md`](runbook/gherkin-failures.md) | gherkin 失败语义与写入清理边界 |
 | [`runbook/mutation.md`](runbook/mutation.md) | mutation 的 plan-first 流程、示例、命令参考 |
 | [`runbook/mutation-selection.md`](runbook/mutation-selection.md) | 选面语义、卡尺、续行折叠 |
 | [`runbook/mutation-verdicts.md`](runbook/mutation-verdicts.md) | 判定基线与差分复用 |
@@ -134,9 +133,12 @@
 | [`runbook/measure.md`](runbook/measure.md) | measure 总览、`suite`、`scope` |
 | [`runbook/measure-run.md`](runbook/measure-run.md) | `measure run` 的流程与输出 |
 | [`runbook/measure-run-failures.md`](runbook/measure-run-failures.md) | 测量链的失败语义、边界、进度行 |
-| [`runbook/measure-map.md`](runbook/measure-map.md)、[`runbook/measure-map-failures.md`](runbook/measure-map-failures.md)、[`runbook/measure-map-increment.md`](runbook/measure-map-increment.md) | `map-update` 的输出与增量台账、失败语义与插桩中断恢复、增量腿与重跑面上限 |
+| [`runbook/measure-map.md`](runbook/measure-map.md) | `map-update` 的输出与增量台账 |
+| [`runbook/measure-map-failures.md`](runbook/measure-map-failures.md) | 插桩中断恢复、续新失败形态 |
+| [`runbook/measure-map-increment.md`](runbook/measure-map-increment.md) | 增量腿、状态因素、重跑面上限 |
 | [`runbook/measure-diagnose.md`](runbook/measure-diagnose.md) | `diagnose` 与验收性能 harness |
-| [`runbook/crap.md`](runbook/crap.md)、[`runbook/crap-failures.md`](runbook/crap-failures.md) | CRAP 公式、阈值、输出与输入面；不得分情形与 `--performance-file` 规则 |
+| [`runbook/crap.md`](runbook/crap.md) | CRAP 公式、阈值、输出、输入面 |
+| [`runbook/crap-failures.md`](runbook/crap-failures.md) | 不得分情形与 `--performance-file` 规则 |
 | [`runbook/guards.md`](runbook/guards.md) | `measure` arch / parity / registry-diff |
 | [`runbook/doctor.md`](runbook/doctor.md) | 安装一致性自检 |
 | [`runbook/gut.md`](runbook/gut.md) | `gut run` 用法、信封、诊断透传、已知边界 |
@@ -151,9 +153,9 @@
 | [`docs/engineering/testing-lint.md`](engineering/testing-lint.md) | 静态 lint 门 S1–S8、L1–L10、E1–E4 与 D1–D5、18 条用例上限与基线、未定义名门 F821、Bazel 门目标与新增真机用例写法 |
 | [`docs/engineering/testing-replay.md`](engineering/testing-replay.md) | 录制回放、重录比对、录制件的冻结约束 |
 | [`docs/engineering/testing-gate.md`](engineering/testing-gate.md) | 运行态门 standalone：判据、分片、聚合、清理；Bazel 真机车道与「真机影响因素盘点表」 |
-| [`docs/engineering/testing-ci-gate.md`](engineering/testing-ci-gate.md) | 真机 CI 巡检 `ci-realmachine`（作业、触发、装 Godot 与升版、红源通知）与 Bazel 门禁 CI（缓存模板、预热、git 鉴权、ruleset 切换与回滚） |
+| [`docs/engineering/testing-ci-gate.md`](engineering/testing-ci-gate.md) | 真机 CI 门：作业、触发、装 Godot 与升版、红源通知；Bazel 真机车道与 GUT 钉值 |
 | [`docs/engineering/testing-eta-acceptance.md`](engineering/testing-eta-acceptance.md) | ETA 准确率验收：冻结 calibration 快照、全新 hold-out、`score` 判据 |
-| [`docs/engineering/testing-bazel.md`](engineering/testing-bazel.md) | Bazel 快车道与真机车道：账本与新鲜度、依赖锁、KOL 输入、标签语义与选测闭包、CI 门禁与缓存、常用命令 |
+| [`docs/engineering/testing-bazel.md`](engineering/testing-bazel.md) | Bazel 快车道与真机车道：账本与新鲜度、依赖锁、KOL 输入、标签语义与选测闭包、CI 阶段边界与常用命令 |
 | [`docs/engineering/add-checker.md`](engineering/add-checker.md) | 新增检查器的三层结构、步骤与通过判据 |
 
 ### 3.7 接入模板

@@ -26,6 +26,7 @@ N5 §SPEC-016 与 N7 内容车道的端到端成立，无真机时 require_real_
 
 from __future__ import annotations
 
+from pathlib import Path
 
 
 # ───────────────── N5：gherkin 增量腿成功路径（§SPEC-016） ─────────────────
@@ -36,6 +37,7 @@ def test_n5_gherkin_leg_success_path_survives_gut_return(tmp_path,
     `from .gutrun import` 在 measurement 包内解析失败
     （ModuleNotFoundError）→ 红；修后成功路径完整走通，执行账带
     `failing_tests` / `failing_scenarios`。"""
+    import sys as _sys
     import types
 
 

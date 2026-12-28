@@ -116,6 +116,7 @@ pytest_test(
     srcs = ["test_c3r6_replay_rerecord_see1695_real.py"],
     deps = [
         "//tests:conftest",
+        "//tests/ci:isolation_probe",
         "//tests/support:r6_replay_flow",
         "//tests/support:real_godot",
         "@pypi//pytest",

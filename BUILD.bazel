@@ -267,7 +267,6 @@ exports_files(
     [
         "requirements.in",
         "requirements_lock.txt",
-        "MODULE.bazel",
     ],
     visibility = ["//:__subpackages__"],
 )

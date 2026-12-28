@@ -1,17 +1,22 @@
 # 测试侧约定：真机 CI 门
 
-本文讲巡检层 `.github/workflows/ci-realmachine.yml` 与 Bazel 门禁 CI（`ci-bazel.yml`、`ci-bazel-prewarm.yml`）：作业构成、触发、缓存与 git 鉴权、装 Godot 与升版、红源通知、通路自检、ruleset 切换与回滚。运行态门本身见 [testing-gate.md](testing-gate.md)；Bazel 账本与本地命令见 [testing-bazel.md](testing-bazel.md)；入口见 [README.md](README.md)。
+本文讲 `.github/workflows/ci-realmachine.yml`：作业构成、触发、装 Godot 与升版、
+红源通知与通路自检。门本身（运行态门 `standalone`）见
+[testing-gate.md](testing-gate.md)；必需检查见 [README.md](README.md)。
 
 ## 真机 CI 门（不拦截 PR）
 
-`.github/workflows/ci-realmachine.yml`（`name: ci-realmachine`）在 GitHub 的 ubuntu runner 上把运行态门整套跑一遍：装 Godot（缓存未命中时下载官方 zip，先校验 sha512 再安装，步骤见下文「装 Godot 与升版」）、检出 KOL 取 `addons/gut`、过预检，然后 8 片并行加聚合，另配原生对照、显式失败演示、定向循环、通路自检与红源通知。它**不在必需检查内、不进 ruleset**：PR 合并门禁由 `ci-bazel.yml` 的 Bazel 选测目标必需检查承担（`Fast pytest (affected)` / `Real-Godot tests (affected)`，ruleset 切换时点见下文「Bazel 真机车道与 GUT 钉值」，决策见 [ADR-0032](../adr/0032-bazel-ledger-selection-and-two-tier-ci.md)）。
-原生对照 job `native-fast-pytest`（不经 Bazel）跑全量快车道原生 pytest、三道静态门原生命令并上传两份合并报告 `bdd-step-resolution.json` / `pytest-run.json`，兜底账本漏记；`standalone-aggregate` 的 `if` 带 `always()`，分片失败时聚合仍实跑并判红。
+`.github/workflows/ci-realmachine.yml`（`name: ci-realmachine`）在 GitHub 的 ubuntu
+runner 上把运行态门整套跑一遍：装 Godot（缓存未命中时下载官方 zip，先校验 sha512
+再安装，步骤见下文「装 Godot 与升版」）、检出 KOL 取 `addons/gut`、过预检，然后
+8 片并行加聚合，另配显式失败演示、定向循环、通路自检与红源通知。它**不在必需
+检查内**：PR 合入只看 `ci-pytest.yml` 的快车道单档（Python 3.12，超时 15 分钟），
+真机 CI 门不拦 PR（Owner 2026-12-05 裁决）。
 
 | 作业 | 做什么 | 何时跑 |
 |---|---|---|
 | `standalone-shards` | 运行态门的 8 个分片，矩阵并行，片号 0–7 | 常规轮 |
-| `standalone-aggregate` | 聚合 8 片，退出码即门结论（`if` 带 `always()`） | 常规轮 |
-| `native-fast-pytest` | 原生对照：全量快车道 pytest、F821 / Import / Complexity 三道原生命令、两份合并报告上传 | 常规轮 |
+| `standalone-aggregate` | 聚合 8 片，退出码即门结论 | 常规轮 |
 | `negative-probes` | 三条显式失败演示 | 常规轮 |
 | `c3r13-loop` | c3r13 两条用例的定向循环 | 手动，`loop=true` |
 | `webhook-probe` | 向红源通知的入口 POST 一份测试负载 | 手动，`probe_webhook=true` |
@@ -84,8 +89,7 @@ gh workflow run ci-realmachine.yml --repo tadki/godot-qa-toolkit --ref master \
   它在检出目录里直接跑真机用例，与「真机命令在 `/tmp` 下无 `.git` 的副本上跑」
   的约定不符，是有意的例外。
 - **红源通知**：`notify-red` 在 `standalone-shards`、`standalone-aggregate`、
-  `native-fast-pytest`、`negative-probes`、`c3r13-loop`（即 `needs` 全部五项）任一结果为
-  `failure` 或 `cancelled` 时运行，经
+  `negative-probes`、`c3r13-loop` 任一结果为 `failure` 或 `cancelled` 时运行，经
   webhook 通知 Multica 里负责处理红源的 Atlas（接收端是一个只由 webhook 触发的
   autopilot）。负载带仓库、运行链接、运行号和出错的作业名。
   - 入口是自签证书的 HTTPS 入口。地址与证书放在仓库 secret
@@ -133,9 +137,8 @@ gh workflow run ci-realmachine.yml --repo tadki/godot-qa-toolkit --ref master \
 
 按上面三次运行推算，每天两次大约 45 到 46 个 runner 分钟（估计）。
 
-定位：`ci-realmachine.yml` 每天两次在 CI 上跑全量原生运行器与原生对照，跑红经 webhook
-通知 Atlas 安排处理，通知机制做在 GitHub CI 这一侧，本工作流自身不作 PR 闸口；PR 合并门禁
-由 `ci-bazel.yml` 的 Bazel 选测检查承担（见 [ADR-0032](../adr/0032-bazel-ledger-selection-and-two-tier-ci.md)）。
+定位（Owner 2026-12-05 裁决）：PR 合入只检查快车道；真机面每天两次在
+CI 上检查，跑红经 webhook 通知 Atlas 安排处理，通知机制做在 GitHub CI 这一侧。
 
 ## 装 Godot 与升版
 
@@ -198,59 +201,16 @@ gh workflow run ci-realmachine.yml --repo tadki/godot-qa-toolkit --ref master \
 
 ## Bazel 真机车道与 GUT 钉值
 
-Bazel 真机车道（`.github/workflows/ci-bazel.yml` 的 `Real-Godot tests (affected)` job 与 `ci-bazel-prewarm.yml`）不装 Godot、不走 pip：引擎与 GUT 作为官方仓库规则输入由 Bazel 原生下载、校验并进缓存，步骤见 [testing-bazel.md](testing-bazel.md)。
+Bazel 真机车道（`.github/workflows/ci-bazel.yml` 的 `Real-Godot tests (affected)` job 与
+`ci-bazel-prewarm.yml`）不装 Godot、不走 pip：引擎与 GUT 作为官方仓库规则输入由 Bazel
+原生下载、校验并进缓存，步骤见 [testing-bazel.md](testing-bazel.md)。
 
-### 门禁触发、命令与零 pip 边界
-
-- **必需检查与 ruleset 切换时点**：本 PR 换门目标必需检查为 `Fast pytest (affected)` 与 `Real-Godot tests (affected)`；ruleset `25349180` 于 **Owner 终批后合并前**同步切换（切换前线上 ruleset 的必需检查仍是 `Fast pytest (unit + BDD, Python 3.12)`，不含版本矩阵另外两档——矩阵已在 SEE-1818 收敛为 3.12 单档）。`ci-bazel.yml` 触发为 `pull_request`（`branches: [master]`，`types` 四值 `[opened, synchronize, reopened, ready_for_review]`）与 `workflow_dispatch`，无 `push`；两 job `if` 判 `!github.event.pull_request.draft`（非 PR 事件不受限），Draft PR 跳过 job，转 ready 触发真跑。timeout 分别为 30 / 60 分钟。
-- **CI 命令**（不加 `--keep_going` 或 `--nocache_test_results`）：
-  - 快车道（job `affected-fast-pytest`）：`bazel test --test_tag_filters=-real_godot //... --test_output=summary`
-  - 真机（job `affected-real-godot`）：`bazel test --test_tag_filters=real_godot //... --local_test_jobs=4 --test_output=summary`
-- **零 pip 仅限门禁与预热**：`ci-bazel.yml` 两 job 与 `ci-bazel-prewarm.yml` 全文无 `pip install`，Bazel 8.9.0 官方直链下载并 `sha256sum -c` 核对（sha256 前缀 `bc4b5efb`），Python 3.12 由 hermetic toolchain 提供；`ci-realmachine.yml` 各原生 job 仍是 `pip install -e '.[test]'` + `actions/setup-python` 3.12（`native-fast-pytest` 另装 `setup-node` 20 并按树 2 底提交 `ae05b3e5…` `submodules: recursive` 检出 KOL 到 `KingOfLikes-Godot`、设 `SEE1288_REPO`）。正式全量真机验收与每天两次全量巡检仍为 `ci-realmachine.yml` 调 `isolation_runner standalone`（每用例一进程）；Bazel 真机目标是每目标文件一个 pytest 进程，作选测必需门与本地日常。
-
-### 三窄缓存、key 模板与独立预热
-
-`ci-bazel.yml` 两 job 与 `ci-bazel-prewarm.yml` 的 `actions/cache@v4` 恰为三条窄路径，`key` / `restore-keys` 逐字共用下面模板（与契约测试 `CACHE_TEMPLATE` 常量一致）：
-
-```yaml
-# ① Bazel 本体（固定 key，无 restore-keys）
-path: ~/.cache/bazel-bin/8.9.0
-key: bazel-bin-${{ runner.os }}-8.9.0-bc4b5efb
-# ② 依赖下载缓存（repository cache）
-path: ~/.cache/bazel/*/cache/repos
-key: bazel-repos-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.job }}-${{ github.sha }}
-restore-keys: |
-  bazel-repos-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.job }}-
-  bazel-repos-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
-# ③ 磁盘缓存
-path: ~/.cache/bazel-disk-cache
-key: bazel-disk-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.job }}-${{ github.sha }}
-restore-keys: |
-  bazel-disk-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.job }}-
-  bazel-disk-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
-```
-
-- **按 `${{ github.job }}` 隔离与回退顺序**：`key` 中 `${{ github.job }}` 展开为 `affected-fast-pytest` / `affected-real-godot` / `prewarm`，使两车道各自保存、优先恢复本车道缓存（避免真机大缓存把快车道缓存挤出 GitHub 缓存配额导致 Fast 0 cached）。`restore-keys` 首行只匹配本 job 车道前缀（可命中本 PR 前次运行及同 job 名作用域内缓存），第二行去掉 `${{ github.job }}` 段作公共前缀回退，可命中另一车道缓存以及 prewarm job 在 master 作用域写入的缓存；两层都未命中时无恢复，Bazel 全量真跑不假绿。
-- **独立预热**：`ci-bazel-prewarm.yml` 的 `on` 键恰为 `schedule`（cron `17 3 * * *` UTC）与 `workflow_dispatch`（全文 `pull_request` 计数为 `0`），job `prewarm` 无 `if`，在同一 job 内依次跑快车道全量与真机全量两条 `Bazel test`（不带 `--nocache_test_results`），把结果写进 master 作用域的三窄缓存；预热不属 ruleset 必需检查。GitHub 缓存按分支作用域隔离，PR 分支写入的缓存仅本分支可读，因此预热集中在 master 写、PR 只经 `restore-keys` 读。
-
-### KOL tar 与 Bazel 拉取 git 鉴权
-
-- **KOL tar 局部鉴权 fail-fast**（门禁两 job 与 prewarm 同一脚本）：前置 `actions/setup-node@v4`（`node-version: '20'`）在 tar 步骤之前；tar 步骤无 `if: env.KOL_TOKEN != ''` 静默跳过，脚本首查 `KOL_TOKEN`（`${{ secrets.KOL_CHECKOUT_TOKEN }}`）非空，在 `/tmp/kol` 与 `/tmp/godot-mcp` 执行局部 `git -C /tmp/kol config` / `git -C /tmp/godot-mcp config` 写 `url."https://x-access-token:${KOL_TOKEN}@github.com/".insteadOf "https://github.com/"`（只写这两个临时仓的 `.git/config`，不写 `--global`），不用 partial clone（无 `--filter=`），用 `git fetch --depth=1 origin <SHA>` 显式拉取三个钉值 SHA（KOL `232a1580…`、`ae05b3e5…` 与 godot-mcp `db4270e9…`）后 `git archive` 树 1 并调 `bazel/make_kol_tree2_tar.sh` 制树 2。全文无 `|| true` / `|| echo`，任一步失败输出 `KOL tar fail-fast: ...` 并 `exit 1`。
-- **`Configure git auth for Bazel repository fetch`**：位于三窄缓存步骤之后、所有 `Bazel test` 步骤之前（门禁两 job 与 prewarm 三处一致）：先核 `KOL_TOKEN` 非空（空则报 `Bazel git auth fail-fast` 退出 1），再执行 `git config --global url."https://x-access-token:${KOL_TOKEN}@github.com/".insteadOf "https://github.com/"` 并 `chmod 600 "$HOME/.gitconfig"`。原因是 Bazel 内部 `git_repository(name = "gut", ...)` 由 Bazel server 子进程起 `git fetch` 私有 KOL 仓，读的是 runner HOME 的全局 git 配置，不读 `/tmp/kol` 的局部配置；Bazel 在沙箱外完成仓库 fetch，因此 runner 级 `$HOME/.gitconfig` 能传进该 fetch 而不传给测试进程。`$HOME/.gitconfig` 不在任何 `actions/cache` `path` 内、不进测试 `env`；测试内 `HOME` 另由 conftest 隔离到每用例 tmp 目录。
-
-### 报告产物、原生对照与聚合门
-
-- **JUnit 与两份合并报告分工**：`ci-bazel.yml` 两 job 末尾的收集步骤与 `actions/upload-artifact@v4` 都带 `if: always()`，从 `"$(bazel info bazel-testlogs)"` 把 `test.xml` 复制进 `build/junit/` 并上传工件 `bazel-junit-${{ github.job }}`（保留 30 天）。`bdd-step-resolution.json` 与 `pytest-run.json` 两份合并报告在全部 workflow 中只出现在 `ci-realmachine.yml` 的 `native-fast-pytest`（契约测试钉住）。
-- **`native-fast-pytest`（显示名 `Native full pytest (control)`）**：常规轮运行（`loop=true` 或 `probe_webhook=true` 手动输入时跳过），timeout 30 分钟，脚本内无 `bazel` 字样。pytest 步骤跑 `python -m pytest tests/ -m "not real_godot" -q` 带两份报告参数，把真实退出码写入 `build/pytest.rc` 后 `exit 0`，使后续三道原生门与报告上传照常执行；随后 F821（`ruff check --select F821 .`）、Import（`compileall` + 19 项 `--help`）、Complexity 三步骤均**不带 `if`**（失败即判红并跳过后续非 `always()` 步骤）；`Upload native control reports`（`if: always()`，artifact 名 `bdd-migration-reports-native`，保留 30 天）之后，末步 `Verify native pytest result` **不带 `if`**（用默认 `success()`）读 `build/pytest.rc` 并断言 `test "$rc" = "0"`，把 pytest 失败如实传成 job 红。
-- **聚合与 `always()`**：`standalone-aggregate` 的 `if` 含 `always()`（且排除 `loop` / `probe_webhook` 手动专项输入）且 `needs` 含 `standalone-shards`，分片红或取消时仍实跑聚合判门结论；`notify-red.needs` 含 `native-fast-pytest` 与 `standalone-aggregate` 等五项。
-
-### ruleset 变更与回滚要点
-
-- **切换方式**（仅 Owner 操作或明确授权 Atlas）：改前完整留档 ruleset `25349180` JSON 与 PUT body；只把 `required_status_checks` rule 的 context 集合替换为 `Fast pytest (affected)` 与 `Real-Godot tests (affected)` 两项（GitHub Actions `integration_id` 15368），其余 rules 与分支保护参数原样不动。切换后 `gh pr ready` 触发 `ready_for_review`，确认两检查在新 head 上均为 `SUCCESS`（Draft 期 `SKIPPED` 不算通过）再用 merge commit 合并（不用 `--admin`、不 `--rebase`）。
-- **回滚要点**：在基于合并后最新 `origin/master` 的临时分支 `temp/SEE-1821-rollback` 执行 `git revert -m 1 <切换 merge commit>` 并开非 Draft 演练 PR（base `master`）。代码 revert 会恢复 `.github/workflows/ci-pytest.yml` 及其 job `Fast pytest (unit + BDD, Python 3.12)`；但**演练 PR 所在 ruleset 此时仍是两条新名**，不会自动改回旧检查名——完整线上回滚须同时用改前留档的 JSON 把 ruleset `required_status_checks` 恢复为 `Fast pytest (unit + BDD, Python 3.12)`。演练判据只要求旧检查名重新出现且 `SUCCESS` 并如实披露 ruleset 未回滚的事实；演练 PR 验后关闭不合并、演练分支经授权后才删。
-
-### GUT 与引擎钉值
-
+- **CI 触发与非必需边界**：`Real-Godot tests (affected)` 不在 ruleset `25349180` 必需检查内，
+  job `if` 只在 `workflow_dispatch` 或非 Draft 且 `head_ref == 'shared/SEE-1820'` 的 PR 触发
+  （同 workflow 的 `Fast pytest (affected)` 分支守卫相同），Draft PR 跳过不跑；各事件完整触发矩阵见
+  [testing-bazel.md](testing-bazel.md)「CI 阶段边界与试跑 workflow」。正式全量真机验收与每天两次
+  定时巡检仍为 `ci-realmachine.yml` 调 `isolation_runner standalone`（每用例一进程，该文件本 PR 零 diff）；
+  Bazel 真机目标是每目标文件一个 pytest 进程，只作开发/选测与非必需试跑。
 - **引擎**：`bazel/real_inputs.bzl` 的 `http_archive(name = "godot_engine")` 用官方
   `Godot_v<版本>-stable_linux.x86_64.zip` 地址与 `integrity`（由 `godot_integrity` 把 `GODOT_SHA512`
   转为 SRI `sha512-<base64>`）拉取；`GODOT_VERSION`/`GODOT_SHA512` 与 `ci-realmachine.yml` 的

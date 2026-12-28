@@ -1,0 +1,133 @@
+# pytest unit CI — qa-toolkit 自测层（SEE-1292 AC-DECPL-005/006 前置）
+# 纯 Python 工具自测（用例数以 tests/ 目录为准），零 Godot 依赖（mutation/
+# coverage 的 GUT 路径在单测里全部 mock）。测试归属与 CI 缓存见
+# docs/engineering/README.md。
+# SEE-1468 M5-a HIGH-1 修复：tests/bdd/test_see1288_fork_cli.py 的 4 场景
+# 断言 KOL launcher/proxy/doctor 面——CI 增 KOL 稳定检出（含 godot_mcp
+# submodule）+ node（build fallback / 真执行探针），无条件实跑非 skip。
+# SEE-1659 §SPEC-066 原三版本 CI 钉已由 Owner 2026-12-27 裁决更新（SEE-1818
+# 评论 01a2b567-94f9-7b4d-a10a-88282e6a3a10）：CI 只跑 Python 3.12，job 超时
+# 15 分钟；包声明 requires-python 仍为 >=3.10。装包 + compileall + 各叶子
+# 命令 --help 为该版本必需门（保留 v0.4.3 版本相关语法防护）。
+# SEE-1718 §SPEC-004～006：KOL 检出改用 canonical slug（仓库已转移至
+# Popkit-Games，不再依赖 GitHub 的旧路径 redirect）；删除 master push
+# 触发（PR 合入只跑一遍快速门禁，定时/手动由 ci-realmachine 承担）；
+# 矩阵检查的显示名直接写出测试内容与 Python 版本。
+name: ci-pytest
+
+concurrency:
+  group: ci-pytest-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    # SEE-1754 §SPEC-009：types 显式四值——默认形态不含 ready_for_review，
+    # draft 转 ready 不触发检查；显式列出后「转 ready」恢复触发。
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest-unit:
+    # CI 省量（SEE-1736 §SPEC-030）：draft PR 不跑检查，转 ready 后及后续推送恢复。
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    # §SPEC-006：check 显示名即内容说明+版本（workflow 名 / job id 不变，矩阵按 Owner 新裁决收敛）。
+    name: Fast pytest (unit + BDD, Python ${{ matrix.python-version }})
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.12']
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # 跨仓只读凭据（fine-grained PAT，KOL read）——缺省空：fork_cli 4 场景
+      # 模块级 skip（跳过非红）；secret 配置后 CI 自动升级为无条件实跑。
+      KOL_TOKEN: ${{ secrets.KOL_CHECKOUT_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # SEE-1468 M5-a HIGH-1：fork_cli pytest-bdd 断言 KOL launcher/proxy 面
+      #（SEE1288_REPO 指向此检出；submodules 拉 godot_mcp 子模块含 launch/）。
+      - name: Checkout KOL repo (fork_cli BDD subject)
+        if: env.KOL_TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          # SEE-1718 §SPEC-004：canonical slug——仓库转移后旧 owner 路径只剩
+          # redirect，凭据授权按新 owner 资源判定，不再依赖 redirect。
+          repository: Popkit-Games/KingOfLikes-Godot
+          # SEE-1546 真树基线（三条 wp1a BDD 钉的就是这棵树；fork_cli 与
+          # 该 revision 兼容）——不随 master 漂移，避免基线漂移造成的假红。
+          ref: ae05b3e52f3465530f09d0630949493a849586f5
+          path: KingOfLikes-Godot
+          submodules: recursive
+          token: ${{ secrets.KOL_CHECKOUT_TOKEN }}
+
+      - name: Setup Node (fork CLI build fallback / execution probe)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Cache pip (gdtoolkit wheel)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-py${{ matrix.python-version }}-${{ hashFiles('pyproject.toml') }}
+          restore-keys: |
+            pip-${{ runner.os }}-py${{ matrix.python-version }}-
+
+      - name: Install
+        run: pip install -e '.[test]'
+
+      # SEE-1754 §SPEC-009：未定义名静态门（全树）——模块级标志未定义、
+      # sys 未 import 这类缺陷在 CI 拦下（SEE-1756 曾漏两处 F821）。
+      - name: f821-undefined-names-gate
+        run: ruff check --select F821 .
+
+      # §SPEC-066(c)：整包可导入必需门——compileall + 各叶子命令 --help
+      #（装包成功 ≠ 可导入；v0.4.3 的教训：3.11 上 import 即崩）。
+      - name: Import gate (compileall + every leaf command --help)
+        run: |
+          python -m compileall -q src/godot_qa_toolkit
+          gqt --help > /dev/null
+          gqt gherkin --help > /dev/null
+          gqt gherkin compile --help > /dev/null
+          gqt gherkin run --help > /dev/null
+          gqt gherkin mutate --help > /dev/null
+          gqt mutation --help > /dev/null
+          gqt measure --help > /dev/null
+          for leaf in suite scope run diagnose map-update coverage complexity arch parity registry-diff risk; do
+            gqt measure "$leaf" --help > /dev/null
+          done
+          gqt doctor --help > /dev/null
+
+      - name: Run unit and pytest-bdd tests with BDD reports
+        env:
+          SEE1288_REPO: ${{ github.workspace }}/KingOfLikes-Godot
+          SEE1288_SKIP_KOL: ${{ env.KOL_TOKEN == '' && '1' || '' }}
+        run: >-
+          python -m pytest tests/ -q
+          --bdd-step-report=build/bdd-step-resolution.json
+          --json-report --json-report-file=build/pytest-run.json
+
+      - name: Upload BDD migration reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bdd-migration-reports-${{ matrix.python-version }}
+          path: |
+            build/bdd-step-resolution.json
+            build/pytest-run.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      # Complexity gate（SEE-1309 SPEC-006）：gqt 消费自家工具作质量门。
+      # 判据：tests/fixtures/complex.gd（max cc=6）在 --warn 10 --max 15 下 exit 0。
+      - name: Complexity gate (self-consumed)
+        run: gqt measure complexity tests/fixtures/complex.gd --warn 10 --max 15

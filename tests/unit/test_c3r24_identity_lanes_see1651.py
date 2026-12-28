@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -217,6 +218,7 @@ def test_n1_upgrade_transition_delete_via_refresh_flow(tmp_path):
     """⑤端到端（真实 refresh 流、零 GUT 腿）：真实哈希的旧 basename
     形态基线 → 删其一 → refresh 增量 → 判定表规范单一形态、幸存者
     判定保留、dropped 记完整路径、守恒校验随流通过。"""
+    import sys as _sys
 
     from tests.unit.attribution_fixtures import write_map
 

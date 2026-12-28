@@ -19,6 +19,7 @@ import os
 import types
 
 from godot_qa_toolkit.gutrun import _run_summary
+from godot_qa_toolkit.gutexec import diagnostics
 from godot_qa_toolkit.gutexec import perf
 from godot_qa_toolkit.gutexec.parse import extract_gut_diagnostics
 

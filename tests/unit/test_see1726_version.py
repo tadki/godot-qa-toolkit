@@ -77,3 +77,31 @@ def test_no_stale_version_outside_historical_allowlist():
             if "0.4.4" in line:
                 offenders.setdefault(rel, []).append(i)
     assert offenders == {}, f"陈旧版本声明残留: {offenders}"
+
+
+def test_test_tree_imports_stay_py310_compatible():
+    """CI 矩阵含 Python 3.10：测试树不得引入 3.11+ 的 stdlib 模块
+    （tomllib 首发于 3.11；本仓 requires-python >=3.10）。"""
+    import ast
+    new_in_311 = {"tomllib", "tomli_w", "contextlib.chdir", "asyncio.Timeout",
+                  "graphlib"}
+    forbidden = {"tomllib", "tomli_w", "graphlib"}
+    offenders = []
+    for p in (REPO / "tests").rglob("*.py"):
+        rel = str(p.relative_to(REPO))
+        if rel.startswith("tests/support/"):
+            continue  # 真机 support 可自带版本分支
+        try:
+            tree = ast.parse(p.read_text(encoding="utf-8", errors="ignore"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [a.name.split(".")[0] for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module.split(".")[0]]
+            for n in names:
+                if n in forbidden:
+                    offenders.append(f"{rel}: {n}")
+    assert not offenders, f"3.10 不可用 stdlib 引用: {offenders}"

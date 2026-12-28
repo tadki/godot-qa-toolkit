@@ -216,8 +216,6 @@ CLI_SUBPROC_TEST_LABELS = [
 EXTRA_DATA_BY_LABEL = {
     # 读 tests/bdd/test_*.py 源码做迁移契约断言
     "//tests/bdd:test_migration_contract": ["//tests/bdd:py_tree"],
-    # 读 MODULE.bazel 断言 hermetic Python 工具链钉 3.12（SEE-1821）
-    "//tests/unit:test_ci_workflow_contract": ["//:MODULE.bazel"],
     # 读 tests/fixtures/complex.gd
     "//tests/unit:test_complexity": ["//tests/fixtures:data_tree"],
     "//tests/unit:test_cli": ["//tests/fixtures:data_tree"],

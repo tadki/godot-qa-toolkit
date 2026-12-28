@@ -10,7 +10,6 @@
 - 入主通道只有一条：worktree/共享分支 → GitHub PR → merge origin/master；repo-sync 负责把远端 master 同步回本主检出
 - 本主检出上 **禁止运行 `gqt mutation` / `gqt measure coverage`** 之外的长驻流程；repo-sync daemon（`.dev/repo-sync/`）是本目录唯一的常驻写手，其余常驻进程不得指向本目录
 - push 纪律：只推 `shared/SEE-XXX` 共享分支（显式 refspec），严禁直推 master
-- **主检出里不跑 Bazel**：本地日常与门禁同为 Bazel 选测（快车道 `bazel test --test_tag_filters=-real_godot //...`、全量 `bazel test //...`），只在受管 worktree / 隔离副本跑；两条必需检查 `Fast pytest (affected)` 跑快车道选测、`Real-Godot tests (affected)` 跑真机选测 `bazel test --test_tag_filters=real_godot //... --local_test_jobs=4`；原生 `PYTHONPATH="$PWD/src" python3 -m pytest tests/` 作对照
 
 ## 测试脚本规范
 

@@ -68,7 +68,7 @@ def test_spec053_recipe_res_form_identity(tmp_path):
     trailing slash 与多目录原样保留。"""
     import json as _json
 
-    from tests.unit.map_contract_fixtures import _make_project
+    from tests.unit.map_contract_fixtures import _fresh_doc, _make_project
     from godot_qa_toolkit.measurement.recipe import build_recipe
 
     proj = _make_project(tmp_path)

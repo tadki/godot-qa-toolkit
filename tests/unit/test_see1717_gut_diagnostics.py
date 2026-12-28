@@ -15,14 +15,10 @@ run` 的诊断透传：
 
 from __future__ import annotations
 
-import json
 import os
-import shutil
 import types
 
-import pytest
-
-from godot_qa_toolkit.gutrun import _run_summary, cmd_gut_run
+from godot_qa_toolkit.gutrun import _run_summary
 from godot_qa_toolkit.gutexec import diagnostics
 from godot_qa_toolkit.gutexec import perf
 from godot_qa_toolkit.gutexec.parse import extract_gut_diagnostics

@@ -411,7 +411,6 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
-        "//tests/support:real_godot",
         "@pypi//pytest",
     ],
 )
@@ -437,7 +436,6 @@ pytest_test(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
-        "//tests/support:real_godot",
         "@pypi//pytest",
     ],
 )
@@ -530,7 +528,6 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:increment",
         "//tests:conftest",
         "//tests/support:map_builders",
-        "@pypi//pytest",
     ],
 )
 
@@ -573,7 +570,6 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/measurement:increment_runner",
         "//tests:conftest",
-        "@pypi//pytest",
     ],
 )
 
@@ -585,8 +581,6 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/measurement:increment_runner",
         "//tests:conftest",
-        "//tests/support:map_builders",
-        "@pypi//pytest",
     ],
 )
 
@@ -747,8 +741,6 @@ pytest_test(
         "//tests:conftest",
         "//tests/support:r6_child_env",
         "//tests/support:r6_replay_flow",
-        "//tests/support:real_godot",
-        "@pypi//pytest",
     ],
 )
 
@@ -758,7 +750,6 @@ pytest_test(
     deps = [
         "//tests:conftest",
         "//tests/support:r6_replay_flow",
-        "//tests/support:real_godot",
         "//tests/support:replay_seam",
         "@pypi//pytest",
     ],
@@ -3478,7 +3469,6 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/measurement:increment_runner",
         "//tests:conftest",
-        "@pypi//pytest",
     ],
 )
 
@@ -3491,8 +3481,6 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/measurement:increment_runner",
         "//tests:conftest",
-        "//tests/support:real_godot",
-        "@pypi//pytest",
     ],
 )
 
@@ -4147,7 +4135,6 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//tests:conftest",
         "//tests/support:perf_fixtures",
-        "@pypi//pytest",
     ],
 )
 
@@ -5812,7 +5799,6 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:toolchain",
         "//tests:conftest",
-        "@pypi//pytest",
     ],
 )
 
@@ -5827,7 +5813,6 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:toolchain",
         "//tests:conftest",
-        "@pypi//pytest",
     ],
 )
 

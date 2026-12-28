@@ -11,7 +11,6 @@ import pytest
 from tests.support.real_godot import (  # SEE-1658 期A 单源
     engine_import_project,
     engine_subprocess_env,
-    gut_addon_src,
     require_gut_addon_src,
     require_real_godot,
 )

@@ -17,14 +17,12 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 from tests.support.exclude_paths_helpers import (  # moved
-    REPO, SRC, _project, _run_cli,
+    _project, _run_cli,
 )
 
 

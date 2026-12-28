@@ -10,7 +10,6 @@
 真机用例（real_godot，小上限秒级）在文件尾：上限内跑完 / 超线具名 timeout。
 """
 
-import hashlib
 import json
 import os
 import subprocess

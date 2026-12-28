@@ -10,7 +10,6 @@ import pytest
 
 
 import os
-import shutil
 from pathlib import Path
 
 
@@ -30,15 +29,6 @@ _PROCESS_LEAKED_GQT_SWITCHES = (
 def _scrub_process_leaked_gqt_switches(monkeypatch):
     for _key in _PROCESS_LEAKED_GQT_SWITCHES:
         monkeypatch.delenv(_key, raising=False)
-
-
-from tests.support.real_godot import (  # SEE-1658 期A 单源
-    engine_import_project,
-    engine_subprocess_env,
-    gut_addon_src,
-    require_gut_addon_src,
-    require_real_godot,
-)
 
 
 def test_run_side_resolve_selection_zero_renewal(monkeypatch, tmp_path):

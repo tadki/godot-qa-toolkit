@@ -8,7 +8,6 @@ drift），run 期 refresh 调用数为 0；只设 GQT_GODOT_BIN 时也执行。
 """
 
 import json
-import shutil
 
 
 from pathlib import Path
@@ -17,10 +16,6 @@ from pathlib import Path
 from godot_qa_toolkit import cli_preflight
 import pytest
 
-from tests.support.real_godot import (  # SEE-1658 期A 单源
-    gut_addon_src as _find_gut,
-    require_real_godot,
-)
 # ---------------------------------------------------------------- 退回1 组
 _MAP_SOURCE_ENV = {
     "GQT_ATTRIBUTION_MAP_MODE": "auto",

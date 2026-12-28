@@ -26,10 +26,7 @@ N5 §SPEC-016 与 N7 内容车道的端到端成立，无真机时 require_real_
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
-
-import pytest
 
 
 # ───────────────── N5：gherkin 增量腿成功路径（§SPEC-016） ─────────────────

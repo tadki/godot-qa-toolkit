@@ -12,24 +12,13 @@
 
 from __future__ import annotations
 
-import json
 import os
-import re
-import subprocess
-import sys
 from pathlib import Path
 
-import pytest
-
-from tests.support.real_godot import (  # SEE-1658 期A 单源
-    require_real_godot,
-)
 from tests.support.r6_child_env import (  # moved
-    _MODULE_ENV_KEYS,
     _child_env,
 )
-from tests.support.r6_replay_flow import build_case_project, \
-    load_recording_checked
+from tests.support.r6_replay_flow import load_recording_checked
 
 
 def _r6_replay_recording(case: str) -> dict:

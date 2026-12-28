@@ -11,6 +11,8 @@ from tests.unit.gherkin_fixtures import make_addon_project
 
 REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
+
+
 def _project(tmp_path: Path) -> Path:
     project = make_addon_project(tmp_path / "proj", gutconfig=False)
     (project / "project.godot").write_text(
@@ -27,6 +29,8 @@ def _project(tmp_path: Path) -> Path:
         p.write_text("extends GutTest\nfunc test_ok():\n\tassert_true(true)\n",
                      encoding="utf-8")
     return project
+
+
 def _run_cli(*argv: str) -> tuple[int, dict, str]:
     # S7 单源：CLI 子进程 env 经 tests/support 工厂构造（保留 GQT_* 开关）
     from tests.support.real_godot import engine_subprocess_env

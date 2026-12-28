@@ -8,8 +8,6 @@ stdout 首个观测行）；常驻树冻结逐项豁免宿主固有文件（D2�
 
 from __future__ import annotations
 
-import re
-
 import subprocess
 
 import sys
@@ -25,7 +23,7 @@ from godot_qa_toolkit.gutexec import engine as gengine
 from godot_qa_toolkit.gutexec._resident_std import ResidentSession
 
 from godot_qa_toolkit.gutexec.resident import (
-    HOST_SCRIPT_NAME, WORKER_DIRNAME, WorkerSession,
+    WorkerSession,
 )
 
 from godot_qa_toolkit.gutexec.test_mark import (
@@ -33,7 +31,7 @@ from godot_qa_toolkit.gutexec.test_mark import (
 )
 
 from godot_qa_toolkit.gutexec.types import (
-    LegSpec, RunRequest, RunResult, Selection,
+    LegSpec, RunRequest, RunResult,
 )
 
 from godot_qa_toolkit.gutexec.workspace import Workspace

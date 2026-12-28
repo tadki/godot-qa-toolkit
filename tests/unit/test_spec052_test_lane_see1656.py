@@ -20,11 +20,7 @@
 
 from __future__ import annotations
 
-import pytest
-
 import hashlib
-import json
-from pathlib import Path
 
 MAP_REL = ".qa-cache/attribution-map.json"
 MOCK_REL = "tests/unit/mocks/mock_thing.gd"

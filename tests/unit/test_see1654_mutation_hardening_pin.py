@@ -41,22 +41,7 @@
 
 from __future__ import annotations
 
-import json
-import shutil
-from pathlib import Path
 from types import SimpleNamespace
-
-import pytest
-
-
-
-from tests.support.real_godot import (  # SEE-1658 期A 单源
-    engine_import_project,
-    gut_addon_src as _gut_addon_src,
-)
-from tests.support.real_godot import (
-    require_real_godot,
-)
 
 
 

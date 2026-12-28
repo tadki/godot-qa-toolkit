@@ -14,6 +14,8 @@ _MODULE_ENV_KEYS = {
     # 此置空保留为默认路径语义的显式哨兵，不再针对产品泄漏）。
     "GQT_ATTRIBUTION_MAP": "",
 }
+
+
 def _child_env(base: "dict[str, str]", home: Path,
                godot_bin: "str | None" = None) -> dict:
     """C3-R8 退回3：子进程 env 只带本模块需要的 GQT_* 键。进程内产品

@@ -18,10 +18,7 @@ basename `-gselect` 重跑，执行账与判定重算此前按**名字并集**�
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
-
-import pytest
 
 
 # 真实 GUT 运行流形态：两脚本各自的头 + 失败标记 + Run Summary 段
@@ -211,8 +208,6 @@ FORMS_TEMPLATE = Path(__file__).parent.parent / "fixtures" / "see1550_forms"
 from tests.support.map_builders import (  # SEE-1658 S4 单源
     A_IDENT,
     B_IDENT,
-    _build_map,
-    _build_same_name_project,
 )
 
 

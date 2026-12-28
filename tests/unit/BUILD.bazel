@@ -6238,3 +6238,13 @@ pytest_test(
         "//tests:conftest",
     ],
 )
+
+pytest_test(
+    name = "test_see1820_hardener_adaptation",
+    srcs = ["test_see1820_hardener_adaptation.py"],
+    deps = [
+        "//tests:conftest",
+        "//tests/support:r6_child_env",
+        "//tests/support:real_godot",
+    ],
+)

@@ -101,10 +101,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/bazel-disk-cache
-          key: bazel-disk-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
-            bazel-disk-${{ runner.os }}-
+          key: bazel-disk-coldqa-20261229-${{ github.sha }}
 
       - name: Configure git auth for Bazel repository fetch
         env:
@@ -226,10 +223,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/bazel-disk-cache
-          key: bazel-disk-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
-            bazel-disk-${{ runner.os }}-
+          key: bazel-disk-coldqa-20261229-${{ github.sha }}
 
       - name: Configure git auth for Bazel repository fetch
         env:

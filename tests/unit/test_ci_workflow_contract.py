@@ -92,14 +92,8 @@ CACHE_TEMPLATE = {
         ],
     },
     "~/.cache/bazel-disk-cache": {
-        "key": (
-            "bazel-disk-${{ runner.os }}-"
-            f"{CACHE_KEY_HASH}-${{{{ github.sha }}}}"
-        ),
-        "restore": [
-            f"bazel-disk-${{{{ runner.os }}}}-{CACHE_KEY_HASH}-",
-            "bazel-disk-${{ runner.os }}-",
-        ],
+        "key": "bazel-disk-coldqa-20261229-${{ github.sha }}",
+        "restore": [],
     },
 }
 THIRD_PARTY_MARKER = "third_party/kol-232a1580.tar.gz"

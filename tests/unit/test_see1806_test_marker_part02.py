@@ -190,7 +190,6 @@ class TestSpec009TestMarker:
 
     def test_gutrun_shard_legs_carry_key(self, tmp_path, monkeypatch):
         """gut run 冷/常驻分片 LegSpec 带键（公开 CLI 入口 + 公开接缝）。"""
-        from godot_qa_toolkit import cli
 
         proj = self._make_proj(tmp_path, ("a", "b"))
         captured = self._cli_fakes(monkeypatch, tmp_path)

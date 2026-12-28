@@ -50,8 +50,6 @@ def test_c3r6_replay_rerecord_matches_stored(case, rerecord_state):
     （探针 after 快照在 teardown 取，body 内还原即闭窗口）。"""
     import importlib
 
-    from tests.ci.isolation_probe import GLOBALS_REGISTRY
-
     manifest = flow.record_case_on_template(
         case, rerecord_state["workspace"], rerecord_state["godot"],
         rerecord_state["proj"], rerecord_state["snapshot"],

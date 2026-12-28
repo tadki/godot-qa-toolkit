@@ -294,9 +294,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Propagate native control failure
-        if: always()
-        run: exit "$(cat build/pytest.rc 2>/dev/null || echo 1)"
+      - name: Verify native pytest result
+        run: |
+          rc="$(cat build/pytest.rc)"
+          echo "native pytest rc=$rc"
+          test "$rc" = "0"
 
   negative-probes:
     if: ${{ github.event.inputs.loop != 'true' && github.event.inputs.probe_webhook != 'true' }}

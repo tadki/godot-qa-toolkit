@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 import tomllib
 
 import yaml
@@ -305,48 +306,6 @@ def test_ci_bazel_test_commands() -> None:
         assert BAZEL_SHA256 in run and "sha256sum -c" in run, f"{job_id}: sha256 核对缺失"
 
 
-def test_ci_bazel_test_commands() -> None:
-    """SEE-1821 §1.1：日常 CI 命令逐字等于 §6 ``CI_BAZEL_TEST_CMDS``（不带
-    ``--nocache_test_results``，不带 ``--keep_going``）。"""
-    jobs = _load(BAZEL_WORKFLOW)["jobs"]
-    expected = {
-        "affected-fast-pytest":
-            "bazel test --test_tag_filters=-real_godot //... --test_output=summary",
-        "affected-real-godot":
-            "bazel test --test_tag_filters=real_godot //... --local_test_jobs=4 --test_output=summary",
-    }
-    for job_id, cmd in expected.items():
-        job = jobs[job_id]
-        runs = [str(step.get("run") or "").strip() for step in job["steps"]
-                if isinstance(step, dict) and step.get("run")]
-        assert cmd in runs, f"{job_id} 缺定稿命令 {cmd!r}：{runs}"
-        assert "pip install" not in _steps_text(job), f"{job_id} 出现 pip install"
-        assert "--nocache_test_results" not in cmd and "--keep_going" not in cmd
-    text = (WORKFLOW_DIR / BAZEL_WORKFLOW).read_text(encoding="utf-8")
-    assert "pip install" not in text
-    for job_id in BAZEL_JOBS:
-        steps = jobs[job_id]["steps"]
-        install = steps[_step_index(steps, "Install Bazel 8.9.0")]
-        run = str(install.get("run") or "")
-        assert BAZEL_URL in run, f"{job_id}: Bazel 下载 URL 缺失"
-        assert BAZEL_SHA256 in run and "sha256sum -c" in run, f"{job_id}: sha256 核对缺失"
-
-
-def test_ci_bazel_zero_pip_and_bazel_install_pinned() -> None:
-    """SEE-1821（E2E-14）：两 job 全文零 ``pip install``；Bazel 8.9.0 官方直链 +
-    ``sha256sum -c`` 核对钉死摘要。"""
-    doc = _load(BAZEL_WORKFLOW)
-    assert "pip install" not in (WORKFLOW_DIR / BAZEL_WORKFLOW).read_text(encoding="utf-8")
-    for job_id in BAZEL_JOBS:
-        job = doc["jobs"][job_id]
-        steps = job["steps"]
-        install = steps[_step_index(steps, "Install Bazel 8.9.0")]
-        run = str(install.get("run") or "")
-        assert BAZEL_URL in run, f"{job_id}: Bazel 下载 URL 缺失"
-        assert BAZEL_SHA256 in run and "sha256sum -c" in run, f"{job_id}: sha256 核对缺失"
-        assert "MODULE.bazel" not in _json(job) or "python.toolchain" not in _json(job)
-
-
 def test_narrow_cache_entries_follow_template() -> None:
     """SEE-1821 §1.1/§6：``actions/cache`` 恰 3 条窄缓存（Bazel 本体、repository
     cache、disk cache），path 精确等于三窄路径（无裸 ``~/.cache/bazel``），
@@ -496,7 +455,27 @@ def test_native_fast_pytest_job_present_and_no_bazel() -> None:
     assert uploads and "always()" in str(uploads[0].get("if") or "")
     assert uploads[0]["with"]["name"] == "bdd-migration-reports-native"
     assert "build/pytest.rc" in text
-    assert job["steps"][-1]["run"].startswith("exit ") and "always()" in str(job["steps"][-1].get("if") or "")
+    steps = job["steps"]
+    upload_idx = steps.index(uploads[0])
+    tail = steps[-1]
+    assert upload_idx == len(steps) - 2, "上传步骤应在末尾验证步骤之前"
+    assert "if" not in tail, (
+        f"末尾验证步骤不得带 if: always()（用默认 success() 传播失败）：{tail.get('if')!r}"
+    )
+    tail_run = str(tail.get("run") or "")
+    assert 'cat build/pytest.rc' in tail_run and '"$rc" = "0"' in tail_run, (
+        f"末尾验证步骤须断言 pytest.rc 等于 0：{tail_run!r}"
+    )
+    pytest_step = next(s for s in steps if isinstance(s, dict)
+                       and "build/pytest.rc" in str(s.get("run") or "")
+                       and "pytest tests/" in str(s.get("run") or ""))
+    assert pytest_step.get("if") in (None, ""), "pytest 步骤本身不得用 always() 掩盖退出码"
+    assert "exit 0" in str(pytest_step.get("run") or "")
+    for gate_name in ("F821 undefined-names gate (native)",
+                      "Import gate (compileall + every leaf command --help)",
+                      "Complexity gate (self-consumed)"):
+        gate = next(s for s in steps if isinstance(s, dict) and s.get("name") == gate_name)
+        assert gate.get("if") in (None, ""), f"{gate_name} 不得带 if 掩盖失败"
 
 
 def test_merged_reports_only_in_native_control_job() -> None:
@@ -517,6 +496,24 @@ def test_requires_python_312() -> None:
     data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert data["project"]["requires-python"] == ">=3.12"
     assert data["project"]["version"] == "0.4.5"
+
+def test_module_bazel_python_toolchain_is_312_only() -> None:
+    """SEE-1821 §1.1（E2E-14）：hermetic Python 工具链与 pip hub 都钉 3.12，不含
+    3.10/3.11 —— 改 ``MODULE.bazel`` 的 ``python_version`` 时该断言必须变红。"""
+    text = (REPO_ROOT / "MODULE.bazel").read_text(encoding="utf-8")
+    assert 'python.toolchain(python_version = "3.12")' in text, (
+        "MODULE.bazel 缺 python.toolchain(python_version = \"3.12\")"
+    )
+    assert re.search(r'pip\.parse\([^)]*python_version\s*=\s*"3\.12"', text, flags=re.S), (
+        "pip.parse 的 python_version 应为 3.12"
+    )
+    versions = re.findall(r'python_version\s*=\s*"([^"]+)"', text)
+    assert versions == ["3.12", "3.12"], f"MODULE.bazel python_version 只能有 3.12：{versions}"
+    assert 'use_repo(python, "python_3_12")' in text
+    for forbidden in ("3.10", "3.11"):
+        assert f'python_version = "{forbidden}"' not in text, (
+            f"MODULE.bazel 不得出现 Python {forbidden} 工具链"
+        )
 
 
 def test_test_extra_pins_ruff() -> None:

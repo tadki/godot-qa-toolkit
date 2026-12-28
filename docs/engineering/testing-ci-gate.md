@@ -10,13 +10,17 @@
 runner 上把运行态门整套跑一遍：装 Godot（缓存未命中时下载官方 zip，先校验 sha512
 再安装，步骤见下文「装 Godot 与升版」）、检出 KOL 取 `addons/gut`、过预检，然后
 8 片并行加聚合，另配显式失败演示、定向循环、通路自检与红源通知。它**不在必需
-检查内**：PR 合入只看 `ci-pytest.yml` 的快车道单档（Python 3.12，超时 15 分钟），
-真机 CI 门不拦 PR（Owner 2026-12-05 裁决）。
+检查内**：PR 合入看 `ci-bazel.yml` 的两条必需检查（`Fast pytest (affected)` /
+`Real-Godot tests (affected)`，非 Draft PR），真机 CI 门不拦 PR（Owner 2026-12-05 裁决）。
+新增同层原生对照 job `native-fast-pytest`（不经 Bazel）跑全量原生 pytest、三道静态门
+原生命令并上传两份合并报告 `bdd-step-resolution.json` / `pytest-run.json`，兜底账本
+漏记；`standalone-aggregate` 的 `if` 带 `always()`，分片失败时聚合仍实跑并判红。
 
 | 作业 | 做什么 | 何时跑 |
 |---|---|---|
 | `standalone-shards` | 运行态门的 8 个分片，矩阵并行，片号 0–7 | 常规轮 |
-| `standalone-aggregate` | 聚合 8 片，退出码即门结论 | 常规轮 |
+| `standalone-aggregate` | 聚合 8 片，退出码即门结论（`if` 带 `always()`） | 常规轮 |
+| `native-fast-pytest` | 原生对照：全量快车道 pytest、F821 / Import / Complexity 三道原生命令、两份合并报告上传 | 常规轮 |
 | `negative-probes` | 三条显式失败演示 | 常规轮 |
 | `c3r13-loop` | c3r13 两条用例的定向循环 | 手动，`loop=true` |
 | `webhook-probe` | 向红源通知的入口 POST 一份测试负载 | 手动，`probe_webhook=true` |
@@ -205,12 +209,13 @@ Bazel 真机车道（`.github/workflows/ci-bazel.yml` 的 `Real-Godot tests (aff
 `ci-bazel-prewarm.yml`）不装 Godot、不走 pip：引擎与 GUT 作为官方仓库规则输入由 Bazel
 原生下载、校验并进缓存，步骤见 [testing-bazel.md](testing-bazel.md)。
 
-- **CI 触发与非必需边界**：`Real-Godot tests (affected)` 不在 ruleset `25349180` 必需检查内，
-  job `if` 只在 `workflow_dispatch` 或非 Draft 且 `head_ref == 'shared/SEE-1820'` 的 PR 触发
-  （同 workflow 的 `Fast pytest (affected)` 分支守卫相同），Draft PR 跳过不跑；各事件完整触发矩阵见
-  [testing-bazel.md](testing-bazel.md)「CI 阶段边界与试跑 workflow」。正式全量真机验收与每天两次
-  定时巡检仍为 `ci-realmachine.yml` 调 `isolation_runner standalone`（每用例一进程，该文件本 PR 零 diff）；
-  Bazel 真机目标是每目标文件一个 pytest 进程，只作开发/选测与非必需试跑。
+- **CI 触发与必需门**：`Real-Godot tests (affected)` 与 `Fast pytest (affected)` 是
+  ruleset `25349180` 的两条必需检查；`ci-bazel.yml` 对所有目标 master 的非 Draft PR
+  生效（`types` 四值含 `ready_for_review`），Draft PR 跳过 job；`ci-bazel-prewarm.yml`
+  只由定时与手动触发、预热 master 作用域三窄缓存供 PR 读取；JUnit `test.xml` 随
+  `bazel-junit-<job>` 工件上传。正式全量真机验收与每天两次定时巡检仍为
+  `ci-realmachine.yml` 调 `isolation_runner standalone`（每用例一进程）；
+  Bazel 真机目标是每目标文件一个 pytest 进程，作选测必需门与本地日常。
 - **引擎**：`bazel/real_inputs.bzl` 的 `http_archive(name = "godot_engine")` 用官方
   `Godot_v<版本>-stable_linux.x86_64.zip` 地址与 `integrity`（由 `godot_integrity` 把 `GODOT_SHA512`
   转为 SRI `sha512-<base64>`）拉取；`GODOT_VERSION`/`GODOT_SHA512` 与 `ci-realmachine.yml` 的

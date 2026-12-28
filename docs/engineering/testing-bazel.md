@@ -177,7 +177,7 @@ KOL_DIR=/path/to/KingOfLikes-Godot GODOT_MCP_DIR=/path/to/godot-mcp \
 | 树 1 不可得 | 缺 tar 先在 Bazel 输入解析红；`kol_snapshot` 夹具仍取不到（`SEE1819_KOL_TAR` 指向缺失文件、无 tar 且无 `KOL_ROOT`/`SEE1288_REPO`/并排 `KingOfLikes-Godot` 检出、`git archive`+`git fetch` 均取不到 SHA）一律 `pytest.fail`，`skipped=0` | `should_skip_without_kol()` 为真（无 tar 且无 KOL 检出）时 `test_see1546_wp1a_kol.py` 模块级 skip 收 0 条，`test_complexity_wp1a_see1546.py`、`test_risk_see1546.py` 仅部分函数带 `@_SKIP_NO_KOL`（`skipif`）跳过、其余用例照跑；KOL 在位则实跑 |
 | 树 2 不可得（tar sha 不符或无 `launch/`，`SEE1819_KOL_TREE2` / `SEE1288_REPO` / 并排检出也不合格） | 缺 tar 先在输入解析红；收集期 `_tree2_path()` 仍无合格树 2 则抛 `pytest.UsageError`，收集非零退出，`skipped=0` | `pytest.skip(..., allow_module_level=True)` 模块级跳过，收集不抛异常、不中断测试树（D-006，2026-12-27 Atlas 裁决） |
 
-- **原生 CI `fork_cli` 仍跳过**：`ci-pytest.yml` 在 `KOL_TOKEN`（`secrets.KOL_CHECKOUT_TOKEN`）非空时按树 2 底提交 `ae05b3e5…`（`submodules: recursive`）检出 KOL 到 `KingOfLikes-Godot` 并设 `SEE1288_REPO`，但该锚点 `addons/godot_mcp` 未含 `launch/`（`ci-pytest.yml` 本 PR 未改），原生 CI 上仍按上表模块级 skip；Bazel 车道用树 2 tar（含 `launch/`）实跑不跳过。
+- **原生对照 `fork_cli`**：`native-fast-pytest` 按树 2 底提交 `ae05b3e5…`（`submodules: recursive`）检出 KOL 到 `KingOfLikes-Godot` 并设 `SEE1288_REPO`；Bazel 车道用树 2 tar（含 `launch/`）实跑不跳过。
 
 ## conftest 适配：两侧共用与 Bazel 专有
 
@@ -199,7 +199,7 @@ KOL_DIR=/path/to/KingOfLikes-Godot GODOT_MCP_DIR=/path/to/godot-mcp \
 
 - **闭包实测**（2026-12-28 于 `6bfd5ba7` 用 `bazel query` 实测）：`deps(//tests:conftest)` 与 `//src/...` 相交为 **59** 个 `py_library` 目标（直接 src 依赖是 `attrmap`、`gutexec` 两个包目标，加上 `tests/bdd:plugin` 等传递依赖）。查法：`bazel query 'deps(//tests:conftest) intersect kind("py_library rule", //src/...)' --output=label`。
 - **影响面双探针口径**：改闭包外 `//src/godot_qa_toolkit:cli_envelope`，`rdeps` 命中 27 个真机目标中的 **11** 个（`bazel query` 实测 11，亦为 §SPEC-B4 实测执行真子集）；改闭包内 `//src/godot_qa_toolkit:map_errors`，`rdeps` 命中全部 **27** 个真机目标（实测 27/27，全量重跑是真实依赖）。日常 `bazel test` 还叠加缓存：输入未变的目标命中结果缓存跳过执行。
-- **后续候选边界**：继续收敛 conftest 急切依赖边属后续优化候选（D-001，2026-12-26 Atlas 裁决登记，闭包未收窄）。
+- **conftest 闭包评估结论（SEE-1821 闸 P，本阶段不改代码）**：`deps(//tests:conftest) intersect //src/...` 为 59 个 `py_library`（`attrmap` 58 + `tests/bdd:plugin` 的 `mutation` 边）；改动 `map_errors` 波及 548 个 py_test、全部 27 个真机目标，改动闭包外 `cli_envelope.py` 波及 195 个 py_test、11 个真机目标。现 deferred 为后续独立事项（D-001）。
 
 目标计数口径（2026-12-28 于 `6bfd5ba7` 实测 `bazel query` / `git ls-files`，随增删测试变化）：
 
@@ -213,20 +213,28 @@ KOL_DIR=/path/to/KingOfLikes-Godot GODOT_MCP_DIR=/path/to/godot-mcp \
 - `*_bootstrap` 是 `py_binary` 而非测试目标，不计入上表。
 - **与原生逐条对账方法**：同机、同样放好两棵 KOL tar 时，原生收集 `-m "not real_godot"` 的 nodeid，Bazel 汇总本次 `"$(bazel info bazel-testlogs)"` 下 `test.xml` 的 `<testcase>`：`classname`（模块点路径，可带点号类名）拆成 `路径.py` 与 `::` 连接的类名后拼 `name`（保留参数化后缀），统一成「路径::类…::名称」键做 `comm -3`。通过条件：双向差为 0，`failures=0`、`errors=0`，KOL 用例无 `<skipped/>`。总条数不写死。
 
-## CI 阶段边界与试跑 workflow
+## CI 阶段边界与门禁切换
 
-- **必需检查未切 Bazel**：`ci-pytest.yml` 与 `ci-realmachine.yml` 相对 `origin/master` 本 PR 净 diff 为 **0**（`git diff --exit-code origin/master HEAD -- .github/workflows/ci-pytest.yml .github/workflows/ci-realmachine.yml` 返回 rc=0）；`pyproject.toml` `requires-python` 仍为 `>=3.10`。ruleset `25349180` 仍只有 1 条必需检查 `Fast pytest (unit + BDD, Python 3.12)`（细则见 [README.md](README.md)「CI 触发与必需检查」）；必需门切到 Bazel 属阶段 3（未做）。
-- **真机文件布局**：`tests/real/` 17 个新纯真机文件承接原 17 个混合文件迁入的 **41** 条 `real_godot` 用例（原 17 文件保留 fast 用例、`real_godot` 用例数为 0，混合文件实测 `mixed=0`），连同其余 10 个纯真机文件（33 条）共 27 目标 **74** 条；一个文件只属一条车道。
-- **两个非必需试跑 workflow**（均不在 ruleset 内）：
-
-| 项 | `ci-bazel.yml` | `ci-bazel-prewarm.yml` |
-|---|---|---|
-| 名与 job | 名 `ci-bazel`；job `Fast pytest (affected)`（ID `affected-fast-pytest`，超时 30 分钟）与 `Real-Godot tests (affected)`（ID `affected-real-godot`，超时 60 分钟） | 名 `ci-bazel-prewarm`；job ID `prewarm`，超时 40 分钟 |
-| `on` 触发 | `pull_request`（`branches: [master]`，未配 `types`，默认 `opened`/`synchronize`/`reopened`）、`workflow_dispatch` | `schedule`（`17 3 * * *` UTC）、`workflow_dispatch`、`pull_request`（`types` 显式含 `ready_for_review` 共四值） |
-| job `if` 与 Draft | 两 job 的 `if` 相同：`workflow_dispatch` 或非 Draft 且 `head_ref == 'shared/SEE-1820'`（fast job 分支守卫同指 `shared/SEE-1820`）。Draft PR 跳过 job（skipping，0 分钟）；未配 `ready_for_review`，转 ready 本身不触发（待下次 `synchronize` 或手动） | 非 PR 事件或非 Draft 且 `head_ref == 'shared/SEE-1820'`。Draft PR 跳过 job，转 ready 触发一次；定时与手动不受 Draft 限制 |
-| 末尾命令 | 快车道 `bazel test --test_tag_filters=-real_godot //... --test_output=summary`；真机 job `bazel test --test_tag_filters=real_godot //... --local_test_jobs=4 --test_output=summary`（零 pip，复用 Bazel 8.9.0 安装、KOL token `insteadOf` 与三条窄缓存） | 快车道全量预热 + 真机 `bazel test --test_tag_filters=real_godot //... --local_test_jobs=4 --test_output=summary`（全量预热进缓存） |
-
-- **KOL tar 现场制取与缺 token 不假绿**：制备步骤 `if: env.KOL_TOKEN != ''`（`secrets.KOL_CHECKOUT_TOKEN`），现场生成两棵 tar；`KOL_TOKEN` 为空时该步骤跳过，后续 `bazel test` 因缺 tar 输入判红。制 tar 步骤里的 `|| true`/`|| echo` 吞错使失败点后移到缺输入红，因 KOL 测试 fail-loud 不会假绿（已知 LOW，留后续收口）。
+- **必需检查已切到 Bazel**（SEE-1821）：`ci-bazel.yml` 对所有目标 master 的非 Draft PR 生效
+  （`pull_request.types` 四值含 `ready_for_review`，Draft PR 跳过 job）；ruleset `25349180`
+  的两条必需检查即两个 job 显示名 `Fast pytest (affected)` / `Real-Godot tests (affected)`。
+  日常命令 `bazel test --test_tag_filters=-real_godot //... --test_output=summary` 与
+  `bazel test --test_tag_filters=real_godot //... --local_test_jobs=4 --test_output=summary`
+  （零 pip，Bazel 8.9.0 官方直链 + sha256；Python 3.12 由 hermetic toolchain 提供）。
+- **真机文件布局**：`tests/real/` 17 个新纯真机文件承接原 17 个混合文件迁入的 **41** 条
+  `real_godot` 用例（其余 10 个纯真机文件 33 条）共 27 目标 **74** 条；一个文件只属一条车道。
+- **预热与缓存**：`ci-bazel-prewarm.yml` 只由 `schedule`（`17 3 * * *` UTC）与
+  `workflow_dispatch` 触发，预热 master 作用域缓存供 PR `restore-keys` 读取；两文件共用
+  3 条窄缓存模板（Bazel 本体 `~/.cache/bazel-bin/8.9.0`、`~/.cache/bazel/*/cache/repos`、
+  `~/.cache/bazel-disk-cache`），绝不缓存整个 `~/.cache/bazel`。两 job 末尾 `if: always()`
+  收集 `test.xml` 并上传 `bazel-junit-<job>`。
+- **KOL tar 具名 fail-fast**：两文件同用 `actions/setup-node@v4`（Node 20）+ 命令级
+  `git -c url...insteadOf` 注入 token 的脚本块；token 为空或任一步失败当场具名非零退出
+  （无 `|| true` / `|| echo` 吞错）。
+- **退休**：`ci-pytest.yml`（旧必需检查 `Fast pytest (unit + BDD, Python 3.12)`）已删除；
+  全量原生 pytest、三道静态门原生命令与两份合并报告平移到 `ci-realmachine.yml` 的
+  `native-fast-pytest`（`Native full pytest (control)`，不经 Bazel，兜底账本漏记），
+  `standalone-aggregate` 带 `always()`。适配完整对照见 [testing-ci-gate.md](testing-ci-gate.md)。
 
 ## 首次预热（本机 dl.google.com 不可达时）
 

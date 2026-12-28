@@ -15,8 +15,8 @@ Bazel 静态门目标、未定义名静态门怎么跑、以及新增真机用�
 pytest 用例；规则实现集中在 `tests/unit/lint_rules_see1658.py`（S1–S4、S6 与 AST 标记面
 识别）、`tests/unit/lint_rules_see1658_s5_s7.py`（S5、S7）和
 `tests/unit/lint_rules_see1658_s8.py`（S8）。它做纯 AST 与文本扫描，
-不需要 Godot，随默认的 `pytest tests/` 一起跑；CI（`.github/workflows/ci-pytest.yml`，
-Python 3.12 单档）跑的就是快车道，所以每次都过这道门。
+不需要 Godot，随默认的 `pytest tests/` 一起跑；CI 的 Bazel 快车道必需检查
+`Fast pytest (affected)` 跑的就是快车道，所以每次都过这道门。
 
 | 规则 | 查什么 |
 |---|---|
@@ -170,8 +170,8 @@ PYTHONPATH="$PWD/src" python3 tools/lint/see1819_cap.py
 
 | 目标 | 规则与扫描面 | 通过输出（均 rc=0）与负控 |
 |---|---|---|
-| `//:ruff_f821_test` | `tools/lint/ruff_f821_gate.py` 用锁内 `@pypi//ruff`（`ruff==0.17.7`）runfiles 里的 ruff 二进制跑 `ruff check --select F821 src tests`（扫描面 `src` 与 `tests`，不同于 `ci-pytest.yml` 扫 `.`） | `ruff F821 clean`；负控引入未定义名时输出含 `F821`、rc=1 |
-| `//:import_gate_test` | `tools/gates/import_gate.py` 先 `python -m compileall -q` 扫 runfiles 内 `src/godot_qa_toolkit`，再经 `//tools/gates:gqt_cli` 跑 `LEAVES` 19 个 `--help`（清单与 `ci-pytest.yml` Import gate 相同） | `import gate: compileall + 19 leaves PASS`；叶子 import 失败时打印详情、rc=1 |
+| `//:ruff_f821_test` | `tools/lint/ruff_f821_gate.py` 用锁内 `@pypi//ruff`（`ruff==0.17.7`）runfiles 里的 ruff 二进制跑 `ruff check --select F821 src tests`（扫描面 `src` 与 `tests`；原生对照 `native-fast-pytest` 仍扫 `.`） | `ruff F821 clean`；负控引入未定义名时输出含 `F821`、rc=1 |
+| `//:import_gate_test` | `tools/gates/import_gate.py` 先 `python -m compileall -q` 扫 runfiles 内 `src/godot_qa_toolkit`，再经 `//tools/gates:gqt_cli` 跑 `LEAVES` 19 个 `--help`（清单与 `native-fast-pytest` Import gate 相同） | `import gate: compileall + 19 leaves PASS`；叶子 import 失败时打印详情、rc=1 |
 | `//:complexity_gate_test` | `tools/gates/complexity_gate.py` 经 `//tools/gates:gqt_cli` 跑 `gqt measure complexity tests/fixtures/complex.gd --warn 10 --max 15`（`complex.gd` 经 `data` 挂入） | `complexity gate PASS`；夹具超限时打印 JSON 详情、rc=1 |
 | `//:gazelle_test` | 官方 `gazelle_test` 生成的 `sh_test` 比对 Gazelle 账本与源树是否同步 | 实测标签含 `external`、`no-cache`、`no-sandbox`，每次执行 |
 | `//:requirements_test` | `tools/lint/requirements_lock_check.py` 离线核对 `.in` 与锁（规则见 [testing-bazel.md](testing-bazel.md)「加依赖与更新锁」） | `requirements: .in=27 lock=27 PASS`；不一致报对应码并 rc=1 |
@@ -180,11 +180,10 @@ PYTHONPATH="$PWD/src" python3 tools/lint/see1819_cap.py
 
 ## 未定义名静态门（F821）
 
-位置是 `ci-pytest.yml` 的 `pytest-unit` 作业：安装之后、导入检查之前跑下面这条
-命令。本地与 CI 是同一把尺子，Ruff 经 test extra 钉版带入（`ruff==0.17.7`），CI
-的 `Install` 步骤走 `pip install -e '.[test]'`（该作业为 Python 3.12 单档，只有这一处
-安装步骤）。本 PR 未改 `ci-pytest.yml` 的这道原生门；同一 ruff 版本的 Bazel 目标形态
-`//:ruff_f821_test`（扫 `src` 与 `tests`）见上文「Bazel 适配 lint 与门目标」。
+本地与 CI 是同一把尺子：Ruff 经 test extra 钉版带入（`ruff==0.17.7`），Bazel 必需门里
+形态是 `//:ruff_f821_test`（扫 `src` 与 `tests`，见上文「Bazel 适配 lint 与门目标」）；
+原生命令在巡检层原生对照 `native-fast-pytest` 里保留（`pip install -e '.[test]'` 后跑
+下面这条命令，扫 `.`）。
 
 ```bash
 # 未定义名静态门：全树扫描；通过时输出 All checks passed!，退出码 0
@@ -194,13 +193,13 @@ ruff check --select F821 .
 - **查什么**：只查未定义名——`sys` 没 import 就用、模块级标志没定义这类缺陷。
   全树扫描，不缩小扫描面、不加屏蔽注释来凑绿。
 - **排除面**：`pyproject.toml` 的 `[tool.ruff] extend-exclude` 只排除
-  `KingOfLikes-Godot`。`ci-pytest` 在这道门之前把 KOL 检出到这个目录，KOL 自身的
-  未定义名不属于本仓的门；gqt 自己的扫描面不变。
-- **契约测试**：`tests/unit/test_ci_workflow_contract.py` 钉住 `on.pull_request.types`
-  是显式四值 `[opened, synchronize, reopened, ready_for_review]`（draft PR 不跑检查，
-  转 ready 时由 `ready_for_review` 触发）、draft 跳过与 `workflow_dispatch` 保留、步骤
-  `f821-undefined-names-gate` 在 `Install` 之后且命令逐字是 `ruff check --select F821 .`、
-  test extra 钉了 `ruff==`，并钉住矩阵仅 `['3.12']`、`timeout-minutes` 为 `15`。
+  `KingOfLikes-Godot`。原生对照 `native-fast-pytest` 在这道门之前把 KOL 检出到这个
+  目录，KOL 自身的未定义名不属于本仓的门；gqt 自己的扫描面不变。
+- **契约测试**：`tests/unit/test_ci_workflow_contract.py` 钉住 `ci-bazel.yml` 的
+  `on.pull_request.types` 是显式四值 `[opened, synchronize, reopened, ready_for_review]`
+  （draft PR 不跑检查，转 ready 时由 `ready_for_review` 触发）、draft 跳过与
+  `workflow_dispatch` 保留、两条必需检查命令、test extra 钉了 `ruff==`，并钉住
+  `native-fast-pytest` 保留 `ruff check --select F821 .` 原生对照。
 
 ## 新增真机用例
 

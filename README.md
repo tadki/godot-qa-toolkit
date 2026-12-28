@@ -4,8 +4,8 @@
 
 **QA toolchain for Godot / GDScript — one machine-readable JSON verdict per command.**
 
-[![ci-pytest](https://github.com/tadki/godot-qa-toolkit/actions/workflows/ci-pytest.yml/badge.svg)](https://github.com/tadki/godot-qa-toolkit/actions/workflows/ci-pytest.yml)
-![python](https://img.shields.io/badge/python-3.10%2B-blue)
+[![ci-bazel](https://github.com/tadki/godot-qa-toolkit/actions/workflows/ci-bazel.yml/badge.svg)](https://github.com/tadki/godot-qa-toolkit/actions/workflows/ci-bazel.yml)
+![python](https://img.shields.io/badge/python-3.12%2B-blue)
 
 </div>
 
@@ -123,9 +123,15 @@ CLI or contract changes.
 
 ```bash
 bash scripts/install.sh     # editable-install this tree
-pytest                      # fast lane only
+bazel test --test_tag_filters=-real_godot //...   # fast lane = the required CI check
+bazel test //...            # fast lane + real-Godot lane
+PYTHONPATH="$PWD/src" python -m pytest tests/     # native pytest, kept as control
 ```
 
-With several worktrees on one machine, run tests against the exact tree you
-mean: `PYTHONPATH="$PWD/src" python -m pytest tests/`. Lanes, lint gates and
-the real-Godot runtime gate: [`docs/engineering/README.md`](docs/engineering/README.md).
+Required CI checks: `Fast pytest (affected)` and `Real-Godot tests (affected)`
+(`bazel test` selective lanes, non-Draft PRs). Never run Bazel in the main
+checkout (`/home/jerry/tools/godot-qa-toolkit`); use a managed worktree or an
+isolated copy. With several worktrees on one machine, run native pytest
+against the exact tree you mean: `PYTHONPATH="$PWD/src" python -m pytest tests/`.
+Lanes, lint gates and the real-Godot runtime gate:
+[`docs/engineering/README.md`](docs/engineering/README.md).

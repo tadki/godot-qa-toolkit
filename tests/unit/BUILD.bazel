@@ -6258,3 +6258,17 @@ pytest_test(
         "@pypi//pytest",
     ],
 )
+
+pytest_test(
+    name = "test_see1823_settle_env_shared",
+    srcs = ["test_see1823_settle_env_shared.py"],
+    deps = [
+        ":test_see1794_ledger_projection",
+        ":test_see1794_ledger_read_api",
+        ":test_see1794_ledger_reconcile",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:increment",
+        "//tests:conftest",
+    ],
+)

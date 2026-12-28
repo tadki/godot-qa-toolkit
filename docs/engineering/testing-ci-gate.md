@@ -194,3 +194,32 @@ CI 上检查，跑红经 webhook 通知 Atlas 安排处理，通知机制做在 
   如果加载失败，把镜像也加进键并作废旧键。
 - CI 的 Godot 不替代本机的安装。两边用同一版本、同一校验值对账，避免 CI 绿而
   本机行为不同的版本漂移。
+
+## Bazel 真机车道与 GUT 钉值
+
+Bazel 真机车道（`.github/workflows/ci-bazel.yml` 的 `Real-Godot tests (affected)` job 与
+`ci-bazel-prewarm.yml`）不装 Godot、不走 pip：引擎与 GUT 作为官方仓库规则输入由 Bazel
+原生下载、校验并进缓存，步骤见 [testing-bazel.md](testing-bazel.md)。
+
+- **引擎**：`bazel/real_inputs.bzl` 的 `http_archive(name = "godot_engine")` 用官方
+  `Godot_v<版本>-stable_linux.x86_64.zip` 地址与 `integrity`（SRI sha512，由同一
+  `GODOT_SHA512` 常量转 base64）拉取；`GODOT_VERSION`/`GODOT_SHA512` 与
+  `ci-realmachine.yml` 的对应值逐字一致（对账由预检脚本 `check_pins_b3.py` 实测）。
+  升级引擎时两处同步改，见上文「升级 Godot 版本」。
+- **GUT 钉值单点**：唯一常量是 `bazel/real_inputs.bzl` 的 `GUT_KOL_COMMIT`（40 位 KOL
+  commit SHA），仓内 `grep -rnIF` 只出现这一处（文档只写常量名，不写完整钉值）。
+  `git_repository(name = "gut", remote = "https://github.com/Popkit-Games/KingOfLikes-Godot.git",
+  commit = GUT_KOL_COMMIT, init_submodules = False, sparse_checkout_patterns = ["addons/gut/"],
+  build_file_content = …)` 只稀疏检出 `addons/gut/` 子树（不下载整仓、不含 `.git`），
+  暴露 `@gut//:gut`（`glob(["addons/gut/**"])`）与 `@gut//:gut_cmdln` 两个 filegroup；
+  不用 `strip_prefix`，不把 KOL 私有内容写入仓库下载缓存。
+- **锁文件卫生**：module extension `//bazel:real_inputs.bzl%real_inputs` 返回
+  `module_ctx.extension_metadata(reproducible = True)`，因此 `MODULE.bazel.lock` 不记录
+  该扩展或 GUT 钉值（预检实测 lock 中 `real_inputs`/`KingOfLikes` 命中 0）；CI 缓存只
+  保留三条窄 `actions/cache` 路径（Bazel 本体、`~/.cache/bazel/*/cache/repos`、磁盘缓存）。
+- **GUT 升级步骤**：把 `GUT_KOL_COMMIT` 改为 KOL 仓目标 commit（确认其 `addons/gut` 树
+  与当前不同且可正常跑绿），`bazel run //:gazelle` 后跑
+  `bazel test --test_tag_filters=real_godot //... --local_test_jobs=4` 确认全部真机目标
+  重跑（`(cached)=0`）并全绿；不要选缺少 `.gdignore` 或 `addons/gut` 布局不完整的提交
+  （预检实测缺 `.gdignore` 会让重复副本被引擎导入导致 8 个真机目标红/超时）。同名常量
+  仍是仓内唯一钉值出现处，文档与 workflow 不写完整 SHA。

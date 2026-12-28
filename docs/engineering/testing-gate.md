@@ -7,7 +7,7 @@
 ## 运行态门：standalone
 
 入口是 `tests/ci/isolation_runner.py`，只有 `standalone` 一个模式（Owner 2026-12-05
-裁决）：真机组的 70 条用例（运行时 `--collect-only` 实测条数，见下「真机条数实测」）**逐条独立进程冷跑一遍**，每条用例配全新的 HOME / XDG /
+裁决）：真机组的 74 条用例（运行时 `--collect-only` 实测条数，见下「真机条数实测」）**逐条独立进程冷跑一遍**，每条用例配全新的 HOME / XDG /
 TMPDIR、一份引擎账和一份统一层拉起账。每条用例查五件事：
 
 | 查什么 | 判据 |
@@ -24,7 +24,7 @@ TMPDIR、一份引擎账和一份统一层拉起账。每条用例查五件事�
 python3 -m pytest -m real_godot --collect-only -q
 ```
 
-输出摘要（`pyproject.toml` 的 `addopts` 已带 `-q`，叠加 `-q` 后输出「文件: 条数」汇总而非逐 nodeid）：计数区共 **26 行**（首行 `tests/bdd/test_see1550_forms.py: 9`，末行 `tests/unit/test_spec053_gut_dirs_res_form_see1656.py: 1`），各行条数求和 = **70 条**（当前运行时收集条数），文件数 = **26 个**；后附的 warnings 区不改变收集条数与退出码。同一收集口径由 S1 守卫 `tests/unit/test_atomization_lint_see1658.py` 的 `MARKED_COUNT_PIN = 70` 钉死。按 Owner 口径，`pytest -m real_godot` 只是开发者便捷跑法，正式验收以本节 `standalone` 聚合为准。
+输出摘要（`pyproject.toml` 的 `addopts` 已带 `-q`，叠加 `-q` 后输出「文件: 条数」汇总而非逐 nodeid）：计数区共 **27 行**（首行 `tests/bdd/test_see1550_forms.py: 9`，末行 `tests/real/...` 或 `tests/unit/...` 各真实文件一行），各行条数求和 = **74 条**（当前运行时收集条数：10 个纯真机目标 33 条 + `tests/real/` 17 个目标 41 条），文件数 = **27 个**；后附的 warnings 区不改变收集条数与退出码。同一收集口径由 S1 守卫 `tests/unit/test_atomization_lint_see1658.py` 的 `MARKED_COUNT_PIN = 74` 钉死。按 Owner 口径，`pytest -m real_godot` 只是开发者便捷跑法，正式验收以本节 `standalone` 聚合为准；Bazel 真机车道（见本文末「Bazel 真机车道」）是同一批用例的第二条原生入口。
 
 **挂载位置：有真实 Godot 与 GUT addon 的宿主上，于 QA 最终头执行；CI 里由真机 CI 门
 跑同一套（定时每天两次：北京时间 12:00 与 20:00，加手动 `workflow_dispatch`，不随 PR/push 触发，且非合并闸口必需检查；详情见 [testing-ci-gate.md](testing-ci-gate.md)）。** 运行器每次从 `--project-root` 按内容供给一个无 `.git`、
@@ -47,7 +47,7 @@ test ! -e /tmp/realmachine-gate && mkdir /tmp/realmachine-gate
 sh tests/ci/ci_preflight.sh "$GQT_GODOT_BIN" "$GQT_FORMS_GUT_DIR"
 ```
 
-**本机一条命令，分片并行。** 不带片号参数时，运行器按耗时表把 70 条真机收集用例分片，在本机并行
+**本机一条命令，分片并行。** 不带片号参数时，运行器按耗时表把 74 条真机收集用例分片，在本机并行
 起多个进程各跑一片（每片一份新的 run 副本），跑完自动聚合。分片文件、聚合与退出门
 和 CI 用的是同一段代码：
 
@@ -98,10 +98,10 @@ python3 -m tests.ci.isolation_runner standalone \
 恰好出现一次，缺片、重复都具名拒绝（退出码 2）。聚合不核对分片文件是不是同一轮
 产生的，所以每轮用新的输出目录。
 
-**看结论。** 聚合绿时打印一行判定，退出码 0（下行为判定行形态示例，`nodeids` 等于当前收集面 70，`version_only` 等披露计数按实际运行填写）：
+**看结论。** 聚合绿时打印一行判定，退出码 0（下行为判定行形态示例，`nodeids` 等于当前收集面 74，`version_only` 等披露计数按实际运行填写）：
 
 ```text
-nodeids=70, failed=0, timeout=0, run_error=0, engine_ledger_zero=0, not_collected=0, version_only=1, g5=0, g4=0, g6=0
+nodeids=74, failed=0, timeout=0, run_error=0, engine_ledger_zero=0, not_collected=0, version_only=1, g5=0, g4=0, g6=0
 ```
 
 `failed`、`timeout`、`run_error`、`engine_ledger_zero`、`not_collected`、`g5`、`g4`、`g6`
@@ -216,4 +216,44 @@ jq length tests/ci/standalone-durations.json
 ```
 
 `diff` 没有输出说明键集合没变；有输出说明真机组的收集面变了，逐条核对后同样覆盖。
-最后一行的条数应与真机组运行时条数一致（当前收集 70 条；仓内现表为 65 条、差 5 条待下次 CI 工件刷新，刷新后应等于 70 且上方 `diff` 无输出）。
+最后一行的条数应与真机组运行时条数一致（当前收集 74 条；仓内现表是 2026-12-23 采样的 65 条旧键，阶段 2 将 41 条真机用例迁入 `tests/real/` 后 nodeid 路径变化，耗时表留待下次 CI 工件刷新对齐且本阶段不改它）。
+
+## Bazel 真机车道
+
+真机用例在 Bazel 下由统一宏 `pytest_test` 按 `real_godot` 标签接入（见 [testing-bazel.md](testing-bazel.md)）：标签去掉 `fast`/`manual`、加 `real_godot`，`args` 显式传 `-m real_godot`（`tests/conftest.py` 在未传 `-m` 时默认反选 `not real_godot`，漏传会收集 0 条假绿），默认沙箱执行、`timeout = "long"`（900s）。常用跑法：
+
+```bash
+# 真机车道全量（沙箱内，默认 --local_test_jobs=4）
+bazel test --test_tag_filters=real_godot //... --local_test_jobs=4
+
+# 验收强制真跑一次（绕过测试结果缓存）
+bazel test --test_tag_filters=real_godot //... --nocache_test_results --test_output=summary --local_test_jobs=4
+
+# 查本阶段真机目标与收集条数（-q -v 输出逐 nodeid；-q 两次只给「文件: 条数」汇总）
+bazel query 'attr(tags, "real_godot", kind("py_test rule", //tests/...))' --output=label
+python3 -m pytest tests/ -m real_godot --collect-only -q -v -p no:cacheprovider
+```
+
+引擎与 GUT 输入由 `bazel/real_inputs.bzl` 的官方仓库规则固定（引擎 `http_archive` 按 SHA512 SRI 校验；GUT 从 KOL 固定提交稀疏检出 `addons/gut/`，钉值常量只在 `bazel/real_inputs.bzl` 出现一处）。真机目标按 Bazel 原生依赖图与缓存决定跑不跑：改被依赖的源文件只重跑受影响真机目标；换引擎或 GUT 版本使全部真机目标重跑。**正式全量真机验收仍是 `python3 -m tests.ci.isolation_runner standalone`**（见本文上节）；Bazel 真机车道和 `pytest -m real_godot` 是开发/选测入口。
+
+## 真机影响因素盘点表
+
+表头固定如下；「去向」逐项写明进了哪个 Bazel 账本输入，或为什么不进账本。
+
+| 因素 | 来源位置 | 去向 | 依据 |
+|---|---|---|---|
+| 真 Godot 引擎二进制、版本号与校验值 | `.github/workflows/ci-realmachine.yml` 的 `GODOT_VERSION`/`GODOT_SHA512`；`bazel/real_inputs.bzl` 的 `http_archive(name="godot_engine")` | 进账本（`@godot_engine//:godot` 进真机 `data`；`env GQT_GODOT_BIN="$(rootpath @godot_engine//:godot)"` 经 conftest 绝对化；仓库规则 `integrity` 按同一 SHA512 转 SRI 校验） | 目标文件内容摘要进入 test action key：换版本或校验值全部真机目标重跑（§SPEC-B8① 实测 Godot 4.6.1 时 `(cached)=0`）；`bazel/real_inputs.bzl` 与 `ci-realmachine.yml` 的 SHA512 逐字一致（`check_pins_b3.py` 实测 `engine_sha512_match=1`） |
+| GUT addon 源码子树 | KOL 仓固定提交的 `addons/gut/`；`bazel/real_inputs.bzl` 的 `GUT_KOL_COMMIT` 与 `git_repository(name="gut", sparse_checkout_patterns=["addons/gut/"], init_submodules=False)` | 进账本（`@gut//:gut` 进真机 `data`；`env GQT_FORMS_GUT_CMDLN="$(rootpath @gut//:gut_cmdln)"` 经 conftest 绝对化，`gut_addon_src()` 取父目录；文件内容摘要进 action key） | 稀疏检出只含 `addons/gut/`（无 `.git`、无 KOL 游戏文件），不设 `strip_prefix`；换 GUT 提交 `35d46f29…` 实测 `(cached)=0` 且 27/27 绿（§SPEC-B8②）；缺 `.gdignore` 的 `7d418124…` 因重复 `gut/**` 被引擎导入而 8 红（已弃用）；GUT 钉值 `grep -rnIF` 仓内计数=1 |
+| Python 测试源码、`tests/conftest.py`、被测 `src/` 模块、`tests/support` helpers 与 fixtures、BDD `.feature`（被真机用例消费） | `tests/real/*.py`（17 个 `_real` 新文件 + 原 10 个纯真机测试）、`tests/conftest.py`、`src/godot_qa_toolkit/**`、`tests/support/**`、`tests/fixtures/see1550_forms`、`tests/unit/recordings/c3r6`、`features/*.feature` | 进账本（Gazelle 生成的 `srcs`/`deps` 闭包 + 宏 `data`；`//tests/fixtures:see1550_forms_tree` 与 `//tests/unit:recordings_tree` 按读取目标精确补挂；`//:gqt_features` 只给 BDD；`src_tests_py_tree` 含 `//tests/real:py_tree`） | Bazel 原生依赖图按文件内容摘要建 action key；改 `src/godot_qa_toolkit/cli_envelope.py` 一行注释实测只重跑 `rdeps` 命中的 11 个真机目标（§SPEC-B4 `act=11 exp=11 all=27`）；helper 移动后 E4a 聚合引用总量与 master 原版 diff=0 |
+| `pyproject.toml` pytest 配置、`pytest`/`pytest-bazel`/`pytest-randomly`/`pytest-timeout` 等锁内依赖 | `pyproject.toml`、`requirements_lock.txt`、`@pypi` hub、`//:gqt_pyproject` | 进账本（宏 `data` 挂 `//:gqt_pyproject`；`deps` 挂 `@pypi//pytest_timeout` 与官方 `pytest_test` 所需 `@pypi//pytest`/`pytest-bazel`/`pytest-randomly`） | 配置与依赖版本变化改变 runfiles/action key；`//:requirements_test` 与 `//:gazelle_python_manifest_test` 把守锁新鲜度（实测 PASS） |
+| 每条真机用例的隔离 `HOME`/`XDG_*`/`TMPDIR`（及 `GQT_PERF_BUDGET_DIR` 预算账本目录） | `tests/support/real_godot.py::engine_subprocess_env`（每次调用 uuid 隔离根）；`tests/conftest.py::_see1819_home_isolated`、`_see1819_bazel_lane_defaults` | 进账本仅限生成机制代码与 `GQT_PERF_BUDGET_DIR` 透传实现（`engine_subprocess_env`/`r6_child_env._child_env` 在原 env 存在该键时保留）；每次随机生成的临时目录本身不进缓存键 | 具体随机临时目录是运行期隔离产物：每次独立生成、不入共享状态，不影响确定性结果；Bazel 沙箱 `/var/tmp` 只读故把预算目录指到 `TEST_TMPDIR`（实测修复前子进程 `budget_unavailable`，透传后通过） |
+| `--local_test_jobs` 并发度与 `--test_tag_filters` 等 Bazel 调度参数 | `.bazelrc`（快车道 `test --local_test_jobs=8`）；真机命令行/CI job 显式 `--local_test_jobs=4` | 不进账本（Bazel 原生调度参数，不属于被测软件输入；不改 action key） | 暖到 27 `(cached)` 后把 `--local_test_jobs` 4→2 实测 rc=0、27/27 `(cached)`、结果不变（§SPEC-B8③） |
+| 宿主 CPU/内存负载、内核调度、GlobalGodotGate 跨进程等待、墙钟耗时 | `gutexec/_perf_probe.py`、`gutexec/_perf_model.py`、`gutexec/perf.py`、GlobalGodotGate | 不进账本（运行期宿主资源状态，非确定性输入；`--local_test_jobs=4` 限并发、`--flaky_test_attempts=1` 抖动即红、每天两次全量 `isolation_runner standalone` 巡检兜底） | 真实快照只在运行期影响计划授予与 `jobs_limit_reason`（如 `memory_budget`/`load_budget`），不写入测试输入；同一输入换负载只改变调度不改源码/依赖摘要，缓存照常命中 |
+| 用户全局 git 配置 / `KOL_CHECKOUT_TOKEN` 网络凭据 | workflow 的 `git config --global url."https://x-access-token:${KOL_TOKEN}@github.com/".insteadOf`；`tests/support/kol_snapshot.py` 读取本地 KOL 检出/tar | 不进账本（凭据只在仓库获取阶段以环境变量用于 `git_repository` fetch，不落 runfiles、BUILD、缓存内容或测试 env） | 同 commit 的 `addons/gut` 内容摘要不变；`cache/repos` 按内容寻址不存 token；实测 disk cache 与 repo cache 搜 KOL 私有标记命中 0（正向对照 KOL 检出命中 6）；`MODULE.bazel.lock` 不记录本阶段扩展（`reproducible = True`） |
+| 仓外 `~/tools/KingOfLikes-Godot/addons/gut` 回退路径与 `PATH` 上其他 `godot` | `tests/support/real_godot.py::gut_addon_src()`（`GQT_FORMS_GUT_DIR` → `GQT_FORMS_GUT_CMDLN` 父目录 → 家目录回退）；`real_godot_bin()`（`GQT_GODOT_BIN` 优先，其次 `PATH`） | 不进账本（真机目标由 `env` 显式传入 `GQT_GODOT_BIN` 与 `GQT_FORMS_GUT_CMDLN`，运行期优先命中显式输入使回退分支不可达） | 沙箱内 `HOME` 指向每用例独立 tmp 目录、`PATH` 无 godot，27 目标全绿（§SPEC-B1）证明未触达仓外回退；原生不设 `GQT_FORMS_GUT_CMDLN` 时候选顺序与行为不变 |
+| `src/`、`tests/` 在 runfiles 中的源码树 vs `gqt doctor`/repo-sync 主检出状态、editable 安装 | `conftest.py` 的 runfiles 路径；`tools/gates/gqt_cli`；`src` 各包 `py_tree` | 不进账本（真机/Bazel 测试只在 runfiles 内运行，不读主检出或 editable 安装；`conftest._see1819_propagate_bazel_syspath_to_subprocesses` 只把 runfiles 的 `_main/src` 与 hub site-packages 写进子进程 `PYTHONPATH`） | 同一提交的 runfiles 内容摘要即测试输入；主检出状态与 editable 安装不参与 action key；合并后由 §SPEC-G1 在主检出 `gqt doctor` 兜底 |
+| 引擎版本钉保护（回放 golden 的引擎栈版本） | `tests/support/replay_compare.py::_provenance_drifts`、`replay_store.py::capture_provenance`、`tests/unit/recordings/c3r6/*`、`tests/real/test_c3r6_replay_rerecord_see1695_real.py` | 进账本（golden 录制件在 `tests/unit/recordings/c3r6` 经 `//tests/unit:recordings_tree` 进 `data`；`replay_contract` 版本与 provenance 参与比对） | 换引擎 4.6.1 时 `test_c3r6_replay_rerecord_see1695_real` 按设计报 `provenance.godot_version stored='4.6.2…' fresh='4.6.1…'`，是防假绿不变量，不允许删；本单不改回放比对、不重录 golden（补充裁决 3） |
+| `replay-fingerprint/2` 回放契约版本与 GUT 版本钉 | `tests/support/replay_contract.py`、`tests/support/replay_compare.py`、`tests/support/replay_store.py`、`tests/support/r6_replay_flow.py`、golden `provenance.gut_version` | 进账本（support 模块在测试 `deps` 闭包；golden 录制件在 `data`；契约版本与 `gut_version` 参与 `compare_recordings` 比对） | SEE-1823 重构后的 `replay_contract` 契约版本与 `replay_compare` 语义投影比对进入测试输入；换 GUT 9.6 不同提交（仍 9.6.0）`gut_version` 不变，换 GUT 版本则重录比对具名拒绝（见 [testing-replay.md](testing-replay.md)） |
+| GUT 稀疏子树的 `.gdignore` 与目录布局（KOL 仓历史提交差异） | KOL 仓 `addons/gut/`（`.gdignore` 与嵌套 `gut/**` 副本）；`bazel/real_inputs.bzl` 的 `git_repository` 稀疏规则 | 进账本（`@gut//:gut` 的 `glob(["addons/gut/**"])` 文件集与内容摘要即测试 `data` 输入，含 `.gdignore`） | 选含 `.gdignore` 的正常默认提交（无重复副本被引擎导入）；缺 `.gdignore` 的 `7d418124…` 使 `gut/**` 重复脚本被 Godot 导入导致 8 目标红/超时（实测），故 B8② 定稿使用 `35d46f29…`（flat addon 相同、仅无被忽略副本） |
+| Bazel runfiles 路径（`$(rootpath)` 相对路径）与 `TEST_SRCDIR`/`RUNFILES_DIR` | `bazel/defs.bzl` 的 `env`（`$(rootpath @godot_engine//:godot)` / `$(rootpath @gut//:gut_cmdln)`）；`tests/conftest.py::_see1820_resolve_real_input_paths()` | 进账本（runfiles 文件内容进 action key；路径解析属于测试启动代码，随 `conftest.py` 进 deps） | `$(rootpath)` 展开为相对 `runfiles/_main` 的相对路径，测试把 cwd 切到项目/槽位目录后失效（预检实测 `FileNotFoundError`）；conftest 在 `TEST_SRCDIR`/`RUNFILES_DIR` 在场时在启动期解析为绝对路径，原生不设变量零变化（补充裁决 1） |
+

@@ -182,14 +182,16 @@ python3 -m tests.ci.isolation_runner standalone \
 会让探针和账本写入失败。
 
 **耗时表。** `tests/ci/standalone-durations.json` 是「用例 nodeid → 墙钟秒」的表，
-现值 **65 条**（`jq length` 实测），而当前真机组运行时收集面为 **70 条**：表内 65 个键全部在
-当前收集面内（无表外旧键），另有 **5 条**用例不在表中（`test_see1726_caliper_parallel.py`
-4 条与 `test_see1756_baseline_dirty_real.py` 1 条，2026-12-23 差集实测）。分片按它做 LPT 均衡：
+现值 **65 条**（2026-12-28 于 `6bfd5ba7` 实测 `len(json)` 键数），而当前真机收集面为 **74 条 / 27 个文件**
+（10 个非 `tests/real/` 纯真机文件 33 条 + `tests/real/` 17 个文件 41 条，`pytest -m real_godot --collect-only` 实测）。
+表内 **28** 个键命中当前收集面，**37** 个键是迁入 `tests/real/` 前的原路径旧键（不在当前收集面内，分片时忽略）；
+另有 **46** 条当前用例不在表中（41 条为 `tests/real/` 新 nodeid，另 5 条为 `test_see1726_caliper_parallel.py`
+4 条与 `test_see1756_baseline_dirty_real.py` 1 条），按 30 秒缺省权重入片。分片按它做 LPT 均衡：
 用例按耗时降序逐个放进当前累计耗时最小的一片，每条恰好落一片；耗时相同的按 nodeid
-字典序定稳定序。按仓内现表加 5 条缺省 30 秒权重计算，8 片计划负载在 **185.5 到 191.76 秒**
-之间，合计 **1500.12 秒**（实测：用 `tests.ci.isolation_contracts.duration_balanced_plan`
-对 70 条 nodeid 与现表纯函数求和，未启动引擎）。表内最大权重为
-`test_double_hang_kills_with_registry`（131.3 秒），三条重录比对为 78.0 / 69.6 / 52.1 秒。
+字典序定稳定序。按现表加缺省权重对 74 条当前 nodeid 纯函数求和，8 片计划负载在 **239.3 到 249.5 秒**
+之间，合计 **1969.3 秒**（2026-12-28 于 `6bfd5ba7` 用 `tests.ci.isolation_contracts.duration_balanced_plan`
+实测，未启动引擎；本单不改耗时表，留待下次全覆盖真机 CI 工件刷新）。表内最大权重为
+`test_double_hang_kills_with_registry`（131.3 秒）。
 
 - 表里没有的用例按 30 秒的缺省权重入片，并在 stderr 具名列出（`PLAN: missing
   durations for N nodeid(s), using default 30s: [...]`），不致命；不带 `--plan-file`
@@ -216,14 +218,15 @@ jq length tests/ci/standalone-durations.json
 ```
 
 `diff` 没有输出说明键集合没变；有输出说明真机组的收集面变了，逐条核对后同样覆盖。
-最后一行的条数应与真机组运行时条数一致（当前收集 74 条；仓内现表是 2026-12-23 采样的 65 条旧键，阶段 2 将 41 条真机用例迁入 `tests/real/` 后 nodeid 路径变化，耗时表留待下次 CI 工件刷新对齐且本阶段不改它）。
+最后一行的条数应与真机组运行时条数一致（当前收集 74 条；仓内现表 65 键未对齐新路径，
+`diff` 键集合有差异属预期，刷新时才覆盖）。
 
 ## Bazel 真机车道
 
-真机用例在 Bazel 下由统一宏 `pytest_test` 按 `real_godot` 标签接入（见 [testing-bazel.md](testing-bazel.md)）：标签去掉 `fast`/`manual`、加 `real_godot`，`args` 显式传 `-m real_godot`（`tests/conftest.py` 在未传 `-m` 时默认反选 `not real_godot`，漏传会收集 0 条假绿），默认沙箱执行、`timeout = "long"`（900s）。常用跑法：
+真机用例在 Bazel 下由统一宏 `pytest_test` 按 `real_godot` 标签接入（见 [testing-bazel.md](testing-bazel.md)）：27 个真机目标（10 原纯真机 + 17 `tests/real/`）去掉 `fast`/`manual`、加 `real_godot`（不带 `no-cache`），`args` 前导 `["-p", "no:randomly", "-m", "real_godot"]`（`tests/conftest.py` 在未传 `-m` 时默认反选 `not real_godot`，漏传会收集 0 条假绿），默认沙箱执行、`timeout` 缺省 `"long"`。常用跑法：
 
 ```bash
-# 真机车道全量（沙箱内，默认 --local_test_jobs=4）
+# 真机车道全量（默认沙箱，命令行指定 --local_test_jobs=4）
 bazel test --test_tag_filters=real_godot //... --local_test_jobs=4
 
 # 验收强制真跑一次（绕过测试结果缓存）
@@ -234,7 +237,9 @@ bazel query 'attr(tags, "real_godot", kind("py_test rule", //tests/...))' --outp
 python3 -m pytest tests/ -m real_godot --collect-only -q -v -p no:cacheprovider
 ```
 
-引擎与 GUT 输入由 `bazel/real_inputs.bzl` 的官方仓库规则固定（引擎 `http_archive` 按 SHA512 SRI 校验；GUT 从 KOL 固定提交稀疏检出 `addons/gut/`，钉值常量只在 `bazel/real_inputs.bzl` 出现一处）。真机目标按 Bazel 原生依赖图与缓存决定跑不跑：改被依赖的源文件只重跑受影响真机目标；换引擎或 GUT 版本使全部真机目标重跑。**正式全量真机验收仍是 `python3 -m tests.ci.isolation_runner standalone`**（见本文上节）；Bazel 真机车道和 `pytest -m real_godot` 是开发/选测入口。
+引擎与 GUT 输入由 `bazel/real_inputs.bzl` 的官方仓库规则固定（引擎 `http_archive` 按 SHA512 转 SRI `integrity` 校验；GUT 从 KOL 固定提交稀疏检出 `addons/gut/`，升级只改 `bazel/real_inputs.bzl` 的 `GUT_KOL_COMMIT` 这一处常量，升级细节见 [testing-ci-gate.md](testing-ci-gate.md)「GUT 升级步骤」）。宏 `data`/`env`/`args` 与 conftest rootpath 绝对化接线见 [testing-bazel.md](testing-bazel.md)「常用命令」末段。真机目标不带 `no-cache`，按 Bazel 原生依赖图与结果缓存决定跑不跑：改被依赖的源文件只重跑受影响真机目标；换引擎或 GUT 版本使全部真机目标重跑。
+
+进程模型与正式验收边界：**Bazel 真机目标是每个目标文件一个 pytest 进程**（27 个文件各起一个 pytest 进程跑文件内全部真机用例；单条引擎子进程的隔离 HOME 仍由 `engine_subprocess_env` 每次独立新建），而 `standalone` 运行器是**每条用例一个独立 pytest 进程**并逐条查引擎账、模板快照与 G5/G6 全局/统一层对账。因此 **正式全量真机验收仍是 `python3 -m tests.ci.isolation_runner standalone`**（见本文上节，每天两次定时巡检同此），Bazel 真机车道和 `pytest -m real_godot` 是开发/选测入口。
 
 ## 真机影响因素盘点表
 

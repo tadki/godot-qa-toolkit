@@ -12,10 +12,10 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 |---|---|
 | [testing-lint.md](testing-lint.md) | 静态 lint 门（S1–S8、L1–L10、E1–E4 与 D1–D5）、18 条用例上限与基线、未定义名静态门（F821）、Bazel 门目标与新增真机用例写法 |
 | [testing-replay.md](testing-replay.md) | 录制回放、重录比对、受录制件冻结约束的项 |
-| [testing-gate.md](testing-gate.md) | 运行态门 `standalone`：本机一条命令、分片、聚合、耗时表 |
-| [testing-ci-gate.md](testing-ci-gate.md) | 真机 CI 门 `ci-realmachine`：作业、触发、装 Godot 与升版、红源通知、通路自检 |
+| [testing-gate.md](testing-gate.md) | 运行态门 `standalone`：本机一条命令、分片、聚合、耗时表；Bazel 真机车道与真机影响因素盘点表 |
+| [testing-ci-gate.md](testing-ci-gate.md) | 真机 CI 门 `ci-realmachine`：作业、触发、装 Godot 与升版、红源通知、通路自检；Bazel 真机 CI 与 GUT 钉值 |
 | [testing-eta-acceptance.md](testing-eta-acceptance.md) | ETA 准确率验收：冻结 calibration 快照、全新 hold-out、`score` 判据 |
-| [testing-bazel.md](testing-bazel.md) | Bazel 快车道：账本与新鲜度、依赖锁、KOL 输入与双车道、选测闭包、CI 阶段边界与常用命令 |
+| [testing-bazel.md](testing-bazel.md) | Bazel 快车道与真机车道：账本与新鲜度、依赖锁、KOL 输入与双车道、选测闭包、CI 阶段边界与常用命令 |
 
 本目录另有一篇 [add-checker.md](add-checker.md)，讲怎么新增检查器，不属于测试分册。
 
@@ -30,7 +30,8 @@ PR 改代码和对应分册，两者不一致时以代码为准。
   就以传入的为准。两组不相交，并集是全部用例。
 - **真机组的正式跑法是经运行器逐条独立进程跑，以聚合为准**（Owner 2026-12-05
   裁决）。`pytest tests/ -m real_godot` 与 Bazel 真机车道（显式 `-m real_godot`，
-  标签 `real_godot` 去掉 `fast`/`manual`，默认沙箱、`timeout="long"`）是开发/选测
+  标签 `real_godot` 去掉 `fast`/`manual`，默认沙箱、`timeout="long"`；每个目标文件
+  一个 pytest 进程，区别于运行器的每用例一个独立进程）是开发/选测
   入口，不作正式验收依据。真机影响因素盘点见 [testing-gate.md](testing-gate.md)
   「真机影响因素盘点表」，回放契约见 [testing-replay.md](testing-replay.md)。
 - **归属看用例自己拉不拉引擎。** 录制回放用例回放的是真引擎的产物，自身零引擎，
@@ -43,19 +44,17 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 - **真机组没有引擎是失败，不是 skip。** 用例经 `require_real_godot()` 取引擎，
   机器上没有真引擎时具名失败（`real godot binary unavailable`）。`tests/` 里不许
   写「引擎不可用就 skip」，也不许自带探测。
-- **真机组的前置。** 机器装有 Godot（`GQT_GODOT_BIN`，或 `PATH` 上的 `godot`），
-  并且找得到 GUT addon（`GQT_FORMS_GUT_DIR`，或默认的
-  `~/tools/KingOfLikes-Godot/addons/gut`；以目录下有 `gut_cmdln.gd` 为准）。
+- **真机组的前置。** 原生跑法需机器装有 Godot（`GQT_GODOT_BIN`，或 `PATH` 上的 `godot`）
+  且找得到 GUT addon（`GQT_FORMS_GUT_DIR` → `GQT_FORMS_GUT_CMDLN` 父目录 → 默认
+  `~/tools/KingOfLikes-Godot/addons/gut`，以目录下有 `gut_cmdln.gd` 为准）。
+  Bazel 真机目标由目标 `env` 自动注入 `GQT_GODOT_BIN` 与 `GQT_FORMS_GUT_CMDLN`，
+  不依赖宿主的 `PATH` 与家目录回退。
 
-2026-12-23 于 `8330e037` 实测：真机组经 `python3 -m pytest tests/ -m real_godot --collect-only -q`
-收集 **70 条**、分布在 **26 个文件**（`addopts` 自带 `-q`，叠加 `-q` 后输出 26 行「文件: 条数」
-汇总，求和 70，退出码 0；当时钉死值 `MARKED_COUNT_PIN = 70`，现行钉死值见
-[testing-lint.md](testing-lint.md) 的 S1）。快车道与全量收集条数随宿主能否找到 KOL 树
-（环境变量 `KOL_ROOT` 或 `SEE1288_REPO`、本地快照 tar，或并排的 `KingOfLikes-Godot`
-目录）浮动，不写死总数。
-
-钉死的只有真机组条数（见 [testing-lint.md](testing-lint.md) 的 S1）。快车道条数随宿主的收集条件略有出入，
-两组数字都以三向收集对账为准。
+2026-12-28 于 `6bfd5ba7` 实测：真机组经 `python3 -m pytest -m real_godot --collect-only -q`
+收集 **74 条**、分布在 **27 个文件**（叠加 `addopts` 的 `-q` 后输出 27 行「文件: 条数」汇总，求和 74，
+退出码 0；`MARKED_COUNT_PIN = 74`，见 [testing-lint.md](testing-lint.md) 的 S1）。
+钉死的只有真机组条数；快车道与全量收集条数随宿主能否找到 KOL 树（`KOL_ROOT` 或 `SEE1288_REPO`、
+本地快照 tar，或并排 `KingOfLikes-Godot` 目录）浮动，不写死总数，两组数字都以三向收集对账为准。
 
 ## 本库的测试放哪
 

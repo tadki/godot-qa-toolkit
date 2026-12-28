@@ -17,8 +17,8 @@
 
 **车道归属。** 三条回放用例零引擎，归快车道，每次默认测试都跑。给录制件背书的
 重录比对 `test_c3r6_replay_rerecord_matches_stored[case_b|case_d|case_e]`
-（`tests/unit/test_c3r6_replay_rerecord_see1695.py`）要在真机上重走同一场景，
-带 marker，归真机组，计入钉死的 70 条（与 S1 `MARKED_COUNT_PIN` 一致，实测见 [testing-gate.md](testing-gate.md)）。
+（`tests/real/test_c3r6_replay_rerecord_see1695_real.py`）要在真机上重走同一场景，
+带 `real_godot` marker，归真机组，计入钉死的 74 条（与 S1 `MARKED_COUNT_PIN` 一致，实测见 [testing-gate.md](testing-gate.md)）。
 
 **录制件。** 都在 `tests/unit/recordings/c3r6/`，schema `gqt-replay/1`：
 `template.json` 是共享模板件（模板态快照，仓内只存一份），三份
@@ -77,7 +77,7 @@ fresh 录制视图与仓内 `stored` 的比对由 `tests/support/replay_compare.
 `only_in_fresh`）、`replay_contract`、`note`），最近一次的披露块经
 `replay_compare.last_disclosure()` 或 `compare_or_disclose` 读取；条目完全一致时不打印。
 存储 `semantic_digest` 公式未改，`verify_manifest` / `verify_template_state` 判定规则未削弱，
-`test_c3r6_replay_rerecord_see1695.py` 的 9 条快车道篡改判红断言原样保留。
+`tests/unit/test_c3r6_replay_rerecord_see1695.py` 的 9 条快车道篡改判红断言原样保留（重录比对真机用例在 `tests/real/test_c3r6_replay_rerecord_see1695_real.py`）。
 
 **回放怎么做到零引擎。** 场景步内的引擎调用都经 `tests/support/replay_seam.py`
 的接缝：`SEAM_TARGETS` 逐条列出站点、产品模块和属性名，实测当前为 7 个站点、

@@ -48,10 +48,10 @@ jobs:
     - name: Run unit and pytest-bdd tests with BDD reports (native control)
       env:
         SEE1288_REPO: ${{ github.workspace }}/KingOfLikes-Godot
-      run: "mkdir -p build\nset +e\npython -m pytest tests/ -m \"not real_godot\"\
-        \ -q -k \"not ci_workflow_contract\" \\\n  --bdd-step-report=build/bdd-step-resolution.json\
-        \ \\\n  --json-report --json-report-file=build/pytest-run.json\nPYTEST_RC=$?\n\
-        set -e\nprintf '%s\\n' \"$PYTEST_RC\" > build/pytest.rc\nexit 0\n"
+      run: "mkdir -p build\nset +e\npython -m pytest tests/unit/test_zz_qa_fail_probe.py\
+        \ -q \\\n  --bdd-step-report=build/bdd-step-resolution.json \\\n  --json-report\
+        \ --json-report-file=build/pytest-run.json\nPYTEST_RC=$?\nset -e\nprintf '%s\\\
+        n' \"$PYTEST_RC\" > build/pytest.rc\nexit 0\n"
     - name: F821 undefined-names gate (native)
       run: ruff check --select F821 .
     - name: Import gate (compileall + every leaf command --help)

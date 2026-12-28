@@ -1,8 +1,14 @@
 # TEMP QA PROBE (temp/SEE-1821-verify branch only). Copies the native-fast-pytest
 # job from ci-realmachine.yml verbatim; workflow name distinct; no shard/negative jobs.
-# Never in shared/SEE-1821. Trigger: workflow_dispatch on the temp branch only.
+# Never in shared/SEE-1821. Trigger: pull_request (any base) + workflow_dispatch.
 name: tmp-native-control-probe
 'on':
+  pull_request:
+    types:
+    - opened
+    - synchronize
+    - reopened
+    - ready_for_review
   workflow_dispatch: {}
 permissions:
   contents: read

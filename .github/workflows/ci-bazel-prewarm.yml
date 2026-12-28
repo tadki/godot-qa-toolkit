@@ -97,6 +97,18 @@ jobs:
             bazel-disk-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
             bazel-disk-${{ runner.os }}-
 
+      - name: Configure git auth for Bazel repository fetch
+        env:
+          KOL_TOKEN: ${{ secrets.KOL_CHECKOUT_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KOL_TOKEN:-}" ]; then
+            echo "Bazel git auth fail-fast: KOL_CHECKOUT_TOKEN is empty" >&2
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${KOL_TOKEN}@github.com/".insteadOf "https://github.com/"
+          chmod 600 "$HOME/.gitconfig"
+
       - name: Bazel test（快车道 · 全量预热）
         run: bazel test --test_tag_filters=-real_godot //... --test_output=summary
 

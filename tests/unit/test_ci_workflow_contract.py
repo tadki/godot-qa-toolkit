@@ -363,6 +363,37 @@ def test_kol_tar_failfast_and_node20_order() -> None:
             f"{workflow}: KOL tar 缺局部 git config 鉴权注入"
         )
         assert "fetch --depth=1 origin" in run
+    # H-2 防回归：三个含 bazel test 的 job 在 Bazel test 步骤之前必须有一个具名
+    # git 鉴权步骤，用 $HOME/.gitconfig（一次性 runner HOME）为 Bazel 内部 git fetch
+    # 私有仓 @gut 提供凭据；$HOME/.gitconfig 不得进入任何 actions/cache path。
+    auth_cmd = (
+        'git config --global url."https://x-access-token:${KOL_TOKEN}@github.com/".insteadOf'
+    )
+    for wf, job_id in ((BAZEL_WORKFLOW, "affected-fast-pytest"),
+                       (BAZEL_WORKFLOW, "affected-real-godot"),
+                       (PREWARM_WORKFLOW, "prewarm")):
+        doc = _load(wf)
+        steps = doc["jobs"][job_id]["steps"]
+        bazel_test_idx = min(
+            i for i, s in enumerate(steps)
+            if isinstance(s, dict) and str(s.get("name") or "").startswith("Bazel test")
+        )
+        auth_idx = [i for i, s in enumerate(steps)
+                    if isinstance(s, dict) and auth_cmd in str(s.get("run") or "")]
+        assert auth_idx, f"{wf}:{job_id} 缺 Bazel 仓库 git 鉴权步骤"
+        assert auth_idx[0] < bazel_test_idx, f"{wf}:{job_id} 鉴权步骤必须在 Bazel test 之前"
+        auth = steps[auth_idx[0]]
+        assert auth.get("name") == "Configure git auth for Bazel repository fetch"
+        assert (auth.get("env") or {}).get("KOL_TOKEN") == KOL_SECRET_EXPR
+        auth_run = str(auth.get("run") or "")
+        assert 'if [ -z "${KOL_TOKEN:-}" ]' in auth_run
+        assert 'chmod 600 "$HOME/.gitconfig"' in auth_run
+        assert "shared/" not in auth_run
+        for s in steps:
+            if isinstance(s, dict) and s.get("uses") == "actions/cache@v4":
+                assert ".gitconfig" not in str(s["with"]["path"]), (
+                    f"{wf}:{job_id} 缓存 path 不得包含 .gitconfig"
+                )
     prewarm_text = (WORKFLOW_DIR / PREWARM_WORKFLOW).read_text(encoding="utf-8")
     assert "pull_request" not in prewarm_text, "prewarm 全文不得出现 pull_request"
 

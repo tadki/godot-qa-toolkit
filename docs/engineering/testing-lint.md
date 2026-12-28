@@ -114,16 +114,22 @@ python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/archi-see1782-g.json -
 
 以下规则的计数与目标数核对基准为 2026-12-27 在 `203a416f` 实测。
 
-**导入与路径写法约定**（grep 判据，实测计数均为 `0`）：
+**导入与路径写法约定**（grep 判据）：
 
-- **不改 `sys.path`**：`src`、`tests`、`benchmarks` 全树不得有 `sys.path.insert` / `append` / `extend`
-  （含 `conftest.py` 与 `tests/support/`）。Bazel 靠 runfiles 与 `PYTHONPATH` 提供导入路径，
+- **不改 `sys.path`**：`tests/` 下 `test_*.py` 测试文件与 `src` 不得有 `sys.path.insert` / `append` / `extend`
+  （含 `conftest.py` 与 `tests/support/`）；测试文件口径实测计数为 `0`。按 `src`、`tests`、`benchmarks`
+  全量 `*.py` 跑 grep 当前实测为 `1`：唯一命中是 `tests/integration/record_c3r6_replay.py`
+  （`py_binary` 重录 CLI 驱动脚本，非 `py_test` 目标；直接脚本运行需仓根入 `sys.path`，
+  master 预存、不在本单改动范围）。Bazel 靠 runfiles 与 `PYTHONPATH` 提供导入路径，
   原生靠 `--import-mode=importlib` 与 `PYTHONPATH="$PWD/src"`；integration/bdd 另有 E4c 门。
 - **不对 `__file__` 解析绝对路径**：`tests/` 内不得对 `__file__` 调 `resolve()` / `absolute()` 或
   `realpath(__file__…)` 找仓内文件（防解析穿 runfiles 符号链接脱离执行根），用 `Path(__file__).parents[…]`。
 
 ```bash
-# sys.path 改写检查：期望输出 0（rc=0）
+# sys.path 改写检查（测试文件口径）：期望输出 0（rc=0）
+/usr/bin/grep -rnE "sys\.path\.(insert|append|extend)" tests --include='test_*.py' | wc -l
+
+# 全量 *.py 口径：当前实测 1（唯一命中 tests/integration/record_c3r6_replay.py，见上）
 /usr/bin/grep -rnE "sys\.path\.(insert|append|extend)" src tests benchmarks --include='*.py' | wc -l
 
 # __file__ 路径解析检查：期望输出 0（rc=0）

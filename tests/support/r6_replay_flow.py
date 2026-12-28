@@ -245,9 +245,9 @@ def build_serial_template(workspace: Path, godot_bin: str,
     rc, out, err = _cli_inproc(
         ["mutation", "src/calc_sign.gd", "--select", "full",
          "--auto-prepare", "--jobs", "1"], proj)
-    assert rc in (0, 1), (rc, err[-500:])
+    assert rc in (0, 1), (rc, err[-500:], out)
     base = _counts(out)
-    assert base["killed"] and base["survived"], (base, err[-300:])
+    assert base["killed"] and base["survived"], (base, err[-300:], out)
     return proj, base
 
 

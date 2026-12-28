@@ -1,0 +1,86 @@
+# TEMP QA PROBE (temp/SEE-1821-native branch only; never in shared/SEE-1821).
+# Copies native-fast-pytest job from ci-realmachine.yml; adds -k 'not ci_workflow_contract'.
+name: tmp-native-control-probe
+'on':
+  pull_request:
+    types:
+    - opened
+    - synchronize
+    - reopened
+    - ready_for_review
+permissions:
+  contents: read
+jobs:
+  native-fast-pytest:
+    name: Native full pytest (control)
+    if: ${{ github.event.inputs.loop != 'true' && github.event.inputs.probe_webhook
+      != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Checkout KOL repo (fork_cli BDD subject)
+      uses: actions/checkout@v4
+      with:
+        repository: Popkit-Games/KingOfLikes-Godot
+        ref: ae05b3e52f3465530f09d0630949493a849586f5
+        path: KingOfLikes-Godot
+        submodules: recursive
+        token: ${{ secrets.KOL_CHECKOUT_TOKEN }}
+    - name: Setup Node (fork CLI build fallback / execution probe)
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+    - name: Setup Python 3.12
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Cache pip (gdtoolkit wheel)
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/pip
+        key: pip-${{ runner.os }}-py3.12-${{ hashFiles('pyproject.toml') }}
+        restore-keys: pip-${{ runner.os }}-py3.12-
+    - name: Install
+      run: pip install -e '.[test]'
+    - name: Run unit and pytest-bdd tests with BDD reports (native control)
+      env:
+        SEE1288_REPO: ${{ github.workspace }}/KingOfLikes-Godot
+      run: "mkdir -p build\nset +e\npython -m pytest tests/ -m \"not real_godot\"\
+        \ -q -k \"not ci_workflow_contract\" \\\n  --bdd-step-report=build/bdd-step-resolution.json\
+        \ \\\n  --json-report --json-report-file=build/pytest-run.json\nPYTEST_RC=$?\n\
+        set -e\nprintf '%s\\n' \"$PYTEST_RC\" > build/pytest.rc\nexit 0\n"
+    - name: F821 undefined-names gate (native)
+      run: ruff check --select F821 .
+    - name: Import gate (compileall + every leaf command --help)
+      run: "python -m compileall -q src/godot_qa_toolkit\ngqt --help > /dev/null\n\
+        gqt gherkin --help > /dev/null\ngqt gherkin compile --help > /dev/null\ngqt\
+        \ gherkin run --help > /dev/null\ngqt gherkin mutate --help > /dev/null\n\
+        gqt mutation --help > /dev/null\ngqt measure --help > /dev/null\nfor leaf\
+        \ in suite scope run diagnose map-update coverage complexity arch parity registry-diff\
+        \ risk; do\n  gqt measure \"$leaf\" --help > /dev/null\ndone\ngqt doctor --help\
+        \ > /dev/null\n"
+    - name: Complexity gate (self-consumed)
+      run: gqt measure complexity tests/fixtures/complex.gd --warn 10 --max 15
+    - name: Upload native control reports
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: bdd-migration-reports-native
+        path: 'build/bdd-step-resolution.json
+
+          build/pytest-run.json
+
+          '
+        if-no-files-found: warn
+        retention-days: 30
+    - name: Verify native pytest result
+      run: 'rc="$(cat build/pytest.rc)"
+
+        echo "native pytest rc=$rc"
+
+        test "$rc" = "0"
+
+        '

@@ -84,21 +84,21 @@ CACHE_TEMPLATE = {
     "~/.cache/bazel/*/cache/repos": {
         "key": (
             "bazel-repos-${{ runner.os }}-"
-            f"{CACHE_KEY_HASH}-${{{{ github.sha }}}}"
+            f"{CACHE_KEY_HASH}-${{{{ github.job }}}}-${{{{ github.sha }}}}"
         ),
         "restore": [
+            f"bazel-repos-${{{{ runner.os }}}}-{CACHE_KEY_HASH}-${{{{ github.job }}}}-",
             f"bazel-repos-${{{{ runner.os }}}}-{CACHE_KEY_HASH}-",
-            "bazel-repos-${{ runner.os }}-",
         ],
     },
     "~/.cache/bazel-disk-cache": {
         "key": (
             "bazel-disk-${{ runner.os }}-"
-            f"{CACHE_KEY_HASH}-${{{{ github.sha }}}}"
+            f"{CACHE_KEY_HASH}-${{{{ github.job }}}}-${{{{ github.sha }}}}"
         ),
         "restore": [
+            f"bazel-disk-${{{{ runner.os }}}}-{CACHE_KEY_HASH}-${{{{ github.job }}}}-",
             f"bazel-disk-${{{{ runner.os }}}}-{CACHE_KEY_HASH}-",
-            "bazel-disk-${{ runner.os }}-",
         ],
     },
 }

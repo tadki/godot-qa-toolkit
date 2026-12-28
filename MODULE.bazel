@@ -23,3 +23,6 @@ pip.parse(
     requirements_lock = "//:requirements_lock.txt",
 )
 use_repo(pip, "pypi")
+
+real_inputs = use_extension("//bazel:real_inputs.bzl", "real_inputs")
+use_repo(real_inputs, "godot_engine", "gut")

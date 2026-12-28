@@ -83,8 +83,33 @@ def _see1819_bazel_lane_defaults() -> None:
         main_mod.__spec__ = importlib.machinery.ModuleSpec("__main__", None)
 
 
+def _see1820_resolve_real_input_paths() -> None:
+    """SEE-1820：Bazel 车道把真机输入的 rootpath（相对 runfiles 工作区）
+    解析为绝对路径。Env 里传 `$(rootpath ...)` 是官方支持的 Make 变量
+    形态，但展开值是相对 runfiles 工作区根的相对路径——测试把
+    cwd 指到项目/槽位目录后再拉起引擎就会解析不到。原生车道不设这两个
+    变量、行为零变化。"""
+    runfiles = os.environ.get("RUNFILES_DIR") or os.environ.get("TEST_SRCDIR") or ""
+    if not runfiles:
+        return
+    base = Path(runfiles)
+    for key in ("GQT_GODOT_BIN", "GQT_FORMS_GUT_CMDLN"):
+        val = os.environ.get(key, "")
+        if not val or os.path.isabs(val):
+            continue
+        for cand in (base / "_main" / val, base / val):
+            try:
+                resolved = cand.resolve()
+            except OSError:
+                continue
+            if resolved.is_file():
+                os.environ[key] = str(resolved)
+                break
+
+
 _see1819_propagate_bazel_syspath_to_subprocesses()
 _see1819_bazel_lane_defaults()
+_see1820_resolve_real_input_paths()
 
 
 def _see1819_clear_lru_caches() -> None:

@@ -1,10 +1,28 @@
 """测试名单与按需补挂数据表（自 bazel/defs.bzl 外提，元素与顺序原样）。"""
 
-# §SPEC-A19：纯真机文件（阶段 A 打 real_godot + manual 标签；阶段 2 接真机后去 manual）
-REAL_GODOT_ONLY_LABELS = [
+# 真机测试目标名单（原 10 个纯真机目标 + 17 个 tests/real 真机目标；宏给它们
+# 打 real_godot、去 fast/manual、挂引擎与 GUT 输入、args 显式 -m real_godot）
+REAL_GODOT_LABELS = [
     "//tests/bdd:test_see1550_forms",
     "//tests/integration:test_see1691_mutation_e2e",
     "//tests/integration:test_see1726_caliper_parallel",
+    "//tests/real:test_c3_integration_see1631_real",
+    "//tests/real:test_c3r13_map_source_entries_real",
+    "//tests/real:test_c3r14_qa_defects_real",
+    "//tests/real:test_c3r23_same_name_increment_see1648_real",
+    "//tests/real:test_c3r24_identity_lanes_see1651_real",
+    "//tests/real:test_c3r25_return_items_see1651_real",
+    "//tests/real:test_c3r26_return_items_see1651_real",
+    "//tests/real:test_c3r6_fakekill_see1631_real",
+    "//tests/real:test_c3r6_replay_rerecord_see1695_real",
+    "//tests/real:test_see1654_gherkin_leg_success_pin_real",
+    "//tests/real:test_see1654_mutation_hardening_pin_real",
+    "//tests/real:test_see1674_cap60_real",
+    "//tests/real:test_see1717_gut_diagnostics_real",
+    "//tests/real:test_see1769_exclude_paths_real",
+    "//tests/real:test_see1806_test_marker_part02_real",
+    "//tests/real:test_spec052_test_lane_see1656_real",
+    "//tests/real:test_spec053_gut_dirs_res_form_see1656_real",
     "//tests/unit:test_c3r21_d2_same_basename_build_see1645",
     "//tests/unit:test_see1550_worker_battery",
     "//tests/unit:test_see1606_p2r1_d2_battery",
@@ -65,6 +83,9 @@ CLI_SUBPROC_TEST_LABELS = [
     "//tests/unit:test_c2r1_prepare_renewal_see1631",
     "//tests/unit:test_c3_integration_see1631",
     "//tests/unit:test_c3r13_map_source_entries",
+    "//tests/real:test_c3r14_qa_defects_real",
+    "//tests/real:test_c3r6_fakekill_see1631_real",
+    "//tests/real:test_see1769_exclude_paths_real",
     "//tests/unit:test_c3r14_qa_defects",
     "//tests/unit:test_c3r21_low_fixes_see1645",
     "//tests/unit:test_c3r23_toolchain_face_freshness_see1648",
@@ -220,6 +241,23 @@ EXTRA_DATA_BY_LABEL = {
     "//tests/unit:test_see1811_spec23_perf": [
         "//tests/unit:test_btidy_char_run_measurement.py",
     ],
+    # 真机车道：tests/fixtures/see1550_forms 模板（FORMS_TEMPLATE 读取）
+    "//tests/bdd:test_see1550_forms": ["//tests/fixtures:see1550_forms_tree"],
+    "//tests/integration:test_see1691_mutation_e2e": ["//tests/fixtures:see1550_forms_tree"],
+    "//tests/unit:test_c3r21_d2_same_basename_build_see1645": ["//tests/fixtures:see1550_forms_tree"],
+    "//tests/unit:test_see1550_worker_battery": ["//tests/fixtures:see1550_forms_tree"],
+    "//tests/unit:test_see1606_p2r1_d2_battery": ["//tests/fixtures:see1550_forms_tree"],
+    "//tests/unit:test_see1756_baseline_dirty_real": ["//tests/fixtures:see1550_forms_tree"],
+    "//tests/real:test_c3_integration_see1631_real": ["//tests/fixtures:see1550_forms_tree"],
+    "//tests/real:test_c3r23_same_name_increment_see1648_real": ["//tests/fixtures:see1550_forms_tree"],
+    "//tests/real:test_c3r24_identity_lanes_see1651_real": ["//tests/fixtures:see1550_forms_tree"],
+    "//tests/real:test_c3r25_return_items_see1651_real": ["//tests/fixtures:see1550_forms_tree"],
+    "//tests/real:test_c3r26_return_items_see1651_real": ["//tests/fixtures:see1550_forms_tree"],
+    "//tests/real:test_see1654_gherkin_leg_success_pin_real": ["//tests/fixtures:see1550_forms_tree"],
+    "//tests/real:test_see1654_mutation_hardening_pin_real": ["//tests/fixtures:see1550_forms_tree"],
+    # 真机车道：c3r6 录制件（r6_replay_flow.RECORDINGS_DIR）
+    "//tests/real:test_c3r6_fakekill_see1631_real": ["//tests/unit:recordings_tree"],
+    "//tests/real:test_c3r6_replay_rerecord_see1695_real": ["//tests/unit:recordings_tree"],
 }
 
 # 动态 import 的模块的依赖声明（importlib.import_module("...")）

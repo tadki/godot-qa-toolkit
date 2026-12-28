@@ -197,6 +197,7 @@ filegroup(
         "//tests/bdd:py_tree",
         "//tests/ci:py_tree",
         "//tests/integration:py_tree",
+        "//tests/real:py_tree",
         "//tests/support:py_tree",
         "//tests/unit:py_tree",
     ],

@@ -23,10 +23,11 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).parents[2]
-SRC = REPO / "src"
+from tests.support.exclude_paths_helpers import (  # moved
+    REPO, SRC, _project, _run_cli,
+)
 
-from tests.unit.gherkin_fixtures import make_addon_project  # noqa: E402
+
 
 FORMS = [
     "tests/old",
@@ -37,35 +38,8 @@ FORMS = [
 ]
 
 
-def _project(tmp_path: Path) -> Path:
-    project = make_addon_project(tmp_path / "proj", gutconfig=False)
-    (project / "project.godot").write_text(
-        'config_version=5\n[application]\nconfig/name="ex"\n',
-        encoding="utf-8")
-    (project / ".gutconfig.json").write_text(json.dumps({
-        "dirs": ["res://tests"], "include_subdirs": True,
-        "prefix": "test_"}), encoding="utf-8")
-    for rel in ("tests/unit/test_keep.gd",
-                "tests/unit/legacy/test_legacy.gd",
-                "tests/old/test_old.gd"):
-        p = project / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("extends GutTest\nfunc test_ok():\n\tassert_true(true)\n",
-                     encoding="utf-8")
-    return project
 
 
-def _run_cli(*argv: str) -> tuple[int, dict, str]:
-    # S7 单源：CLI 子进程 env 经 tests/support 工厂构造（保留 GQT_* 开关）
-    from tests.support.real_godot import engine_subprocess_env
-
-    proc = subprocess.run(
-        [sys.executable, "-m", "godot_qa_toolkit.cli", *argv],
-        capture_output=True, text=True,
-        env=engine_subprocess_env(keep_gqt_switches=True,
-                                  extra={"PYTHONPATH": str(SRC)}),
-        cwd=str(REPO), timeout=120)
-    return proc.returncode, json.loads(proc.stdout), proc.stderr
 
 
 @pytest.mark.parametrize("form", FORMS)
@@ -156,37 +130,3 @@ def test_gut_run_uses_same_tests_exclude_predicate_for_subdirs(
 
 # ---------- 真机组：真实引擎执行证据 ----------
 
-@pytest.mark.real_godot
-def test_real_godot_subdir_exclusion_execution_evidence(tmp_path) -> None:
-    from tests.support.real_godot import (engine_import_project,
-                                          require_gut_addon_src,
-                                          require_real_godot)
-
-    godot_bin = require_real_godot()
-    import shutil
-
-    project = _project(tmp_path)
-    shutil.copytree(require_gut_addon_src(), project / "addons" / "gut",
-                    dirs_exist_ok=True)
-    engine_import_project(project, godot_bin=godot_bin, timeout=600)
-    recipe = tmp_path / "recipe.json"
-    rc, suite_doc, err = _run_cli(
-        "measure", "suite", "--project-root", str(project), "--out",
-        str(recipe), "--exclude",
-        "gut_dir:tests/unit/legacy:legacy-tests-excluded")
-    assert rc == 0, (rc, suite_doc, err)
-    recipe_doc = json.loads(recipe.read_text(encoding="utf-8"))
-    from godot_qa_toolkit.measurement.exclusion_face import gut_face_gut_args
-
-    args = gut_face_gut_args(project, recipe_doc)
-    # S5 单源：真机引擎拉起一律经 tests/support 的 run_engine（env 走
-    # engine_subprocess_env 单源工厂）。
-    from tests.support.real_godot import run_engine
-
-    proc = run_engine(
-        [godot_bin, "--headless", "--path", str(project),
-         "-s", "res://addons/gut/gut_cmdln.gd", *args, "-gexit"],
-        godot_bin=godot_bin, timeout=300)
-    out = (proc.stdout or "") + (proc.stderr or "")
-    assert "tests/unit/test_keep.gd" in out, out[-2000:]
-    assert "legacy" not in out.lower(), out[-2000:]

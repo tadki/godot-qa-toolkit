@@ -432,8 +432,6 @@ pytest_test(
     name = "test_c3r13_map_source_entries",
     srcs = ["test_c3r13_map_source_entries.py"],
     deps = [
-        ":attribution_fixtures",
-        ":gherkin_fixtures",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:cli_preflight",
         "//src/godot_qa_toolkit/attrmap",
@@ -458,7 +456,6 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:toolchain",
         "//tests:conftest",
-        "//tests/support:real_godot",
         "@pypi//pytest",
     ],
 )
@@ -530,7 +527,6 @@ pytest_test(
     name = "test_c3r23_same_name_increment_see1648",
     srcs = ["test_c3r23_same_name_increment_see1648.py"],
     deps = [
-        "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:increment",
         "//tests:conftest",
         "//tests/support:map_builders",
@@ -573,12 +569,10 @@ pytest_test(
     deps = [
         ":gherkin_fixtures",
         "//src/godot_qa_toolkit:map_decision",
-        "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gherkin",
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/measurement:increment_runner",
         "//tests:conftest",
-        "//tests/support:map_builders",
         "@pypi//pytest",
     ],
 )
@@ -588,8 +582,6 @@ pytest_test(
     srcs = ["test_c3r26_return_items_see1651.py"],
     deps = [
         "//src/godot_qa_toolkit:map_decision",
-        "//src/godot_qa_toolkit:map_errors",
-        "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/measurement:increment_runner",
         "//tests:conftest",
@@ -753,6 +745,7 @@ pytest_test(
     srcs = ["test_c3r6_fakekill_see1631.py"],
     deps = [
         "//tests:conftest",
+        "//tests/support:r6_child_env",
         "//tests/support:r6_replay_flow",
         "//tests/support:real_godot",
         "@pypi//pytest",
@@ -764,7 +757,6 @@ pytest_test(
     srcs = ["test_c3r6_replay_rerecord_see1695.py"],
     deps = [
         "//tests:conftest",
-        "//tests/ci:isolation_probe",
         "//tests/support:r6_replay_flow",
         "//tests/support:real_godot",
         "//tests/support:replay_seam",
@@ -3483,13 +3475,9 @@ pytest_test(
     srcs = ["test_see1654_gherkin_leg_success_pin.py"],
     deps = [
         ":gherkin_verdict_fixtures",
-        "//src/godot_qa_toolkit:map_facts",
-        "//src/godot_qa_toolkit/attrmap",
-        "//src/godot_qa_toolkit/gherkin",
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/measurement:increment_runner",
         "//tests:conftest",
-        "//tests/support:map_builders",
         "@pypi//pytest",
     ],
 )
@@ -3498,11 +3486,7 @@ pytest_test(
     name = "test_see1654_mutation_hardening_pin",
     srcs = ["test_see1654_mutation_hardening_pin.py"],
     deps = [
-        ":attribution_fixtures",
-        ":gherkin_fixtures",
         ":gherkin_verdict_fixtures",
-        "//src/godot_qa_toolkit:map_decision",
-        "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gherkin",
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/measurement:increment_runner",
@@ -3989,7 +3973,6 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
-        "//tests/support:real_godot",
         "@pypi//pytest",
     ],
 )
@@ -4160,11 +4143,10 @@ pytest_test(
     name = "test_see1717_gut_diagnostics",
     srcs = ["test_see1717_gut_diagnostics.py"],
     deps = [
-        "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:gutrun",
         "//src/godot_qa_toolkit/gutexec",
         "//tests:conftest",
-        "//tests/support:real_godot",
+        "//tests/support:perf_fixtures",
         "@pypi//pytest",
     ],
 )
@@ -5008,12 +4990,11 @@ pytest_test(
     name = "test_see1769_exclude_paths",
     srcs = ["test_see1769_exclude_paths.py"],
     deps = [
-        ":gherkin_fixtures",
         "//src/godot_qa_toolkit/measurement:arms_stage",
         "//src/godot_qa_toolkit/measurement:exclusion_face",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//tests:conftest",
-        "//tests/support:real_godot",
+        "//tests/support:exclude_paths_helpers",
         "@pypi//pytest",
     ],
 )
@@ -5823,8 +5804,6 @@ pytest_test(
     name = "test_spec052_test_lane_see1656",
     srcs = ["test_spec052_test_lane_see1656.py"],
     deps = [
-        ":attribution_fixtures",
-        ":gherkin_fixtures",
         ":map_contract_fixtures",
         "//src/godot_qa_toolkit:map_decision",
         "//src/godot_qa_toolkit:map_plan",
@@ -5833,7 +5812,6 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:toolchain",
         "//tests:conftest",
-        "//tests/support:real_godot",
         "@pypi//pytest",
     ],
 )
@@ -5842,19 +5820,13 @@ pytest_test(
     name = "test_spec053_gut_dirs_res_form_see1656",
     srcs = ["test_spec053_gut_dirs_res_form_see1656.py"],
     deps = [
-        ":attribution_fixtures",
-        ":gherkin_fixtures",
         ":map_contract_fixtures",
-        "//src/godot_qa_toolkit:map_errors",
-        "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:arms_stage",
-        "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/measurement:increment_runner",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:toolchain",
         "//tests:conftest",
-        "//tests/support:real_godot",
         "@pypi//pytest",
     ],
 )
@@ -6040,6 +6012,16 @@ filegroup(
     name = "py_tree",
     srcs = glob(
         ["*.py"],
+        allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "recordings_tree",
+    srcs = glob(
+        ["recordings/c3r6/**"],
         allow_empty = True,
     ),
     visibility = ["//:__subpackages__"],
@@ -6242,7 +6224,6 @@ pytest_test(
         "//src/godot_qa_toolkit:gutrun",
         "//src/godot_qa_toolkit/gutexec",
         "//tests:conftest",
-        "//tests/support:real_godot",
         "@pypi//pytest",
     ],
 )

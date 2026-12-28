@@ -163,3 +163,26 @@ py_library(
     srcs = ["replay_contract.py"],
     visibility = ["//:__subpackages__"],
 )
+
+py_library(
+    name = "exclude_paths_helpers",
+    srcs = ["exclude_paths_helpers.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":real_godot",
+        "//tests/unit:gherkin_fixtures",
+    ],
+)
+
+py_library(
+    name = "perf_fixtures",
+    srcs = ["perf_fixtures.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/gutexec"],
+)
+
+py_library(
+    name = "r6_child_env",
+    srcs = ["r6_child_env.py"],
+    visibility = ["//:__subpackages__"],
+)

@@ -20,7 +20,7 @@ SEE-1819 返修 1（H1）：宏回到薄封装——
 """
 
 load("@rules_python//python:pytest_test.bzl", _official_pytest_test = "pytest_test")
-load("//bazel:test_tables.bzl", "REAL_GODOT_ONLY_LABELS", "SCAN_TEST_LABELS", "CLI_SUBPROC_TEST_LABELS", "EXTRA_DATA_BY_LABEL", "EXTRA_DEPS_BY_LABEL")
+load("//bazel:test_tables.bzl", "REAL_GODOT_LABELS", "SCAN_TEST_LABELS", "CLI_SUBPROC_TEST_LABELS", "EXTRA_DATA_BY_LABEL", "EXTRA_DEPS_BY_LABEL")
 
 # 依赖 KOL 的测试目标（`bazel/kol_targets_see1819.txt` 同源）。
 KOL_TARGET_LABELS = [
@@ -63,16 +63,18 @@ def pytest_test(
         imports = ["../.."]
     label = str(native.package_relative_label(":" + name))
     is_kol = _matches(label, KOL_TARGET_LABELS)
-    is_real_only = _matches(label, REAL_GODOT_ONLY_LABELS)
+    is_real = _matches(label, REAL_GODOT_LABELS)
     is_cli_subproc = _matches(label, CLI_SUBPROC_TEST_LABELS)
     is_scantest = _matches(label, SCAN_TEST_LABELS)
     is_bdd_pkg = native.package_name() == "tests/bdd"
     full_tags = list(tags) + ["fast"]
     if is_kol:
         full_tags = full_tags + ["local", "no-cache", "no-remote-exec"]
-    if is_real_only:
-        full_tags = [x for x in full_tags if x != "fast"] + ["real_godot", "manual"]
+    if is_real:
+        full_tags = [x for x in full_tags if x not in ("fast", "manual")] + ["real_godot"]
     full_data = list(data) + ["//:gqt_pyproject"]
+    if is_real:
+        full_data = full_data + ["@godot_engine//:godot", "@gut//:gut", "@gut//:gut_cmdln"]
     if is_bdd_pkg:
         full_data = full_data + ["//:gqt_features"]
     if is_cli_subproc:
@@ -92,9 +94,17 @@ def pytest_test(
             "//:third_party/kol-232a1580.tar.gz",
             "//:third_party/kol-fork-cli-tree.tar.gz",
         ]
+    if is_real:
+        if "timeout" not in kwargs:
+            kwargs["timeout"] = "long"
+        env = dict(env, **{
+            "GQT_GODOT_BIN": "$(rootpath @godot_engine//:godot)",
+            "GQT_FORMS_GUT_CMDLN": "$(rootpath @gut//:gut_cmdln)",
+        })
+    real_args = ["-m", "real_godot"] if is_real else []
     _official_pytest_test(
         name = name,
-        args = ["-p", "no:randomly"] + list(kwargs.pop("args", [])),
+        args = ["-p", "no:randomly"] + real_args + list(kwargs.pop("args", [])),
         data = full_data,
         deps = depset(list(deps) + [
             "//src/godot_qa_toolkit:__init__",

@@ -145,3 +145,52 @@ def test_ledger_round_writeback_and_recheck_share_env_snapshot(
                         _stub_increment)
     out = map_contract.refresh(str(proj), [], timeout_s=60)
     assert out["fresh"] is True
+
+
+def test_round_recheck_shares_batch_env_when_transient_at_round_start(
+        tmp_path, monkeypatch):
+    """共享批快照的另一形态（Harden A5）：探针瞬态自本轮判据首次求值起
+    就在场（round 起始 evaluate_ledger 即得 "unknown"）时，末次 state2
+    复检必须复用同一批快照——若断开共享重新求值（得真实版本），刚按
+    "unknown" 写回的记录会被 env_changed 误杀。"""
+    from godot_qa_toolkit.measurement import increment as incr_mod
+
+    proj = _proj(tmp_path)
+    doc = _doc(proj, gut_idents=[_IDENT])
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
+    li.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}))
+    assert ledger_gate.records_state(str(proj))["fresh"] is True
+    # 触发一轮真实续新：测试脚本内容变化 → 记录输入过期（增量腿重跑）
+    ta = proj / "tests" / "unit" / "test_a.gd"
+    ta.write_text(ta.read_text(encoding="utf-8") + "# drift\n",
+                  encoding="utf-8")
+    # 瞬态自本轮开始即在场，直到 ingest_writeback 窗口结束才恢复健康：
+    # 轮起始判据求值、增量腿复评、写回全部得 "unknown"，末次 state2
+    # 复检时环境已恢复（真实版本）——共享快照必须仍判同批一致。
+    transient = {"on": True}
+    _transient_env_stub(monkeypatch, transient)
+    _transient_writeback_window(monkeypatch, transient)
+
+    def _stub_increment(project_root, targets, recipe, baseline_path,
+                        changed_files, out_path, *, plan=None, **kw):
+        base = json.loads(Path(baseline_path).read_text(encoding="utf-8"))
+        base["increment"] = {
+            "mode": "incremental", "reason": None, "changed_files": {},
+            "rerun_scripts": sorted(plan.inputs.gut_rerun),
+            "dropped_scripts": sorted(plan.inputs.gut_dropped),
+            "rerun_sources": {},
+            "gherkin_rerun_features": sorted(plan.inputs.feature_rerun),
+            "gherkin_dropped_features": sorted(
+                plan.inputs.feature_dropped),
+            "increments_since_full": 1, "event_counts_stale": True,
+            "arm_exec_s": 0.0, "gherkin_leg_exec_s": 0.0,
+            "rerun_executions": []}
+        Path(out_path).write_text(
+            json.dumps(base, ensure_ascii=False), encoding="utf-8")
+        return {"mode": "incremental"}
+
+    monkeypatch.setattr(incr_mod, "run_attribution_increment",
+                        _stub_increment)
+    out = map_contract.refresh(str(proj), [], timeout_s=60)
+    assert out["fresh"] is True

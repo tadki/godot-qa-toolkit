@@ -48,6 +48,26 @@ def test_player_unrecorded_input_named_and_no_borrowed_bytes():
         assert "exhausted" in msg or "unconsumed" in msg, msg
 
 
+def test_player_unrecorded_input_not_borrowed_while_other_unconsumed():
+    """D-002 反向负控（Harden 补钉）：仍有未消费条目在场时，未录制输入
+    也不得借用相邻（同 site 异签名）entry 的字节——选择只按 (site,
+    sig) 精确命中，未命中一律具名 ReplayUnrecordedInput。"""
+    e1 = _cold_gut_entry({"root": "{ROOT}", "tests_glob": "res://a"})
+    e2 = _cold_gut_entry({"root": "{ROOT}", "tests_glob": "res://b"})
+    with rs.replay_seams({"entries": [e1, e2]}, "/proj", "/home") as h:
+        wrapped = h._impl.wrap("mutation_cold_gut", None)
+        rc, _out = wrapped("/proj", None, "res://a")
+        assert rc == 1
+        with pytest.raises(rs.ReplayUnrecordedInput) as ei:
+            wrapped("/proj", None, "res://unrecorded-new-input")
+        msg = str(ei.value)
+        assert "未录制输入/未命中 site" in msg, msg
+        assert "signature mismatch" in msg, msg
+        # 具名失败不得吞掉或预消费未命中条目：e2 仍可被其真实输入消费
+        rc2, _out2 = wrapped("/proj", None, "res://b")
+        assert rc2 == 1
+
+
 def test_player_added_timing_field_does_not_change_verdict_projection():
     """探针 A 机制：向回放 result 叠加新增纯计时字段后判定投影不变。"""
     e = {"site": "worker_leg",
@@ -152,3 +172,46 @@ def test_compare_recordings_sig_drift_and_base_counts_named():
     msg2 = str(ei2.value)
     assert "semantic_digest drift" in msg2, msg2
     assert "base_counts drift" in msg2, msg2
+
+
+def test_compare_recordings_case_data_drift_named():
+    """判定不变量 case_data 漂移具名判红（判定差异锚点）——比对器删除
+    case_data 分支时此钉必红（Harden 补钉）。"""
+    from tests.support import r6_replay_flow as flow
+
+    e = _cold_gut_entry({"root": "{ROOT}", "tests_glob": "res://a"})
+    stored = {"case": "case_x", "provenance": {
+        "godot_version": "4.6.2", "gut_version": "9.6.0"},
+        "replay_contract": rs.REPLAY_FINGERPRINT_CONTRACT,
+        "entries": [e], "base_counts": {"killed": 1, "survived": 2},
+        "case_data": {"verdict": "red"}, "template_fingerprint": {}}
+    stored["semantic_digest"] = rs.semantic_digest(stored)
+    drifted = {**stored, "case_data": {"verdict": "green"}}
+    drifted["semantic_digest"] = rs.semantic_digest(drifted)
+    with pytest.raises(AssertionError) as ei:
+        flow.compare_recordings(stored, drifted)
+    msg = str(ei.value)
+    assert "case_data drift" in msg, msg
+    assert "判定差异" in msg, msg
+
+
+def test_compare_recordings_stored_contract_mismatch_named():
+    """stored 侧回放指纹契约版本与当前单源不一致 → compare_recordings
+    必具名判红（契约版本不同、需正式重录）——比对器去掉 stored 契约
+    聚合位时此钉必红（Harden 补钉）。"""
+    from tests.support import r6_replay_flow as flow
+
+    e = _cold_gut_entry({"root": "{ROOT}", "tests_glob": "res://a"})
+    stored = {"case": "case_x", "provenance": {
+        "godot_version": "4.6.2", "gut_version": "9.6.0"},
+        "replay_contract": "replay-fingerprint/1",
+        "entries": [e], "base_counts": {"killed": 1, "survived": 2},
+        "case_data": {}, "template_fingerprint": {}}
+    stored["semantic_digest"] = rs.semantic_digest(stored)
+    fresh = {**stored, "replay_contract": rs.REPLAY_FINGERPRINT_CONTRACT}
+    fresh["semantic_digest"] = rs.semantic_digest(fresh)
+    with pytest.raises(AssertionError) as ei:
+        flow.compare_recordings(stored, fresh)
+    msg = str(ei.value)
+    assert "契约版本" in msg, msg
+    assert "replay-fingerprint/1" in msg, msg

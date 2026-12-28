@@ -181,7 +181,6 @@ def test_old_ci_pytest_workflow_retired() -> None:
     checked: list[str] = []
     for name in _workflow_names():
         doc = _load(name)
-        doc = _load(name)
         for job_id, step in _kol_checkout_steps(doc):
             repository = step["with"]["repository"]
             assert repository == KOL_CANONICAL_SLUG, (
@@ -310,7 +309,8 @@ def test_narrow_cache_entries_follow_template() -> None:
     """SEE-1821 §1.1/§6：``actions/cache`` 恰 3 条窄缓存（Bazel 本体、repository
     cache、disk cache），path 精确等于三窄路径（无裸 ``~/.cache/bazel``），
     key/restore-keys 与公共模板逐字一致（PR restore-keys 命中 master 预热 key）；
-    ``ci-bazel.yml``（两 job 共用模板）与 ``ci-bazel-prewarm.yml`` 一致。"""
+    ``ci-bazel.yml``（两 job 共用同一模板表达式、按 ``github.job`` 隔离缓存 key）
+    与 ``ci-bazel-prewarm.yml`` 一致。"""
     for workflow in (BAZEL_WORKFLOW, PREWARM_WORKFLOW):
         doc = _load(workflow)
         per_job: dict[str, list] = {}
@@ -331,7 +331,7 @@ def test_narrow_cache_entries_follow_template() -> None:
 
 def test_kol_tar_failfast_and_node20_order() -> None:
     """SEE-1821 §1.1：``actions/setup-node@v4``（``20``）在 KOL tar 步骤之前；KOL
-    制 tar 步骤无 ``|| true`` / ``|| echo`` 吞错，token 走命令级 ``git -c`` 注入，
+    制 tar 步骤无 ``|| true`` / ``|| echo`` 吞错，token 走局部 ``git -C ... config`` 注入，
     无步骤级 ``if: env.KOL_TOKEN != ''`` 静默跳过（ci-bazel 与 prewarm 同验）。"""
     for workflow in (BAZEL_WORKFLOW, PREWARM_WORKFLOW):
         doc = _load(workflow)
@@ -535,7 +535,7 @@ def test_merged_reports_only_in_native_control_job() -> None:
 
 
 def test_requires_python_312() -> None:
-    """SEE-1821（C-S4）：``requires-python`` 收敛为 ``>=3.12``；``chimera`` 钉版不升级。"""
+    """SEE-1821（C-S4）：``requires-python`` 收敛为 ``>=3.12``；包版本 ``0.4.5`` 不改动。"""
     data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert data["project"]["requires-python"] == ">=3.12"
     assert data["project"]["version"] == "0.4.5"

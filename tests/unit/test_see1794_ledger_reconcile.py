@@ -10,8 +10,11 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import ledger_gate
 from godot_qa_toolkit.attrmap import ledger_ingest as li
+from godot_qa_toolkit.attrmap import ledger_key as lk
 from godot_qa_toolkit.attrmap import ledger_projection as lp
+from godot_qa_toolkit.attrmap import ledger_renew
 from godot_qa_toolkit.attrmap import ledger_store as ls
 from godot_qa_toolkit.attrmap import map_status
 
@@ -569,3 +572,187 @@ class TestH6dReconcile:
         proj_doc = lp.project_legacy_doc(str(proj))
         assert doc_file["test_verdicts"] == proj_doc["test_verdicts"]
         assert map_status.status(str(proj), [])["fresh"] is True
+
+
+# ═══════════════════ SEE-1823 D-001 窄口径回归钉 ═══════════════════
+
+
+def _face_of(proj: Path, rels) -> dict:
+    import hashlib
+
+    out = {}
+    for rel in rels:
+        p = proj / rel
+        if p.is_file():
+            out[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return out
+
+
+def _content_proj(tmp_path: Path) -> Path:
+    proj = _proj(tmp_path)
+    (proj / "data").mkdir()
+    (proj / "data" / "table.csv").write_text("k,v\n", encoding="utf-8")
+    (proj / "data" / "ds.tres").write_text("k=1\n", encoding="utf-8")
+    (proj / "other.tres").write_text("k=9\n", encoding="utf-8")
+    (proj / "other_prod.gd").write_text(
+        'extends Node\nconst O = preload("res://other.tres")\n',
+        encoding="utf-8")
+    (proj / "prod.gd").write_text(
+        'extends Node\nconst D = preload("res://data/ds.tres")\n'
+        "func f() -> void:\n\tpass\n", encoding="utf-8")
+    return proj
+
+
+def _content_record(proj: Path,
+                    identity="res://tests/unit/test_a.gd::test_a"):
+    return lk.make_record(
+        str(proj), lane="test", arm="gut_full", identity=identity,
+        script="res://tests/unit/test_a.gd", lines={"prod.gd": [2]},
+        production_rels=["prod.gd"])
+
+
+def _put_ledger(proj: Path, records, *, faces) -> None:
+    gds = sorted(p.name for p in proj.glob("*.gd"))
+    ls.put_records(str(proj), records, meta_updates={
+        "tests_face": _face_of(proj, faces),
+        "file_sha256": _face_of(proj, gds)})
+    ls.merge_heads(str(proj), {"target_files": gds})
+
+
+def test_see1823_csv_and_preload_content_in_record_inputs(tmp_path):
+    """D-001：生产 CSV 与生产代码 preload 的一层资源入记录输入超集；
+    非 lines 生产代码引用的资源不入。"""
+    proj = _content_proj(tmp_path)
+    rec = _content_record(proj)
+    assert "data/table.csv" in rec["input_files"]
+    assert "data/ds.tres" in rec["input_files"]
+    assert "other.tres" not in rec["input_files"]
+    grec = lk.make_record(
+        str(proj), lane="test", arm="gherkin",
+        identity="gherkin://feature/demo::s0",
+        script="res://addons/gqt_gherkin/features/demo.feature", lines={},
+        feature_key="demo",
+        feature_path="addons/gqt_gherkin/features/demo.feature")
+    assert "data/table.csv" not in grec["input_files"]
+    assert "data/ds.tres" not in grec["input_files"]
+    base_key = rec["key"]
+    (proj / "data" / "table.csv").write_text("k,v\nchanged\n",
+                                             encoding="utf-8")
+    rec2 = _content_record(proj)
+    assert rec2["key"] != base_key
+    mm = lk.record_mismatches(str(proj), rec)
+    assert any(m.get("kind") == "input"
+               and m.get("file") == "data/table.csv" for m in mm)
+
+
+def test_see1823_content_plan_sources_and_full_channel_excluded(
+        tmp_path, monkeypatch):
+    """D-001：内容文件过期记录给 content_prod 来源并只走增量腿——即使
+    全臂在册身份 ≥30 且全过期，内容型过期不触发完整测量通道。"""
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
+    proj = _content_proj(tmp_path)
+    recs = [_content_record(proj, f"res://tests/unit/test_a.gd::t_{i:02d}")
+            for i in range(30)]
+    _put_ledger(proj, recs, faces=["tests/unit/test_a.gd",
+                                   "tests/unit/test_b.gd"])
+    assert ledger_gate.records_state(str(proj))["fresh"] is True
+    (proj / "data" / "ds.tres").write_text("k=2\n", encoding="utf-8")
+    state, plan = ledger_gate.evaluate_ledger(str(proj))
+    assert state["fresh"] is False
+    assert plan.inputs.classes.get("content_changed") == ["data/ds.tres"]
+    assert plan.inputs.gut_rerun == ("test_a.gd",)
+    assert any("content_prod:prod.gd" in s
+               for s in plan.inputs.gut_sources.get("test_a.gd") or ())
+    assert ledger_renew.full_channel_arms(str(proj), state) == {}
+    (proj / "prod.gd").write_text(
+        (proj / "prod.gd").read_text(encoding="utf-8") + "# drift\n",
+        encoding="utf-8")
+    state2, _plan2 = ledger_gate.evaluate_ledger(str(proj))
+    assert "gut_full" in ledger_renew.full_channel_arms(str(proj), state2)
+
+
+def test_see1823_csv_change_plan_reruns_script(tmp_path, monkeypatch):
+    """D-001：未被消费的生产 CSV 变动也把过期记录所属脚本纳入真实增量
+    重跑（不得走未执行记录原地改 key 的旁路）。"""
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
+    proj = _content_proj(tmp_path)
+    _put_ledger(proj, [_content_record(proj)],
+                faces=["tests/unit/test_a.gd", "tests/unit/test_b.gd"])
+    (proj / "data" / "table.csv").write_text("k,v\nchanged\n",
+                                             encoding="utf-8")
+    state, plan = ledger_gate.evaluate_ledger(str(proj))
+    assert state["fresh"] is False
+    assert plan.inputs.classes.get("content_changed") == ["data/table.csv"]
+    assert plan.inputs.gut_rerun == ("test_a.gd",)
+    assert "ledger_record_expired" in (
+        plan.inputs.gut_sources.get("test_a.gd") or ())
+    assert plan.would_refresh == "increment"
+
+
+def test_see1823_tests_face_drift_mock_and_zero_record_delete(
+        tmp_path, monkeypatch):
+    """D-001：未引用 mock 修改与零记录测试脚本删除以 tests_face 漂移项
+    申报（零重跑）；GUT 执行面内脚本仍走记录/missing 路径不重复出项。"""
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
+    proj = _proj(tmp_path)
+    mock = proj / "tests" / "unit" / "mock_x.gd"
+    mock.write_text("extends Node\n", encoding="utf-8")
+    zero = proj / "tests" / "unit" / "test_zero.gd"
+    zero.write_text("extends GutTest\nfunc test_zero() -> void:\n\tpass\n",
+                    encoding="utf-8")
+    _put_ledger(proj, [_content_record(proj)],
+                faces=["tests/unit/test_a.gd", "tests/unit/test_b.gd",
+                       "tests/unit/mock_x.gd", "tests/unit/test_zero.gd"])
+    assert ledger_gate.records_state(str(proj))["fresh"] is True
+    mock.write_text("extends Node\n# drift\n", encoding="utf-8")
+    state, plan = ledger_gate.evaluate_ledger(str(proj))
+    assert any(m.get("kind") == "tests_face"
+               and m.get("file") == "tests/unit/mock_x.gd"
+               and m.get("reason") == "test_face_changed"
+               for m in state["mismatches"])
+    assert plan.inputs.classes.get("test_face_changed") == [
+        "tests/unit/mock_x.gd"]
+    assert plan.inputs.gut_rerun == ()
+    mock.write_text("extends Node\n", encoding="utf-8")
+    zero.unlink()
+    state2, plan2 = ledger_gate.evaluate_ledger(str(proj))
+    assert any(m.get("kind") == "tests_face"
+               and m.get("file") == "tests/unit/test_zero.gd"
+               and m.get("reason") == "test_removed"
+               for m in state2["mismatches"])
+    assert plan2.inputs.classes.get("test_removed") == [
+        "tests/unit/test_zero.gd"]
+    assert plan2.inputs.gut_rerun == ()
+    test_a = proj / "tests" / "unit" / "test_a.gd"
+    test_a.write_text(test_a.read_text(encoding="utf-8") + "# drift\n",
+                      encoding="utf-8")
+    state3, _plan3 = ledger_gate.evaluate_ledger(str(proj))
+    assert not any(m.get("kind") == "tests_face"
+                   and m.get("file") == "tests/unit/test_a.gd"
+                   for m in state3["mismatches"])
+    assert any(m.get("kind") == "input"
+               and m.get("file") == "tests/unit/test_a.gd"
+               for m in state3["mismatches"])
+
+
+def test_see1823_unexecuted_record_not_laundered_on_writeback(
+        tmp_path, monkeypatch):
+    """D-001 HIGH-1 边界自守：未执行/无 _ev 证据的过期记录不得在写回
+    旁路被原地改写内容输入摘要与 key 冒充新鲜。"""
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
+    proj = _content_proj(tmp_path)
+    rec = _content_record(proj)
+    _put_ledger(proj, [rec],
+                faces=["tests/unit/test_a.gd", "tests/unit/test_b.gd"])
+    (proj / "data" / "table.csv").write_text("k,v\nchanged\n",
+                                             encoding="utf-8")
+    assert ledger_gate.records_state(str(proj))["fresh"] is False
+    after_doc = lp.project_legacy_doc(str(proj))
+    li.ingest_writeback(str(proj), after_doc, after_doc, frozenset())
+    state = ledger_gate.records_state(str(proj))
+    assert state["fresh"] is False
+    cur = [r for r in ls.current_records(str(proj))
+           if r["identity"] == rec["identity"]][0]
+    assert cur["key"] == rec["key"]
+    assert cur["input_files"]["data/table.csv"] == \
+        rec["input_files"]["data/table.csv"]

@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/attrmap/` 的 `ledger_*.py` 与门面 `map_status.py`、`map_read.py`、`map_contract.py`；`src/godot_qa_toolkit/measurement/env_subkey.py`、`toolchain_face.py`、`run_switches.py`、`gutexec/test_mark.py`
 > **关联契约**：[ledger-interface.md](../contracts/ledger-interface.md)（判据、入口、outcome 与失败出口）、[measure-map.md](../contracts/measure-map.md)（`map-update` 与账本 schema）、[gut-and-doctor.md](../contracts/gut-and-doctor.md)（当前测试标记）
 > **关联决策**：[ADR-0029](../adr/0029-ledger-key-immutable-objects-and-transition-gates.md)（不可变对象与 key）、[ADR-0031](../adr/0031-ledger-single-source-read-gate-and-no-full-fallback.md)（判据单源、三层子键与取消全量回退）
-> **核对基准**：2026-12-27，源码 `27b3de24`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-28，源码 `34a7d514`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -100,12 +100,13 @@ flowchart LR
 `records_state` 是账本路径唯一的新鲜度判据，R、M、T 三类的定义、返回结构与失配条目的键见 [ledger-interface.md](../contracts/ledger-interface.md) 第 2 节。要点只有三条结构事实：
 
 - **一次装载多处复用**：`ledger_gate.load_inputs` 读 heads 与当前指针记录各一次，`records_state`、`rerun_plan` 与投影共用同一份，`evaluate_ledger` 把它们打包成一次调用。
-- **计划不另起炉灶**：`rerun_plan` 只把过期记录与缺记录项装配成 `map_plan.PlanInputs`，决策仍由 `map_plan.decide` 给出。
+- **计划不另起炉灶**：`rerun_plan` 把过期记录、缺记录项与 `tests_face` 漂移项装配成 `map_plan.PlanInputs`，决策仍由 `map_plan.decide` 给出。
 - **Gherkin 臂停用是过滤不是跳过**：`records_state` 先扫完全部记录，再把 `gherkin://` 身份的失配从清单里剔掉并重算 `fresh`。
+- **过渡窄口径（Owner 2026-12-27 方案 A 裁决）**：GUT 记录输入超集在脚本、helper/mock BFS、行覆盖、声明与测试侧资源五类来源之外追加生产 CSV 与 `lines` 内生产 `.gd` 的一层 `preload`/`load` 非 `.gd` 生产内容资源（豁免 ADR-0029 R1「资源不沿生产下钻」字面限制，ADR 正文不改；Gherkin 记录不加该内容超集），纯内容输入过期记录纳入增量 `gut_rerun` 真实重跑且不计入整臂全量阈值，未执行记录不改写 `input_files`/`key`；非 GUT 执行面脚本的 `tests_face` 漂移以 `kind="tests_face"` 申报零重跑绑定刷新，Gherkin `valid` 臂 `meta.feature_sha256` 同 sha feature 豁免 M。判据仍单源在 `records_state`、不恢复全量回退；精确 CSV 读表记录/按类型选测与消费方迁移终态归 `SEE-1807`（冻结未实施）。字段与原因码见 [ledger-interface.md](../contracts/ledger-interface.md) 第 2、3、5 节，输入超集见 [measure-map.md](../contracts/measure-map.md) 第 3 节。
 
 ## 5. 三层环境子键
 
-子键的层与键见 [ledger-interface.md](../contracts/ledger-interface.md) 第 7 节。结构上 `measurement/env_subkey.py` 是实现单源，账本域只经 `toolchain_face` 的薄包装取用；求值不调 `build_recipe`，没有模块级缓存。两处批内去重：读侧 `ledger_key` 在一次 `collect_ledger_record_mismatches` 里用同一份 `sha_cache` 与 `provider_cache` 贯穿全部记录，默认 provider 换成 `batch_env_subkeys` 的批内上下文；写侧 `ledger_ingest.ingest_writeback` 同批按（臂，车道）至多求值一次。
+子键的层与键见 [ledger-interface.md](../contracts/ledger-interface.md) 第 7 节。结构上 `measurement/env_subkey.py` 是实现单源，账本域只经 `toolchain_face` 的薄包装取用；求值不调 `build_recipe`，没有模块级缓存。两处批内去重：读侧 `ledger_key` 在一次 `collect_ledger_record_mismatches` 里用同一份 `sha_cache` 与 `provider_cache` 贯穿全部记录，默认 provider 换成 `batch_env_subkeys` 的批内上下文；写侧 `ledger_ingest.ingest_writeback` 同批按（臂，车道）至多求值一次。此外，`map_contract._settle_ledger_for_refresh` 的写回与紧接复检、以及 `refresh_ledger_round` 整轮（起始判据、增量写回与末次 `state2` 复检）共享同一个 `_memoized_env_subkey_provider(None, root)` 实例，保证同批写后自检同口径；该 memo 随单次 settle / 单轮调用释放，跨轮重新求值（契约细节见 [ledger-interface.md](../contracts/ledger-interface.md) 第 7 节）。
 
 ## 6. 「当前测试」标记（`gutexec/test_mark.py`）
 

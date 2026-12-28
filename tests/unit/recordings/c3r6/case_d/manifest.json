@@ -4313,5 +4313,6 @@
    "suspect": 0
   }
  },
- "semantic_digest": "496c7151f5f5c79c2ad47aadd256b0de50b03e59c2562a317a5cd865e99dc704"
+ "semantic_digest": "496c7151f5f5c79c2ad47aadd256b0de50b03e59c2562a317a5cd865e99dc704",
+ "replay_contract": "replay-fingerprint/2"
 }

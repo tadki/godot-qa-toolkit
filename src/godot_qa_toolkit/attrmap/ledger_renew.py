@@ -140,11 +140,14 @@ def full_channel_arms(root: str, state: dict,
     且在册身份数 ≥ 阈值时，该臂改用现行完整测量通道。只在开跑前判定
     并具名披露，不改新鲜度语义。当前停用的 Gherkin 臂不计入。
     返回 ``{arm: 依据}``。"""
+    from . import ledger_gate
     from . import ledger_store as ls
 
     heads = ls.read_heads(root) or {}
     expired = {str(s.get("identity")) for s in state.get("stale_records")
                or () if s.get("identity")}
+    # SEE-1823 D-001：仅内容文件输入失效的记录不触发整臂全量通道
+    expired -= ledger_gate.content_only_expired(root, state)
     chosen: dict = {}
     for arm in _active_arms():
         info = _arm_all_expired(heads, arm, expired)
@@ -609,7 +612,8 @@ def _run_scope_round(root: str, state: dict,
 def _renew_stale(root: str, state: dict, plan, timeout_s: int, *,
                  renew_deadline, renew_budget_s, renew_budget_source: str,
                  shard_width: int, gherkin_shards: int,
-                 t_start_wall) -> "tuple[dict, dict]":
+                 t_start_wall, env_subkey_provider=None
+                 ) -> "tuple[dict, dict]":
     """④ 剩余过期：增量腿/执行器选择 + 逐记录写回。
     返回 (produced, full_arms)。"""
     from .ledger_ingest import ingest_writeback
@@ -622,6 +626,7 @@ def _renew_stale(root: str, state: dict, plan, timeout_s: int, *,
         renew_budget_source=renew_budget_source,
         shard_width=shard_width, gherkin_shards=gherkin_shards)
     ingest_writeback(root, baseline, produced, frozenset(),
+                     env_subkey_provider=env_subkey_provider,
                      t_start=t_start_wall or _time.time())
     return produced, full_arms
 
@@ -631,14 +636,18 @@ def _eval_and_renew_or_settle(
         scope_product: dict, timeout_s: int, *,
         renew_deadline, renew_budget_s, renew_budget_source: str,
         shard_width: int, gherkin_shards: int,
-        t_start_wall) -> "tuple[dict, dict, dict, bool]":
+        t_start_wall, env_subkey_provider=None
+        ) -> "tuple[dict, dict, dict, bool]":
     """④ 重取过期计划，非空走增量腿/执行器选择 + 差集簿记重申。
     纯差集轮（E0 外已新鲜）不再整轮写回（H1 修：局部产物不送入
     ingest_writeback 防 heads 被截断）。返回 (state, produced,
     full_arms, renewed)。"""
     from .ledger_gate import evaluate_ledger
 
-    state, plan = evaluate_ledger(root)
+    if env_subkey_provider is None:
+        state, plan = evaluate_ledger(root)
+    else:
+        state, plan = evaluate_ledger(root, provider=env_subkey_provider)
     if not state["fresh"] and plan.would_refresh is None:
         ledger_round_fail(state)
     if not state["fresh"]:
@@ -647,7 +656,8 @@ def _eval_and_renew_or_settle(
             renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
             renew_budget_source=renew_budget_source,
             shard_width=shard_width, gherkin_shards=gherkin_shards,
-            t_start_wall=t_start_wall)
+            t_start_wall=t_start_wall,
+            env_subkey_provider=env_subkey_provider)
         if scope_out is not None and scope_touched:
             _reassert_scope_book(
                 root, added=scope_out["scope_diff"].get("added") or (),
@@ -660,7 +670,8 @@ def _refresh_body(root: str, state: dict, plan, timeout_s: int, *,
                   renew_deadline, renew_budget_s,
                   renew_budget_source: str, shard_width: int,
                   gherkin_shards: int,
-                  t_start_wall) -> "tuple[dict, dict, dict, dict, bool]":
+                  t_start_wall, env_subkey_provider=None
+                  ) -> "tuple[dict, dict, dict, dict, bool]":
     """refresh 主体（不含异常处理与终检），返回 (state, produced,
     full_arms, extra, renewed)。"""
     e0 = {str(s.get("identity"))
@@ -680,7 +691,8 @@ def _refresh_body(root: str, state: dict, plan, timeout_s: int, *,
         renew_budget_s=renew_budget_s,
         renew_budget_source=renew_budget_source,
         shard_width=shard_width, gherkin_shards=gherkin_shards,
-        t_start_wall=t_start_wall)
+        t_start_wall=t_start_wall,
+        env_subkey_provider=env_subkey_provider)
     extra = scope_out if scope_out else {}
     return state, produced, full_arms, extra, renewed
 
@@ -689,7 +701,9 @@ def _refresh_guarded(root: str, state: dict, plan, timeout_s: int, *,
                      renew_deadline, renew_budget_s,
                      renew_budget_source: str, shard_width: int,
                      gherkin_shards: int, t_start_wall,
-                     before_map: "dict | None") -> "tuple[dict, dict, dict, dict, bool]":
+                     before_map: "dict | None",
+                     env_subkey_provider=None
+                     ) -> "tuple[dict, dict, dict, dict, bool]":
     """refresh 主体 + 统一契约异常出口（还原兼容图、不丢失配属性）。"""
     try:
         return _refresh_body(
@@ -697,7 +711,8 @@ def _refresh_guarded(root: str, state: dict, plan, timeout_s: int, *,
             renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
             renew_budget_source=renew_budget_source,
             shard_width=shard_width, gherkin_shards=gherkin_shards,
-            t_start_wall=t_start_wall)
+            t_start_wall=t_start_wall,
+            env_subkey_provider=env_subkey_provider)
     except Exception as exc:  # noqa: BLE001 — 统一契约出口，不丢属性
         _restore_export(root, before_map)
         err = _carry_mismatches(exc, state)
@@ -715,8 +730,14 @@ def refresh_ledger_round(root: str, files: "list[str]", timeout_s: int, *,
     （裁定 D）→ 增量腿或完整通道（私有产物）→ 逐记录写回 → 复检
     fresh 才导出；仍过期具名失败（裁定 G）。无 heads 路径不经此处。"""
     from .ledger_gate import evaluate_ledger
+    from .ledger_ingest import _memoized_env_subkey_provider
 
-    state, plan = evaluate_ledger(root)
+    # SEE-1823 QA HIGH-1（ADR-0031 决策 4「写回同批同口径」）：整轮共用
+    # 同一份 env_subkey 求值快照（局部 memo，随本轮回调释放）——写回与
+    # 紧接复检（state2）之间不因探针瞬态（godot --version 失败得
+    # unknown、复检成功）产生自检误杀。
+    env_provider = _memoized_env_subkey_provider(None, root)
+    state, plan = evaluate_ledger(root, provider=env_provider)
     if state["fresh"]:
         return _round_outcome(root, {}, {})
     if plan.would_refresh == "error":
@@ -730,8 +751,9 @@ def refresh_ledger_round(root: str, files: "list[str]", timeout_s: int, *,
         renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
         renew_budget_source=renew_budget_source,
         shard_width=shard_width, gherkin_shards=gherkin_shards,
-        t_start_wall=t_start_wall, before_map=before_map)
-    state2, _plan2 = evaluate_ledger(root)
+        t_start_wall=t_start_wall, before_map=before_map,
+        env_subkey_provider=env_provider)
+    state2, _plan2 = evaluate_ledger(root, provider=env_provider)
     if not state2["fresh"]:
         _restore_export(root, before_map)
         ledger_round_fail(state2)

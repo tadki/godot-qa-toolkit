@@ -3693,5 +3693,6 @@
   "line_err_mismatch": false,
   "full_err_mismatch": false
  },
- "semantic_digest": "c14e1837980c0863113d8d6b063a9a7295ce29c22d1cc9bed4ffe352e77e4d29"
+ "semantic_digest": "c14e1837980c0863113d8d6b063a9a7295ce29c22d1cc9bed4ffe352e77e4d29",
+ "replay_contract": "replay-fingerprint/2"
 }

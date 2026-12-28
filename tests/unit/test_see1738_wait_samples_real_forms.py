@@ -104,6 +104,9 @@ def test_wait_samples_shared_across_runs(tmp_path, monkeypatch):
     monkeypatch.delenv("GQT_AUTO_IMPORT", raising=False)
     monkeypatch.delenv("GQT_MUTATION_BASELINE_SOURCE", raising=False)
     monkeypatch.delenv("GQT_MUTATION_WORKER", raising=False)
+    # 最小夹具无 Gherkin addon 声明（schema/validator 缺席，臂必 invalid）；
+    # 账本读门不豁免 invalid 臂的盘上 feature，故显式停用该臂对齐账本契约。
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     monkeypatch.delenv("GQT_MUTATION_HOST_WAIT_MS", raising=False)
     # §SPEC-031 D-2：本用例经 CLI 走到 runner 的选面路径，产品代码会对
     # 模块全局 `_FACE_SCRIPT_BY_BASENAME` 赋值——用既有 monkeypatch 复原

@@ -245,9 +245,9 @@ def build_serial_template(workspace: Path, godot_bin: str,
     rc, out, err = _cli_inproc(
         ["mutation", "src/calc_sign.gd", "--select", "full",
          "--auto-prepare", "--jobs", "1"], proj)
-    assert rc in (0, 1), (rc, err[-500:])
+    assert rc in (0, 1), (rc, err[-500:], out)
     base = _counts(out)
-    assert base["killed"] and base["survived"], (base, err[-300:])
+    assert base["killed"] and base["survived"], (base, err[-300:], out)
     return proj, base
 
 
@@ -460,6 +460,7 @@ def record_case_on_template(case: str, workspace: Path, godot_bin: str,
             "schema": rs.REPLAY_SCHEMA,
             "role": "case",
             "case": case,
+            "replay_contract": rs.REPLAY_FINGERPRINT_CONTRACT,
             "provenance": {**rs.capture_provenance(
                 godot_bin, gut_addon_src()),
                 "binary_kind": detect_binary_kind(),
@@ -555,7 +556,7 @@ def run_case_replay(case: str, manifest: dict, proj: Path,
     saved_kind = _engine._BINARY_KIND_CACHE
     _engine._BINARY_KIND_CACHE = manifest["provenance"]["binary_kind"]
     try:
-        with rs.replay_seams(manifest, str(proj), str(home_root)), \
+        with rs.replay_seams(manifest, str(proj), str(home_root)) as h, \
                 CaseEnv(home_root, godot_bin or stub), \
                 RegisteredGlobalsEnv():
             # SEE-1726 CI 修复：环境身份就位后（版本 stub = 录制值、gqt
@@ -564,9 +565,50 @@ def run_case_replay(case: str, manifest: dict, proj: Path,
             rs.realign_template_map_toolchain(proj)
             # SEE-1813 §SPEC-018：账本与地图同哲学对齐（见函数说明）。
             realign_ledger_toolchain(proj)
-            return STEPS[case](proj, lambda a: _cli_inproc(a, proj))
+            data = STEPS[case](proj, lambda a: _cli_inproc(a, proj))
+        # 披露必须在 harness __exit__ 之后取（__exit__ 才写入
+        # disclosure.runtime_entries / consumed_order；窗口内取恒为
+        # None 回落空披露——HIGH-2 修复）。
+        finalize_replay_disclosure(manifest, h)
+        return data
     finally:
         _engine._BINARY_KIND_CACHE = saved_kind
+
+
+def finalize_replay_disclosure(manifest: dict, harness) -> dict:
+    """回放窗口内采集披露（SEE-1823 D-002）：sequence_diff /
+    unconsumed_entries / order_changed 打印为可核查的 JUnit 行，并存
+    最近一次披露。"""
+    disclosure = replay_disclosure_of(manifest, harness)
+    print("[replay disclosure] " + json.dumps(
+        disclosure, ensure_ascii=False))
+    return disclosure
+
+
+REPLAY_DISCLOSURE_KEY = "replay_disclosure"
+
+
+def replay_disclosure_of(manifest: dict, harness=None) -> dict:
+    """回放披露块：录制序 vs 本次运行真实消费序的归一化 sequence_diff
+    （HIGH-2 修复：不再自比恒空）+ 消费统计 + order_changed。非语义
+    变化进披露不判红。"""
+    summary = harness.disclosure.summary() \
+        if getattr(harness, "disclosure", None) else {}
+    stored_entries = rs._digest_normalized_entries(manifest)
+    runtime_entries = rs._digest_normalized_entries(
+        {"entries": getattr(harness.disclosure, "runtime_entries", [])}) \
+        if getattr(harness, "disclosure", None) else stored_entries
+    return {
+        "replay_contract": rs.REPLAY_FINGERPRINT_CONTRACT,
+        "sequence_diff": rs.sequence_diff(stored_entries, runtime_entries),
+        "consumed_entries": summary.get("consumed_entries",
+                                        len(stored_entries)),
+        "runtime_entries": summary.get("runtime_entries",
+                                       len(runtime_entries)),
+        "total_entries": summary.get("total_entries", len(stored_entries)),
+        "unconsumed_entries": summary.get("unconsumed_entries") or [],
+        "order_changed": bool(summary.get("order_changed")),
+    }
 
 
 def _realign_ledger_record(root, table, ident, key) -> "str | None":
@@ -631,50 +673,11 @@ def realign_ledger_toolchain(root: Path) -> None:
                                    "meta": meta_update})
 
 
-def compare_recordings(stored: dict, fresh: dict) -> None:
-    """重录比对（§SPEC-008）：引擎栈版本与语义摘要逐项相等，任一漂移
-    具名指出差异面；篡改/过期录制件都在此判红。
 
-    base_counts 与 template_fingerprint 是 semantic_digest 的载荷字段
-    （见 replay_seam.semantic_digest）——摘要相等时两者必相等，无条件
-    比对在摘要相等分支恒为空集：收敛不改变判定，只改变报错明细。"""
-    problems: list = []
-    for key in ("godot_version", "gut_version"):
-        if stored["provenance"].get(key) != fresh["provenance"].get(key):
-            problems.append(
-                f"provenance.{key}: stored="
-                f"{stored['provenance'].get(key)!r} fresh="
-                f"{fresh['provenance'].get(key)!r}")
-    if stored.get("semantic_digest") != fresh.get("semantic_digest"):
-        problems.append(
-            "semantic_digest drift: stored="
-            f"{stored.get('semantic_digest')!r} "
-            f"fresh={fresh.get('semantic_digest')!r}")
-        stored_entries = rs._digest_normalized_entries(stored)
-        fresh_entries = rs._digest_normalized_entries(fresh)
-        if len(stored_entries) != len(fresh_entries):
-            problems.append(
-                f"entry count: stored={len(stored_entries)} "
-                f"fresh={len(fresh_entries)}")
-        else:
-            for i, (a, b) in enumerate(zip(stored_entries, fresh_entries)):
-                if a != b:
-                    problems.append(
-                        f"first differing entry #{i}: site={a.get('site')} "
-                        f"sig={a.get('sig')} vs site={b.get('site')} "
-                        f"sig={b.get('sig')}")
-                    break
-    if stored.get("base_counts") != fresh.get("base_counts"):
-        problems.append("base_counts drift")
-    stored_fp, fresh_fp = (stored.get("template_fingerprint") or {},
-                           fresh.get("template_fingerprint") or {})
-    diff_rels = [r for r in sorted(set(stored_fp) | set(fresh_fp))
-                 if stored_fp.get(r) != fresh_fp.get(r)]
-    if diff_rels:
-        problems.append(
-            f"template_fingerprint drift in: {diff_rels[:8]}"
-            f"（共 {len(diff_rels)} 个文件）")
-    if problems:
-        raise AssertionError(
-            f"re-record comparison failed for case={stored.get('case')}:\n"
-            + "\n".join(f"- {p}" for p in problems))
+# SEE-1823 D-002：比对与差异账单源迁 replay_compare（本模块薄再导出）。
+from tests.support.replay_compare import (  # noqa: E402,F401
+    compare_or_disclose,
+    compare_recordings,
+    diff_account,
+    last_disclosure as last_replay_disclosure,
+)

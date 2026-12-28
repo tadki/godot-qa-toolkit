@@ -194,5 +194,6 @@
   "gut_version": "9.6.0",
   "gqt_commit": "06ec82ee",
   "generated_by": "python3 tests/integration/record_c3r6_replay.py --case all"
- }
+ },
+ "replay_contract": "replay-fingerprint/2"
 }

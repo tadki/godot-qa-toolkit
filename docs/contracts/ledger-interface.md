@@ -18,15 +18,16 @@
 
 `records_state(project_root, *, provider=None, sha_cache=None, heads=None, records=None) -> dict`。只读、零写盘、零引擎。`heads` 与 `records` 可传入同一次装载的结果（`load_inputs(project_root) -> (heads, records)`），不重复读对象。
 
-- **判据单源**：`fresh` 只由三类失配决定，三类都为空才是 `True`。
+- **判据单源**：`fresh` 由 `records_state` 单源给出（[ADR-0031](../adr/0031-ledger-single-source-read-gate-and-no-full-fallback.md) 决策 1），`fresh` 为 `True` 当且仅当 `mismatches` 为空。`mismatches` 汇集 R（记录失配）、M（缺记录）、T（目标差集）与 `tests_face` 绑定漂移四部分：
   - R（记录失配）：指针表在册记录逐条比对输入文件摘要、声明摘要、环境子键与重算 key。
-  - M（缺记录）：GUT 当前执行面内无记录、且脚本摘要不等于 `meta.tests_face` 记录值的测试脚本；Gherkin 臂启用时盘上未排除、无记录的 feature。`meta.tests_face` 同 sha 的脚本不重跑。
+  - M（缺记录）：GUT 当前执行面内无记录、且脚本摘要不等于 `meta.tests_face` 记录值的测试脚本（`meta.tests_face` 同 sha 的脚本不重跑）；Gherkin 臂启用时盘上未排除、无记录且不命中已知指纹豁免的 feature。已知指纹豁免（`_known_feature_shas`）：仅当 `meta.arms_state.gherkin.state == "valid"` 时取 `meta.feature_sha256` 映射，盘上 feature 的 sha 与映射中同 key 值相等即视为已知 feature 豁免 M（零探针事实的 filler/通过型 feature 可不入身份表）；臂非 `valid` 时不豁免。
   - T（目标差集）：建图范围变化只做差集——`added`（在当前生产宇宙、未登记）、`removed`（已登记、移出宇宙且文件仍在盘上；文件已删走 R）、`recheck`（已登记、仍在宇宙、内容与登记摘要不同、且没有记录因它失配）。
+  - `tests_face` 绑定漂移（过渡窄口径，Owner 2026-12-27 方案 A 裁决，评论 `01a2b773-dbd1-7027-80fe-dae95b08c2d2`）：`meta.tests_face` 为非空字典时，对 `tests/` 树下不属于 GUT 当前执行面（`toolchain_face.gut_test_scripts`）的脚本（`meta.tests_face` 在册键与盘上 `tests/**/*.gd` 的并集）比对摘要——不在盘上为 `test_removed`，sha 不等（含新出现的非执行面 `.gd`）为 `test_face_changed`。GUT 执行面内脚本一律跳过（仍由 R / M 负责，不重复出项）。这类条目只进 `mismatches` 并影响 `fresh`，不进 `stale_records` 与 `missing`，`rerun_plan` 也不给它们排测试重跑（不伪造引擎运行）。
 
 | 键 | 类型 | 定义 |
 |---|---|---|
 | `fresh` | bool | `mismatches` 为空 |
-| `mismatches` | list[dict] | R + M + T 的完整清单，不截断；条目键见下表 |
+| `mismatches` | list[dict] | R + M + T 与 `tests_face` 绑定漂移的完整清单，不截断；条目键见下表 |
 | `stale_records` | list[dict] | `{identity, lane, key, reasons}`；R 项 `key` 为指针 key、`reasons` 为去重排序的原因；M 项 `key` 为 `None`、`reasons=["missing_record"]`；对象缺席 `reasons=["object_missing"]` |
 | `missing` | list[dict] | M 明细：`{kind: "missing_record", arm, lane: "test", identity, file, reason: "missing_record"}`，GUT 另带 `script`（`res://` 路径），Gherkin 另带 `feature_key` |
 | `targets` | dict | `{added: [rel], removed: [rel], recheck: [rel]}`，仓相对路径，已排序 |
@@ -39,6 +40,7 @@
 | `key_mismatch` | `key_mismatch` | `None` | 无 |
 | `object_missing` | `object_missing` | `None` | 指针指向的对象缺席或不可解析 |
 | `missing_record` | `missing_record` | 脚本或 feature 相对路径 | 无 |
+| `tests_face` | `test_face_changed` / `test_removed` | 非 GUT 执行面脚本相对路径 | `identity` 为 `test_face:<rel>`；只在 `mismatches` 出现 |
 | `target_diff` | `target_added` / `target_removed` / `target_recheck` | 仓相对路径 | `identity` 为 `target:<rel>`，`detail` 同 `added` / `removed` / `recheck` |
 
 - **无账本 heads**：返回 `{"fresh": True, "mismatches": [], "stale_records": [], "missing": [], "targets": {"added": [], "removed": [], "recheck": []}}`，不抛错；无账本路径的新鲜度不归本函数判。
@@ -47,7 +49,7 @@
 
 ## 3. 补跑计划：`ledger_gate.rerun_plan` 与 `evaluate_ledger`
 
-- `rerun_plan(project_root, *, state=None, provider=None, sha_cache=None, heads=None, records=None) -> map_plan.RefreshPlan`：由过期记录与缺记录项装配 `PlanInputs`，交现有 `map_plan.decide`。盘上已不存在的测试脚本与 feature 进 `gut_dropped` / `feature_dropped`（只剔不重跑）。`factors` 文案为 `ledger_record:<identity>:<reason>:<tail>`（`tail` 依次取 `file`、`field`、`kind`）。无账本 heads 时返回空计划（`would_refresh` 为 `None`）。
+- `rerun_plan(project_root, *, state=None, provider=None, sha_cache=None, heads=None, records=None) -> map_plan.RefreshPlan`：由过期记录、缺记录项与 `tests_face` 漂移项装配 `PlanInputs`，交现有 `map_plan.decide`。盘上已不存在的测试脚本与 feature 进 `gut_dropped` / `feature_dropped`（只剔不重跑）。过渡窄口径装配补充（同上述 Owner 2026-12-27 方案 A 裁决，CSV 读表记录与精确按类型选测终态归第 4 块 `SEE-1807`，当前冻结未实施）：`tests_face` 漂移按 `reason` 写入 `classes` 的 `test_face_changed` 或 `test_removed` 车道，不进 `gut_rerun`；仅 `tests_face` 漂移时 `gut_rerun` 为空，但因 `factors` 非空 `would_refresh` 仍取 `"increment"`，由增量腿做零测试重跑的 `meta.tests_face` 绑定与分类台账刷新。仅因生产非 `.gd` 内容文件输入失配的 GUT 记录（失配项去掉连带 `key_mismatch` 后全为生产内容 `input`，`_content_only`）把内容路径写入 `classes["content_changed"]`、所属脚本 basename（脚本在盘上时）纳入 `gut_rerun` 走既有增量腿真实重跑：`gut_sources` 在 `lines` 内查到消费该内容的生产 `.gd` 时带 `content_prod:<gd>`，否则带 `ledger_record_expired`；未执行或无执行证据的记录绝不原地改写 `input_files` 或 `key` 洗成 fresh。以上仍走记录 key 与 `records_state` 的 R 单源判过期，不叠加整图六面判过期、不恢复全量回退（ADR-0031 决策 1、2 不变）。`factors` 文案为 `ledger_record:<identity>:<reason>:<tail>`（`tail` 依次取 `file`、`field`、`kind`；`tests_face` 项的 `<identity>` 为 `test_face:<rel>`、`<tail>` 为 `file` 即 `<rel>`）。无账本 heads 时返回空计划（`would_refresh` 为 `None`）。
 - `RefreshPlan.would_refresh` 取值：`None`（无需续新）/ `create` / `error`（归不了类）/ `full` / `increment`；`reason` 为计划级原因。
 - `evaluate_ledger(project_root, *, provider=None, sha_cache=None) -> (state, plan)`：一次装载同时给出 `records_state` 与 `rerun_plan`，两者共用 heads 与记录列表。
 
@@ -72,8 +74,8 @@
 | `renewal` | dict | 有续新总时限时在场：`budget_s` / `source` / `effective_timeout_s` |
 | `perf` | dict | 性能预算披露，规则见 [envelope.md](envelope.md) |
 
-- **`executor.channel` 取值**：`"scope_diff"`（纯差集轮，未跑增量腿或完整通道）、`"full_measurement"`（至少一臂走完整测量通道）、`"incremental"`（其余）。`full_arms` 为空字典或 `{<arm>: {arm, registered, expired, threshold}}`；`threshold` 恒为 `30`（`ledger_renew.FULL_ARM_ALL_EXPIRED_THRESHOLD`）。
-- **执行器选择**：某启用臂在册身份数不少于 `30` 且全部过期（R 或 M 命中）时，该臂改走现行完整测量通道（产物写私有路径、只入账本逐记录写回）；开跑前判定并经 `full_arms` 披露，不改新鲜度语义。
+- **`executor.channel` 取值**：`"scope_diff"`（纯差集轮，未跑增量腿或完整通道）、`"full_measurement"`（至少一臂走完整测量通道）、`"incremental"`（其余）。`full_arms` 为空字典或 `{<arm>: {arm, registered, expired, threshold}}`；`threshold` 恒为 `30`（`ledger_renew.FULL_ARM_ALL_EXPIRED_THRESHOLD`）。纯 `tests_face` 绑定刷新等零 `gut_rerun` 轮同样报 `"incremental"`（此时 `full_arms={}`，可无测试脚本被执行）。
+- **执行器选择**：某启用臂在册身份数不少于 `30` 且全部过期（R 或 M 命中）时，该臂改走现行完整测量通道（产物写私有路径、只入账本逐记录写回）；开跑前判定并经 `full_arms` 披露，不改新鲜度语义。仅因生产内容文件输入失效的过期身份（`ledger_gate.content_only_expired`）在统计全过期时剔除——纯内容输入过期不触发整臂完整测量通道，走既有增量腿。
 - **`gqt measure map-update`**：`summary.mode` 取刷新前 `status.would_refresh`（空则 `"fresh"`），`summary.reason` 取刷新前 `status.reason`；`executor` 与 `scope_diff` 不投影进 `summary`，读 Python 返回值。成功 exit `0`。
 - **具名失败**（均为 `MapContractError` 子类实例，`.mismatches` / `.stale_records` 随异常下发；兼容图保持续新前的字节，续新前无文件则不留文件；已写入的账本记录与指针不回滚，下轮按 `records_state` 继续）：计划归不了类 `refresh refused (ledger rerun plan): <reason>`；补跑后仍有失配 `refresh still stale after ledger renewal (ledger_records_stale): <失配文案…>`；完整通道产物臂无效 `ledger full channel product arm not valid: arm=<arm> state=<state> invalid_reason=<原因>; <失配文案…>`；差集产物臂无效 `ledger scope product arm not valid: <arm>=<state>; …`（两条里的 `state`、`invalid_reason` 取 `repr` 形态，如 `state='invalid'`）；配方不可用 `ledger full measurement channel recipe unavailable: <原因>` / `ledger scope measure recipe unavailable: <原因>`；缺基线 `ledger refresh round requires a baseline project/map`；管线异常 `renewal pipeline failed (<异常类型>): <消息>`；预算耗尽 `renewal budget exceeded after stage '<阶段>': budget=<秒>s (source: <来源>) — refusing to continue; old map bytes unchanged`。
 - **CLI 落点**：上述失败经 `map-update` 输出 `ok=false`、exit `1`，`summary={"mode": <刷新前 mode>, "error": <异常文本>}`（有诊断时加 `gut_diagnostics`），`failures=[{"reason": <异常文本>}]`。旗标非法为 exit `2`（stdout 无 JSON）。
@@ -104,7 +106,7 @@
 
 - **不进子键**：范围排除项的 `reason`、原始 gutconfig 字典、显示计数、输出路径、`project.godot` 里不影响运行的字段（窗口尺寸、注释等）——这些变化零过期。
 - **求值失败**：Gherkin 臂层在 `addons/gqt_gherkin` 缺失、其下无 `.gd` 适配源或缺 `harness.gd` 时抛 `ValueError`。
-- **批内求值（R-2）**：`batch_env_subkeys(project_root)` 返回与 `env_subkeys` 同签名的 provider，同批各（臂，车道）共享同一份文件摘要缓存，公共层只求值一次。读侧 `records_state` 的一次调用内每个（臂，车道）至多求值一次、同一文件至多哈希一次；写侧 `ledger_ingest.ingest_writeback` 同批同样至多求值一次。自定义或被打桩的 provider 仍按（臂，车道）逐槽位调用。无模块级缓存。
+- **批内求值（R-2）**：`batch_env_subkeys(project_root)` 返回与 `env_subkeys` 同签名的 provider，同批各（臂，车道）共享同一份文件摘要缓存，公共层只求值一次。读侧 `records_state` 的一次调用内每个（臂，车道）至多求值一次、同一文件至多哈希一次；写侧 `ledger_ingest.ingest_writeback` 同批同样至多求值一次。自定义或被打桩的 provider 仍按（臂，车道）逐槽位调用。无模块级缓存。另外，`map_contract._settle_ledger_for_refresh`（无账本首次写回结算）与 `ledger_renew.refresh_ledger_round`（账本单轮，覆盖轮起始 `evaluate_ledger`、`_renew_stale` 写回与末次 `state2` 复检）在整个「写回 + 紧接复检」范围共用同一个 `_memoized_env_subkey_provider(None, root)` 实例（默认 provider 底层走 `batch_env_subkey`）：各（臂，车道）在该共享实例的整个生命周期内只求值一次，避免 `godot --version` 探针瞬态失败（`version_probe` 对异常 / `rc≠0` / 空 stdout 不缓存，`env_subkey` 得 `"unknown"`）后紧接复检成功拿到真实版本而误判写后自检 `env_changed`（ADR-0031 决策 4「写回同批同口径」）。该 memo 是随本次 settle / 单轮调用释放的局部闭包，无新增模块级缓存、不跨轮锁死：下一轮重新求值，若上轮确把 `"unknown"` 写进记录，健康环境下下一轮仍按 `env_changed`（`field="common.godot.version"`）判过期并续新愈合。
 
 ## 8. 指针短锁：`ledger_store._heads_lock`
 

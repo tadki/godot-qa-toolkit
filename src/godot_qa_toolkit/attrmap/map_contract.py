@@ -296,15 +296,21 @@ def _settle_ledger_for_refresh(root: str, files: "list[str]",
 
     if _map_mode() == "off" or not _is_real_arm_product(doc):
         return doc, {}
-    from godot_qa_toolkit.attrmap.ledger_ingest import ingest_writeback
+    from godot_qa_toolkit.attrmap.ledger_ingest import (
+        _memoized_env_subkey_provider, ingest_writeback)
     from godot_qa_toolkit.attrmap.ledger_projection import export_legacy_map, project_legacy_doc
     from godot_qa_toolkit.attrmap.ledger_store import merge_heads
     from godot_qa_toolkit.attrmap.map_status import _evaluate_fresh
 
     full_arms = _full_arms_for(root, before_doc, files)
+    # SEE-1823 QA HIGH-1（ADR-0031 决策 4「写回同批同口径」）：写回与
+    # 紧接复检共用同一份 env_subkey 求值快照（局部 memo，随本次 settle
+    # 释放，无模块级缓存）——探针瞬态（如 godot --version 首次失败得
+    # unknown、复检成功）不再把刚写回的记录自检误判为 env_changed。
+    env_provider = _memoized_env_subkey_provider(None, root)
     ingest_writeback(root, before_doc, doc, frozenset(full_arms),
-                     t_start=t_start)
-    st1 = _evaluate_fresh(root, [])
+                     env_subkey_provider=env_provider, t_start=t_start)
+    st1 = _evaluate_fresh(root, [], env_subkey_provider=env_provider)
     if not st1["fresh"]:
         _ledger_round_fail(st1)
     export_legacy_map(root)

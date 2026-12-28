@@ -387,6 +387,66 @@ class TestSpec004EnvDisclosure:
         state2 = ledger_gate.records_state(str(proj))
         assert state2["fresh"] is True and state2["missing"] == []
 
+    def test_known_feature_fingerprint_exempts_missing_for_valid_arm(
+            self, tmp_path):
+        """SEE-1823：Gherkin 臂 valid 且 meta.feature_sha256 同 sha 的盘上
+        feature 视为已知（零探针事实的通过型 feature 不落身份记录），
+        不报 missing_record；内容改仍判缺、invalid 臂不豁免。"""
+        proj = _proj(tmp_path)
+        _build(proj)
+        heads = ls.read_heads(str(proj))
+        ls.merge_heads(str(proj), {"remove_methods": [
+            i for i in heads["method_heads"]
+            if i.startswith("gherkin://")]})
+        state = ledger_gate.records_state(str(proj))
+        assert state["fresh"] is True and state["missing"] == []
+        feat = proj / "addons" / "gqt_gherkin" / "features" / "demo.feature"
+        orig = feat.read_text(encoding="utf-8")
+        feat.write_text(orig + "# drift\n", encoding="utf-8")
+        drifted = ledger_gate.records_state(str(proj))
+        assert any(m.get("identity") == "gherkin://feature/demo"
+                   for m in drifted["missing"])
+        feat.write_text(orig, encoding="utf-8")
+        states = dict((ls.read_heads(str(proj)).get("meta") or {}).get(
+            "arms_state") or {})
+        states["gherkin"] = {"state": "invalid", "invalid_reason": "x"}
+        ls.merge_heads(str(proj), {"meta": {"arms_state": states}})
+        invalid = ledger_gate.records_state(str(proj))
+        assert invalid["fresh"] is False
+        assert any(m.get("identity") == "gherkin://feature/demo"
+                   for m in invalid["missing"])
+
+    def test_ledger_seeding_records_from_arm_keeps_valid_arm_fresh(
+            self, tmp_path):
+        """SEE-1823 夹具自守（SEE-1817 D-001）：经 records_from_arm +
+        put_records 种真实账本记录与 meta 指纹键后，valid Gherkin 臂无
+        盘上 feature 判缺，行事实经投影可达。"""
+        from godot_qa_toolkit.gherkin.compile import build_ir
+        from godot_qa_toolkit.map_facts import features_disk_sha256
+
+        proj = _proj(tmp_path)
+        _build(proj)
+        heads = ls.read_heads(str(proj))
+        ls.merge_heads(str(proj), {"remove_methods": [
+            i for i in heads["method_heads"]
+            if i.startswith("gherkin://")]})
+        feat_rel = "addons/gqt_gherkin/features/demo.feature"
+        ir = build_ir((proj / feat_rel).read_text(encoding="utf-8"), feat_rel)
+        ident = "gherkin://feature/demo::" + ir["cases"][0]["test_name"]
+        recs = li.records_from_arm(
+            str(proj), ls.ARM_GHERKIN,
+            {"test_to_lines": {ident: {"prod.gd": [2]}},
+             "script_to_lines": {}},
+            verdicts={ident: {"verdict": "green"}})
+        ls.put_records(str(proj), recs, meta_updates={
+            "feature_sha256": {
+                k: sha for k, (_rel, sha) in
+                features_disk_sha256(proj).items()}})
+        assert ledger_gate.records_state(str(proj))["fresh"] is True
+        doc = lp.project_legacy_doc(str(proj))
+        assert doc["arms"]["gherkin"]["test_to_lines"][ident] == \
+            {"prod.gd": [2]}
+
     def test_rerun_plan_drops_deleted_script(self, tmp_path):
         proj = _proj(tmp_path)
         _build(proj)

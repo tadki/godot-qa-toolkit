@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   prewarm:
-    if: github.event_name != 'pull_request' || (github.event.pull_request.draft != true && github.head_ref == 'shared/SEE-1819')
+    if: github.event_name != 'pull_request' || (github.event.pull_request.draft != true && github.head_ref == 'shared/SEE-1820')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -81,3 +81,6 @@ jobs:
 
       - name: Bazel test（快车道 · 全量预热）
         run: bazel test --test_tag_filters=-real_godot //... --test_output=summary
+
+      - name: Bazel test（真机车道 · 全量预热）
+        run: bazel test --test_tag_filters=real_godot //... --local_test_jobs=4 --test_output=summary

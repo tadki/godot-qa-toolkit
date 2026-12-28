@@ -174,11 +174,8 @@ _S7_ENV_COPY_METHODS = {"copy", "items", "keys", "values"}
 #   快车道未标记用例钉住的 Python 假宿主进程 env（{**os.environ} 传给
 #   假宿主 subprocess）——非引擎子进程，且只被未标记用例消费。
 _S7_ALLOW_FUNCS = {
-    ("tests/unit/test_c3r6_fakekill_see1631.py", "_child_env"),
-    ("tests/unit/test_c3r6_fakekill_see1631.py", "r6_template"),
-    ("tests/unit/test_c3r6_fakekill_see1631.py", "r6_project"),
-    ("tests/unit/test_see1674_cap60.py", "_build_session_fixture"),
-    ("tests/unit/test_see1674_cap60.py", "_build_capped_host_fixture"),
+    ("tests/real/test_c3r6_fakekill_see1631_real.py", "r6_template"),
+    ("tests/real/test_c3r6_fakekill_see1631_real.py", "r6_project"),
 }
 
 

@@ -63,9 +63,13 @@ def gut_addon_src() -> "Path | None":
     """GUT addon 来源单源：GQT_FORMS_GUT_DIR 优先，其次
     ~/tools/KingOfLikes-Godot/addons/gut。不允许任何写死的
     本机盘符路径（S6）。"""
-    for cand in (os.environ.get("GQT_FORMS_GUT_DIR", ""),
-                 str(Path.home() / "tools" / "KingOfLikes-Godot"
-                     / "addons" / "gut")):
+    cands = [os.environ.get("GQT_FORMS_GUT_DIR", "")]
+    cmdln = os.environ.get("GQT_FORMS_GUT_CMDLN", "")
+    if cmdln:
+        cands.append(str(Path(cmdln).parent))
+    cands.append(str(Path.home() / "tools" / "KingOfLikes-Godot"
+                      / "addons" / "gut"))
+    for cand in cands:
         p = Path(cand) if cand else None
         if p is not None and (p / "gut_cmdln.gd").is_file():
             return p
@@ -125,6 +129,8 @@ def engine_subprocess_env(extra: "dict[str, str] | None" = None,
            if keep_gqt_switches or not k.startswith("GQT_")}
     if not keep_gqt_switches and os.environ.get("GQT_G6_LEDGER"):
         env["GQT_G6_LEDGER"] = os.environ["GQT_G6_LEDGER"]
+    if not keep_gqt_switches and os.environ.get("GQT_PERF_BUDGET_DIR"):
+        env["GQT_PERF_BUDGET_DIR"] = os.environ["GQT_PERF_BUDGET_DIR"]
     root = Path(home_root) if home_root else Path(
         os.environ.get("GQT_REALMACHINE_TMP", tempfile.gettempdir())
     ) / f"gqt-real-godot-home-{uuid.uuid4().hex[:12]}"

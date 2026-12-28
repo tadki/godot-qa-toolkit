@@ -58,7 +58,6 @@ _LANE_ISOLATION_ALLOW: "set[tuple[str, str]]" = {
     ("tests/unit/test_isolation_runner_gate.py", "isolation_contracts"),
     ("tests/unit/test_isolation_gate_pins_see1695.py", "isolation_runner"),
     ("tests/unit/test_isolation_gate_pins_see1695.py", "isolation_probe"),
-    ("tests/unit/test_c3r6_replay_rerecord_see1695.py", "isolation_probe"),
     ("tests/unit/test_g6_reconciliation_see1705.py", "isolation_contracts"),
 }
 

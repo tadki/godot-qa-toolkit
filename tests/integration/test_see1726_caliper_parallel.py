@@ -312,8 +312,15 @@ def test_few_retry_below_jobs_no_crash_units_clamp(proj):
         assert s4["jobs"] == s4.get("chunk_slices"), s4
         expected_jobs = min(3, s4["jobs"])
         assert expected_jobs == s4["jobs"], s4
-        assert s4.get("jobs_limit_reason") in ("mutation_sites", "jobs_cap"), s4
-        assert s4["jobs"] <= granted, s4
+        reason = s4.get("jobs_limit_reason")
+        if reason in ("memory_budget", "load_budget"):
+            eff = perf_block["plan"].get("effective") or {}
+            assert eff.get("reason") == reason, (eff, s4)
+            assert s4["jobs"] <= granted, s4
+        else:
+            assert reason in ("mutation_sites", "jobs_cap"), s4
+            assert s4["jobs"] <= granted, s4
+
     else:
         assert granted == 1, perf_block["plan"]
         assert s4["jobs"] == 1, s4

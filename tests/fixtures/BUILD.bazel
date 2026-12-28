@@ -2,6 +2,16 @@ package(default_visibility = ["//:__subpackages__"])
 
 exports_files(["complex.gd"])
 
+# keep
+filegroup(
+    name = "see1550_forms_tree",
+    srcs = glob(
+        ["see1550_forms/**"],
+        allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
 filegroup(
     name = "data_tree",
     srcs = glob(

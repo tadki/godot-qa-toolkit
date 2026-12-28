@@ -1,6 +1,7 @@
 # 全机共用的本地磁盘缓存（Bazel 8.9.0：--disk_cache 是路径型参数——裸写会
-# 吞下一行选项、`=` 空值等于关闭、`=true` 会建名叫 true 的目录；显式路径且
-# `~` 展开为各机 $HOME，各 worktree 与 CI runner 各自指向同一个盘缓存目录）。
+# 吞下一行选项、`=` 空值等于关闭、`=true` 会建名叫 true 的目录）。路径中的
+# `~` 由 Bazel 展开为用户 passwd 主目录（如 /home/jerry），不随环境变量
+# HOME 变化；需要隔离盘缓存时须显式传 `--disk_cache=<绝对路径>`。
 build --disk_cache=~/.cache/bazel-disk-cache
 # 仓库根不保留 bazel-* 便捷链接（.gitignore 兜底忽略 bazel-*）。
 build --symlink_prefix=/

@@ -146,11 +146,14 @@ python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/archi-see1782-g.json -
     `SEE1819_CAP_REPORT_ONLY=1` 仅供全树脚本跳过钩子统一评估。
   - 全树脚本 `tools/lint/see1819_cap.py`：进程内 `pytest.main --collect-only` 统计全树，
     以 `check_stale=True` 评估（多查 `STALE_ENTRY`：登记文件收集为 0 即陈旧须摘除）。
-    末行 `manifest_entries=<N> checked_files=<M> PASS|FAIL`，rc 0 / 1。须在基线都能收集时跑：
-    基线含 `test_complexity_wp1a_see1546.py`（cap 44）与 `test_risk_see1546.py`（cap 35），
-    原生无 KOL tar 且无 KOL 检出时两文件跳过收集为 0 会报 `STALE_ENTRY`（Bazel 不跳过）。
-    实测两棵 KOL tar 在位时输出 `manifest_entries=102 checked_files=516 PASS`、rc=0
-    （`checked_files` 是有非 `real_godot` 用例的文件数；526 减它差的 10 个是纯 `real_godot` 文件）。
+    末行 `manifest_entries=<N> checked_files=<M> PASS|FAIL`，rc 0 / 1。`STALE_ENTRY`
+    只在基线登记文件本次收集为 0（`set(caps) - set(counts)`）时触发，`checked_files`
+    是有非 `real_godot` 收集项的文件数（`len(counts)`）。`test_complexity_wp1a_see1546.py`
+    与 `test_risk_see1546.py` 仅部分函数带 `@_SKIP_NO_KOL`（`skipif`），文件其余用例仍收集；
+    无 KOL tar 且无 KOL 检出时模块级 `pytest.skip` 的 `tests/bdd/test_see1546_wp1a_kol.py` 与
+    `test_see1288_fork_cli.py`（均不在基线内）收集为 0，使 `checked_files` 比有 KOL 时少 2
+    （无 KOL 实测 `manifest_entries=102 checked_files=517 PASS`；有 KOL 时上界为 546 个测试文件
+    减 27 个纯 `real_godot` 文件，即 519 个）。
 - **拆分文件现状（均 ≤18 条、不占基线，拆分只移动代码不改断言）**：`tests/unit/` 下
   `test_canonical_input_contract_see1546_part01` 至 `_part16`（16 片）、
   `test_see1811_harden_perf_cov_part01` 至 `_part06`（6 片），以及
@@ -158,7 +161,7 @@ python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/archi-see1782-g.json -
   （各 2 片，扩展名均为 `.py`）。
 
 ```bash
-# 全树 18 条与基线核对（两棵 KOL tar 在位时末行为 manifest_entries=102 checked_files=516 PASS，rc=0）
+# 全树 18 条与基线核对（末行 manifest_entries=102 checked_files=<非真机收集文件数> PASS，rc=0）
 PYTHONPATH="$PWD/src" python3 tools/lint/see1819_cap.py
 ```
 

@@ -66,8 +66,8 @@ gh workflow run ci-realmachine.yml --repo tadki/godot-qa-toolkit --ref master \
   官方发布的 `SHA512-SUMS.txt`（官方不发布 sha256 的清单），钉住的校验值与其中
   `Godot_v4.6.2-stable_linux.x86_64.zip` 的条目逐字一致。缓存 key 带上校验值，
   版本或校验值一变缓存就失效；缓存命中时跳过下载与安装，复用的是校验过的二进制。
-  升级 Godot 时改 `GODOT_VERSION` 与 `GODOT_SHA512` 两处，步骤见下文「装 Godot
-  与升版」。
+  升级 Godot 时原生 CI 改 `GODOT_VERSION` 与 `GODOT_SHA512`，并同步 `bazel/real_inputs.bzl`
+  同名常量，步骤见下文「装 Godot 与升版」。
 - **前置显式失败**：`standalone-shards` 先过预检 `tests/ci/ci_preflight.sh`。缺引擎、
   引擎版本不是 4.6.x、缺 GUT 来源（`KOL_CHECKOUT_TOKEN` 不可用时 KOL 检出被跳过）
   都具名拒绝，不静默绿。`negative-probes` 把三条拒绝路径各演示一次：运行器缺引擎
@@ -169,8 +169,9 @@ CI 上检查，跑红经 webhook 通知 Atlas 安排处理，通知机制做在 
   `sha512sum: WARNING: 1 computed checksum did NOT match` → `godot.zip: FAILED` →
   `install rc=1 (expect non-zero = refused at checksum)`。
 
-**升级 Godot 版本。** 版本与校验值钉在工作流 `env` 的两处（`GODOT_VERSION` 与
-`GODOT_SHA512`），必须一起改：
+**升级 Godot 版本。** 原生 CI（`.github/workflows/ci-realmachine.yml` 的 `env`）与 Bazel
+真机车道（`bazel/real_inputs.bzl` 的同名常量）必须一起改，两文件里的 `GODOT_VERSION`
+与 `GODOT_SHA512` 保持逐字一致：
 
 1. 取新版本的校验值。把 `<版本>` 换成目标版本号，输出是官方清单里对应的那一行：
 
@@ -181,8 +182,11 @@ CI 上检查，跑红经 webhook 通知 Atlas 安排处理，通知机制做在 
 
    官方只发布 `SHA512-SUMS.txt`，所以钉的是 sha512。以 4.6.2 为例，取回的值与
    工作流里钉的 `GODOT_SHA512` 逐字相同（2026-12-11 实测）。
-2. 把校验值逐字抄进 `GODOT_SHA512`，同时把 `GODOT_VERSION` 改成新版本号。
-3. 键随版本与校验值自动变化，下一轮走缓存未命中路径。工作流有改动的 PR 合并之前，
+2. 把校验值逐字抄进两处文件的 `GODOT_SHA512`，同时把两处文件的 `GODOT_VERSION`
+   改成新版本号（Bazel 侧 `integrity` 由 `godot_integrity` 从新 `GODOT_SHA512`
+   自动生成 `sha512-...` SRI 值，无需手算）。完整校验值不抄进文档。
+3. 原生 CI 缓存 key 随版本与校验值变化，下一轮走缓存未命中路径；Bazel 侧引擎输入
+   文件摘要变化使全部真机目标 action key 改变而重跑。工作流有改动的 PR 合并之前，
    把触发命令里的 `master` 换成分支名，跑的才是新版本；看日志里是否出现上面
    缓存未命中路径的那几行。
 
@@ -194,3 +198,39 @@ CI 上检查，跑红经 webhook 通知 Atlas 安排处理，通知机制做在 
   如果加载失败，把镜像也加进键并作废旧键。
 - CI 的 Godot 不替代本机的安装。两边用同一版本、同一校验值对账，避免 CI 绿而
   本机行为不同的版本漂移。
+
+## Bazel 真机车道与 GUT 钉值
+
+Bazel 真机车道（`.github/workflows/ci-bazel.yml` 的 `Real-Godot tests (affected)` job 与
+`ci-bazel-prewarm.yml`）不装 Godot、不走 pip：引擎与 GUT 作为官方仓库规则输入由 Bazel
+原生下载、校验并进缓存，步骤见 [testing-bazel.md](testing-bazel.md)。
+
+- **CI 触发与非必需边界**：`Real-Godot tests (affected)` 不在 ruleset `25349180` 必需检查内，
+  job `if` 只在 `workflow_dispatch` 或非 Draft 且 `head_ref == 'shared/SEE-1820'` 的 PR 触发
+  （同 workflow 的 `Fast pytest (affected)` 分支守卫相同），Draft PR 跳过不跑；各事件完整触发矩阵见
+  [testing-bazel.md](testing-bazel.md)「CI 阶段边界与试跑 workflow」。正式全量真机验收与每天两次
+  定时巡检仍为 `ci-realmachine.yml` 调 `isolation_runner standalone`（每用例一进程，该文件本 PR 零 diff）；
+  Bazel 真机目标是每目标文件一个 pytest 进程，只作开发/选测与非必需试跑。
+- **引擎**：`bazel/real_inputs.bzl` 的 `http_archive(name = "godot_engine")` 用官方
+  `Godot_v<版本>-stable_linux.x86_64.zip` 地址与 `integrity`（由 `godot_integrity` 把 `GODOT_SHA512`
+  转为 SRI `sha512-<base64>`）拉取；`GODOT_VERSION`/`GODOT_SHA512` 与 `ci-realmachine.yml` 的
+  对应值逐字一致（当前均为 4.6.2，完整校验值不写入文档）。升级引擎须同步改 `bazel/real_inputs.bzl`
+  与 `ci-realmachine.yml` 两个文件里的 `GODOT_VERSION` 和 `GODOT_SHA512`，步骤见上文「升级 Godot 版本」。
+- **GUT 钉值单点**：唯一常量是 `bazel/real_inputs.bzl` 的 `GUT_KOL_COMMIT`（40 位 KOL
+  commit SHA），仓内 `grep -rnIF` 只出现这一处（文档只写常量名，不写完整钉值）。
+  `git_repository(name = "gut", remote = "https://github.com/Popkit-Games/KingOfLikes-Godot.git",
+  commit = GUT_KOL_COMMIT, init_submodules = False, sparse_checkout_patterns = ["addons/gut/"],
+  build_file_content = …)` 只稀疏检出 `addons/gut/` 子树（不下载整仓、不含 `.git`），
+  暴露 `@gut//:gut`（`glob(["addons/gut/**"])`）与 `@gut//:gut_cmdln` 两个 filegroup；
+  不用 `strip_prefix`，不把 KOL 私有内容写入仓库下载缓存。
+- **锁文件卫生**：module extension `//bazel:real_inputs.bzl%real_inputs` 返回
+  `module_ctx.extension_metadata(reproducible = True)`，因此 `MODULE.bazel.lock` 不记录
+  该扩展或 GUT 钉值（预检实测 lock 中 `real_inputs`/`KingOfLikes` 命中 0）；CI 缓存只
+  保留三条窄 `actions/cache` 路径（Bazel 本体、`~/.cache/bazel/*/cache/repos`、磁盘缓存）。
+- **GUT 升级步骤**：升级只改 `GUT_KOL_COMMIT` 这一处常量——把它改为 KOL 仓目标 commit
+  （确认其 `addons/gut` 树与当前不同且可正常跑绿），直接跑
+  `bazel test --test_tag_filters=real_godot //... --local_test_jobs=4` 确认全部真机目标
+  重跑（无需改 BUILD；首轮因 GUT 输入摘要改变全部失配重跑，或加 `--nocache_test_results`
+  强制真跑使 `(cached)=0`）并全绿；不要选缺少 `.gdignore` 或 `addons/gut` 布局不完整的提交
+  （预检实测缺 `.gdignore` 会让重复副本被引擎导入导致 8 个真机目标红/超时）。同名常量
+  仍是仓内唯一钉值出现处，文档与 workflow 不写完整 SHA。

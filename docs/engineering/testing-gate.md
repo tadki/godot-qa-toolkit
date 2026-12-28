@@ -182,16 +182,13 @@ python3 -m tests.ci.isolation_runner standalone \
 会让探针和账本写入失败。
 
 **耗时表。** `tests/ci/standalone-durations.json` 是「用例 nodeid → 墙钟秒」的表，
-现值 **65 条**（2026-12-28 于 `6bfd5ba7` 实测 `len(json)` 键数），而当前真机收集面为 **74 条 / 27 个文件**
-（10 个非 `tests/real/` 纯真机文件 33 条 + `tests/real/` 17 个文件 41 条，`pytest -m real_godot --collect-only` 实测）。
-表内 **28** 个键命中当前收集面，**37** 个键是迁入 `tests/real/` 前的原路径旧键（不在当前收集面内，分片时忽略）；
-另有 **46** 条当前用例不在表中（41 条为 `tests/real/` 新 nodeid，另 5 条为 `test_see1726_caliper_parallel.py`
-4 条与 `test_see1756_baseline_dirty_real.py` 1 条），按 30 秒缺省权重入片。分片按它做 LPT 均衡：
+现值 **74 条**（2026-12-29 由 QA 首轮验收产出的 `standalone.json` 聚合工件生成），与当前真机
+收集面 **74 条 / 27 个文件**完全对齐（10 个非 `tests/real/` 纯真机文件 33 条 + `tests/real/` 17 个
+文件 41 条；无旧路径键残留、无缺省权重项）。分片按它做 LPT 均衡：
 用例按耗时降序逐个放进当前累计耗时最小的一片，每条恰好落一片；耗时相同的按 nodeid
-字典序定稳定序。按现表加缺省权重对 74 条当前 nodeid 纯函数求和，8 片计划负载在 **239.3 到 249.5 秒**
-之间，合计 **1969.3 秒**（2026-12-28 于 `6bfd5ba7` 用 `tests.ci.isolation_contracts.duration_balanced_plan`
-实测，未启动引擎；本单不改耗时表，留待下次全覆盖真机 CI 工件刷新）。表内最大权重为
-`test_double_hang_kills_with_registry`（131.3 秒）。
+字典序定稳定序。按新表对 74 条当前 nodeid 纯函数求和，8 片计划负载在 **340.2 到 347.2 秒**
+之间，合计 **2738.4 秒**（2026-12-29 用 `tests.ci.isolation_contracts.duration_balanced_plan`
+实测，未启动引擎）。表内最大权重为 `test_double_hang_kills_with_registry`（154.4 秒）。
 
 - 表里没有的用例按 30 秒的缺省权重入片，并在 stderr 具名列出（`PLAN: missing
   durations for N nodeid(s), using default 30s: [...]`），不致命；不带 `--plan-file`
@@ -218,8 +215,7 @@ jq length tests/ci/standalone-durations.json
 ```
 
 `diff` 没有输出说明键集合没变；有输出说明真机组的收集面变了，逐条核对后同样覆盖。
-最后一行的条数应与真机组运行时条数一致（当前收集 74 条；仓内现表 65 键未对齐新路径，
-`diff` 键集合有差异属预期，刷新时才覆盖）。
+最后一行的条数应与真机组运行时条数一致（当前收集 74 条；仓内现表已 74 键对齐，`diff` 应为空）。
 
 ## Bazel 真机车道
 

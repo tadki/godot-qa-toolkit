@@ -31,7 +31,6 @@ def _real_build_arm(tmp_path, monkeypatch):
     root = tmp_path / "m8proj"
     shutil.copytree(FORMS_TEMPLATE, root)
     shutil.copytree(gut_src, root / "addons" / "gut")
-    import sys as _sys
 
     from tests.unit.attribution_fixtures import install_recipe
     from tests.unit.gherkin_fixtures import ensure_addon_metadata

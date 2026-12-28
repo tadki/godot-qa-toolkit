@@ -1,24 +1,21 @@
-# SEE-1819 §SPEC-A20：Bazel 缓存预热 workflow（定时 + 手动 + 本阶段 PR 试跑；只读）。
+# SEE-1821：Bazel 缓存预热（只读）。触发只有定时与手动——不随 PR 事件触发
+# （PR 只通过 restore-keys 读 master 写入的缓存，不写）。与 ci-bazel.yml 共用同一
+# key/restore-keys 模板与三条窄缓存路径；零 pip、Bazel 8.9.0 sha256 核对、KOL tar
+# 具名 fail-fast。
 name: ci-bazel-prewarm
 
 on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
-  pull_request:
-    branches: [master]
-    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
 
 jobs:
   prewarm:
-    if: github.event_name != 'pull_request' || (github.event.pull_request.draft != true && github.head_ref == 'shared/SEE-1820')
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    env:
-      KOL_TOKEN: ${{ secrets.KOL_CHECKOUT_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,26 +32,47 @@ jobs:
           echo "$HOME/.cache/bazel-bin/8.9.0" >> "$GITHUB_PATH"
           "$HOME/.cache/bazel-bin/8.9.0/bazel" --version
 
+      - name: Setup Node 20 (make_kol_tree2_tar.sh build)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
       - name: Checkout KOL (pinned anchors, token) and build third_party tars
-        if: env.KOL_TOKEN != ''
         env:
-          KOL_TOKEN: ${{ env.KOL_TOKEN }}
+          KOL_TOKEN: ${{ secrets.KOL_CHECKOUT_TOKEN }}
         run: |
           set -euo pipefail
+          if [ -z "${KOL_TOKEN:-}" ]; then
+            echo "KOL tar fail-fast: KOL_CHECKOUT_TOKEN is empty" >&2
+            exit 1
+          fi
           mkdir -p third_party
-          git config --global url."https://x-access-token:${KOL_TOKEN}@github.com/".insteadOf "https://github.com/"
-          git clone --filter=blob:none --no-checkout https://github.com/Popkit-Games/KingOfLikes-Godot /tmp/kol
-          git -C /tmp/kol fetch --depth=1 origin 232a158055fee6e17f7cb15cb2b62cb310f1090a 2>/dev/null || true
-          git -C /tmp/kol fetch --depth=1 origin 232a158055fee6e17f7cb15cb2b62cb310f1090a
-          git -C /tmp/kol archive --format=tar.gz --prefix=KingOfLikes-Godot-232a158055fee6e17f7cb15cb2b62cb310f1090a/ \
-            232a158055fee6e17f7cb15cb2b62cb310f1090a -o "$PWD/third_party/kol-232a1580.tar.gz"
-          git clone --filter=blob:none https://github.com/tadki/godot-mcp /tmp/godot-mcp || true
+          KOL_URL="https://github.com/Popkit-Games/KingOfLikes-Godot"
+          GMCP_URL="https://github.com/tadki/godot-mcp"
+          KOL_SHA1="232a158055fee6e17f7cb15cb2b62cb310f1090a"
+          KOL_SHA2="ae05b3e52f3465530f09d0630949493a849586f5"
+          GMCP_SHA="db4270e9fb1dca13fa87fd24923968a28a6c3e8c"
+          rm -rf /tmp/kol /tmp/godot-mcp
+          mkdir -p /tmp/kol /tmp/godot-mcp
+          git -C /tmp/kol init -q || { echo "KOL tar fail-fast: init KingOfLikes-Godot failed" >&2; exit 1; }
+          git -C /tmp/kol remote add origin "$KOL_URL" || { echo "KOL tar fail-fast: add remote KingOfLikes-Godot failed" >&2; exit 1; }
+          git -C /tmp/kol config url."https://x-access-token:${KOL_TOKEN}@github.com/".insteadOf "https://github.com/" || { echo "KOL tar fail-fast: local auth config KingOfLikes-Godot failed" >&2; exit 1; }
+          git -C /tmp/kol fetch --depth=1 origin "$KOL_SHA1" || { echo "KOL tar fail-fast: fetch KingOfLikes-Godot 232a1580 failed" >&2; exit 1; }
+          git -C /tmp/kol fetch --depth=1 origin "$KOL_SHA2" || { echo "KOL tar fail-fast: fetch KingOfLikes-Godot ae05b3e5 failed" >&2; exit 1; }
+          git -C /tmp/kol archive --format=tar.gz --prefix="KingOfLikes-Godot-${KOL_SHA1}/" "$KOL_SHA1" -o "$PWD/third_party/kol-232a1580.tar.gz" || { echo "KOL tar fail-fast: archive tree1 failed" >&2; exit 1; }
+          git -C /tmp/godot-mcp init -q || { echo "KOL tar fail-fast: init godot-mcp failed" >&2; exit 1; }
+          git -C /tmp/godot-mcp remote add origin "$GMCP_URL" || { echo "KOL tar fail-fast: add remote godot-mcp failed" >&2; exit 1; }
+          git -C /tmp/godot-mcp config url."https://x-access-token:${KOL_TOKEN}@github.com/".insteadOf "https://github.com/" || { echo "KOL tar fail-fast: local auth config godot-mcp failed" >&2; exit 1; }
+          git -C /tmp/godot-mcp fetch --depth=1 origin "$GMCP_SHA" || { echo "KOL tar fail-fast: fetch godot-mcp db4270e9 failed" >&2; exit 1; }
           KOL_DIR=/tmp/kol GODOT_MCP_DIR=/tmp/godot-mcp OUT="$PWD/third_party/kol-fork-cli-tree.tar.gz" \
-            bash bazel/make_kol_tree2_tar.sh || echo "tree2 tar not built (godot-mcp access?)"
+            bash bazel/make_kol_tree2_tar.sh \
+            || { echo "KOL tar fail-fast: make_kol_tree2_tar.sh failed" >&2; exit 1; }
           ls -la third_party/
 
-      # §SPEC-A18 / v1.1：三个明确缓存条目，绝不缓存整个 ~/.cache/bazel
-      # （execroot / bazel-out / 测试 _tmp 里有 KOL tar 与解包树）。
+      # 三个窄缓存条目，绝不缓存整个 ~/.cache/bazel（execroot/bazel-out/测试 _tmp
+      # 含 KOL tar 与解包树）。ci-bazel.yml 与 ci-bazel-prewarm.yml 共用同一
+      # key/restore-keys 模板：master 预热写入的缓存对 PR 可见，PR 的
+      # restore-keys 前缀命中预热 key。
       - name: Cache Bazel binary
         uses: actions/cache@v4
         with:
@@ -65,19 +83,31 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/bazel/*/cache/repos
-          key: bazel-repos-prewarm-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.sha }}
+          key: bazel-repos-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.job }}-${{ github.sha }}
           restore-keys: |
-            bazel-repos-prewarm-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
+            bazel-repos-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.job }}-
             bazel-repos-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
 
       - name: Cache Bazel disk cache
         uses: actions/cache@v4
         with:
           path: ~/.cache/bazel-disk-cache
-          key: bazel-disk-prewarm-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.sha }}
+          key: bazel-disk-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.job }}-${{ github.sha }}
           restore-keys: |
-            bazel-disk-prewarm-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
+            bazel-disk-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.job }}-
             bazel-disk-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
+
+      - name: Configure git auth for Bazel repository fetch
+        env:
+          KOL_TOKEN: ${{ secrets.KOL_CHECKOUT_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KOL_TOKEN:-}" ]; then
+            echo "Bazel git auth fail-fast: KOL_CHECKOUT_TOKEN is empty" >&2
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${KOL_TOKEN}@github.com/".insteadOf "https://github.com/"
+          chmod 600 "$HOME/.gitconfig"
 
       - name: Bazel test（快车道 · 全量预热）
         run: bazel test --test_tag_filters=-real_godot //... --test_output=summary

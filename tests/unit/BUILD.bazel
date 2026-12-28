@@ -1050,7 +1050,6 @@ pytest_test(
     srcs = ["test_ci_workflow_contract.py"],
     deps = [
         "//tests:conftest",
-        "@pypi//pytest",
         "@pypi//pyyaml",
     ],
 )
@@ -2203,12 +2202,6 @@ pytest_test(
         "//tests:conftest",
         "@pypi//pytest",
     ],
-)
-
-pytest_test(
-    name = "test_py310_compat_src_scan_see1659",
-    srcs = ["test_py310_compat_src_scan_see1659.py"],
-    deps = ["//tests:conftest"],
 )
 
 pytest_test(

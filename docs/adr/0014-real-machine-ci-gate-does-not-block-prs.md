@@ -1,6 +1,6 @@
 # ADR-0014：真机 CI 门不拦截 PR
 
-- **状态**：Accepted
+- **状态**：Superseded by ADR-0032
 - **日期**：2026-12-05（Owner 裁决）；2026-12-11 补录
 - **关联**：SEE-1695、SEE-1702（真机 CI 门 `ci-realmachine`）；门的跑法见 ADR-0011
 

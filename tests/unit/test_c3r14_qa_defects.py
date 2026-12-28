@@ -22,7 +22,6 @@ import pytest
 # ─────────────────────────────── D-NEW-1 ───────────────────────────────
 def test_refresh_lock_is_reentrant(tmp_path):
     """refresh 全程持锁后，续新腿同进程再取同一把锁不得自阻塞。"""
-    import sys
     from contextlib import redirect_stderr
 
     from godot_qa_toolkit.attrmap.map_source import _refresh_lock
@@ -151,7 +150,6 @@ def test_prepare_increment_renewal_refuses_missing_table(tmp_path):
 # ─────────────────────────────── D-NEW-3 ───────────────────────────────
 def _run_cli(argv: list, monkeypatch) -> tuple:
     import io
-    import sys
     from contextlib import redirect_stdout, redirect_stderr
 
     
@@ -417,7 +415,6 @@ def test_status_feature_content_change_predicts_increment(tmp_path):
         '{"dirs": ["res://tests"], "include_subdirs": false,'
         ' "prefix": "test_"}')
     (tmp_path / "project.godot").write_text("config_version=5\n")
-    import sys as _sys
     from tests.unit.attribution_fixtures import install_recipe
     from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
@@ -468,7 +465,6 @@ def test_status_missing_feature_sha256_predicts_full(tmp_path):
     C3-R20（P6 残留）：夹具补到契约认可形状（臂态 / pristine / report
     hash / 判定表齐备）——full 必须只因缺键这一条因素，不再是残缺
     夹具被 arms 因素顶成 full 的空测试。"""
-    import sys as _sys
 
     from tests.unit.attribution_fixtures import _feature_sha_of, install_recipe
     from tests.unit.gherkin_fixtures import ensure_addon_metadata

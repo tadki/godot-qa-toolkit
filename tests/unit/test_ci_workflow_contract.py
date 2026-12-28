@@ -193,6 +193,25 @@ def test_old_ci_pytest_workflow_retired() -> None:
         f"{REALMACHINE_WORKFLOW}:native-fast-pytest",
         f"{REALMACHINE_WORKFLOW}:standalone-shards",
     ], f"KOL 检出点集合变化：{sorted(checked)}"
+    # 防回归：_kol_checkout_steps 只收 from-KOL 的检出步骤；非 KOL 仓库的
+    # actions/checkout 不得混入 canonical slug 校验集合。
+    synthetic = {
+        "jobs": {
+            "other": {
+                "steps": [
+                    {"uses": "actions/checkout@v4",
+                     "with": {"repository": "example/Other-Repo"}},
+                    {"uses": "actions/checkout@v4",
+                     "with": {"repository": KOL_CANONICAL_SLUG}},
+                ],
+            },
+        },
+    }
+    synthetic_hits = _kol_checkout_steps(synthetic)
+    assert len(synthetic_hits) == 1, (
+        f"非 KOL 仓库检出不应混入：{synthetic_hits!r}"
+    )
+    assert synthetic_hits[0][1]["with"]["repository"] == KOL_CANONICAL_SLUG
 
 
 def test_no_legacy_kol_slug_anywhere_in_workflows() -> None:
@@ -303,6 +322,14 @@ def test_ci_bazel_test_commands() -> None:
         run = str(install.get("run") or "")
         assert BAZEL_URL in run, f"{job_id}: Bazel 下载 URL 缺失"
         assert BAZEL_SHA256 in run and "sha256sum -c" in run, f"{job_id}: sha256 核对缺失"
+    # 防回归：_step_index 找不到步骤必须显式抛 AssertionError（fail-fast），
+    # 不得静默返回哨兵值让后续断言在错误步骤上继续。
+    missing_raised = False
+    try:
+        _step_index([{"name": "probe"}], "__see1821_missing_step__")
+    except AssertionError:
+        missing_raised = True
+    assert missing_raised, "_step_index 对缺失步骤必须抛 AssertionError"
 
 
 def test_narrow_cache_entries_follow_template() -> None:

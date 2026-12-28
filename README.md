@@ -123,15 +123,18 @@ CLI or contract changes.
 
 ```bash
 bash scripts/install.sh     # editable-install this tree
-bazel test --test_tag_filters=-real_godot //...   # fast lane = the required CI check
-bazel test //...            # fast lane + real-Godot lane
-PYTHONPATH="$PWD/src" python -m pytest tests/     # native pytest, kept as control
+bazel test --test_tag_filters=-real_godot //...   # daily fast lane (Bazel selection + cache)
+bazel test //...            # local full selection: fast lane + real-Godot lane
+bazel test --test_tag_filters=real_godot //... --local_test_jobs=4   # real-Godot lane only
+PYTHONPATH="$PWD/src" python3 -m pytest tests/    # native pytest, kept as control
 ```
 
-Required CI checks: `Fast pytest (affected)` and `Real-Godot tests (affected)`
-(`bazel test` selective lanes, non-Draft PRs). Never run Bazel in the main
-checkout (`/home/jerry/tools/godot-qa-toolkit`); use a managed worktree or an
-isolated copy. With several worktrees on one machine, run native pytest
-against the exact tree you mean: `PYTHONPATH="$PWD/src" python -m pytest tests/`.
-Lanes, lint gates and the real-Godot runtime gate:
-[`docs/engineering/README.md`](docs/engineering/README.md).
+Required CI checks are `Fast pytest (affected)` (fast lane, selected by
+`--test_tag_filters=-real_godot`) and `Real-Godot tests (affected)` (real-Godot
+lane, `--test_tag_filters=real_godot` with `--local_test_jobs=4`), both run by
+Bazel on non-Draft PRs (Draft PRs skip; `ready_for_review` triggers). Never run
+Bazel in the main checkout (`/home/jerry/tools/godot-qa-toolkit`); run Bazel
+only in a managed worktree or an isolated copy. With several worktrees on one
+machine, run native pytest against the exact tree you mean:
+`PYTHONPATH="$PWD/src" python3 -m pytest tests/`. Lanes, lint gates and the
+real-Godot runtime gate: [`docs/engineering/README.md`](docs/engineering/README.md).

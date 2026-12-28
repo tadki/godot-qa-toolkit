@@ -145,6 +145,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+
+      # QA-C5-PROBE-START (temp/SEE-1821-verify3 only; not in shared/SEE-1821)
+      - name: QA C-S5 cache grep diagnostic (temp verify only)
+        run: bash scripts/c5_cache_grep_qa.sh
+
   affected-real-godot:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Real-Godot tests (affected)

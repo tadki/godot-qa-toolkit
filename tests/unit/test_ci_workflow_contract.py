@@ -17,7 +17,8 @@
 - ``ci-bazel-prewarm.yml``：``on`` 键集合恰为 ``{"schedule", "workflow_dispatch"}``
   （无 ``pull_request``），cron ``17 3 * * *``；无 ``pip install``；同模板三窄缓存；
   快慢两车道全量预热命令齐；KOL tar 无吞错。
-- ``ci-realmachine.yml``（巡检层）：cron 仍 ``0 4 * * *`` 与 ``0 12 * * *``；
+- ``ci-realmachine.yml``（巡检层）：cron 仅 ``0 4 * * *`` 一班（每天一次，
+  北京时间 12:00，依 Owner 2026-12-29 指令 §SPEC-CRON1）与手动触发；
   ``standalone-aggregate.if`` 含 ``always()`` 且 ``needs`` 含 ``standalone-shards``；
   ``standalone-shards`` / ``negative-probes`` 原生命令保留；``native-fast-pytest``
   存在且脚本无 ``bazel``，含 ``pip install -e '.[test]'``、两份合并报告文件名、
@@ -54,7 +55,7 @@ BAZEL_WORKFLOW = "ci-bazel.yml"
 PREWARM_WORKFLOW = "ci-bazel-prewarm.yml"
 REALMACHINE_WORKFLOW = "ci-realmachine.yml"
 
-REALMACHINE_CRONS = ["0 4 * * *", "0 12 * * *"]
+REALMACHINE_CRONS = ["0 4 * * *"]
 PREWARM_CRON = "17 3 * * *"
 PR_TYPES_SEE1754 = ["opened", "synchronize", "reopened", "ready_for_review"]
 KOL_TREE2_REF = "ae05b3e52f3465530f09d0630949493a849586f5"
@@ -466,8 +467,8 @@ def test_ci_bazel_prewarm_triggers_schedule_and_dispatch_only() -> None:
             "--test_output=summary") in runs
 
 
-def test_ci_realmachine_triggers_are_two_schedules_and_dispatch() -> None:
-    """§SPEC-005：真机面保留每天两次定时 + 手动触发。"""
+def test_ci_realmachine_triggers_are_daily_schedule_and_dispatch() -> None:
+    """§SPEC-CRON1（Owner 2026-12-29 评论 01a2c05a）：真机面每天一次定时 + 手动触发。"""
     doc = _load(REALMACHINE_WORKFLOW)
     assert doc.get("name") == "ci-realmachine"
     triggers = _triggers(doc)

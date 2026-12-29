@@ -103,17 +103,31 @@ def _is_dynamic_call(func: ast.expr, bare_names: set[str]) -> bool:
 def _is_literal_tuple_loop_var(tree: ast.AST, call: ast.Call, arg: ast.expr) -> bool:
     # 存量例外：_see1819_clear_lru_caches 内 `for modname in (<字面量元组>)`
     # 的循环变量只在闭集字面量内取值做 cache_clear，非外部变量拼接；不产闭包边。
+    # 仅匹配包住 call 的最内层同名循环，且循环体内无重赋值、同名绑定或嵌套 def/lambda。
     if not isinstance(arg, ast.Name):
         return False
-    for node in ast.walk(tree):
-        ok_for = (isinstance(node, ast.For) and isinstance(node.target, ast.Name)
-                  and node.target.id == arg.id and isinstance(node.iter, (ast.Tuple, ast.List))
-                  and node.iter.elts and all(
-                      isinstance(e, ast.Constant) and isinstance(e.value, str) and e.value
-                      for e in node.iter.elts))
-        if ok_for and any(n is call for s in node.body for n in ast.walk(s)):
-            return True
-    return False
+    loops = [n for n in ast.walk(tree) if isinstance(n, ast.For)
+             and isinstance(n.target, ast.Name) and n.target.id == arg.id
+             and any(c is call for s in n.body for c in ast.walk(s))]
+    if not loops:
+        return False
+    node = min(loops, key=lambda n: sum(1 for _ in ast.walk(n)))
+    if not (isinstance(node.iter, (ast.Tuple, ast.List)) and node.iter.elts and all(
+            isinstance(e, ast.Constant) and isinstance(e.value, str) and e.value
+            for e in node.iter.elts)):
+        return False
+    body_nodes = [c for s in node.body for c in ast.walk(s)]
+    if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)) for n in body_nodes):
+        return False
+    if any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id == arg.id and n is not node.target
+           for n in body_nodes):
+        return False
+    return not any(
+        (isinstance(n, ast.ExceptHandler) and n.name == arg.id)
+        or (isinstance(n, (ast.Import, ast.ImportFrom)) and any(
+            (a.asname or a.name.split(".")[0]) == arg.id for a in n.names))
+        for n in body_nodes
+    )
 
 
 def _iter_imports(rel: str, source: str):
@@ -377,3 +391,23 @@ def test_dynamic_import_rules_and_closure() -> None:
     }
     assert lint_conftest_dependency(allowed) == []
     assert src_closure_count(allowed) == 1
+    for bad_loop in (
+        'import importlib\nfor modname in ("json",):\n    modname = "godot_qa_toolkit.attrmap.map_source"\n    importlib.import_module(modname)\n',
+        'import importlib\nfor modname in ("json",):\n    modname = name_from_outside\n    importlib.import_module(modname)\n',
+        'import importlib\nfor modname in ("json",):\n    for modname in ("json2",):\n        pass\n    importlib.import_module(modname)\n',
+        'import importlib\nfor modname in ("json",):\n    with open("p") as modname:\n        importlib.import_module(modname)\n',
+        'import importlib\nfor modname in ("json",):\n    def f(modname=modname):\n        return importlib.import_module(modname)\n',
+    ):
+        v = lint_conftest_dependency({"tests/conftest.py": bad_loop})
+        assert any(x.startswith("D:") for x in v), (bad_loop, v)
+    stock_loop = (
+        "import importlib\n"
+        "def _clear():\n"
+        "    for modname in (\"godot_qa_toolkit.attrmap.map_source\", \"os\"):\n"
+        "        try:\n"
+        "            mod = importlib.import_module(modname)\n"
+        "        except Exception:\n"
+        "            pass\n"
+    )
+    stock_v = lint_conftest_dependency({"tests/conftest.py": stock_loop})
+    assert not any(x.startswith("D:") for x in stock_v), stock_v

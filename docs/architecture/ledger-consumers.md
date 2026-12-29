@@ -57,7 +57,6 @@ flowchart LR
 | `mutation/testscan.py::_attribution_scripts_from_map`（同模块 `explicit_face_warning` 调用） | `gqt mutation`（显式 `--tests` 的选面警示） | 直接 `json.loads` 读同一路径，取 `arms.gut_full.line_to_tests[rel]`；读不到返回 `None`，不警示 |
 | `mutation/truth_select.py::resolve_selection`（含 `_resolve_entry_doc`、`_evaluate`、`_line_group_load`、`_fn_group_load`） | `gqt mutation`（文件级选面） | `map_source.map_path` 加 `load_map` 直读文件；新鲜度用整图判据 `map_fresh.assert_map_fresh`，另查 `file_sha256[rel]` 与文件的绑定和 `arms_valid`；行事实取 `arms.gut_full`。选面元数据带 `mapping.path`，行级与函数级选面按该路径二次装载 |
 | `attrmap/verdict_source.py::map_baseline_snapshots`、`_verify_prepared` | `gqt mutation`（判定基线快照）、prepare 链尾 | `_load_map_doc` / `load_map` 直读加整图判据 `_assert_fresh`；`map_baseline_snapshots` 从判定表取红测条目合成基线，直接调用方是 `mutation/executor_impl.py::_build_chunks`、`mutation/equivalent.py::_fresh_verdict_table` 与 `mutation/runner.py`；`_verify_prepared` 的调用方是 `map_contract.prepare_map_for_baseline` 与 `verdict_source._prepare_build_missing` |
-| `attrmap/ledger_query.py::_load_usable_map` | `line_to_features`（无账本时） | 无 heads 时回退 `map_source.read_map_doc_soft` 加 `assert_map_fresh`；有账本不走此分支 |
 
 ### 3.3 C 类：文件只作展示或在场探测，判据走账本
 
@@ -98,7 +97,7 @@ flowchart LR
 | `mutation/testscan.py::_attribution_scripts_from_map`：`arms.gut_full.line_to_tests[rel]` | 按行查询 `map_read.line_to_features`，或投影的 `line_to_tests` | 改经 `view()`；现有语义是「映射不可读就不警示」，接入后要把 `MapContractError` 映射回 `None`，不能变成硬失败 |
 | `mutation/truth_select.py::resolve_selection`：`assert_map_fresh` 整图判据、`file_sha256[rel]`、`arms.gut_full` | `map_read.view()` 或 `map_status.status`；文件绑定改看 `target_files` 与记录的 `lines` | 新鲜度改走统一入口。选面的具名原因现在靠匹配 `assert_map_fresh` 的消息文本得出（`tests_face_drift`、`recipe_hash_stale` 等），要改成由 `status.mismatches` 的 `kind` 与 `reason` 映射。`mapping.path` 元数据与行级、函数级选面按路径二次装载的做法在文件停用后不成立，需换成不依赖文件的凭据（待裁）。`mutation-selection.md` 的相关条须同 PR 改 |
 | `verdict_source.map_baseline_snapshots`、`_verify_prepared`：`_load_map_doc` 加 `_assert_fresh` | 红集取 `lane="test"` 记录的 `verdict`（经 `MapView.executable_reds()`）；新鲜度取 `records_state` | 判定基线的来源不变（仍是地图红集），只换读取入口。`_verify_prepared` 是 prepare 链尾的一致性复检，可直接复用 `refresh` 的复检结果，避免第二套判据 |
-| `ledger_query._load_usable_map`（无账本回退） | 无 heads 时 `line_to_features` 现返回 `stale=true` 且 `details` 为 `map_missing` | 文件停用后无账本的项目没有图可读，回退分支应退役；是要求先建账还是保持软语义，待裁 |
+| `ledger_query._load_usable_map`（原无账本回退，SEE-1807 B02 已删） | `line_to_features` 无 heads 返回全空集、`stale=true`、`details.kind=map_missing` | 已按 P2/D18 完成退役：回退函数 `_legacy_fallback`/`_load_usable_map` 已删除，不再读旧图 |
 | `map_status._evaluate_fresh` 的 `last_cost`、`map_preview_state` 的在场探测、`ledger_renew._ledger_baseline` 的回退 | `last_cost` 取 `heads.meta.increment`；在场探测改 `ledger_store.read_heads` 是否为 `None`；增量基线只取投影 | 三处都是小改：去掉对文件的读取即可，判据与数据流不变 |
 
 接入顺序建议先改 C 类（无契约变化），再改 B 类中只读不判新鲜的两处（`risk/map_measure.py`、`mutation/testscan.py`），最后改带整图判据与选面元数据的 `mutation/truth_select.py` 与 `verdict_source`。每改一处，同步该域契约分册与对应测试的钉扎。

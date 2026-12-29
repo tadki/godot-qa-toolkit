@@ -1,10 +1,10 @@
 """SEE-1807 §SPEC-019（B01 批）：统一账本公开门面 `ledger_entry` 与
 `ledger_query` 只读账本查询的契约测试（递进交付口径 C2）。
 
-本批只断言 B01 已交付能力：门面签名/薄委托 AST/运行时补丁缝、`freshness_state`
-基于 `records_state`/`rerun_plan` 组装、8+1 个只读账本查询 schema 与无账本/种子账本
-行为。无 heads 去 `_legacy_fallback`（B02）、`map_status`/`map_read`/`map_contract`/
-`MapView` 切源与 `MapView` 去 `doc`（B08）、`ledger_select` 选测单源（B03）不在本批断言。
+本批断言 B01+B02 已交付能力：门面签名/薄委托 AST/运行时补丁缝、`freshness_state`
+薄委托 `ledger_gate.ledger_status_dict` 单源（`scope` 失配 kind 集合、无账本 `map_missing`）、
+`line_to_features` 无 heads 纯账本空集不读旧图、只读账本查询 schema 与无账本/种子账本行为。
+`map_status`/`map_read`/`map_contract`/`MapView` 切源（B08）、`ledger_select` 选测单源（B03）不在本批断言。
 
 合成账本一律 `ledger_store`/`ledger_key` 公开接口预置（`tmp_path`），不生成也不读取
 `attribution-map.json`，环境子键经 `toolchain_face.env_subkeys` 公开名打桩，零引擎。
@@ -256,15 +256,16 @@ def test_entry_thin_delegation_ast_static_contract():
             targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
             for t in targets:
                 assert isinstance(t, ast.Name) and t.id == "__all__"
-    thin = [n for n in EXPECTED_SIGNATURES
-            if n not in ("freshness_state", "select_and_renew")]
+    thin = [n for n in EXPECTED_SIGNATURES if n != "select_and_renew"]
     for name in thin:
         fdef = getattr(le, name)
         fsrc = inspect.getsource(fdef)
         ftree = ast.parse(fsrc)
         assert "attribution-map.json" not in fsrc
-        assert not any(isinstance(n, (ast.For, ast.While, ast.AsyncFor))
+        assert not any(isinstance(n, (ast.For, ast.While, ast.AsyncFor, ast.If))
                        for n in ast.walk(ftree)), name
+        returns = [n for n in ast.walk(ftree) if isinstance(n, ast.Return)]
+        assert len(returns) == 1, name
         called = {n.attr for n in ast.walk(ftree) if isinstance(n, ast.Attribute)}
         assert not called & {"project_legacy_doc", "project_tables",
                              "export_legacy_map", "_load_map_doc", "load_map"}
@@ -275,7 +276,7 @@ def test_freshness_state_missing_and_seeded_fresh(stub_env, tmp_path):
     out = le.freshness_state(str(proj))
     assert set(out) == FRESH_KEYS
     assert out["present"] is False and out["fresh"] is False
-    assert out["would_refresh"] == "create" and out["reason"] == "ledger_missing"
+    assert out["would_refresh"] == "create" and out["reason"] == "map_missing"
     assert out["mismatches"] == [] and out["stale_records"] == []
     assert out["missing"] == [] and out["factors"] == []
     assert out["targets"] == {"added": [], "removed": [], "recheck": []}
@@ -311,7 +312,8 @@ def test_freshness_state_stale_discloses_records_state(stub_env, tmp_path, monke
     assert all(f.startswith("ledger_record:") for f in out["factors"])
     assert any("prod.gd" in f for f in out["factors"])
     assert out["would_refresh"] is not None and out["reason"] is not None
-    assert "ledger_record" in out["scope"]
+    assert set(out["scope"]) == {m["kind"] for m in st["mismatches"] if m.get("kind")}
+    assert "input" in out["scope"] and out["scope"] != ["ledger_record"]
 
     monkeypatch.setenv("GQT_MEASUREMENT_ACCEPTANCE_DISABLED", "1")
     with pytest.raises(MapContractError):
@@ -335,6 +337,7 @@ def test_freshness_state_records_state_patch_seam(stub_env, tmp_path, monkeypatc
     assert out["fresh"] is False and out["mismatches"] == fake_mm
     assert out["stale_records"] == fake_state["stale_records"]
     assert out["factors"] == ["ledger_record:fake-id:changed:a.gd"]
+    assert out["scope"] == ["input"]
     assert out["would_refresh"] == "full" and out["reason"] == "stub_full"
     assert out["targets"]["added"] == ["new.gd"]
 
@@ -691,3 +694,71 @@ def test_entry_runtime_patch_seams_on_defining_modules(stub_env, tmp_path, monke
             got = getattr(le, entry_name)(*args, **kwargs)
         assert got is sentinel, entry_name
         assert len(hits) == 1, (entry_name, hits)
+
+
+def test_b02_no_legacy_fallback_and_status_gate_contract(stub_env, tmp_path, monkeypatch):
+    # 1) line_to_features 无账本不读旧图 + 旧回退符号物理删除
+    nl = _project(tmp_path, name="nl_b02")
+    mf = nl / ".qa-cache" / "attribution-map.json"
+    mf.parent.mkdir(parents=True)
+    mf.write_text(json.dumps({"arms": {"gut_full": {
+        "test_to_lines": {IDENT_A1: {"prod.gd": [2]}}}}}), encoding="utf-8")
+    out = le.line_to_features(str(nl), "prod.gd", 2)
+    assert out == lq.line_to_features(str(nl), "prod.gd", 2)
+    assert set(out) == LINE_KEYS and out["stale"] is True and out["gherkin_stale"] is False
+    assert out["tests"] == [] and out["features"] == [] and out["script_windows"] == []
+    assert out["expired_tests"] == [] and out["expired_features"] == []
+    assert out["details"] == [{"identity": None, "kind": "map_missing",
+                               "file": None, "reason": "map_missing"}]
+    assert not hasattr(lq, "_legacy_fallback") and not hasattr(lq, "_load_usable_map")
+    # 有账本时以账本为准，不被同位置旧图干扰（正向对照）
+    seeded_root = _seed(_project(tmp_path, name="lg_b02"))
+    mf2 = Path(seeded_root) / ".qa-cache" / "attribution-map.json"
+    mf2.parent.mkdir(parents=True, exist_ok=True)
+    mf2.write_text('{"arms": {"gut_full": {"test_to_lines": {}}}}', encoding="utf-8")
+    assert le.line_to_features(seeded_root, "prod.gd", 2)["tests"] == [IDENT_A1]
+
+    # 2) freshness_state 薄委托 ledger_gate.ledger_status_dict 单源
+    sentinel = {"present": True, "marker": True}
+    hits = []
+    with monkeypatch.context() as m:
+        def _spy(*a, **kw):
+            hits.append((a, kw))
+            return sentinel
+        m.setattr(lg, "ledger_status_dict", _spy)
+        got = le.freshness_state(str(nl), files=["prod.gd"])
+        assert got is sentinel and len(hits) == 1 and hits[0][0][0] == str(nl)
+    assert le.freshness_state(seeded_root) == lg.ledger_status_dict(seeded_root)
+
+    # 3) scope 有真实区分度（input vs env_subkey 维度集合不同）
+    p_in = _project(tmp_path, name="sc_in")
+    r_in = _seed(p_in)
+    (p_in / "prod.gd").write_text("extends Node\n# changed\n", encoding="utf-8")
+    scope_in = le.freshness_state(r_in)["scope"]
+    assert "input" in scope_in and "ledger_record" not in scope_in
+
+    p_env = _project(tmp_path, name="sc_env")
+    r_env = _seed(p_env)
+
+    def _env_drift(root, arm, lane):
+        env = _fake_env(root, arm, lane)
+        env["common"] = {**env["common"], "gqt_version": "drifted-9.9"}
+        return env
+
+    with monkeypatch.context() as m:
+        m.setattr(toolchain_face, "env_subkeys", _env_drift)
+        st_env = le.freshness_state(r_env)
+    assert st_env["fresh"] is False and "env_subkey" in st_env["scope"]
+    assert st_env["scope"] != scope_in and "input" not in st_env["scope"]
+    assert le.freshness_state(str(nl))["reason"] == "map_missing"
+
+    # 4) verdict_baseline_snapshots：files/select_mode 仅兼容保留，全局 records_state 闸不被缩窄
+    stale_root = _seed(_project(tmp_path, name="snap_stale_b02"))
+    (Path(stale_root) / "prod.gd").write_text("extends Node\n# drifted\n", encoding="utf-8")
+    for files_arg in ([], ["other.gd"]):
+        with pytest.raises(BaselineSourceError):
+            le.verdict_baseline_snapshots(files_arg, stale_root, None, select_mode="scope")
+    fresh_root = _seed(_project(tmp_path, name="snap_fresh_b02"))
+    a = le.verdict_baseline_snapshots([], fresh_root, None, select_mode="full")
+    b = le.verdict_baseline_snapshots(["not_covered.gd"], fresh_root, None, select_mode="other")
+    assert a == b and lq.verdict_baseline_snapshots([], fresh_root, None) == a

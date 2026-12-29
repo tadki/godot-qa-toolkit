@@ -3,9 +3,9 @@
 所有公开入口只做函数体内惰性导入定义模块、调用时读取模块当前属性再调用的
 薄委托（保测试在定义模块公开函数上的 `monkeypatch.setattr` 补丁缝），不导入
 旧三门面（`map_contract`/`map_status`/`map_read`）与 `verdict_source`，不持有
-模块级缓存/可变状态，不直接做文件 IO、不做旧图投影。
-`freshness_state` 调 `ledger_gate.records_state`/`rerun_plan` 单源组装 §2 状态键；
-`select_and_renew` 用门面内 `select_tests` 与 `refresh_ledger` 薄组合。
+模块级缓存/可变状态，不直接做文件 IO、不做旧图投影。状态组装单源在
+`ledger_gate.ledger_status_dict`；`select_and_renew` 用门面内 `select_tests`
+与 `refresh_ledger` 薄组合。
 """
 
 from __future__ import annotations
@@ -28,86 +28,11 @@ __all__ = [
 ]
 
 
-def _lst(value) -> list:
-    return list(value) if value is not None else []
-
-
-def _empty_targets() -> dict:
-    return {"added": [], "removed": [], "recheck": []}
-
-
-def _targets_or_empty(targets) -> dict:
-    return dict(targets) if isinstance(targets, dict) else _empty_targets()
-
-
-def _factor_text(m: dict) -> str:
-    tail = m.get("file")
-    if tail is None:
-        tail = m.get("field")
-    if tail is None:
-        tail = m.get("kind")
-    return f"ledger_record:{m.get('identity')}:{m.get('reason')}:{tail}"
-
-
-def _last_cost(heads: dict) -> "float | str":
-    inc = (heads.get("meta") or {}).get("increment") or {}
-    parts = (inc.get("arm_exec_s"), inc.get("gherkin_leg_exec_s"))
-    vals = [v for v in parts if isinstance(v, (int, float))]
-    if not vals:
-        return "unknown"
-    return round(sum(vals), 3)
-
-
-def _missing_freshness() -> dict:
-    return {
-        "present": False, "fresh": False, "factors": [],
-        "would_refresh": "create", "scope": [], "reason": "ledger_missing",
-        "last_cost": "unknown", "mismatches": [], "stale_records": [],
-        "missing": [], "targets": _empty_targets(),
-    }
-
-
-def _plan_brief(fresh: bool, plan) -> tuple:
-    if fresh:
-        return None, None
-    would = plan.would_refresh if plan.would_refresh is not None else "increment"
-    reason = plan.reason if plan.reason is not None else "ledger_records_stale"
-    return would, reason
-
-
-def _assemble_freshness(heads: dict, state: dict, plan) -> dict:
-    fresh = bool(state.get("fresh"))
-    mismatches = _lst(state.get("mismatches"))
-    factors = [_factor_text(m) for m in mismatches]
-    would, reason = _plan_brief(fresh, plan)
-    return {
-        "present": True, "fresh": fresh, "factors": factors,
-        "would_refresh": would,
-        "scope": sorted({f.split(":", 1)[0] for f in factors}),
-        "reason": reason, "last_cost": _last_cost(heads),
-        "mismatches": mismatches,
-        "stale_records": _lst(state.get("stale_records")),
-        "missing": _lst(state.get("missing")),
-        "targets": _targets_or_empty(state.get("targets")),
-    }
-
-
 def freshness_state(project_root, files=None, *, provider=None, sha_cache=None) -> dict:
-    """统一新鲜度只读查询：无账本 `present=False/fresh=False/would_refresh=create`；
-    有账本新鲜度与失配严格取自 `ledger_gate.records_state`，动作与原因取自
-    `rerun_plan`。`view` 可选键在 `MapView` 账本支撑切换（B08）后附带。"""
+    """统一新鲜度只读查询（薄委托 `ledger_gate.ledger_status_dict` 组装单源）。"""
     from godot_qa_toolkit.attrmap import ledger_gate
 
-    heads, records = ledger_gate.load_inputs(project_root)
-    state = ledger_gate.records_state(
-        project_root, provider=provider, sha_cache=sha_cache,
-        heads=heads, records=records)
-    if heads is None:
-        return _missing_freshness()
-    plan = ledger_gate.rerun_plan(
-        project_root, state=state, provider=provider,
-        sha_cache=sha_cache, heads=heads, records=records)
-    return _assemble_freshness(heads, state, plan)
+    return ledger_gate.ledger_status_dict(project_root, files, provider, sha_cache)
 
 
 def line_to_features(project_root, rel, line) -> dict:

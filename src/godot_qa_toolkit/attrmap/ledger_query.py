@@ -1,12 +1,13 @@
-"""SEE-1805 §SPEC-007/008：公开查询——``line_to_features``（按行查覆盖
-它的测试与 feature；过期显式标出、保留数据不拒查；裁定⑦ 夹具窗口单列）
-与 ``select_tests``（R5：选中脚本、过期未补记录、每条选择来源；I-A/I-B
-不变量闭环）。
+"""SEE-1805 §SPEC-007/008 与 SEE-1807 D18：公开查询——``line_to_features``
+（按行查覆盖它的测试与 feature；过期显式标出、保留数据不拒查；裁定⑦ 夹具窗口
+单列；B02 起无 heads 不回退旧图，如实返回空集 + ``stale=True`` + ``map_missing``）、
+``select_tests``（R5：选中脚本、过期未补记录、每条选择来源；I-A/I-B 不变量）及
+只读账本探针覆盖/判定/文件身份查询组。
 
-依赖：ledger_store / ledger_key（单向链尾）；旧图回退只读
-``map_source.read_map_doc_soft`` 与 ``map_fresh.assert_map_fresh`` 公开
-函数（map_fresh 不回指本模块，无环；map_source 无 map_contract 回接；
-S6：不裸调 map_path/load_map）。"""
+依赖：模块级 ledger_store / ledger_key（单向链尾）；函数内按需延迟取
+ledger_gate / map_facts / map_errors / test_identity / gdself / toolchain_face
+公开函数。本模块不读旧图文件、不调 ``assert_map_fresh``（旧 ``_legacy_fallback``
+与专属 helper 已随 SEE-1807 B02 删除）。"""
 
 from __future__ import annotations
 
@@ -124,91 +125,11 @@ def _unusable_details(kind, reason) -> list:
     return [{"identity": None, "kind": kind, "file": None, "reason": reason}]
 
 
-def _load_usable_map(root, out):
-    """``read_map_doc_soft`` + ``assert_map_fresh``（公开函数）判整体
-    新鲜；不可用/缺席/失配时填 ``out``（具名 details、整体 stale 且保留
-    数据不拒查）并返回 None。"""
-    from godot_qa_toolkit.map_errors import BaselineSourceError
-    from godot_qa_toolkit.attrmap.map_fresh import assert_map_fresh
-    from godot_qa_toolkit.attrmap.map_source import SelectionError, read_map_doc_soft
-
-    try:
-        path, doc = read_map_doc_soft(root)
-    except SelectionError as e:
-        out["stale"] = True
-        out["details"] = _unusable_details("map_unusable", str(e))
-        return None
-    if not path:
-        out["stale"] = True
-        out["details"] = _unusable_details("map_missing", "map_missing")
-        return None
-    try:
-        assert_map_fresh(root, doc, [])
-    except BaselineSourceError as e:
-        out["stale"] = True
-        out["details"] = _unusable_details("map_factor", str(e))
-    return doc
-
-
-def _rel_line_hit(by_rel, rel, line) -> bool:
-    """``(rel, line)`` 是否落在行表条目内。"""
-    return int(line) in {int(v) for v in (by_rel or {}).get(str(rel), [])}
-
-
-def _map_hits(arm, rel, line, tests, script_windows) -> None:
-    """旧图 GUT 臂行/夹具两表命中。"""
-    for ident, by_rel in _of(arm, "test_to_lines").items():
-        if _rel_line_hit(by_rel, rel, line):
-            tests.add(str(ident))
-    for ident, by_rel in _of(arm, "script_to_lines").items():
-        if _rel_line_hit(by_rel, rel, line):
-            script_windows.add(str(ident))
-
-
-def _feature_add(ident, features) -> None:
-    """身份 → feature 键入集（无键身份跳过）。"""
-    from godot_qa_toolkit.map_facts import gherkin_feature_of
-
-    key = gherkin_feature_of(str(ident))
-    if key:
-        features.add(key)
-
-
-def _map_gherkin_hits(gh_arm, rel, line, tests, features) -> None:
-    """旧图 Gherkin 臂命中（feature 键随测试入集）。"""
-    for ident, by_rel in _of(gh_arm, "test_to_lines").items():
-        if not _rel_line_hit(by_rel, rel, line):
-            continue
-        tests.add(str(ident))
-        _feature_add(ident, features)
-
-
-def _expired_fill(out, tests, features, script_windows) -> None:
-    """H-4：整体失配时命中项同时进 ``expired_*``（保留主列表不删除）。"""
-    if out["stale"]:
-        out["expired_tests"] = sorted(tests)
-        out["expired_features"] = sorted(features)
-        out["expired_script_windows"] = sorted(script_windows)
-
-
-def _legacy_fallback(root: str, rel: str, line: int) -> dict:
-    """无账本回退：``read_map_doc_soft`` + ``assert_map_fresh``（公开
-    函数）判整体新鲜；失配整体 stale 且保留数据不拒查。"""
+def _missing_ledger_result(rel: str, line: int) -> dict:
+    """无账本 heads 的纯账本结果：全空集 + ``stale=True`` + ``map_missing``（P2），不回读旧图。"""
     out = _empty_result(rel, line)
-    doc = _load_usable_map(root, out)
-    if doc is None:
-        return out
-    arm = _of(_of(doc, "arms"), "gut_full")
-    gh_arm = _of(_of(doc, "arms"), "gherkin")
-    tests: set = set()
-    features: set = set()
-    script_windows: set = set()
-    _map_hits(arm, rel, line, tests, script_windows)
-    _map_gherkin_hits(gh_arm, rel, line, tests, features)
-    out["tests"] = sorted(tests)
-    out["features"] = sorted(features)
-    out["script_windows"] = sorted(script_windows)
-    _expired_fill(out, tests, features, script_windows)
+    out["stale"] = True
+    out["details"] = _unusable_details("map_missing", "map_missing")
     return out
 
 
@@ -241,18 +162,17 @@ def _normalize_line_arg(line) -> int:
 
 
 def line_to_features(project_root, rel, line) -> dict:
-    """按行查覆盖它的测试与 feature（D11 新增公开查询）：方法行事实口径
+    """按行查覆盖它的测试与 feature（D11/D18 公开查询）：方法行事实口径
     ``tests``/``features`` 收全部命中记录，过期项同时进 ``expired_*``
     显式标出（保留数据不拒查）；夹具窗口 ``script_windows``/
-    ``expired_script_windows`` 单列；Gherkin 记录过期时
-    ``gherkin_stale`` 标出。账本不存在回退现行整图门。S1：共享局部
-    sha/provider 缓存。M-3：``rel`` 归一（res:// 绝对/仓相对）、``line``
-    非布尔正整数校验。"""
+    ``expired_script_windows`` 单列；Gherkin 记录过期时 ``gherkin_stale``
+    标出。无账本 heads 不回退旧图（返回 ``_missing_ledger_result``）。
+    S1：共享局部 sha/provider 缓存。M-3：``rel`` 归一、``line`` 正整数校验。"""
     root = str(Path(project_root).resolve())
     rel_n = _normalize_rel_arg(root, rel)
     line_n = _normalize_line_arg(line)
     if ls.read_heads(root) is None:
-        return _legacy_fallback(root, rel_n, line_n)
+        return _missing_ledger_result(rel_n, line_n)
     sha_cache: dict = {}
     provider_cache: dict = {}
     deps = ls.load_decl_deps(root)

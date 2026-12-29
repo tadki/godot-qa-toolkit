@@ -279,7 +279,11 @@ EXTRA_DEPS_BY_LABEL = {
     "//tests/unit:test_coverage_launch_gap_see1420": ["//src/godot_qa_toolkit/mutation"],
     "//tests/unit:test_see1771_p0_prepare_order": ["//src/godot_qa_toolkit/mutation"],
     # SEE-1821 CF1：本扫描测试在沙箱内拉起子进程 pytest tests/ 收集 real_godot
-    # 钉数；此前根 conftest 自带 BDD 插件链使子进程能 import tests/bdd/conftest，
-    # 收窄后需给该测试目标显式带 BDD 插件链 runfiles。
-    "//tests/unit:test_atomization_lint_see1658": ["//tests/bdd:conftest"],
+    # 钉数；子进程会加载 tests/bdd/conftest.py（import tests.bdd.plugin），
+    # 需要插件运行期依赖在 runfiles（不挂 tests/bdd:plugin 目标，避免非 BDD
+    # 单测进入 plugin 的 rdeps；文件本体由 tests/bdd:py_tree data 提供）。
+    "//tests/unit:test_atomization_lint_see1658": [
+        "//src/godot_qa_toolkit/mutation",
+        "@pypi//pytest_bdd",
+    ],
 }

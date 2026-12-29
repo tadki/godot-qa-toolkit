@@ -14,6 +14,7 @@ py_library(
         "ledger_gate.py",
         "ledger_ingest.py",
         "ledger_key.py",
+        "ledger_perturb.py",
         "ledger_projection.py",
         "ledger_query.py",
         "ledger_renew.py",

@@ -276,13 +276,36 @@ def _prepare_templates(root: Path, instrument_rels, recipe, gut_dirs) -> dict:
         recipe if recipe else _default_recipe(gut_dirs), False)
 
 
+def _cold_err_text(status, tail) -> "str | None":
+    if status in (None, "passed", "failed"):
+        return None
+    return _s(tail) or _s(status)
+
+
+def _is_gut_explicit_skip(out: str, rc) -> bool:
+    if rc is None or int(rc) != 0:
+        return False
+    return "[Script skipped]" in strip_ansi(_s(out))
+
+
+def _should_clear_skip_err(err, kind, out: str, rc) -> bool:
+    if err is None or kind is not None:
+        return False
+    return _is_gut_explicit_skip(out, rc)
+
+
 def _cold_result_to_entry(s_res: str, r) -> dict:
     status = _field(r, "status")
-    err = None if status in (None, "passed", "failed") else _s(_field(r, "tail", "")) or _s(status)
+    rc = _field(r, "rc")
+    err = _cold_err_text(status, _field(r, "tail", ""))
     kind = "timeout" if status == "timeout" else None
     out = _s(_field(r, "stdout", "")) + "\n" + _s(_field(r, "stderr", ""))
+    if _should_clear_skip_err(err, kind, out, rc):
+        # GUT 脚本级显式跳过（如 headless visual 测试）rc=0 正常退出，非拉起失败；
+        # 仅认 [Script skipped] 标记，无标记 Nothing was run / 超时 / 非零 rc 仍 fail-loud。
+        err = None
     return {"script": Path(s_res).name, "script_res": s_res,
-            "rc": _field(r, "rc"), "out": out, "error": err,
+            "rc": rc, "out": out, "error": err,
             "error_kind": kind, "evidence": _field(r, "evidence", {}) or {}}
 
 

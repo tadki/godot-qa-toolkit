@@ -368,7 +368,7 @@ def _leg_report_rows(records: list[dict]) -> list[dict]:
         leg = rec.get("leg")
         units_seq = rec.get("attempt_units") or []
         partial_seq = rec.get("attempt_partial") or []
-        if len(units_seq) != len(partial_seq):
+        if not units_seq or len(units_seq) != len(partial_seq):
             rows.extend(_fallback_leg_rows(leg, rec))
         else:
             rows.extend(_chron_attempt_rows(leg, rec, units_seq, partial_seq))

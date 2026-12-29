@@ -460,7 +460,7 @@ def test_n5_repair_completed_state_and_partial_leg_reports():
     ], f"leg_reports 尝试单元与实际提交错位: {[(r['partial'], r['units']) for r in obs.leg_reports]}"
 
 
-def test_r1_session_reuse_no_attr_r2_extras_leg_records_and_meta(tmp_path):
+def test_r1_session_reuse_no_attr_r2_extras_leg_records_and_meta():
     """R1：不暴露 ``leg_timeout_s`` 的假会话仍复用（factory 恰 1 次）；重开计数在观测可见。
     R2：适配器 dict extras 合进领域证据、leg_records 在 collect_wave 可见、meta 补齐。"""
     from types import SimpleNamespace as SN
@@ -552,38 +552,34 @@ def test_r1_session_reuse_no_attr_r2_extras_leg_records_and_meta(tmp_path):
     assert r_obs2.execution_state == "completed"
     assert set(r_obs2.executed_scripts) == set(_SCRIPTS[:3])
 
-    # R1 补充：直接测 _get_resident_session 全分支（死亡重开 / 超时变化重开 / 正常复用）
-    from godot_qa_toolkit.runplan.executor import _get_resident_session
-    sroot = str(tmp_path)
+    # R1 第三分支（公开入口）：腿级超时变化 → 重开。预算(25s)小于腿超时且注入时钟逐次
+    # 推进，第二腿剩余预算变小 → 腿级超时（腿超时与剩余预算取小）变小 → 必须重开恰 1 次，
+    # 且两次开户收到的腿级超时不同。
+    factory_calls["n"] = 0
+    opened_timeouts = []
+    tick = {"t": 0.0}
 
-    class _BareSession2:
-        def __init__(self, root):
-            self.workspace = SN(project_root=root)
-            self.dead = False
-        def run(self, request):
-            return _fake_res("passed", list(request.selection.scripts), pass_n=1)
-        def close(self):
-            pass
+    def _timing_factory(**kw):
+        factory_calls["n"] += 1
+        opened_timeouts.append(int(kw["leg_timeout_s"]))
+        sess = SN(dead=False, workspace=SN(project_root=kw["project_root"]))
+        sess.run = lambda req: _fake_res("passed", list(req.selection.scripts), pass_n=1)
+        sess.close = lambda: None
+        return sess
 
-    bare = _BareSession2(sroot)
-    fake_shared = {"resident_session": bare, "resident_session_t_eff": 30,
-                   "resident_session_reopens": 0}
-    fake_ad = RunAdapters(session_factory=lambda **kw: _BareSession2(kw.get("project_root", "")))
-    fake_ctx = {"shared": fake_shared, "adapters": fake_ad, "leg": SN(bail=False, leg_id="test"),
-                "request": SN(kind=RunKind.GUT_ASSERT), "workspace": None,
-                "root": sroot, "godot_bin": "godot"}
-    bare.dead = False
-    s1 = _get_resident_session(fake_ctx, 30)
-    assert s1 is bare, "t_eff 不变且会话存活 → 复用同一会话"
-    bare.dead = True
-    s2 = _get_resident_session(fake_ctx, 30)
-    assert s2 is not bare, "会话死亡 → 必须重开"
-    assert fake_shared["resident_session_reopens"] == 1
-    bare2 = fake_shared["resident_session"]
-    bare2.dead = False
-    s3 = _get_resident_session(fake_ctx, 60)
-    assert s3 is not bare2, "超时变化 → 必须重开"
-    assert fake_shared["resident_session_reopens"] == 2
+    def _advancing_clock():
+        tick["t"] += 1.0
+        return tick["t"]
+
+    t_obs = runplan.execute_run(
+        r_spec, RunOptions(channel="resident", num_batches=2, parallelism=1, renew_budget_s=25),
+        project_root="/nonexistent-proj", machine_snapshot=_ROOMY,
+        adapters=RunAdapters(session_factory=_timing_factory, clock=_advancing_clock))
+    assert factory_calls["n"] == 2, f"腿级超时变化必须重开恰 1 次，实际开 {factory_calls['n']} 次"
+    assert t_obs.resident_session_reopens == 1
+    assert len(opened_timeouts) == 2 and opened_timeouts[0] != opened_timeouts[1], \
+        f"两次开户的腿级超时必须不同，实测 {opened_timeouts}"
+    assert t_obs.execution_state == "completed" and set(t_obs.executed_scripts) == set(_SCRIPTS[:3])
 
 
 def test_policy_branch_options_reps_timeout_factor_perf_plan_and_hints():

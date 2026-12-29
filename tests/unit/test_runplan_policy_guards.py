@@ -317,6 +317,17 @@ def test_observe_pure_states_verdict_entry_and_domain_summary():
     obs3 = rp_observe.build_observation(spec, plan, [leg_rec2])
     assert obs3.verdict_summary["passed"] == 1 and obs3.verdict_summary["pending"] == 1
 
+    # S2 判别：不含尝试序列的手工记录经 build_observation 仍每条结果一行
+    #（units=整腿清单），绝不静默产空 leg_reports
+    assert len(obs.leg_reports) == 1, \
+        f"无尝试序列记录必须每条结果一行，实测 {len(obs.leg_reports)} 行"
+    assert obs.leg_reports[0]["units"] == list(plan.legs[0].units)
+    assert obs.leg_reports[0]["partial"] is False and obs.leg_reports[0]["status"] == "launch_error"
+    assert len(obs2.leg_reports) == 2, \
+        f"results+partial_results 手工记录必须 2 行，实测 {len(obs2.leg_reports)} 行"
+    assert [r["partial"] for r in obs2.leg_reports] == [False, True]
+    assert all(r["units"] == list(plan.legs[0].units) for r in obs2.leg_reports)
+
 
 def test_e2e_verifier_negative_controls_four_bad_inputs():
     """裁定附件 §7.5：对 E2E 同一校验器函数注入四类坏输入，断言全部判红（非摆设）。"""
@@ -347,8 +358,6 @@ def test_e2e_verifier_negative_controls_four_bad_inputs():
             [["a.gd"], ["b.gd"]], ["a.gd", "b.gd", "c.gd"])),
         ("union_extra_script", lambda: verify_disjoint_batch_coverage(
             [["a.gd"], ["b.gd", "c.gd"]], ["a.gd", "b.gd"])),
-        ("total_len_mismatch", lambda: verify_disjoint_batch_coverage(
-            [["a.gd", "a.gd"], ["b.gd"]], ["a.gd", "b.gd"])),
         ("empty_batch_list", lambda: verify_disjoint_batch_coverage([], ["a.gd"])),
         ("n_procs_pose_as_p_batches", lambda: verify_process_count(12, 3)),
         ("missing_result_item", lambda: verify_result_equivalence(
@@ -359,3 +368,8 @@ def test_e2e_verifier_negative_controls_four_bad_inputs():
     for label, fn in bad_inputs:
         with pytest.raises(AssertionError):
             fn()
+
+    # total_len_mismatch 负控（S3）：批间无重叠、批内无重复，唯有目标清单自身含重复
+    # 时「并集等、总长不等」可达——判红必须只能来自长度子条件（消息含 total_len=）。
+    with pytest.raises(AssertionError, match="total_len="):
+        verify_disjoint_batch_coverage([["a.gd"], ["b.gd"]], ["a.gd", "a.gd", "b.gd"])

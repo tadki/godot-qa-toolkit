@@ -355,3 +355,17 @@ py_library(
         "//src/godot_qa_toolkit/gutexec",
     ],
 )
+
+py_library(
+    name = "ledger_legs",
+    srcs = ["ledger_legs.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":increment_runner",
+        ":shadowio",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:map_facts",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)

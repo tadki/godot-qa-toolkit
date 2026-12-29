@@ -122,24 +122,20 @@ def gherkin_face_for(project_root, rel) -> "dict | None":
 
 def refresh_ledger(project_root, files=None, timeout_s=600, renew_budget_s=None, *,
                    shard_width=None, gherkin_shards=None) -> dict:
-    """账本续新写回触发（薄委托 `ledger_renew.refresh_ledger_round`，`MapContractError`
+    """账本原生续新闭环入口（薄委托 `ledger_cycle.refresh_cycle`，`MapContractError`
     族原样上抛不救场）。"""
-    from godot_qa_toolkit.attrmap import ledger_renew
+    from godot_qa_toolkit.attrmap import ledger_cycle
 
-    width = 6 if shard_width is None else shard_width
-    gh_width = 4 if gherkin_shards is None else gherkin_shards
-    file_list = [] if files is None else list(files)
-    return ledger_renew.refresh_ledger_round(
-        project_root, file_list, timeout_s,
-        renew_budget_s=renew_budget_s, shard_width=width,
-        gherkin_shards=gh_width)
+    return ledger_cycle.refresh_cycle(
+        project_root, files, timeout_s, renew_budget_s=renew_budget_s,
+        shard_width=shard_width, gherkin_shards=gherkin_shards)
 
 
 def select_and_renew(project_root, changed_files, *, timeout_s=600,
                      renew_budget_s=None) -> dict:
-    """选测与续新薄组合：返回 `{"selection": ..., "refresh": ...}`（复用门面内
-    `select_tests` 与 `refresh_ledger`，失败不吞）。"""
-    selection = select_tests(project_root, changed_files)
-    refresh = refresh_ledger(project_root, files=changed_files,
-                             timeout_s=timeout_s, renew_budget_s=renew_budget_s)
-    return {"selection": selection, "refresh": refresh}
+    """一次选测驱动的续新闭环薄委托（`ledger_cycle.select_and_renew_cycle`，
+    返回 `{"selection", "refresh"}`）。"""
+    from godot_qa_toolkit.attrmap import ledger_cycle
+
+    return ledger_cycle.select_and_renew_cycle(
+        project_root, changed_files, timeout_s=timeout_s, renew_budget_s=renew_budget_s)

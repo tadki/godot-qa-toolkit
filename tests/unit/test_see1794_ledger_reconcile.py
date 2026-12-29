@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import ledger_csv as lcsv
 from godot_qa_toolkit.attrmap import ledger_gate
 from godot_qa_toolkit.attrmap import ledger_ingest as li
 from godot_qa_toolkit.attrmap import ledger_key as lk
@@ -620,13 +621,13 @@ def _put_ledger(proj: Path, records, *, faces) -> None:
 
 
 def test_see1823_csv_and_preload_content_in_record_inputs(tmp_path):
-    """D-001：生产 CSV 与生产代码 preload 的一层资源入记录输入超集；
-    非 lines 生产代码引用的资源不入。"""
+    # (b) SEE-1807 D17 精确 CSV 输入改钉（原 SEE-1823 全表 CSV 过渡窄口径已由计划 §2/§3 与 B05a 派单批准退役）：
+    # 只有读表记录命中的 CSV 入该测试 input_files；未读 CSV 不入。preload 内容超集与 Gherkin 排除规则不变。
     proj = _content_proj(tmp_path)
-    rec = _content_record(proj)
-    assert "data/table.csv" in rec["input_files"]
-    assert "data/ds.tres" in rec["input_files"]
-    assert "other.tres" not in rec["input_files"]
+    rec_unread = _content_record(proj)
+    assert "data/table.csv" not in rec_unread["input_files"]  # 负对照：未读 CSV 不混进 input_files
+    assert "data/ds.tres" in rec_unread["input_files"]
+    assert "other.tres" not in rec_unread["input_files"]
     grec = lk.make_record(
         str(proj), lane="test", arm="gherkin",
         identity="gherkin://feature/demo::s0",
@@ -635,6 +636,13 @@ def test_see1823_csv_and_preload_content_in_record_inputs(tmp_path):
         feature_path="addons/gqt_gherkin/features/demo.feature")
     assert "data/table.csv" not in grec["input_files"]
     assert "data/ds.tres" not in grec["input_files"]
+
+    # 正对照：预置该测试的 csv_reads 读表记录后 CSV 入 input_files，且 CSV 改动唯一驱动 key/失配变化
+    lcsv.merge_csv_reads(str(proj), [{
+        "script": "tests/unit/test_a.gd", "table": "data/table.csv",
+        "line": 2, "row_key": "r1"}])
+    rec = _content_record(proj)
+    assert "data/table.csv" in rec["input_files"]
     base_key = rec["key"]
     (proj / "data" / "table.csv").write_text("k,v\nchanged\n",
                                              encoding="utf-8")
@@ -676,8 +684,13 @@ def test_see1823_csv_change_plan_reruns_script(tmp_path, monkeypatch):
     重跑（不得走未执行记录原地改 key 的旁路）。"""
     monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     proj = _content_proj(tmp_path)
+    # (a) 夹具适配：CSV 已按精确口径经读表记录入 input_files，下方业务断言逐字未改
+    lcsv.merge_csv_reads(str(proj), [{
+        "script": "tests/unit/test_a.gd", "table": "data/table.csv",
+        "line": 2, "row_key": "r1"}])
     _put_ledger(proj, [_content_record(proj)],
                 faces=["tests/unit/test_a.gd", "tests/unit/test_b.gd"])
+    assert "data/table.csv" in ls.current_records(str(proj))[0]["input_files"]
     (proj / "data" / "table.csv").write_text("k,v\nchanged\n",
                                              encoding="utf-8")
     state, plan = ledger_gate.evaluate_ledger(str(proj))
@@ -741,6 +754,10 @@ def test_see1823_unexecuted_record_not_laundered_on_writeback(
     旁路被原地改写内容输入摘要与 key 冒充新鲜。"""
     monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     proj = _content_proj(tmp_path)
+    # (a) 夹具适配：预置该测试 CSV 读表记录使 CSV 走精确 input_files；防洗白断言逐字未改
+    lcsv.merge_csv_reads(str(proj), [{
+        "script": "tests/unit/test_a.gd", "table": "data/table.csv",
+        "line": 2, "row_key": "r1"}])
     rec = _content_record(proj)
     _put_ledger(proj, [rec],
                 faces=["tests/unit/test_a.gd", "tests/unit/test_b.gd"])

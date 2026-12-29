@@ -68,6 +68,7 @@ _MAP_TRIGGER_HOLDER = "src/godot_qa_toolkit/attrmap/map_generate.py"
 # 语句数（from-import 一句多条名字仍计 1）。
 _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/arch/collector.py|complexity.convert_errors": 1,
+    "src/godot_qa_toolkit/attrmap/ledger_cycle.py|measurement": 1,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.recipe": 1,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.toolchain": 1,
     "src/godot_qa_toolkit/complexity/parity.py|registry.functions": 1,

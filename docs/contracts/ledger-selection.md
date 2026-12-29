@@ -1,6 +1,6 @@
 # 账本统一选测与插桩差集契约
 
-> **CLI 入口**：无直接 CLI 子命令；统一经 Python 公开门面调用（B05 接入续新闭环后供账本续新消费）。
+> **CLI 入口**：无直接 CLI 子命令；统一经 Python 公开门面调用（原生续新闭环见 [ledger-renewal.md](ledger-renewal.md)）。
 >
 > **源码入口**：`attrmap/ledger_select.py`（选测与插桩差集唯一实体实现）、`attrmap/ledger_csv.py`（CSV 纯原语与读表存储）；薄委托门面 `attrmap/ledger_entry.py`、`attrmap/map_read.py`、`attrmap/map_contract.py`、`attrmap/ledger_query.py`
 >
@@ -110,7 +110,7 @@
 ## 7. 依赖边界与后续批次切源点
 
 - `ledger_select` 模块级只 import 标准库 `pathlib` 与同域 `ledger_csv`、`ledger_key`、`ledger_store`（依赖单向 `ledger_select → ledger_csv → ledger_store`）；严禁 import `ledger_query`、`map_contract`、`map_read`、`map_status`、`map_fresh`、`map_decision`、`ledger_projection`、`verdict_source`（模块级与函数内同禁）。`gdself`、`toolchain_face`、`map_facts` 仅函数内延迟取公开入口。`ledger_csv` 模块级不 import `ledger_select` 或任何选测器，只提供 CSV 纯原语与读表存取。
-- 后续批次：B05 把 `ledger_gate.rerun_plan` 切到统一选测并接通 `ledger_renew` 账本原生闭环（含真实 JSONL 收割调 `merge_csv_reads`、CSV `input_files` 精确纳入替代 `_csv_content_rels` 窄口径、只插插桩差集文件、`records_state` 复检 fresh），并交付 §SPEC-010 `tests/integration/check_see1794_select_replay.py`；B06 交付 §SPEC-009 `tests/integration/check_see1794_perturbation_replay.py`（均直接复用 `ledger_csv` 公开纯函数与 `select_tests_for_changes`）。
+- 后续批次衔接（B05a 当前态）：原生续新闭环已由 `ledger_cycle` 交付，`ledger_entry.refresh_ledger`/`select_and_renew` 薄委托该闭环，CSV `input_files` 精确纳入已替代 `_csv_content_rels` 窄口径；旧 `ledger_gate.rerun_plan` 保留给未迁 `map_status` 至 B08 统一切源（B05a 不半切，详见 `ledger-interface.md` §11.1/§11.4）；B05b 交付 §SPEC-010 `tests/integration/check_see1794_select_replay.py`，B06 交付 §SPEC-009 回放脚本与 KOL 侧真实 JSONL（均直接复用 `ledger_csv` 公开纯函数与 `select_tests_for_changes`）。
 
 ## 8. CSV D17 选测、`ledger_csv` 原语与 `csv_reads` 存储契约（B04）
 
@@ -154,7 +154,7 @@
   2. **搜被改行名字代码记录轨**：`G = code_files_matching_terms(root, search_terms_for_diff(diff)["terms"])`；对 `g ∈ G` 并入其 `lines` 非空覆盖记录的执行脚本（`record`），`include_static=True` 时再并入 `g` 的穿透 `gut_test` 消费者（`max_depth=32`，`static`）以及当 `g` 本身是 GUT 测试脚本时其自身（`static`）。
   3. **直接写路径测试轨**：`include_static=True` 时对 `rel` 调穿透 `query_consumers` 取 `gut_test` 项（`static`，`max_depth=32`）——命中源码中直接写该 CSV `res://` 路径的测试（含穿透 helper）。
   - **既有 CSV `mode=="full"`**：同三轨结构，只是第 2 轨搜索词换成第 8.3 节 `full` 全表名字集合（第一轨读表记录与第三轨路径测试不变）。
-  - **CSV 轨不并 `input_files` 含该 CSV 的过渡窄口径记录**（`_csv_content_rels` 会把所有生产 CSV 塞进每条 GUT 记录 `input_files`，混用会把窄搜退化成全表；该窄口径本身在 B05 移除）。因此没有 `csv_reads` 读表记录、没有代码名字命中、没有路径引用的测试不会因 `input_files` 含 CSV 而被 CSV 轨拉入。
+  - **CSV 轨不并 `input_files` 含该 CSV 的记录集合**：即使某记录 `input_files` 含该 CSV，CSV 选测轨本身也只走上述 D17 三轨（不拿 `input_files` 另拉一轨记录），避免把窄搜稀释成全表；同时 B05a 已从 `collect_record_inputs` 移除 `_csv_content_rels` 全表 CSV 窄口径（`input_files` 现只含该测试 `csv_reads` 读表记录里的 CSV），写回 `input_files` 只给本轮实际重跑记录更新。
 
 - **CSV 新增三情况（范围 8 / D17）**：
   1. **无人引用**：第 1 跳 `query_consumers` 消费者列表为空（无文件含该 CSV 的 `res://` 路径字面量）→ **空贡献**（不选任何测试，`instrument_targets` 也不含 CSV；声明轨若另有声明仍按 D7 只增不减）。
@@ -175,9 +175,9 @@
   - 落盘 JSON 结构：
     - `by_script`：`{script_rel: {csv_rel: {"rows": [排序去重物理行号 int], "row_keys": [排序去重行标识 str], "csv_sha256": "<盘上 CSV 文件 sha256，缺席为 ''>", "header": [...]}}}`（键为剥 `res://` 的脚本仓相对 `rel`；`csv_sha256`/`header` 取合并时盘上该 CSV 现值）。
     - `tables`：`{csv_rel: <csv_snapshot_of 结构且 "sha256" 为盘上文件字节 sha256>}`，供下次 diff 的旧表快照。
-  - `merge_csv_reads(project_root, entries, sha_cache=None, *, tables=None, replace_scripts=None, timeout_s=30.0) -> dict`：
+  - `merge_csv_reads(project_root, entries, sha_cache=None, *, tables=None, replace_scripts=None, timeout_s=30.0, remove_csv_rels=None) -> dict`：
     - `entries` 为 JSONL 字典序列，每条取 `script`（缺则取 `identity` 的 `::` 前段，剥 `res://`）与 `table`（剥 `res://`）；非 dict 或 `script`/`table` 任一为空串的条目直接跳过不写入；`line` 非 `None` 计入 `rows`，非空 `row_key` 计入 `row_keys`。
-    - `replace_scripts` 中的脚本（剥 `res://`）先从 `by_script` 移除；随后把本批 `agg` 中出现的脚本聚合项写入（覆盖该脚本旧读表集）；未点名的其它脚本项保留。
+    - `replace_scripts` 中的脚本（剥 `res://`）先从 `by_script` 移除；随后把本批 `agg` 中出现的脚本聚合项写入（覆盖该脚本旧读表集）；未点名的其它脚本项保留。`remove_csv_rels`（可选，剥 `res://`）列出要删除的 CSV rel，在合并末尾从所有 `by_script[s]` 子表与 `tables` 快照中摘除（供删 CSV 清理）。
     - `tables` 快照：先按本批涉及的 CSV 用当前盘上文件自动更新快照（锁外预读文件字节与解析），再把显式参数 `tables` 中的项覆盖写入（显式快照优先）。
     - 并发与原子写：锁外聚合与文件快照计算，短锁（独立 `csv_reads.json.lock` 上 `fcntl.flock(LOCK_EX|LOCK_NB)` 轮询，间隔 `0.01s`）内重读 `csv_reads.json`、合并、`mkstemp` 同目录临时文件 + `fsync` + `os.replace` 原子替换。锁竞争 `EACCES`/`EAGAIN`/`EWOULDBLOCK` 到 `timeout_s` 超时抛 **`MapLockWaitTimeoutError`**（`MapContractError` 子类，带 `cap_s`/`source`）；非锁竞争 IO 错误**立即原样上抛**（不改抛锁超时）；`finally` 解锁与关闭句柄绝不掩盖主异常。返回落盘后的完整字典。`sha_cache` 为兼容保留参数（当前在锁外批量读盘，每 CSV 每轮最多读 1 次）。
   - `tests_reading_csv(project_root, csv_rel, row_keys=None, *, csv_reads=None) -> set[str]`：返回读过 `csv_rel`（`csv_rel` 剥 `res://` 比较）的测试脚本 `res://` 路径集合；`row_keys=None` 不过滤行，`row_keys` 给定集合/列表（含空列表 → 交集为空返回空集）时要求该脚本 `row_keys` 与给定 `row_keys` 交集非空。`csv_reads=None`（缺省）时调 `load_csv_reads(project_root)` 读磁盘，向后兼容全部既有调用；显式传入 `csv_reads` 内存文档时直接在该文档上过滤、**不读盘不写盘**。过滤逻辑在内部纯函数单源复用；`ledger_select` CSV 读表记录轨恒传 `_csv_reads_doc(ctx)`，因此传入 `csv_reads=` 时快照 diff、`_csv_is_new` 与读表记录轨使用**同一份内存视图**，未传时也共用同一份经 ctx 缓存的磁盘加载文档（选测只读）。

@@ -505,64 +505,82 @@ def _failing_scenarios_backfill(executions: list[dict],
              if t in scenario_of_test})
 
 
-def _gherkin_leg_readback(root: Path, run_uuid: str, templates: dict,
-                          xdg_homes: "list[str]", rw: "object") -> dict:
-    """归属读回（身份改写为 gherkin:// 规范形态）+ 证据键本轮现算。
-    C3-R32（§2.4 整臂替换档）：证据键与全量臂同一读回函数（X47/X50：
-    归属模板仍写覆盖命中 sink）——随 fresh 臂以 `leg_evidence` 键出场，
-    装配期剥离，不进产物 arms 块。"""
-    import shutil
-
+def _build_probe_arm_map(arm_label: str, root: Path, run_uuid: str,
+                         templates: dict, xdg_homes: list[str], rw) -> dict:
     from godot_qa_toolkit.measurement.attribution import (
         _fid_by_line_from_registry,
         build_attribution_map,
     )
-    from godot_qa_toolkit.measurement.shadowio import _read_attr_merged, _read_registries
+    from godot_qa_toolkit.measurement.shadowio import _read_attr_merged, _read_registries, persist_duration_summary
 
-    attr_by_rel = {}
-    for rel, item in templates.items():
-        attr_by_rel[rel] = _read_attr_merged(root, run_uuid, rel,
-                                             xdg_homes)
-    # SEE-1805 §3.5：耗时采集在注册表消费读回之前（consume=False 读注册
-    # 表 join 身份，随后 consume=True 的归属读回不受影响）。
-    from godot_qa_toolkit.measurement.shadowio import persist_duration_summary
-
+    attr_by_rel = {rel: _read_attr_merged(root, run_uuid, rel, xdg_homes)
+                   for rel in templates}
+    # 耗时采集须在 consume=True 注册表读回之前（consume=False 旁读，SEE-1810 DEF-5）
     persist_duration_summary(root, run_uuid, xdg_homes)
-    registries = _read_registries(root, run_uuid, xdg_homes,
-                                  consume=True)
+    registries = _read_registries(root, run_uuid, xdg_homes, consume=True)
     fid_by_line = {rel: _fid_by_line_from_registry(it["registry"])
                    for rel, it in templates.items()
                    if it.get("registry") is not None}
-    fresh = build_attribution_map(
-        "gherkin", attr_by_rel, registries,
-        probe_lines_by_rel={rel: it["probe_lines"]
-                            for rel, it in templates.items()},
-        block_map_by_rel={rel: it["block_map"]
-                          for rel, it in templates.items()},
-        fid_by_line_by_rel=fid_by_line,
-        identity_rewrite=rw)
+    return build_attribution_map(
+        arm_label, attr_by_rel, registries,
+        probe_lines_by_rel={rel: it["probe_lines"] for rel, it in templates.items()},
+        block_map_by_rel={rel: it["block_map"] for rel, it in templates.items()},
+        fid_by_line_by_rel=fid_by_line, identity_rewrite=rw)
+
+
+def _count_leg_probes(root: Path, run_uuid: str, templates: dict,
+                      xdg_homes: list[str]) -> int:
     from godot_qa_toolkit.measurement.shadowio import _read_hits_merged
 
-    probes_fired = 0
+    total = 0
     for rel, item in templates.items():
         manifest = list(item.get("probe_lines") or [])
-        if not manifest:
-            continue
-        _hits, fired = _read_hits_merged(root, run_uuid, rel, manifest,
-                                         xdg_homes)
-        probes_fired += fired
-    fresh["leg_evidence"] = {
-        "bundles": len(templates),
-        "probes_fired": probes_fired,
-        "vacuous": bool(templates) and all(
-            not (it.get("probe_lines") or [])
-            for it in templates.values()),
-    }
+        if manifest:
+            _hits, fired = _read_hits_merged(root, run_uuid, rel, manifest,
+                                             xdg_homes)
+            total += fired
+    return total
+
+
+def _collect_probe_payload(root: Path, run_uuid: str, templates: dict,
+                           xdg_homes: list[str], arm_label: str, rw,
+                           cleanup_reason: str) -> dict:
     from godot_qa_toolkit.measurement.shadowio import force_rmtree
 
-    for xdg in xdg_homes:
-        force_rmtree(Path(xdg), "increment gherkin xdg")
-    return fresh
+    try:
+        fresh = _build_probe_arm_map(arm_label, root, run_uuid, templates,
+                                     xdg_homes, rw)
+        fired = _count_leg_probes(root, run_uuid, templates, xdg_homes)
+        fresh["leg_evidence"] = {
+            "bundles": len(templates), "probes_fired": fired,
+            "vacuous": bool(templates) and all(
+                not (it.get("probe_lines") or [])
+                for it in templates.values()),
+        }
+        return fresh
+    finally:
+        for xdg in xdg_homes:
+            force_rmtree(Path(xdg), cleanup_reason)
+
+
+def _gherkin_leg_readback(root: Path, run_uuid: str, templates: dict,
+                          xdg_homes: "list[str]", rw: "object") -> dict:
+    """归属读回（身份改写为 gherkin:// 规范形态）+ 证据键本轮现算（共享 _collect_probe_payload）。"""
+    return _collect_probe_payload(root, run_uuid, templates, xdg_homes,
+                                  "gherkin", rw, "increment gherkin xdg")
+
+
+def read_probe_facts(project_root, run_uuid: str, templates: dict,
+                     xdg_homes: list[str], *, arm: str = "gut_full") -> dict:
+    """公开探针 facts 读回原语（SEE-1807 B05a 账本原生续新闭环复用）。
+
+    读回 `templates` 各文件的 ATTR 归属 sink 与注册表，聚合出含 `test_to_lines`/
+    `script_to_lines`/`test_to_functions`/`script_to_functions` 与 `leg_evidence`
+    （`bundles`/`probes_fired`/`vacuous`）的行事实字典；`finally` 回收 `xdg_homes`，
+    不触碰任何 `attribution-map.json`。"""
+    return _collect_probe_payload(Path(project_root).resolve(), run_uuid,
+                                  templates, xdg_homes, "increment", None,
+                                  "increment gut xdg")
 
 
 def _red_feature_keys(keys: list[str], identities: dict,

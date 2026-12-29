@@ -27,7 +27,7 @@ from godot_qa_toolkit.attrmap import ledger_gate as lg
 from godot_qa_toolkit.attrmap import ledger_key as lk
 from godot_qa_toolkit.attrmap import ledger_query as lq
 from godot_qa_toolkit.attrmap import ledger_select as lsel
-from godot_qa_toolkit.attrmap import ledger_renew as lr
+from godot_qa_toolkit.attrmap import ledger_cycle as lcyc
 from godot_qa_toolkit.attrmap import ledger_store as ls
 from godot_qa_toolkit.digest import sha256_file
 from godot_qa_toolkit.gutexec.parse import parse_failures_with_scripts
@@ -322,6 +322,7 @@ def test_freshness_state_stale_discloses_records_state(stub_env, tmp_path, monke
 
 
 def test_freshness_state_records_state_patch_seam(stub_env, tmp_path, monkeypatch):
+    # (b) B05a `ledger_status_dict` 同源计划切换适配：由旧 `rerun_plan` 改为 `ledger_cycle.plan_brief`
     proj = _project(tmp_path)
     root = _seed(proj)
     fake_mm = [{"identity": "fake-id", "kind": "input", "file": "a.gd",
@@ -331,9 +332,18 @@ def test_freshness_state_records_state_patch_seam(stub_env, tmp_path, monkeypatc
                   "missing": [], "targets": {"added": ["new.gd"], "removed": [],
                                              "recheck": []}}
     monkeypatch.setattr(lg, "records_state", lambda *a, **kw: fake_state)
-    monkeypatch.setattr(
-        lg, "rerun_plan",
-        lambda *a, **kw: SimpleNamespace(would_refresh="full", reason="stub_full"))
+    seen = []
+
+    def _spy_brief(state, selection):
+        seen.append((state, selection))
+        return "full", "stub_full"
+
+    monkeypatch.setattr(lcyc, "plan_brief", _spy_brief)
+
+    def _legacy_boom(*a, **kw):
+        raise AssertionError("freshness_state must not call legacy rerun_plan")
+
+    monkeypatch.setattr(lg, "rerun_plan", _legacy_boom)
     out = le.freshness_state(root)
     assert out["fresh"] is False and out["mismatches"] == fake_mm
     assert out["stale_records"] == fake_state["stale_records"]
@@ -341,6 +351,7 @@ def test_freshness_state_records_state_patch_seam(stub_env, tmp_path, monkeypatc
     assert out["scope"] == ["input"]
     assert out["would_refresh"] == "full" and out["reason"] == "stub_full"
     assert out["targets"]["added"] == ["new.gd"]
+    assert len(seen) == 1 and seen[0][0] is fake_state
 
 
 def test_line_to_features_delegates_and_matches_query(stub_env, tmp_path):
@@ -626,39 +637,50 @@ def test_execution_evidence_and_gherkin_face(stub_env, tmp_path):
 
 
 def test_refresh_and_select_and_renew_thin_delegate(stub_env, tmp_path, monkeypatch):
-    proj = _project(tmp_path)
-    root = str(proj)
+    # (a) B05a 闭环单源切源适配（派单约束 11 明列）：补丁缝由旧 refresh_ledger_round 改为
+    # ledger_cycle 新闭环公开入口；select_and_renew 断言门面不再二次独立选测。
+    _project(tmp_path)
+    root = str(tmp_path / "proj")
     calls = []
     sentinel = {"fresh": True, "already_fresh": True, "marker": object()}
 
-    def _fake_round(p_root, files, timeout_s, **kw):
-        calls.append((p_root, files, timeout_s, kw))
+    def _fake_cycle(p_root, files=None, timeout_s=600, renew_budget_s=None, **kw):
+        calls.append((p_root, files, timeout_s, renew_budget_s, kw))
         return sentinel
 
-    monkeypatch.setattr(lr, "refresh_ledger_round", _fake_round)
+    monkeypatch.setattr(lcyc, "refresh_cycle", _fake_cycle)
     out = le.refresh_ledger(root, files=["prod.gd"], timeout_s=123,
                             renew_budget_s=45, shard_width=8, gherkin_shards=3)
     assert out is sentinel
-    assert calls == [(root, ["prod.gd"], 123,
-                      {"renew_budget_s": 45, "shard_width": 8, "gherkin_shards": 3})]
+    assert calls == [(root, ["prod.gd"], 123, 45,
+                      {"shard_width": 8, "gherkin_shards": 3})]
     calls.clear()
     assert le.refresh_ledger(root) is sentinel
-    assert calls == [(root, [], 600,
-                      {"renew_budget_s": None, "shard_width": 6, "gherkin_shards": 4})]
+    assert calls == [(root, None, 600, None,
+                      {"shard_width": None, "gherkin_shards": None})]
 
     sel_obj = {"scripts": [SCRIPT_A], "expired_unfilled": [], "sources": {}}
     ref_obj = {"fresh": True, "already_fresh": False}
     with monkeypatch.context() as m:
-        m.setattr(le, "select_tests", lambda *a, **kw: sel_obj)
-        m.setattr(le, "refresh_ledger", lambda *a, **kw: ref_obj)
+        combo_calls = []
+
+        def _fake_combo(p_root, changed_files, timeout_s=600, renew_budget_s=None):
+            combo_calls.append((p_root, changed_files, timeout_s, renew_budget_s))
+            return {"selection": sel_obj, "refresh": ref_obj}
+
+        def _no_double_select(*a, **kw):
+            raise AssertionError("select_and_renew must not re-select on facade")
+
+        m.setattr(lcyc, "select_and_renew_cycle", _fake_combo)
+        m.setattr(le, "select_tests", _no_double_select)
         combo = le.select_and_renew(root, ["prod.gd"], timeout_s=77, renew_budget_s=12)
         assert combo == {"selection": sel_obj, "refresh": ref_obj}
+        assert combo_calls == [(root, ["prod.gd"], 77, 12)]
 
     def _boom(*a, **kw):
         raise MapContractError("ledger_round_failed_sentinel")
 
-    monkeypatch.setattr(lr, "refresh_ledger_round", _boom)
-    monkeypatch.setattr(lsel, "select_tests", lambda *a, **kw: sel_obj)
+    monkeypatch.setattr(lcyc, "select_and_renew_cycle", _boom)
     with pytest.raises(MapContractError, match="ledger_round_failed_sentinel"):
         le.select_and_renew(root, ["prod.gd"])
 
@@ -681,7 +703,7 @@ def test_entry_runtime_patch_seams_on_defining_modules(stub_env, tmp_path, monke
          (root, "prod.gd"), {}),
         ("execution_evidence", lq, "execution_evidence", (root,), {}),
         ("gherkin_face_for", lq, "gherkin_face_for", (root, "prod.gd"), {}),
-        ("refresh_ledger", lr, "refresh_ledger_round", (root,), {}),
+        ("refresh_ledger", lcyc, "refresh_cycle", (root,), {}),
     ]
     for entry_name, mod, attr, args, kwargs in cases:
         hits = []

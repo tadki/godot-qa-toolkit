@@ -74,7 +74,7 @@
 | [`measure-coverage.md`](contracts/measure-coverage.md) | `measure` coverage：行级映射投影、evidence bundle、遗留 sink 清理 |
 | [`measure-run.md`](contracts/measure-run.md) | `measure` suite / run / diagnose：套件定义、双臂编排、union 有效性、性能门、行级归属与增量 |
 | [`measure-map.md`](contracts/measure-map.md) | `measure` scope / map-update：测试地图与范围规则 |
-| [`ledger-interface.md`](contracts/ledger-interface.md) | 账本统一接口：判据单源 `records_state`、补跑计划、只读入口、`refresh` 账本单轮与 `executor`/`scope_diff`、投影导出、三层环境子键、指针短锁、Gherkin 臂停用与退役开关 |
+| [`ledger-interface.md`](contracts/ledger-interface.md) | 账本统一接口：判据单源 `records_state`、补跑计划、只读入口、`refresh` 账本单轮与 `executor`/`scope_diff`、三层环境子键、指针短锁（原生续新闭环契约见 [`ledger-renewal.md`](contracts/ledger-renewal.md)） |
 | [`ledger-selection.md`](contracts/ledger-selection.md) | 账本统一选测与插桩差集：`select_tests` 四入口单源薄委托、非 CSV 与 CSV D17 各轨公式、P8 全部 GUT ∪ Gherkin、声明并集不截断、插桩差集、`expired_unfilled`、`csv_reads` |
 | [`measure-risk.md`](contracts/measure-risk.md) | `measure` risk：输入校验、资格披露、地图宇宙预检、单次装载 |
 | [`gut-and-doctor.md`](contracts/gut-and-doctor.md) | `gut run` 的选面、分片与通道路由、诊断透传；`doctor` 安装自检 |

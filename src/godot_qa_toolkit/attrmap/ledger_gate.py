@@ -579,19 +579,12 @@ def _status_last_cost(heads: dict) -> "float | str":
     return round(sum(vals), 3)
 
 
-def _status_plan_brief(fresh: bool, plan) -> tuple:
-    if fresh:
-        return None, None
-    would = plan.would_refresh if plan.would_refresh is not None else "increment"
-    reason = plan.reason if plan.reason is not None else "ledger_records_stale"
-    return would, reason
-
-
-def _assemble_status(heads: dict, state: dict, plan) -> dict:
+def _assemble_status(heads: dict, state: dict, would, reason) -> dict:
     fresh = bool(state.get("fresh"))
     mismatches = _status_list(state.get("mismatches"))
     factors = [_factor_text(m) for m in mismatches]
-    would, reason = _status_plan_brief(fresh, plan)
+    if fresh:
+        would, reason = None, None
     return {
         "present": True, "fresh": fresh, "factors": factors,
         "would_refresh": would, "scope": _status_scope(mismatches),
@@ -605,16 +598,21 @@ def _assemble_status(heads: dict, state: dict, plan) -> dict:
 
 def ledger_status_dict(project_root, files=None, provider=None,
                        sha_cache=None) -> dict:
-    """统一账本新鲜状态字典组装单源（D18）：`records_state` + `rerun_plan`。
+    """统一账本新鲜状态字典组装单源（D18）：`records_state` + 新闭环同源计划摘要。
 
-    `ledger_entry.freshness_state` 直接薄委托本函数（B08 `map_status.status` 等
-    旧门面切源时共用本单源，不重复拼状态键）。`files` 为签名兼容保留参数：
-    新鲜度按 `records_state` 全账本 R+M+T 判据求值，不按 `files` 缩窄。"""
+    `ledger_entry.freshness_state` 直接薄委托本函数（B08 `map_status.status` 切源时共用）。
+    `would_refresh`/`reason` 取 `ledger_cycle.plan_brief`（与原生闭环同源，不走旧
+    `rerun_plan`/`map_plan.decide` 阈值阶梯，不改未迁 `map_status` 所用的 `rerun_plan`）。
+    `scope` 为失配 `mismatches.kind` 非空去重排序集合；`files` 为签名兼容保留参数。"""
     heads, records = load_inputs(project_root)
     state = records_state(project_root, provider=provider, sha_cache=sha_cache,
                           heads=heads, records=records)
     if heads is None:
         return _status_missing()
-    plan = rerun_plan(project_root, state=state, provider=provider,
-                      sha_cache=sha_cache, heads=heads, records=records)
-    return _assemble_status(heads, state, plan)
+    from godot_qa_toolkit.attrmap import ledger_cycle as lcyc
+    from godot_qa_toolkit.attrmap import ledger_select as lsel
+
+    sel = lsel.select_tests_for_changes(
+        project_root, None, env_subkey_provider=provider)
+    would, reason = lcyc.plan_brief(state, sel)
+    return _assemble_status(heads, state, would, reason)

@@ -608,22 +608,43 @@ def _merge_tables(doc: dict, meta_cache: dict, tables) -> None:
         doc["tables"][_norm_rel(csv_rel)] = snap
 
 
+def _without_csv_keys(mapping: dict, rem: set) -> dict:
+    return {k: v for k, v in (mapping or {}).items() if k not in rem}
+
+
+def _remove_from_by_script(by_script: dict, rem: set) -> None:
+    for s in list(by_script or {}):
+        by_script[s] = _without_csv_keys(by_script[s], rem)
+
+
+def _remove_csv_rels_inplace(doc: dict, remove_csv_rels) -> None:
+    rem = {_norm_rel(r) for r in (remove_csv_rels or ()) if str(r).strip()}
+    if not rem:
+        return
+    doc["tables"] = _without_csv_keys(doc.get("tables"), rem)
+    _remove_from_by_script(doc.get("by_script"), rem)
+
+
 def _merge_doc_inplace(doc: dict, agg: dict, root: str, meta_cache: dict,
-                       replace_scripts, tables) -> dict:
+                       replace_scripts, tables, remove_csv_rels=None) -> dict:
     _merge_script_entries(doc["by_script"], agg, root, meta_cache, replace_scripts)
     _merge_tables(doc, meta_cache, tables)
+    _remove_csv_rels_inplace(doc, remove_csv_rels)
     doc["schema_version"] = CSV_READS_SCHEMA
     return doc
 
 
 def merge_csv_reads(project_root, entries, sha_cache=None, *,
-                    tables=None, replace_scripts=None, timeout_s=30.0) -> dict:
+                    tables=None, replace_scripts=None, timeout_s=30.0,
+                    remove_csv_rels=None) -> dict:
     """短锁 + 原子写合并读表记录到 `csv_reads.json`。
 
     - 本批 `entries`（JSONL 形 `{identity, script, test, table, line, row_key}`）按脚本
       聚合后替换该 script 的 `by_script` 项（同一 CSV 行号/行标识集合去重排序）；
       其它未点名 script 项保留。
     - `replace_scripts` 列出的脚本若本批无记录 → 从 `by_script` 移除该键。
+    - `remove_csv_rels` 列出的 CSV（剥 `res://`）从所有 `by_script[s]` 子表与 `tables`
+      快照中摘除（CSV 删除清理）；缺省 None 不动。
     - `tables`：缺省按本批涉及的 CSV 从当前盘读快照更新（供下次 diff）；显式传入
       `tables={csv_rel: snapshot}` 时在自动更新后再覆盖（便于预置指定旧快照）。
     返回落盘后的完整字典；锁超时抛 `MapLockWaitTimeoutError`，非竞争 IO 错误原样上抛。
@@ -638,7 +659,7 @@ def merge_csv_reads(project_root, entries, sha_cache=None, *,
     with _csv_lock(lock_path, timeout_s):
         doc = load_csv_reads(root)
         merged = _merge_doc_inplace(doc, agg, root, meta_cache,
-                                    replace_scripts, tables)
+                                    replace_scripts, tables, remove_csv_rels)
         _atomic_write_json(csv_reads_path(root), merged)
         return merged
 

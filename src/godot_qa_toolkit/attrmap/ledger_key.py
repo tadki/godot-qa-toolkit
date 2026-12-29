@@ -182,12 +182,22 @@ def production_content_rels(root, sha_cache=None) -> set:
     return cache[key]
 
 
-def _csv_content_rels(root, sha_cache=None) -> list:
-    """生产 CSV 内容文件（SEE-1823 D-001：CSV 读表记录缺席期间按记录
-    输入超集保守覆盖）。"""
-    return sorted(
-        r for r in production_content_rels(root, sha_cache)
-        if r.lower().endswith(".csv"))
+def _clean_rel_set(items) -> set:
+    return {norm_rel(r) for r in (items or ()) if str(r or "").strip()}
+
+
+def _csv_input_rels(root, script_rel: str, csv_read_rels) -> set:
+    """该测试 CSV 读表记录精确集（替代 SEE-1823 全表 CSV 无差别窄口径）。
+
+    ``csv_read_rels`` 显式传入（含空列表）时直接用传入值（批量写回共享内存视图）；
+    缺省 ``None`` 时按 ``script_rel`` 查 ``csv_reads.json`` 的 `by_script` 项。
+    """
+    if csv_read_rels is not None:
+        return _clean_rel_set(csv_read_rels)
+    from godot_qa_toolkit.attrmap import ledger_csv as lcsv
+
+    by_script = lcsv.load_csv_reads(root).get("by_script") or {}
+    return {norm_rel(k) for k in (by_script.get(script_rel) or {})}
 
 
 def _preload_targets_of(root, rel, content_rels, index) -> set:
@@ -275,31 +285,38 @@ def _declared_rels_of(identity, rel, decl_deps) -> list:
     return declared_rels
 
 
+def _gut_extra_assets(root, rel, lines, prod_fold, gd_index, sha_cache, csv_read_rels) -> set:
+    assets = _bfs_helpers_assets(root, rel, prod_fold, gd_index)[1]
+    assets |= _csv_input_rels(root, rel, csv_read_rels)
+    assets |= _prod_preload_rels(root, lines, prod_fold,
+                                 production_content_rels(root, sha_cache), gd_index)
+    return assets
+
+
 def collect_record_inputs(root, identity, lane, lines, *,
                           script_rel=None, feature_path=None,
                           production_rels=(), gd_index=None,
-                          decl_deps=None, sha_cache=None) -> dict:
+                          decl_deps=None, sha_cache=None,
+                          csv_read_rels=None) -> dict:
     """R1 收紧超集 → {rel: sha}（+ ``\\u0000decl_deps`` 保留键）。
 
     五类来源（定案 4.1 精确定义）：测试脚本本身、helper/mock BFS
     （非生产、非 GUT 可执行、深度 ≤2、生产不收集不穿透）、上次跑到的
     生产文件（``lines`` 键）、声明依赖文件、测试与第 1 层 helper 的
-    静态资源引用；SEE-1823 D-001 窄口径对 GUT 记录追加生产 CSV 内容
-    文件与生产代码 preload/load 的一层内容资源（如 ``data.tres``）。
-    Gherkin 记录不做 suite BFS、不加上述内容超集，只取 feature 文件 +
+    静态资源引用；另含生产代码 preload/load 的一层内容资源（如 ``data.tres``）
+    与 **csv_reads 中该测试读过的 CSV**（SEE-1807 D17 精确口径，取代
+    SEE-1823 把全部生产 CSV 塞入每条 GUT 记录的过渡窄口径，经
+    ``csv_read_rels`` 或 ``csv_reads.json`` 按脚本给出）。
+    Gherkin 记录不做 suite BFS、不加上述内容/CSV 超集，只取 feature 文件 +
     声明 + 行覆盖。"""
     root = str(Path(root).resolve())
     rel = _record_script_rel(identity, script_rel, feature_path)
-    helpers: set = set()
-    assets: set = set()
+    helpers, assets = set(), set()
     prod_fold = {norm_rel(p).casefold() for p in (production_rels or ())}
     if not str(identity).startswith("gherkin://"):
-        helpers, assets = _bfs_helpers_assets(root, rel, prod_fold,
-                                              gd_index)
-        content_rels = production_content_rels(root, sha_cache)
-        assets |= set(_csv_content_rels(root, sha_cache))
-        assets |= _prod_preload_rels(root, lines or {}, prod_fold,
-                                     content_rels, gd_index)
+        helpers, assets = _bfs_helpers_assets(root, rel, prod_fold, gd_index)
+        assets |= _gut_extra_assets(root, rel, lines, prod_fold, gd_index,
+                                    sha_cache, csv_read_rels)
     declared_rels = _declared_rels_of(identity, rel, decl_deps)
     all_rels = ({rel} | helpers | {str(k) for k in (lines or {})}
                 | set(declared_rels) | assets)

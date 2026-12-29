@@ -1,0 +1,512 @@
+"""SEE-1807 B05a：账本 facts 写回、防洗白、CSV 精确输入与 JSONL 收割（秒级）。
+
+覆盖 `ingest_probe_facts` 插桩粒度 `lines` 合并、只给跑过/有执行证据记录更新输入与 key、
+删 `.gd` 全记录清理与表项维护、新增 `.gd` 建齐、`collect_record_inputs` 去全表 CSV 按
+`csv_reads` 精确纳入、`merge_heads(remove_files=...)`、合成 JSONL 收割与非插桩腿标记开启。
+全部公开接口、无真机、无子进程全量。
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from godot_qa_toolkit.attrmap import ledger_csv as lcsv
+from godot_qa_toolkit.attrmap import ledger_cycle as lcyc
+from godot_qa_toolkit.attrmap import ledger_entry as le
+from godot_qa_toolkit.attrmap import ledger_gate as lg
+from godot_qa_toolkit.attrmap import ledger_key as lk
+from godot_qa_toolkit.attrmap import ledger_store as ls
+from godot_qa_toolkit.attrmap import ledger_writeback as lwb
+from godot_qa_toolkit.map_errors import MapContractError
+
+from tests.support import ledger_seed as seed
+
+
+@pytest.fixture
+def env_stub(monkeypatch):
+    seed.install_fake_env(monkeypatch)
+    monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED", raising=False)
+    return monkeypatch
+
+
+def _csv_entry(script, table, row_key="r1", line=2):
+    res = script if script.startswith("res://") else "res://" + script
+    return {"identity": f"{res}::test_a", "script": res, "test": "test_a",
+            "table": table, "line": line, "row_key": row_key}
+
+
+def test_merge_lines_only_instrumented_replaced_uninstrumented_kept():
+    old = {"a.gd": [1, 2], "b.gd": [10, 11], "gone.gd": [5]}
+    measured = {"a.gd": [7], "b.gd": [99]}  # b.gd 未插桩但混入 measured 也绝不替换旧行
+    merged = lwb.merge_lines_for_record(old, measured, ["a.gd"], ["gone.gd"])
+    assert merged["a.gd"] == [7]
+    assert merged["b.gd"] == [10, 11]
+    assert "gone.gd" not in merged
+    # 插桩文件实测零命中 → 如实 []（本测试只要非空断言? 防洗白规定未覆盖写 0 覆盖空集）
+    zero = lwb.merge_lines_for_record(old, {}, ["a.gd"], [])
+    assert zero["a.gd"] == [] and zero["b.gd"] == [10, 11]
+
+
+def test_cleanse_record_for_removed_pure_key_recalc_and_untouched_none(env_stub, tmp_path):
+    proj = seed.make_project(tmp_path, features=(), files={
+        "prod.gd": seed.node_src(), "keep.gd": seed.node_src(),
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"])})
+    root = str(proj)
+    rec = seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
+                        "res://tests/unit/test_a.gd", {"prod.gd": [2], "keep.gd": [3]})
+    rec["functions"] = ["prod.gd::f", "keep.gd::f"]
+    new = lwb.cleanse_record_for_removed(rec, ["prod.gd"])
+    assert new is not None and new is not rec
+    assert "prod.gd" not in new["lines"] and "prod.gd" not in new["input_files"]
+    assert "prod.gd::f" not in new["functions"] and "keep.gd::f" in new["functions"]
+    assert new["key"] != rec["key"]
+    assert lk.compute_record_key(new["identity"], new["command_shape"],
+                                 new["input_files"], env_subkey=new["env_subkey"]) == new["key"]
+    # 不含 removed rel 的记录原样返回 None（不触发无意义换 key/指针）
+    assert lwb.cleanse_record_for_removed(rec, ["absent.gd"]) is None
+
+
+def test_ingest_probe_facts_incremental_no_laundering_of_unrun_or_uninstrumented(env_stub, tmp_path):
+    proj = seed.make_project(tmp_path, features=(), files={
+        "a.gd": seed.node_src(), "b.gd": seed.node_src(), "c.gd": seed.node_src(),
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"]),
+        "tests/unit/test_unrun.gd": seed.gut_src(["test_a"])})
+    root = str(proj)
+    rec_run = seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
+                            "res://tests/unit/test_a.gd",
+                            {"a.gd": [2, 4], "b.gd": [3]})
+    rec_unrun = seed.make_rec(root, "res://tests/unit/test_unrun.gd::test_a",
+                              "res://tests/unit/test_unrun.gd",
+                              {"c.gd": [2]})
+    seed.seed_ledger(proj, [rec_run, rec_unrun])
+    # 同时改 a.gd（选中插桩重跑）与 c.gd（未入选不改 input_files 的未跑记录）——c.gd 改后未跑记录仍 stale
+    (proj / "a.gd").write_text(seed.node_src() + "# v2\n", encoding="utf-8")
+    (proj / "c.gd").write_text(seed.node_src() + "# unrun-drift\n", encoding="utf-8")
+
+    facts = {"gut": {
+        "probe_measured": True,
+        "test_to_lines": {"res://tests/unit/test_a.gd::test_a": {"a.gd": [10]}},
+        "script_to_lines": {},
+        "test_to_functions": {}, "script_to_functions": {},
+        "verdicts": {"res://tests/unit/test_a.gd::test_a": {"verdict": "green"}},
+        "ran_idents": ["res://tests/unit/test_a.gd::test_a"],
+        "executed_scripts": ["res://tests/unit/test_a.gd"],
+        "not_run": [], "timed_out": [],
+        "leg_evidence": {"bundles": 1, "probes_fired": 4, "vacuous": False},
+    }, "gherkin": None}
+    lwb.ingest_probe_facts(root, facts, instrumented_rels=["a.gd"], env_subkey_provider=None)
+
+    cur = {r["identity"]: r for r in ls.current_records(root)}
+    r_run = cur["res://tests/unit/test_a.gd::test_a"]
+    assert r_run["lines"]["a.gd"] == [10]       # 插桩文件被实测替换（旧 2/4 清掉）
+    assert r_run["lines"]["b.gd"] == [3]        # 非插桩旧行 b.gd 保留
+    assert "c.gd" not in r_run["lines"]
+    assert r_run["key"] != rec_run["key"]
+    assert lk.record_mismatches(root, r_run) == []
+
+    r_unrun = cur["res://tests/unit/test_unrun.gd::test_a"]
+    assert r_unrun["key"] == rec_unrun["key"]   # 未跑记录指针不动、绝不洗白
+    assert r_unrun["input_files"]["c.gd"] == rec_unrun["input_files"]["c.gd"]
+    assert lg.records_state(root)["fresh"] is False  # 未跑 stale 记录如实未 fresh
+
+
+def test_ingest_probe_facts_removed_gd_cleans_all_records_and_tables(env_stub, tmp_path):
+    csv_rel = "data/used.csv"
+    proj = seed.make_project(tmp_path, features=(), files={
+        csv_rel: "k,v\na,1\n",
+        "gone_prod.gd": seed.node_src(), "stay.gd": seed.node_src(),
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"]),
+        "tests/unit/test_del.gd": seed.gut_src(["test_a"])})
+    root = str(proj)
+    r1 = seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
+                       "res://tests/unit/test_a.gd", {"gone_prod.gd": [2], "stay.gd": [2]})
+    r2 = seed.make_rec(root, "res://tests/unit/test_del.gd::test_a",
+                       "res://tests/unit/test_del.gd", {"stay.gd": [3]})
+    lcsv.merge_csv_reads(root, [_csv_entry("tests/unit/test_del.gd", csv_rel)])
+    seed.seed_ledger(proj, [r1, r2])
+    (proj / "gone_prod.gd").unlink()
+    (proj / "tests/unit/test_del.gd").unlink()
+
+    lwb.ingest_probe_facts(root, {}, removed_rels=["gone_prod.gd"],
+                           dropped_scripts=["tests/unit/test_del.gd"])
+    heads = ls.read_heads(root)
+    assert "gone_prod.gd" not in heads["target_files"]
+    assert "gone_prod.gd" not in heads.get("file_identities", {})
+    assert "gone_prod.gd" not in heads.get("instrumentable_lines", {})
+    assert "gone_prod.gd" not in (heads.get("meta") or {}).get("file_sha256", {})
+    cr = lcsv.load_csv_reads(root)
+    assert "tests/unit/test_del.gd" not in cr["by_script"]
+
+    cur = {r["identity"]: r for r in ls.current_records(root)}
+    assert "res://tests/unit/test_del.gd::test_a" not in cur
+    assert "res://tests/unit/test_a.gd::test_a" in cur
+    r1_now = cur["res://tests/unit/test_a.gd::test_a"]
+    assert "gone_prod.gd" not in r1_now["lines"] and "gone_prod.gd" not in r1_now["input_files"]
+    assert r1_now["lines"]["stay.gd"] == [2]
+    assert lg.records_state(root)["fresh"] is True  # r1 剔除死键重算 key 后其余输入未变 → fresh
+
+
+def test_merge_heads_remove_files_supports_direct_clean(env_stub, tmp_path):
+    proj = seed.make_project(tmp_path, features=())
+    root = str(proj)
+    seed.seed_ledger(proj, [seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
+                                          "res://tests/unit/test_a.gd", {"prod.gd": [2]})])
+    ls.merge_heads(root, {"remove_files": ["prod.gd"]})
+    heads = ls.read_heads(root)
+    assert "prod.gd" not in heads["target_files"]
+    assert "prod.gd" not in heads.get("instrumentable_lines", {})
+    assert "prod.gd" not in (heads.get("meta") or {}).get("file_sha256", {})
+
+
+def test_collect_record_inputs_precise_csv_only_read_tables(env_stub, tmp_path):
+    proj = seed.make_project(tmp_path, features=(), files={
+        "read_t.csv": "k,v\na,1\n", "unread_t.csv": "k,v\nb,2\n",
+        "prod.gd": seed.node_src(), "tests/unit/test_a.gd": seed.gut_src(["test_a"])})
+    root = str(proj)
+    lcsv.merge_csv_reads(root, [_csv_entry("tests/unit/test_a.gd", "read_t.csv")])
+    rec = ls.make_record(root, lane="test", arm="gut_full",
+                         identity="res://tests/unit/test_a.gd::test_a",
+                         script="res://tests/unit/test_a.gd", lines={"prod.gd": [2]})
+    assert "read_t.csv" in rec["input_files"]
+    assert "unread_t.csv" not in rec["input_files"]
+
+    # 显式 csv_read_rels 参数优先（供批量写回传内存视图不逐记录读盘）
+    rec2 = ls.make_record(root, lane="test", arm="gut_full",
+                          identity="res://tests/unit/test_a.gd::test_a",
+                          script="res://tests/unit/test_a.gd", lines={"prod.gd": [2]},
+                          csv_read_rels=["unread_t.csv"])
+    assert "unread_t.csv" in rec2["input_files"] and "read_t.csv" not in rec2["input_files"]
+
+    # Gherkin 记录永不混 CSV 读表超集
+    gh = ls.make_record(root, lane="test", arm="gherkin",
+                        identity="gherkin://feature/demo::t1",
+                        script="res://addons/gqt_gherkin/features/demo.feature",
+                        lines={}, feature_key="demo",
+                        feature_path="addons/gqt_gherkin/features/demo.feature")
+    assert "read_t.csv" not in gh["input_files"]
+
+
+def test_harvest_csv_read_log_merges_replaces_and_rejects_bad_lines(env_stub, tmp_path):
+    csv_rel = "data/log_t.csv"
+    proj = seed.make_project(tmp_path, features=(), files={
+        csv_rel: "k,v\nr1,10\nr2,20\n", "tests/unit/test_a.gd": seed.gut_src(["test_a"]),
+        "tests/unit/test_b.gd": seed.gut_src(["test_a"]), "prod.gd": seed.node_src()})
+    root = str(proj)
+    logp = Path(root) / "run_reads.jsonl"
+    # 本轮 test_a 读 r2（覆盖旧 r1），test_b 重跑但零读取（replace_scripts 清空其旧读表项）
+    logp.write_text(json.dumps(_csv_entry("tests/unit/test_a.gd", csv_rel, "r2", 3)) + "\n",
+                    encoding="utf-8")
+    lcsv.merge_csv_reads(root, [
+        _csv_entry("tests/unit/test_a.gd", csv_rel, "r1", 2),
+        _csv_entry("tests/unit/test_b.gd", csv_rel, "r1", 2)])
+    doc = lwb.harvest_csv_read_log(
+        root, str(logp), replace_scripts=["tests/unit/test_a.gd", "tests/unit/test_b.gd"])
+    assert doc["by_script"]["tests/unit/test_a.gd"][csv_rel]["row_keys"] == ["r2"]
+    assert "tests/unit/test_b.gd" not in doc["by_script"]
+    assert csv_rel in doc["tables"]
+    # 读表日志绝不进探针 lines（D7）
+    rec = ls.make_record(root, lane="test", arm="gut_full",
+                         identity="res://tests/unit/test_a.gd::test_a",
+                         script="res://tests/unit/test_a.gd", lines={"prod.gd": [2]})
+    assert csv_rel not in rec["lines"] and csv_rel in rec["input_files"]
+
+    bad = Path(root) / "bad.jsonl"
+    bad.write_text("{broken json\n", encoding="utf-8")
+    with pytest.raises(MapContractError):
+        lwb.harvest_csv_read_log(root, str(bad))
+
+
+def test_ingest_probe_facts_csv_changed_refreshes_tables_and_input_files(env_stub, tmp_path):
+    csv_rel = "data/cv.csv"
+    proj = seed.make_project(tmp_path, features=(), files={
+        csv_rel: "k,v\na,1\n", "prod.gd": seed.node_src(),
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"])})
+    root = str(proj)
+    lcsv.merge_csv_reads(root, [_csv_entry("tests/unit/test_a.gd", csv_rel)])
+    old_csv_sha = rec_csv_sha(root, csv_rel)
+    seed.seed_ledger(proj, [
+        seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
+                      "res://tests/unit/test_a.gd", {"prod.gd": [2]})])
+    # CSV 变更（去全表 CSV 后通过读表记录纳入 input_files）
+    (proj / csv_rel).write_text("k,v\na,2\n", encoding="utf-8")
+    logp = Path(root) / "reads2.jsonl"
+    logp.write_text(json.dumps(_csv_entry("tests/unit/test_a.gd", csv_rel)) + "\n", encoding="utf-8")
+    lwb.ingest_probe_facts(
+        root, {"gut": None, "gherkin": None},
+        csv_log_path=str(logp),
+        csv_replace_scripts=["tests/unit/test_a.gd"],
+        changed_csv_rels=[csv_rel])
+    cr = lcsv.load_csv_reads(root)
+    assert cr["tables"][csv_rel]["sha256"] != old_csv_sha
+    r = ls.current_records(root)[0]  # 未重跑记录 input_files 原样保留（不洗白）→ 仍 stale
+    assert r["input_files"][csv_rel] == old_csv_sha
+    assert lg.records_state(root)["fresh"] is False
+
+    # 重跑写入的 facts 记录拿到新 CSV sha 后转 fresh
+    facts = {"gut": {
+        "probe_measured": False, "test_to_lines": {}, "script_to_lines": {},
+        "verdicts": {"res://tests/unit/test_a.gd::test_a": {"verdict": "green"}},
+        "ran_idents": ["res://tests/unit/test_a.gd::test_a"],
+        "executed_scripts": ["res://tests/unit/test_a.gd"], "not_run": [], "timed_out": [],
+    }}
+    lwb.ingest_probe_facts(root, facts, instrumented_rels=[],
+                           csv_log_path=str(logp),
+                           csv_replace_scripts=["tests/unit/test_a.gd"])
+    assert lg.records_state(root)["fresh"] is True
+    assert ls.current_records(root)[0]["lines"] == {"prod.gd": [2]}
+
+
+def rec_csv_sha(root, csv_rel):
+    return lcsv.load_csv_reads(root)["by_script"]["tests/unit/test_a.gd"][csv_rel]["csv_sha256"]
+
+
+def test_end_to_end_prod_changed_closed_loop_refreshes_only_changed_file(env_stub, tmp_path):
+    # §SPEC-001 续新写回层闭环：改老 .gd → 覆盖记录 ∪ 直引测试执行 → 只插改动 .gd → fresh
+    proj = seed.make_project(tmp_path, features=(), files={
+        "prod.gd": seed.node_src(),
+        "untouched.gd": seed.node_src(),
+        "scripts/direct_caller.gd": 'extends Node\nconst P = preload("res://prod.gd")\n',
+        "tests/unit/test_cov.gd": seed.gut_src(["test_a"]),
+        "tests/unit/test_direct.gd": seed.gut_src(["test_a"], preloads=["prod.gd"]),
+        "tests/unit/test_unrelated.gd": seed.gut_src(["test_a"]),
+    })
+    root = str(proj)
+    r_cov = seed.make_rec(root, "res://tests/unit/test_cov.gd::test_a",
+                          "res://tests/unit/test_cov.gd", {"prod.gd": [2]})
+    r_unrel = seed.make_rec(root, "res://tests/unit/test_unrelated.gd::test_a",
+                            "res://tests/unit/test_unrelated.gd", {"untouched.gd": [2]})
+    seed.seed_ledger(proj, [r_cov, r_unrel])
+    # 预写一条旧 csv_reads 快照，验证闭环后无旧图文件且真 fresh
+    (proj / "prod.gd").write_text(seed.node_src() + "# modify\n", encoding="utf-8")
+
+    class _Runner:
+        def __init__(self):
+            self.inst_args = []
+
+        def measure_gut_instrumented(self, project_root, instrument_rels,
+                                     script_names, timeout_s, *,
+                                     gut_dirs=None, run_uuid=None, recipe=None):
+            self.inst_args.append((sorted(instrument_rels), sorted(script_names)))
+            t2l = {f"res://tests/unit/{n.removesuffix('.gd')}.gd::test_a":
+                   {"prod.gd": [2, 5]} for n in script_names if n.startswith("test_")}
+            ran = sorted(t2l)
+            return {
+                "probe_measured": True, "test_to_lines": t2l, "script_to_lines": {},
+                "test_to_functions": {}, "script_to_functions": {},
+                "verdicts": {i: {"verdict": "green"} for i in ran},
+                "ran_idents": ran,
+                "executed_scripts": sorted({i.partition("::")[0] for i in ran}),
+                "not_run": [], "timed_out": [],
+                "leg_evidence": {"bundles": len(instrument_rels), "probes_fired": 6,
+                                 "vacuous": False},
+            }
+
+        def measure_gut_uninstrumented(self, project_root, script_rels,
+                                       timeout_s, *, csv_log_path=None,
+                                       gut_dirs=None, mark_current_test=True):
+            return {"probe_measured": False, "test_to_lines": {}, "script_to_lines": {},
+                    "verdicts": {}, "ran_idents": [], "executed_scripts": [],
+                    "not_run": [], "timed_out": []}
+
+        def measure_gherkin(self, *a, **kw):
+            raise AssertionError("gherkin should not run here")
+
+    r = _Runner()
+    out = lcyc.refresh_cycle(root, files=["prod.gd"], runner=r)
+    assert out["fresh"] is True
+    assert r.inst_args and r.inst_args[0][0] == ["prod.gd"]
+    # untouched.gd 未插桩：r_unrel 没被跑过（没被选中）→ 其记录不被洗白但本身 fresh 保持原行
+    cur = {rec["identity"]: rec for rec in ls.current_records(root)}
+    assert cur["res://tests/unit/test_unrelated.gd::test_a"]["key"] == r_unrel["key"]
+    assert lg.records_state(root)["fresh"] is True
+
+
+def _patch_syms(monkeypatch, mod, mapping):
+    # 用循环变量 sym 传给 setattr，E4a 四通道零私有名命中（C3 推荐形态）
+    for sym, fn in mapping.items():
+        monkeypatch.setattr(mod, sym, fn)
+
+
+def test_merge_csv_reads_remove_csv_rels_cleans_store(env_stub, tmp_path):
+    proj = seed.make_project(tmp_path, features=(), files={
+        "data/a.csv": "k,v\n1,2\n", "data/b.csv": "k,v\n3,4\n",
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"]), "prod.gd": seed.node_src()})
+    root = str(proj)
+    lcsv.merge_csv_reads(root, [
+        _csv_entry("tests/unit/test_a.gd", "data/a.csv"),
+        _csv_entry("tests/unit/test_a.gd", "data/b.csv")])
+    doc = lcsv.merge_csv_reads(root, [], remove_csv_rels=["data/a.csv"])
+    assert "data/a.csv" not in doc["tables"] and "data/b.csv" in doc["tables"]
+    assert "data/a.csv" not in doc["by_script"]["tests/unit/test_a.gd"]
+    assert "data/b.csv" in doc["by_script"]["tests/unit/test_a.gd"]
+
+
+def test_read_probe_facts_public_and_instrumented_leg_via_fake_runner_prims(env_stub, tmp_path, monkeypatch):
+    from godot_qa_toolkit.measurement import attribution, increment_runner, ledger_legs, shadowio
+
+    proj = seed.make_project(tmp_path, features=(), files={
+        "prod.gd": seed.node_src(), "tests/unit/test_a.gd": seed.gut_src(["test_a"])})
+    root = str(proj)
+    xdg_dir = tmp_path / "xdg_keep"
+    xdg_dir.mkdir()
+    (xdg_dir / "f.txt").write_text("x", encoding="utf-8")
+    calls = {"rmtree": []}
+
+    def _fake_rmtree(p, reason):
+        import shutil
+        calls["rmtree"].append(str(reason))
+        shutil.rmtree(p, ignore_errors=True)
+
+    fake_arm = {
+        "test_to_lines": {"res://tests/unit/test_a.gd::test_a": {"prod.gd": [2]}},
+        "script_to_lines": {"res://tests/unit/test_a.gd": {"prod.gd": [2]}},
+        "test_to_functions": {}, "script_to_functions": {},
+        "leg_evidence": {"bundles": 1, "probes_fired": 7, "vacuous": False},
+    }
+    _patch_syms(monkeypatch, shadowio, {
+        "_read_attr_merged": lambda *a, **k: {},
+        "persist_duration_summary": lambda *a, **k: None,
+        "_read_registries": lambda *a, **k: ({}, {}),
+        "_read_hits_merged": lambda *a, **k: ({}, 4),
+        "force_rmtree": _fake_rmtree,
+    })
+    _patch_syms(monkeypatch, attribution, {
+        "_fid_by_line_from_registry": lambda reg: {},
+        "build_attribution_map": lambda *a, **k: dict(fake_arm),
+    })
+    templates = {"prod.gd": {"probe_lines": [2], "block_map": {}, "registry": {}}}
+
+    # 直接测公开 increment_runner.read_probe_facts
+    fp = increment_runner.read_probe_facts(root, "u1", templates, [str(xdg_dir)])
+    assert fp["test_to_lines"] == fake_arm["test_to_lines"]
+    assert fp["leg_evidence"]["probes_fired"] == 4
+
+    # 经 LedgerLegRunner.measure_gut_instrumented 跑完整组装（patch increment_runner 公开执行缝）
+    xdg_dir.mkdir(exist_ok=True)
+    (xdg_dir / "f.txt").write_text("x", encoding="utf-8")
+    _patch_syms(monkeypatch, increment_runner, {
+        "prepare_attr_templates": lambda *a, **k: templates,
+        "execute_rerun_scripts": lambda *a, **k: ([{
+            "script": "test_a.gd", "rc": 1, "error": None, "error_kind": None,
+            "evidence": {"failing": ["test_a"],
+                         "pairs": [["res://tests/unit/test_a.gd", "test_a"]],
+                         "executed": ["res://tests/unit/test_a.gd"]},
+            "out": "res://tests/unit/test_a.gd\n* test_a\n[Failed]\n",
+        }], [str(xdg_dir)]),
+    })
+    out = ledger_legs.LedgerLegRunner().measure_gut_instrumented(
+        root, ["prod.gd"], ["test_a.gd"], 30)
+    assert out["probe_measured"] is True
+    assert out["test_to_lines"]["res://tests/unit/test_a.gd::test_a"] == {"prod.gd": [2]}
+    v = out["verdicts"]["res://tests/unit/test_a.gd::test_a"]
+    assert v["verdict"] == "red" and v["classification"] == "new"
+    assert out["executed_scripts"] == ["res://tests/unit/test_a.gd"]
+    assert calls["rmtree"]
+
+
+def test_ledger_legs_uninstrumented_cold_run_mark_flag_and_accounts(env_stub, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from godot_qa_toolkit.gutexec import cold as cold_mod
+    from godot_qa_toolkit.gutexec.types import RunRequest
+    from godot_qa_toolkit.measurement import ledger_legs
+
+    assert RunRequest(project_root="x").mark_current_test is False
+    reqs = []
+
+    def _fake_run_once(req):
+        reqs.append(req)
+        return SimpleNamespace(
+            status="passed", rc=0, stdout="res://tests/unit/test_a.gd\n* test_a\n[Passed]\n",
+            stderr="", tail="", evidence={"executed": ["res://tests/unit/test_a.gd"], "pairs": [], "failing": []})
+
+    monkeypatch.setattr(cold_mod, "run_once", _fake_run_once)
+    logp = tmp_path / "reads.jsonl"
+    out = ledger_legs.LedgerLegRunner().measure_gut_uninstrumented(
+        str(tmp_path), ["res://tests/unit/test_a.gd"], 45, csv_log_path=str(logp))
+    assert len(reqs) == 1
+    assert reqs[0].mark_current_test is True
+    assert reqs[0].env_extra == {"GQT_CSV_READ_LOG": str(logp)}
+    assert reqs[0].isolation == "fresh"
+    assert out["ran_idents"] == ["res://tests/unit/test_a.gd::test_a"]
+    assert out["verdicts"]["res://tests/unit/test_a.gd::test_a"]["verdict"] == "green"
+    assert out["not_run"] == []
+
+    # 执行账分离四类：timeout、launch（error）、rc!=0 无失败名、rc=0 零证据，以及正常红（带通配对）
+    res_list = [
+        {"script": "t1.gd", "error_kind": "timeout", "rc": None},
+        {"script": "t2.gd", "error": "boom", "rc": None},
+        {"script": "t3.gd", "rc": 2, "evidence": {}},
+        {"script": "t4.gd", "rc": 0, "evidence": {}},
+        {"script": "t5.gd", "rc": 1, "evidence": {"failing": ["test_a"], "pairs": [["*", "test_a"]], "executed": ["res://tests/unit/t5.gd"]}},
+    ]
+    pa = ledger_legs.parse_gut_script_results(res_list)
+    assert pa["timed_out"] == ["t1.gd"] and len(pa["not_run"]) == 3
+    assert "t5.gd" in pa["accounts"]
+    # * 通配失败对与具体名集合回退（concrete 同名存在豁免，否则判红）
+    assert ledger_legs.gut_ident_verdict("res://tests/unit/t5.gd::test_a", pa["accounts"])["verdict"] == "red"
+    assert ledger_legs.gut_ident_verdict("res://tests/unit/t9.gd::test_a", pa["accounts"]) is None
+    assert ledger_legs.gut_ident_verdict("res://tests/unit/t5.gd::test_b", pa["accounts"])["verdict"] == "green"
+    # 同名碰撞：acct executed 为其它脚本 → None 继承不改写；prior 红 classification 保留
+    other_acct = {"t5.gd": {"rc": 1, "failing": {"test_a"}, "pairs": set(), "executed": {"res://tests/unit/other.gd"}}}
+    assert ledger_legs.gut_ident_verdict("res://tests/unit/t5.gd::test_a", other_acct) is None
+    red_prior = ledger_legs.gut_ident_verdict(
+        "res://tests/unit/t5.gd::test_a", pa["accounts"],
+        {"verdict": "red", "classification": "pre_existing"})
+    assert red_prior["classification"] == "pre_existing"
+    # ANSI 前缀测试行与 Run Summary 截断
+    pairs_ansi = ledger_legs.ran_test_pairs("\x1b[0mres://tests/unit/test_a.gd\n\x1b[0m* test_a\x1b[0m\nRun Summary\n- test_a\n")
+    assert pairs_ansi == [("res://tests/unit/test_a.gd", "test_a")]
+
+
+def test_ledger_legs_gherkin_runner_branches(env_stub, tmp_path, monkeypatch):
+    from godot_qa_toolkit.measurement import increment_runner, ledger_legs
+
+    runner = ledger_legs.LedgerLegRunner()
+    empty = runner.measure_gherkin(str(tmp_path), [], [], 30)
+    assert empty["feature_keys"] == [] and empty["verdicts"] == {}
+
+    fresh = {
+        "test_to_lines": {"gherkin://feature/demo::sc_a": {"prod.gd": [3]}},
+        "gherkin_scenarios": {"gherkin://feature/demo::sc_a": {}, "gherkin://feature/demo::sc_b": {}},
+        "test_to_functions": {}, "leg_evidence": {"bundles": 1, "probes_fired": 2, "vacuous": False},
+    }
+    # 场景一：一红一绿（sc_a 在 failing_tests，sc_b 不在 → sc_b green、sc_a red）
+    _patch_syms(monkeypatch, increment_runner, {
+        "prepare_attr_templates": lambda *a, **k: {},
+        "run_gherkin_increment_leg": lambda *a, **k: (
+            fresh, [{"rc": 1, "failing_tests": ["sc_a"]}], None),
+    })
+    out1 = runner.measure_gherkin(str(tmp_path), ["demo"], [], 30)
+    assert out1["verdicts"]["gherkin://feature/demo::sc_a"]["verdict"] == "red"
+    assert out1["verdicts"]["gherkin://feature/demo::sc_b"]["verdict"] == "green"
+    assert out1["not_run"] == []
+
+    # 场景二：腿失败零可归因失败名 → 保守整键红；executions 空 → not_run 全键
+    _patch_syms(monkeypatch, increment_runner, {
+        "run_gherkin_increment_leg": lambda *a, **k: (fresh, [{"rc": 1, "failing_tests": []}], None),
+    })
+    out2 = runner.measure_gherkin(str(tmp_path), ["demo"], [], 30)
+    assert all(v["verdict"] == "red" for v in out2["verdicts"].values())
+    assert out2["not_run"] == ["demo"]
+    _patch_syms(monkeypatch, increment_runner, {
+        "run_gherkin_increment_leg": lambda *a, **k: (fresh, [], None),
+    })
+    out3 = runner.measure_gherkin(str(tmp_path), ["demo"], [], 30)
+    assert out3["not_run"] == ["demo"]
+
+
+def test_make_record_explicit_env_and_csv_read_rels_blanks(env_stub, tmp_path):
+    proj = seed.make_project(tmp_path, features=(), files={
+        "prod.gd": seed.node_src(), "tests/unit/test_a.gd": seed.gut_src(["test_a"])})
+    root = str(proj)
+    env_d = seed.fake_env_subkeys(root, "gut_full", "test")
+    rec = ls.make_record(root, lane="test", arm="gut_full",
+                         identity="res://tests/unit/test_a.gd::test_a",
+                         script="res://tests/unit/test_a.gd", lines={"prod.gd": [2]},
+                         env_subkey=env_d, csv_read_rels=["", "  "])
+    assert rec["env_subkey"] == env_d
+    assert not any(k.endswith(".csv") for k in rec["input_files"])

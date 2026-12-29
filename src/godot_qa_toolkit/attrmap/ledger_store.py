@@ -123,6 +123,16 @@ def validate_record(record: dict) -> None:
     _validate_record_fields(record)
 
 
+def _record_env_subkey(root: str, arm: str, lane: str, env_subkey, env_subkey_provider):
+    if env_subkey is not None:
+        return env_subkey
+    provider = env_subkey_provider
+    if provider is None:
+        from godot_qa_toolkit.attrmap.ledger_key import env_subkey_provider as _default_provider
+        provider = _default_provider
+    return provider(root, arm, lane)
+
+
 def make_record(project_root: str, *, lane: str, arm: str, identity: str,
                 script: str, lines: dict, functions=(), verdict="green",
                 classification=None, verdict_script=None,
@@ -131,6 +141,7 @@ def make_record(project_root: str, *, lane: str, arm: str, identity: str,
                 env_subkey=None, env_subkey_provider=None,
                 command_shape=None, decl_deps=None,
                 gd_index=None, sha_cache=None,
+                csv_read_rels=None,
                 source: str = PROBE_SOURCE) -> dict:
     """组装一条记录：输入超集摘要 + 两面子键 + key 单源计算（计算细节
     单源在 ledger_key；本函数只做装配与边界校验，避免存储层重复实现）。
@@ -139,21 +150,17 @@ def make_record(project_root: str, *, lane: str, arm: str, identity: str,
     from godot_qa_toolkit.attrmap.ledger_key import collect_record_inputs, compute_record_key
 
     root = str(Path(project_root).resolve())
-    if env_subkey is None:
-        if env_subkey_provider is None:
-            from godot_qa_toolkit.attrmap.ledger_key import env_subkey_provider as _default_provider
-            env_subkey_provider = _default_provider
-        env_subkey = env_subkey_provider(root, arm, lane)
+    env_sub = _record_env_subkey(root, arm, lane, env_subkey, env_subkey_provider)
     inputs = collect_record_inputs(
         root, identity, lane, lines, feature_path=feature_path,
         production_rels=production_rels, decl_deps=decl_deps,
-        gd_index=gd_index, sha_cache=sha_cache)
+        gd_index=gd_index, sha_cache=sha_cache, csv_read_rels=csv_read_rels)
     if command_shape is None:
         command_shape = {"lane": lane, "arm": arm,
                          "runner": ("gherkin" if arm == ARM_GHERKIN
                                     else "gut")}
     key = compute_record_key(identity, command_shape, inputs,
-                             env_subkey=env_subkey)
+                             env_subkey=env_sub)
     record = {
         "schema_version": LEDGER_RECORD_SCHEMA,
         "lane": lane,
@@ -171,7 +178,7 @@ def make_record(project_root: str, *, lane: str, arm: str, identity: str,
         "in_universe": bool(in_universe),
         "duration_s": duration_s,
         "input_files": inputs,
-        "env_subkey": env_subkey,
+        "env_subkey": env_sub,
         "command_shape": command_shape,
         "key": key,
         "source": source,
@@ -431,6 +438,44 @@ def _merge_removals(heads: dict, updates: dict) -> None:
                 slot.pop(str(ident), None)
 
 
+def _pop_rels(mapping: dict, rem: set) -> None:
+    for r in rem:
+        mapping.pop(r, None)
+
+
+def _remove_files_top(heads: dict, rem: set) -> None:
+    tf = heads.get("target_files")
+    if isinstance(tf, list):
+        heads["target_files"] = [t for t in tf if str(t).removeprefix("res://") not in rem]
+
+
+def _remove_files_slots(heads: dict, rem: set) -> None:
+    for tbl in ("file_identities", "instrumentable_lines"):
+        if isinstance(heads.get(tbl), dict):
+            _pop_rels(heads[tbl], rem)
+
+
+def _remove_files_meta(heads: dict, rem: set) -> None:
+    meta = heads.get("meta")
+    if not isinstance(meta, dict):
+        return
+    for mk in ("file_sha256", "production_content_sha256"):
+        if isinstance(meta.get(mk), dict):
+            _pop_rels(meta[mk], rem)
+
+
+def _merge_remove_files(heads: dict, updates: dict) -> None:
+    """``remove_files`` 显式删除 rel：从 ``target_files``/``file_identities``/
+    ``instrumentable_lines``/``meta.file_sha256``/``production_content_sha256`` 摘除。"""
+    raw = updates.get("remove_files")
+    if not isinstance(raw, (list, tuple, set)) or not raw:
+        return
+    rem = {str(x).removeprefix("res://") for x in raw}
+    _remove_files_top(heads, rem)
+    _remove_files_slots(heads, rem)
+    _remove_files_meta(heads, rem)
+
+
 def merge_heads(project_root: str, updates: dict, *,
                 timeout_s: float = 30.0) -> dict:
     """短锁内从磁盘重读 heads → 应用 updates → 原子写回。
@@ -439,6 +484,7 @@ def merge_heads(project_root: str, updates: dict, *,
     - ``prune_arms`` + ``prune_keep_methods``/``prune_keep_scripts``（R4
       整臂剔除，见 ``_apply_prune``）；
     - ``remove_methods``/``remove_scripts`` 显式剔除；
+    - ``remove_files`` 从 target/file_identities/instrumentable_lines/file_sha256 摘除 rel；
     - ``file_identities``/``target_files``/``calibration``/
       ``instrumentable_lines``/``meta``（浅层键级合并）更新。
 
@@ -450,6 +496,7 @@ def merge_heads(project_root: str, updates: dict, *,
         _merge_scalar_overwrites(heads, updates)
         _merge_calibration_meta(heads, updates)
         _merge_removals(heads, updates)
+        _merge_remove_files(heads, updates)
         _apply_prune(heads, updates)
         heads["schema_version"] = LEDGER_HEADS_SCHEMA
         _write_json_file(heads_path(root), heads)

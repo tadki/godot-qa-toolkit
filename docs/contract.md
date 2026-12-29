@@ -40,6 +40,7 @@ gqt
 | `gqt measure suite` / `run` / `diagnose` | [measure-run.md](contracts/measure-run.md) | 套件定义、双臂编排、union 有效性、性能门、行级归属与增量 |
 | `gqt measure scope` / `map-update` | [measure-map.md](contracts/measure-map.md) | 测试地图与范围规则契约、账本读门与账本路径的 `refresh`、`line_to_features`/`select_tests` 查询与账本 schema |
 | 账本统一接口（Python 公开入口；CLI 侧只有 `gqt measure map-update`） | [ledger-interface.md](contracts/ledger-interface.md) | 判据单源 `records_state`、补跑计划、只读入口 `status`/`view`、`refresh` 的账本单轮与 `executor`/`scope_diff`、投影导出、三层环境子键、指针短锁、Gherkin 臂停用与退役开关 |
+| 账本原生续新闭环、facts 写回与读表收割（`ledger_entry` `refresh_ledger`/`select_and_renew` 薄委托 `ledger_cycle`） | [ledger-renewal.md](contracts/ledger-renewal.md) | 原生闭环单次选测、分流原语 `split_selection_for_renew`、B05 outcome 键与 B08 `view` 安排、`ingest_probe_facts` 防洗白写回、CSV 精确 `input_files` 与 JSONL 收割、`merge_heads(remove_files)`、非插桩 `mark_current_test=True` 与 `read_probe_facts` |
 | 账本统一选测与插桩差集（`ledger_entry`/`map_read`/`map_contract`/`ledger_query` 的 `select_tests` 薄委托） | [ledger-selection.md](contracts/ledger-selection.md) | 非 CSV 与 CSV D17 选测公式与优先级、P8 新增 `.gd` 全部 GUT ∪ Gherkin、声明并集不截断、`expired_unfilled` I-A、插桩差集公式、`csv_reads.json` 存取契约 |
 | `gqt measure risk` | [measure-risk.md](contracts/measure-risk.md) | `--performance-file` 校验、资格披露、地图宇宙预检、单次装载 |
 | `gqt gut run` / `gqt doctor` | [gut-and-doctor.md](contracts/gut-and-doctor.md) | 选面、分片与通道路由、诊断透传、失败明细；editable 安装自检 |

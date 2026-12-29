@@ -404,3 +404,389 @@ def select_tests(project_root, changed_files=None, *,
     return {"scripts": sorted(scripts),
             "expired_unfilled": sorted(expired),
             "sources": _sorted_sources(sources)}
+
+
+# ───────────── SEE-1807 B01：只读账本覆盖/判定/身份查询（D18） ─────────────
+
+
+def _as_res_path(s) -> str:
+    text = str(s)
+    return text if text.startswith("res://") else "res://" + text
+
+
+def _scripts_set(scripts) -> "set | None":
+    if scripts is None:
+        return None
+    return {_as_res_path(s) for s in scripts}
+
+
+def _in_prefix(res: str, prefix_res) -> bool:
+    return True if prefix_res is None else res.startswith(prefix_res)
+
+
+def _record_script_res(rec: dict) -> str:
+    script = rec.get("script")
+    if script:
+        return _as_res_path(script)
+    ident = str(rec.get("identity") or "").partition("::")[0]
+    return _as_res_path(ident)
+
+
+def _tests_glob_prefix(tests_glob) -> "str | None":
+    """`tests_glob` 目录前缀归一（None/空或 `.gqt-attr-select/` → None）。"""
+    if not tests_glob:
+        return None
+    base = str(tests_glob)
+    if base.startswith("res://"):
+        base = base[len("res://"):]
+    if ".gqt-attr-select/" in base:
+        return None
+    return "res://" + base.rstrip("/") + "/"
+
+
+def _coverage_script_allowed(rec, prefix_res, scripts_set) -> bool:
+    sres = _record_script_res(rec)
+    return _in_prefix(sres, prefix_res) and (
+        scripts_set is None or sres in scripts_set)
+
+
+def _arm_probe_records(root: str, arm: str, prefix_res=None, scripts_set=None):
+    for rec in ls.current_records(root):
+        if rec.get("arm") != arm or rec.get("source") != ls.PROBE_SOURCE:
+            continue
+        if _coverage_script_allowed(rec, prefix_res, scripts_set):
+            yield rec
+
+
+def _rec_lines_on(rec: dict, rel_n: str) -> list:
+    raw = _of(rec, "lines").get(rel_n) or ()
+    return sorted({int(v) for v in raw})
+
+
+def _empty_cov_acc() -> dict:
+    return {"covered": set(), "line_scripts": {}, "test_rows": {},
+            "script_rows": {}, "expired": set(), "any_expired": False}
+
+
+def _absorb_lane_lines(rec: dict, lines: list, acc: dict) -> None:
+    sres = _record_script_res(rec)
+    if rec.get("lane") == ls.LANE_SCRIPT:
+        acc["script_rows"].setdefault(sres, set()).update(lines)
+        return
+    ident = str(rec.get("identity"))
+    for ln in lines:
+        acc["line_scripts"].setdefault(str(ln), set()).add(sres)
+    acc["test_rows"].setdefault(ident, set()).update(lines)
+
+
+def _note_expired(acc: dict, rec: dict) -> None:
+    acc["any_expired"] = True
+    if rec.get("lane") == ls.LANE_TEST:
+        acc["expired"].add(str(rec.get("identity")))
+
+
+def _collect_probe_lines(root: str, rel_n: str, recs, deps: dict) -> dict:
+    """聚合未过期 GUT 探针行；过期项只披露 `stale`/`expired_tests`（P6）。"""
+    acc = _empty_cov_acc()
+    sha_cache: dict = {}
+    provider_cache: dict = {}
+    for rec in recs:
+        lines = _rec_lines_on(rec, rel_n)
+        if not lines:
+            continue
+        mm = lk.record_mismatches(root, rec, decl_deps=deps,
+                                  sha_cache=sha_cache, provider_cache=provider_cache)
+        if mm:
+            _note_expired(acc, rec)
+            continue
+        acc["covered"].update(lines)
+        _absorb_lane_lines(rec, lines, acc)
+    return acc
+
+
+def _sorted_set_map(table: dict) -> dict:
+    return {k: sorted(v) for k, v in sorted(table.items())}
+
+
+def _face_dirs(heads) -> dict:
+    """`heads.meta.tests_face` 的脚本裸名 → 目录列表索引（同 `_projection_face_dirs`）。"""
+    out: dict = {}
+    for face_rel in _of(_of(heads, "meta"), "tests_face"):
+        rel = str(face_rel).removeprefix("res://")
+        out.setdefault(Path(rel).name, set()).add(Path(rel).parent.as_posix())
+    return {k: sorted(v) for k, v in sorted(out.items())}
+
+
+def _execution_block(heads) -> dict:
+    from godot_qa_toolkit.map_facts import arms_valid
+
+    states = _of(_of(heads, "meta"), "arms_state")
+    gut = _of(states, ls.ARM_GUT)
+    return {"arms_valid": bool(arms_valid(states)),
+            "probes_fired": gut.get("probes_fired"), "state": gut.get("state")}
+
+
+def file_probe_coverage(project_root, rel, *, tests_glob=None, scripts=None) -> dict:
+    """单文件 GUT 探针实测行覆盖：只用 `source="probe"` 未过期记录，过期披露不混入。"""
+    root = str(Path(project_root).resolve())
+    rel_n = _normalize_rel_arg(root, rel)
+    heads = ls.read_heads(root)
+    inst = sorted({int(v) for v in (_of(heads, "instrumentable_lines").get(rel_n) or ())})
+    total = len(inst)
+    if heads is None:
+        acc = _empty_cov_acc()
+        stale = True
+    else:
+        deps = ls.load_decl_deps(root)
+        recs = _arm_probe_records(root, ls.ARM_GUT, _tests_glob_prefix(tests_glob),
+                                  _scripts_set(scripts))
+        acc = _collect_probe_lines(root, rel_n, recs, deps)
+        stale = bool(acc["any_expired"])
+    covered = sorted(acc["covered"])
+    cov = len(covered)
+    pct = round(100.0 * cov / total, 2) if total else 100.0
+    return {
+        "rel": rel_n, "covered_lines": covered, "instrumentable_lines": inst,
+        "covered_count": cov, "total_lines": total, "coverage_percent": pct,
+        "line_scripts": _sorted_set_map(acc["line_scripts"]),
+        "test_rows": _sorted_set_map(acc["test_rows"]),
+        "script_rows": _sorted_set_map(acc["script_rows"]),
+        "face_dirs": _face_dirs(heads), "stale": stale,
+        "expired_tests": sorted(acc["expired"]), "execution": _execution_block(heads),
+    }
+
+
+def _verdict_test_records(root: str, prefix_res) -> list:
+    return [r for r in ls.current_records(root, lane=ls.LANE_TEST)
+            if r.get("arm") == ls.ARM_GUT and r.get("source") == ls.PROBE_SOURCE
+            and _in_prefix(_record_script_res(r), prefix_res)]
+
+
+def _red_entry_of(rec: dict, registry: dict) -> "tuple[str, list]":
+    from godot_qa_toolkit.test_identity import resolve_script, split_script_test
+
+    ident = str(rec.get("identity"))
+    script = resolve_script(rec.get("verdict_script") or rec.get("script"), ident, registry)
+    name = split_script_test(ident)[1]
+    cls = rec.get("classification") or "new"
+    return ident, [cls, script, name]
+
+
+def _scripts_by_name(root: str) -> dict:
+    """`tests/` 下脚本裸名 → `res://` 路径排序表（与 `test_scripts_by_name` 同口径）。"""
+    out: dict = {}
+    tests = Path(root) / "tests"
+    if tests.is_dir():
+        for gd in sorted(tests.rglob("*.gd")):
+            rel = gd.relative_to(root).as_posix()
+            out.setdefault(gd.name, set()).add("res://" + rel)
+    return {k: sorted(v) for k, v in sorted(out.items())}
+
+
+def verdict_facts(project_root, *, tests_glob=None) -> dict:
+    """当前指针 GUT `lane="test"` 记录判定事实 + `records_state` 新鲜度（只读不抛）。"""
+    from godot_qa_toolkit.attrmap import ledger_gate
+    from godot_qa_toolkit.test_identity import basename_registry
+
+    root = str(Path(project_root).resolve())
+    heads = ls.read_heads(root)
+    state = ledger_gate.records_state(root)
+    prefix = _tests_glob_prefix(tests_glob)
+    registry = basename_registry(_of(_of(heads, "meta"), "tests_face"))
+    idents: list = []
+    red_entries: dict = {}
+    red_pairs: set = set()
+    for rec in _verdict_test_records(root, prefix):
+        ident = str(rec.get("identity"))
+        idents.append(ident)
+        if rec.get("verdict") != "red":
+            continue
+        ident_key, entry = _red_entry_of(rec, registry)
+        red_entries[ident_key] = entry
+        red_pairs.add((entry[1], entry[2]))
+    return {
+        "fresh": bool(state["fresh"]), "mismatches": list(state["mismatches"]),
+        "red_entries": {k: red_entries[k] for k in sorted(red_entries)},
+        "identities": sorted(set(idents)), "scripts_by_name": _scripts_by_name(root),
+        "reds": [[s, n] for s, n in sorted(red_pairs)],
+    }
+
+
+def _group_red_by_script(red_pairs) -> dict:
+    by_script: dict = {}
+    for script, name in sorted(red_pairs):
+        by_script.setdefault(_as_res_path(script), []).append(str(name))
+    return {k: by_script[k] for k in sorted(by_script)}
+
+
+def _synthesize_tail(red_pairs) -> str:
+    """合成 GUT 输出形态 tail（与 `verdict_source` 既有字节格式一致）。"""
+    by_script = _group_red_by_script(red_pairs)
+    lines: list = []
+    for script, names in by_script.items():
+        lines.append(script)
+        for name in names:
+            lines.extend((f"* {name}", f"[Failed] {name}"))
+    lines.append("Run Summary")
+    for names in by_script.values():
+        for name in names:
+            lines.extend((f"- {name}", f"[Failed] {name}"))
+    return "\n".join(lines) + "\n"
+
+
+def _baseline_fail_msg(heads, state: dict) -> str:
+    if heads is None:
+        return "baseline_source=map: ledger heads missing (no ledger)"
+    parts = [f"{m.get('identity')}:{m.get('reason')}:{m.get('file')}"
+             for m in (state.get("mismatches") or ())]
+    return "baseline_source=map: ledger records are not fresh (" + "; ".join(parts) + ")"
+
+
+def _baseline_error(heads, state: dict):
+    from godot_qa_toolkit.map_errors import BaselineSourceError
+
+    err = BaselineSourceError(_baseline_fail_msg(heads, state))
+    err.mismatches = list(state.get("mismatches") or ())
+    err.stale_records = list(state.get("stale_records") or ())
+    return err
+
+
+def _snapshot_entry(pairs: set) -> dict:
+    return {"rc": (1 if pairs else 0), "tail": _synthesize_tail(pairs),
+            "elapsed": 0.0, "source": "map",
+            "red_names": sorted(n for _s, n in pairs), "red_pairs": sorted(pairs)}
+
+
+def verdict_baseline_snapshots(files, project_root, tests_glob=None, select_mode="full") -> "tuple[dict, dict]":
+    """账本判定 → `(baselines, {})`（同 `map_baseline_snapshots`）；不新鲜抛 `BaselineSourceError`。"""
+    from godot_qa_toolkit.attrmap import ledger_gate
+
+    root = str(Path(project_root).resolve())
+    heads = ls.read_heads(root)
+    state = ledger_gate.records_state(root)
+    if heads is None or not state["fresh"]:
+        raise _baseline_error(heads, state)
+    facts = verdict_facts(root, tests_glob=tests_glob)
+    pairs = {(v[1], v[2]) for v in facts["red_entries"].values()}
+    key = tests_glob if tests_glob is not None else None
+    return {key: _snapshot_entry(pairs)}, {}
+
+
+_RECORD_PUBLIC_KEYS = ("identity", "lane", "arm", "script", "feature_key",
+                       "feature_path", "verdict", "classification",
+                       "verdict_script", "duration_s", "key")
+
+
+def _trim_record(rec: dict) -> dict:
+    out = {k: rec.get(k) for k in _RECORD_PUBLIC_KEYS}
+    out["lines"] = {k: list(v) for k, v in _of(rec, "lines").items()}
+    out["functions"] = list(rec.get("functions") or ())
+    return out
+
+
+def _record_matches(rec: dict, identity, rel_n) -> bool:
+    if identity is not None and str(rec.get("identity")) != str(identity):
+        return False
+    if rel_n is not None and not _of(rec, "lines").get(rel_n):
+        return False
+    return True
+
+
+def record_query(project_root, identity=None, *, file_rel=None) -> dict:
+    """当前指针记录裁剪查询：`{records: [...], count}`（不含 `env_subkey`/`input_files`）。"""
+    root = str(Path(project_root).resolve())
+    rel_n = _normalize_rel_arg(root, file_rel) if file_rel is not None else None
+    rows = [_trim_record(r) for r in ls.current_records(root)
+            if _record_matches(r, identity, rel_n)]
+    rows.sort(key=lambda r: str(r["identity"]))
+    return {"records": rows, "count": len(rows)}
+
+
+def file_identities_of(project_root) -> dict:
+    """`heads.file_identities` 浅拷贝（无账本 `{}`）。"""
+    return ls.file_identities_map(str(Path(project_root).resolve()))
+
+
+def target_universe(project_root) -> "list[str]":
+    """`heads.target_files` 归一 rel 排序表（无账本 `[]`）。"""
+    heads = ls.read_heads(str(Path(project_root).resolve()))
+    return sorted({str(r).removeprefix("res://") for r in _seq(heads, "target_files")})
+
+
+def instrumentable_lines_of(project_root, rel) -> "list[int]":
+    """`heads.instrumentable_lines[rel]` 排序行号表（无账本/未登记 `[]`）。"""
+    root = str(Path(project_root).resolve())
+    rel_n = _normalize_rel_arg(root, rel)
+    heads = ls.read_heads(root)
+    raw = _of(heads, "instrumentable_lines").get(rel_n) or ()
+    return sorted({int(v) for v in raw})
+
+
+def execution_evidence(project_root) -> dict:
+    """臂执行证据 `{arms_valid, probes_fired, gut_state, gherkin_state}`（源 `heads.meta.arms_state`）。"""
+    from godot_qa_toolkit.map_facts import arms_valid
+
+    heads = ls.read_heads(str(Path(project_root).resolve()))
+    states = _of(_of(heads, "meta"), "arms_state")
+    gut = states.get(ls.ARM_GUT)
+    gh = states.get(ls.ARM_GHERKIN)
+    return {"arms_valid": bool(arms_valid(states)),
+            "probes_fired": (gut or {}).get("probes_fired"),
+            "gut_state": dict(gut) if isinstance(gut, dict) else None,
+            "gherkin_state": dict(gh) if isinstance(gh, dict) else None}
+
+
+def _absorb_ghit(rec: dict, hit: list, acc: dict) -> None:
+    acc["lines"].update(hit)
+    token = rec.get("identity")
+    if rec.get("lane") == ls.LANE_SCRIPT:
+        token = _record_script_res(rec)
+    acc["idents"].add(str(token))
+    key = _feature_key_of_record(rec)
+    if key:
+        acc["keys"].add(key)
+
+
+def _gherkin_face_scan(root: str, rel_n: str) -> dict:
+    acc = {"has_edges": False, "lines": set(), "idents": set(), "keys": set()}
+    for rec in ls.current_records(root, arm=ls.ARM_GHERKIN):
+        by_rel = _of(rec, "lines")
+        if any(by_rel.values()):
+            acc["has_edges"] = True
+        hit = [int(v) for v in (by_rel.get(rel_n) or ())]
+        if hit:
+            _absorb_ghit(rec, hit, acc)
+    return acc
+
+
+def _gherkin_unavailable(gh_state: dict) -> dict:
+    state = gh_state.get("state")
+    return {"unavailable": True, "state": state,
+            "invalid_reason": gh_state.get("invalid_reason"), "lines": [], "feature_keys": [],
+            "consumption": ("not disclosed: invalid gherkin arm edges "
+                            "are not truth (state=%s)" % (state,))}
+
+
+def gherkin_face_for(project_root, rel) -> "dict | None":
+    """目标文件 Gherkin 命中披露（同 `gherkin_disclosure` 键形；源账本 Gherkin 记录与臂状态）。"""
+    root = str(Path(project_root).resolve())
+    rel_n = _normalize_rel_arg(root, rel)
+    heads = ls.read_heads(root)
+    if heads is None:
+        return None
+    acc = _gherkin_face_scan(root, rel_n)
+    if not acc["has_edges"]:
+        return None
+    gh_state = _of(_of(heads, "meta"), "arms_state").get(ls.ARM_GHERKIN) or {}
+    if gh_state.get("state") != "valid":
+        return _gherkin_unavailable(gh_state)
+    if not acc["lines"]:
+        return None
+    return {
+        "lines": sorted(acc["lines"]), "feature_keys": sorted(acc["keys"]),
+        "identities": len(acc["idents"]),
+        "consumption": ("disclosed_only: gherkin scenario identities "
+                        "are not executable test faces in the GUT-only "
+                        "mutation model; selection/coverage stay "
+                        "gut_full-based"),
+    }

@@ -7,6 +7,7 @@ py_library(
     srcs = [
         "__init__.py",
         "face_events.py",
+        "ledger_entry.py",
         "ledger_evidence.py",
         "ledger_gate.py",
         "ledger_ingest.py",

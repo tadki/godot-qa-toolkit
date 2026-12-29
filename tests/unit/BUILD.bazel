@@ -6241,3 +6241,18 @@ pytest_test(
         "//tests/support:real_godot",
     ],
 )
+
+pytest_test(
+    name = "test_see1794_unified_ledger_api",
+    srcs = ["test_see1794_unified_ledger_api.py"],
+    deps = [
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit:map_facts",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)

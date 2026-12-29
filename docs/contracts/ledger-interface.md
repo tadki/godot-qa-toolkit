@@ -2,7 +2,7 @@
 
 > **CLI 入口**：`gqt measure map-update`（维护动作 `refresh` 的唯一 CLI 出口）；其余条目是 Python 公开入口，模块在 `src/godot_qa_toolkit/attrmap/` 包内。
 >
-> **源码入口**：`attrmap/ledger_gate.py`、`attrmap/ledger_renew.py`、`attrmap/ledger_scope.py`、`attrmap/ledger_projection.py`、`attrmap/ledger_store.py`、`attrmap/ledger_key.py`、`attrmap/ledger_ingest.py`、`attrmap/map_status.py`、`attrmap/map_read.py`、`attrmap/map_contract.py`、`measurement/env_subkey.py`、`run_switches.py`
+> **源码入口**：`attrmap/ledger_entry.py`、`attrmap/ledger_query.py`、`attrmap/ledger_gate.py`、`attrmap/ledger_renew.py`、`attrmap/ledger_scope.py`、`attrmap/ledger_projection.py`、`attrmap/ledger_store.py`、`attrmap/ledger_key.py`、`attrmap/ledger_ingest.py`、`attrmap/map_status.py`、`attrmap/map_read.py`、`attrmap/map_contract.py`、`measurement/env_subkey.py`、`run_switches.py`
 >
 > 公共信封、退出码总表与公共旗标见 [envelope.md](envelope.md)；`map-update` 的 CLI 输出键与账本 schema 见 [measure-map.md](measure-map.md)；模块边界与依赖方向见 [ledger.md](../architecture/ledger.md)。全部分册的导航见入口 [contract.md](../contract.md)。
 >
@@ -11,7 +11,7 @@
 ## 1. 适用范围与接入规则
 
 - **账本路径的判定**：`ledger_store.read_heads(project_root)` 返回非 `None`（`.qa-cache/ledger-v1/heads.json` 在场且 schema 为 `gqt-ledger-heads/1`）即账本路径：账本是归属事实源，`.qa-cache/attribution-map.json` 只是它的投影导出；返回 `None` 走无账本旧路径（整图六面判据，见 [measure-map.md](measure-map.md) 第 1 节）。同一次调用只使用一套判据，不叠加。
-- **接入方规则**（Owner 裁决 2026-12-25，[ADR-0031](../adr/0031-ledger-single-source-read-gate-and-no-full-fallback.md)）：统一调本文的公开入口；不直读 `.qa-cache/ledger-v1/` 内部文件，不自行重算记录 key 判新鲜。现有消费方的接入现状见 [ledger-consumers.md](../architecture/ledger-consumers.md)。
+- **接入方规则**（Owner 裁决 2026-12-25，[ADR-0031](../adr/0031-ledger-single-source-read-gate-and-no-full-fallback.md)）：统一调本文的公开入口；不直读 `.qa-cache/ledger-v1/` 内部文件，不自行重算记录 key 判新鲜。现有消费方的接入现状见 [ledger-consumers.md](../architecture/ledger-consumers.md)。D18 统一公开门面为 `attrmap/ledger_entry.py`（签名、schema 与切源批次见第 11 节）。
 - **版本化标识**：记录 `gqt-ledger-record/1`、指针表 `gqt-ledger-heads/1`、key `gqt-ledger-key/1`、声明 `gqt-ledger-decl-deps/1`；投影出的兼容图 schema 为 `test-attribution/7`。记录字段与 key 组成见 [measure-map.md](measure-map.md) 第 3 节。
 
 ## 2. 新鲜度判据：`ledger_gate.records_state`
@@ -126,3 +126,75 @@
 ## 10. 非插桩运行的「当前测试」标记
 
 标记协议的机器契约（argv 键、三键 meta、挂载点与写入边界）归 [gut-and-doctor.md](gut-and-doctor.md)「当前测试标记」一节；本节只声明它与账本的关系：标记供第 4 块的 CSV 读表记录取「当前测试」身份，不改变记录 key、不进环境子键。
+
+## 11. 统一账本公开门面 `ledger_entry`
+
+`src/godot_qa_toolkit/attrmap/ledger_entry.py` 是 D18 账本对外的唯一公开门面模块（`SEE-1807`）：函数体内惰性导入定义模块、调用时读取模块当前公开属性再调用（保定义模块公开函数上的补丁缝），不导入 `map_contract`/`map_status`/`map_read`/`verdict_source`，不做旧图投影、不直接文件 IO、不持模块级可变状态。`__all__` 恰为下表 14 个公开函数；消费方在对应切源批次后统一改接本门面，仍禁止直读 `.qa-cache/ledger-v1/` 内部文件。
+
+### 11.1 定义单源、薄委托关系与切源批次
+
+下表「B01 状态」为当前交付态；后续批次切换时保持本节所列目标 schema 与薄委托方向（除注明新增可选键外，键集不缩）。
+
+| 公开入口（`ledger_entry`） | 定义单源 | B01 薄委托/组装落点 | 后续切源批次 |
+|---|---|---|---|
+| `freshness_state` | `ledger_gate.records_state`（过期判定）+ `ledger_gate.rerun_plan`（动作与原因） | 门面内取 `ledger_gate.load_inputs` 与上述单源组装 11 键（无 `view`） | B02 `ledger_gate` 共享状态组装并供 `map_status.status` 账本路径薄调；B08 `map_status.status`/`map_contract.status` 全量薄委托本接口并附 `view` |
+| `line_to_features` | `ledger_query.line_to_features` | 薄委托 `ledger_query.line_to_features`（B01 无 heads 仍保留 `_legacy_fallback`） | B02 删除 `_legacy_fallback`（无 heads 纯账本空集 + `map_missing`）；B08 `map_read`/`map_contract`/`MapView` 统一收敛薄委托 |
+| `select_tests` | B01 为 `ledger_query.select_tests`；B03 起唯一实体 `ledger_select.select_tests_for_changes` | 薄委托 `ledger_query.select_tests` | B03 切 `ledger_select` 单源，`ledger_query`/`map_read`/`map_contract` 同名入口薄委托同一单源（C1） |
+| `file_probe_coverage` | `ledger_query.file_probe_coverage` | 薄委托 | B07 `coverage/mapping`、`risk/map_measure`、`prefilter` 等消费方接入 |
+| `verdict_facts` | `ledger_query.verdict_facts` | 薄委托 | B07/B08 消费方接入；B08 `MapView.executable_reds` 薄委托 |
+| `verdict_baseline_snapshots` | `ledger_query.verdict_baseline_snapshots` | 薄委托 | B08 `verdict_source.py` 精简壳单向薄委托本接口（P18） |
+| `record_query` / `file_identities_of` / `target_universe` / `instrumentable_lines_of` / `execution_evidence` / `gherkin_face_for` | `ledger_query` 同名函数 | 薄委托（`file_identities_of` 内部复用 `ledger_store.file_identities_map`） | B07/B08 消费方与 `MapView` 对应方法薄委托接入 |
+| `refresh_ledger` | `ledger_renew.refresh_ledger_round` | 薄委托 `refresh_ledger_round`（对齐 `timeout_s=600` 等参数） | B05 底层 `refresh_ledger_round` 切账本原生续新闭环（停旧图导出）；B08 `map_contract.refresh` 薄委托本入口 |
+| `select_and_renew` | 门面内 `select_tests` + `refresh_ledger` 组合 | 返回 `{"selection": ..., "refresh": ...}` | B05 随 `refresh_ledger_round` 切账本原生闭环（底层按选中集与插桩差集续新） |
+
+### 11.2 `freshness_state`、`line_to_features` 与 `select_tests`
+
+- **`freshness_state(project_root, files=None, *, provider=None, sha_cache=None) -> dict`**（只读、零写盘）
+  - 返回键（B01 共 11 键）：`present`（bool，`heads is not None`）、`fresh`（bool，取自 `records_state`；无账本恒 `False`）、`factors`（`list[str]`，逐失配 `ledger_record:<identity>:<reason>:<tail>`，`tail` 依次取 `file`/`field`/`kind`）、`would_refresh`（`None` 或 `"create"`/`"increment"`/`"full"` 等计划动作）、`scope`（`factors` 的 `:` 前缀去重排序）、`reason`（`None` 或计划 `reason`；无账本 `"ledger_missing"`；有账本非 fresh 且计划无 `reason` 时 `"ledger_records_stale"`）、`last_cost`（`float` 或 `"unknown"`：取 `heads.meta.increment` 的 `arm_exec_s + gherkin_leg_exec_s` 数值和保留 3 位小数，无数值项为 `"unknown"`）、`mismatches`（`list[dict]`，`records_state` 全量不截断）、`stale_records`（`list[dict]`）、`missing`（`list[dict]`）、`targets`（`{added: [rel], removed: [rel], recheck: [rel]}`）。
+  - 无 heads：`present=False, fresh=False, would_refresh="create", reason="ledger_missing", factors=[], mismatches=[], stale_records=[], missing=[], targets={"added": [], "removed": [], "recheck": []}, last_cost="unknown"`。有 heads 非 fresh 且 `rerun_plan.would_refresh` 为 `None` 时展示兜底 `would_refresh="increment"`。
+  - `files`、`provider`、`sha_cache` 透传给 `records_state`/`rerun_plan`（`files` 为签名兼容参数，账本新鲜度按 `records_state` 全账本判据求值）。可选键 `view`（`MapView`）在 B08 `MapView` 改为账本支撑后于 `fresh=True` 时附带，B01 不附带。
+  - 错误出口：环境存在 `GQT_MEASUREMENT_ACCEPTANCE_DISABLED`（含空串）→ `MapContractError`（第 9 节文案，由 `records_state` 单源抛出）；其余账本域异常原样上抛，门面不吞错。
+- **`line_to_features(project_root, rel, line) -> dict`**（只读、零写盘）
+  - 返回键：`rel, line, tests, features, script_windows, expired_tests, expired_features, expired_script_windows, stale, gherkin_stale, details`（键定义见 [measure-map.md](measure-map.md) 第 4 节；过期命中保留主列表并额外入 `expired_*`）。
+  - 新鲜/过期：有 heads 只扫当前指针记录；B01 无 heads 暂走 `_legacy_fallback` 只读旧图门，B02 起无 heads 返回全空列表、`stale=True`、`gherkin_stale=False`，`details=[{"identity": None, "kind": "map_missing", "file": None, "reason": "map_missing"}]`（P2），不再读 `attribution-map.json`。
+  - 错误出口：`rel` 为仓外绝对路径，或 `line` 非正整数/为布尔值 → `ValueError`（M-3）。
+- **`select_tests(project_root, changed_files=None, *, include_declared=True, include_static=True, env_subkey_provider=None) -> dict`**
+  - 返回三键：`scripts`（`res://` 排序去重）、`expired_unfilled`（失配记录 `identity` 排序）、`sources`（`{script: sorted 来源}`，来源严格 ∈ `{"record", "declared", "static"}`）。声明轨只增不减并入、零数量/比例截断。
+  - B01 有 heads 走当前 `ledger_query` 记录/声明/静态三轨（无 heads 仅声明/静态轨可用）；B03 起统一由 `ledger_select.select_tests_for_changes` 按变更类型选测（含 P8 新增 `.gd` 选全部 GUT ∪ 全部 Gherkin `res://<feature_path>`）。对当前记录展开 `expired_unfilled` 的既有口径在 B03 按计划适配并入台账。
+  - 错误出口：`decl_deps.json` 非法 JSON 或 schema 不符 → `MapContractError`（P5，`ledger_store.load_decl_deps` fail-loud 透传，不静默丢声明）。
+
+### 11.3 探针覆盖、判定基线与文件/记录查询
+
+`tests_glob` 过滤口径（`file_probe_coverage` / `verdict_facts` / `verdict_baseline_snapshots` 共用）：`None`/空串或字符串含 `.gqt-attr-select/` 时不按目录截断；其余剥 `res://` 后按 `res://<base.rstrip("/")>/` 脚本路径前缀匹配。`scripts`（仅 `file_probe_coverage`）为显式脚本 `res://` 路径集（非 `res://` 自动补前缀），与 `tests_glob` 同时给出取交集。
+
+- **`file_probe_coverage(project_root, rel, *, tests_glob=None, scripts=None) -> dict`**
+  - 返回 13 键：`rel`（归一仓相对路径）、`covered_lines`（排序 int 列表）、`instrumentable_lines`（排序 int 列表）、`covered_count`（int）、`total_lines`（int，`len(instrumentable_lines)`）、`coverage_percent`（float，`round(100.0 * covered_count / total_lines, 2)`，`total_lines==0` 时 `100.0`）、`line_scripts`（`{"<line>": [script_res]}`，来自未过期 `lane="test"` 记录）、`test_rows`（`{identity: [line]}`，未过期测试车道）、`script_rows`（`{script_res: [line]}`，未过期脚本窗口车道）、`face_dirs`（`{script_basename: [目录 rel]}`，源 `heads.meta.tests_face`）、`stale`（bool）、`expired_tests`（排序测试 `identity` 列表）、`execution`（`{arms_valid: bool, probes_fired: int|None, state: str|None}`，源 `heads.meta.arms_state`，`arms_valid` 经 `map_facts.arms_valid`）。
+  - 新鲜/过期语义（P6）：只聚合 `arm="gut_full"`、`source="probe"` 的当前指针记录，声明与静态引用绝不计入；过期判定逐记录用 `ledger_key.record_mismatches`（共享局部 sha/env 缓存）。**只有未过期记录计入 `covered_lines`（test 与 script 车道行并集）与各覆盖表**；覆盖 `rel` 的过期测试记录身份进 `expired_tests`，任一覆盖 `rel` 的记录过期则 `stale=True`。`stale`/`expired_tests` 按覆盖目标文件 `rel` 的探针记录披露（目标宇宙 T 差集本身不直接把本文件覆盖标 `stale`）。
+  - 无账本（`heads is None`）：`covered_lines=[]`、`instrumentable_lines=[]`、`covered_count=0`、`total_lines=0`、`coverage_percent=100.0`、`line_scripts={}`、`test_rows={}`、`script_rows={}`、`face_dirs={}`、`stale=True`、`expired_tests=[]`、`execution={"arms_valid": False, "probes_fired": None, "state": None}`，绝不回读旧图伪造覆盖。上层 CRAP/coverage 消费方须结合 `freshness_state`/`stale`/`execution.arms_valid` 判可用性，不可用时按各自契约转具名 `CoverageMappingError`/`run_error`，不把本接口当放行信号。
+  - 错误出口：`rel` 为仓外绝对路径 → `ValueError`；`decl_deps.json` 损坏 → `MapContractError`（来自 `load_decl_deps`）。只读零写盘。
+- **`verdict_facts(project_root, *, tests_glob=None) -> dict`**
+  - 返回 `{fresh, mismatches, red_entries, identities, reds, scripts_by_name}`：数据取 `arm="gut_full"`、`lane="test"`、`source="probe"` 当前指针记录（经 `tests_glob` 过滤；Gherkin 与 script 窗口不进入判定表）。`identities` 为全部命中 GUT test `identity` 排序表；`red_entries` 仅收 `verdict == "red"` 项，值为 `[classification（None 归一 "new"）, script_res, test_name]`，其中 `script_res` 用 `test_identity.resolve_script(verdict_script 或 script, ident, tests_face basename 注册表)` 恢复 `res://` 全路径；`reds` 为排序去重 `[[script_res, test_name]]`；`scripts_by_name` 为盘上 `tests/**/*.gd` 的 `{basename: [res:// 路径排序]}`（同 `test_scripts_by_name` 口径的列表值形式）；`fresh`/`mismatches` 取自 `records_state`。
+  - 新鲜/错误：只读如实披露不抛（过期账本仍可读出上次 verdict 供诊断，消费方须按 `fresh` 判可用）；退役变量在场抛 `MapContractError`；无账本 `identities=[]`、`red_entries={}`、`reds=[]`、`fresh=True`（`records_state` 无 heads 原值，调用方须另判在场性——mutation 基线请用下条带在场闸的接口）。
+- **`verdict_baseline_snapshots(files, project_root, tests_glob=None, select_mode="full") -> tuple[dict, dict]`**
+  - 返回 `(baselines, {})`：`baselines` 仅一个键 `key = tests_glob`（`None` 则键为 `None`），值为 `{"rc": 1 if 红对非空 else 0, "tail": <合成文本>, "elapsed": 0.0, "source": "map", "red_names": sorted 红测名, "red_pairs": sorted (script_res, test_name) 元组列表}`。`tail` 逐字节沿用既有合成格式（`res://<script>` 标题行 + `* <test>`/`[Failed] <test>` + `Run Summary` + `- <test>`/`[Failed] <test>`），`parse_failures_with_scripts` 解析得脚本限定红对及 Run Summary 通配 `("*", name)` 回退项，`red_pairs`/`red_names` 为判定消费主表。`source="map"` 为保兼容字面量，其数据语义为账本快照（P18）。`files`/`select_mode` 保签名兼容，不参与六面判新鲜。
+  - 新鲜/错误：新鲜度唯一看 `records_state`（不再调 `assert_map_fresh` 六面）。无 heads 或 `records_state` 非 fresh → 抛 `BaselineSourceError`（`map_errors.BaselineSourceError`，文案以 `baseline_source=map:` 开头并附全部失配的 `identity:reason:file` 明细，异常实例带 `.mismatches`、`.stale_records`），不返回半新鲜快照、不读旧图文件。零写盘。
+- **文件/记录身份组**（全部只读零写盘；`rel`/`file_rel` 支持 `res://`、仓内绝对、仓相对，仓外绝对抛 `ValueError`）：
+  - `record_query(project_root, identity=None, *, file_rel=None) -> {"records": [...], "count": int}`：当前指针记录按 `identity` 精确匹配与/或 `lines[file_rel]` 非空过滤（两参皆 `None` 返回全部当前指针记录），按 `identity` 排序；每条为裁剪字典 `{identity, lane, arm, script, feature_key, feature_path, verdict, classification, verdict_script, duration_s, key, lines, functions}`（不含 `env_subkey`/`input_files`/`command_shape`）。无账本 `{"records": [], "count": 0}`。
+  - `file_identities_of(project_root) -> dict`：`heads.file_identities` 浅拷贝，无账本 `{}`。
+  - `target_universe(project_root) -> list[str]`：`heads.target_files` 剥 `res://` 去重排序列表，无账本 `[]`。
+  - `instrumentable_lines_of(project_root, rel) -> list[int]`：`heads.instrumentable_lines[rel]` 整数去重排序列表，无账本/未登记 `[]`。
+  - `execution_evidence(project_root) -> dict`：`{arms_valid, probes_fired, gut_state, gherkin_state}`，源 `heads.meta.arms_state`：`arms_valid` 由 `map_facts.arms_valid` 判全表， `probes_fired` 取 `gut_full.probes_fired`（缺省 `None`），`gut_state`/`gherkin_state` 为对应臂状态字典浅拷贝（缺席 `None`）；无账本 `{"arms_valid": False, "probes_fired": None, "gut_state": None, "gherkin_state": None}`。
+  - `gherkin_face_for(project_root, rel) -> dict | None`：源账本 `arm="gherkin"` 当前指针记录 `lines` 与 `heads.meta.arms_state.gherkin`。无账本、账本无任何 Gherkin 记录行、或 `rel` 上无 Gherkin 命中（且臂 `valid`）→ `None`；账本有 Gherkin 行但臂状态 `!= "valid"` → `{"unavailable": True, "state": <state>, "invalid_reason": <invalid_reason>, "lines": [], "feature_keys": [], "consumption": "not disclosed: invalid gherkin arm edges are not truth (state=<state>)"}`；臂 `valid` 且 `rel` 有命中 → `{"lines": [排序行号], "feature_keys": [排序 feature key], "identities": <去重身份数>, "consumption": "disclosed_only: gherkin scenario identities are not executable test faces in the GUT-only mutation model; selection/coverage stay gut_full-based"}`（与 `map_source.gherkin_disclosure` 同形同文案）。
+
+### 11.4 续新写回触发与写入边界
+
+- **`refresh_ledger(project_root, files=None, timeout_s=600, renew_budget_s=None, *, shard_width=None, gherkin_shards=None) -> dict`**
+  - B01 薄委托 `ledger_renew.refresh_ledger_round(project_root, list(files or []), timeout_s, renew_budget_s=renew_budget_s, shard_width=(6 if shard_width is None else shard_width), gherkin_shards=(4 if gherkin_shards is None else gherkin_shards))`（`shard_width`/`gherkin_shards` 的 `None` 对齐底层默认值 `6`/`4`）。
+  - 返回 outcome 键与第 5 节一致（当前底层产出 `{fresh, already_fresh, view, executor, scope_diff?, renewal?}` 等，B05 切账本原生闭环后 `view` 随 `MapView` 账本支撑在 B08 完成去 `doc`）。`map-update` CLI `summary` 投影不因内部新增披露键改变（P4）。
+  - 错误出口：`MapContractError` 族（含 `MapLockWaitTimeoutError`、预算/续新失败错误，`.mismatches`/`.stale_records` 透传）原样上抛，不救场、不伪造 `fresh=True`；经 `map-update` CLI 出口时按第 5 节转 `exit 1` 信封，参数非法由 CLI 边界 `exit 2`。
+- **`select_and_renew(project_root, changed_files, *, timeout_s=600, renew_budget_s=None) -> dict`**
+  - B01 门面薄组合：先调门面 `select_tests(project_root, changed_files)`，再调门面 `refresh_ledger(project_root, files=changed_files, timeout_s=timeout_s, renew_budget_s=renew_budget_s)`，返回 `{"selection": <select_tests 三键结果>, "refresh": <refresh_ledger outcome>}`（不重复实现选测或续新逻辑；补丁 `ledger_entry.select_tests`/`ledger_entry.refresh_ledger` 可截获）。
+  - B05 起随 `ledger_renew` 账本原生闭环落地「只插改动/新增差集文件、只跑选中脚本并写回」，保持 `{selection, refresh}` 顶层两键契约。失败同样 `MapContractError` 族 fail-loud 上抛不吞。
+- **写入边界**：
+  - 第 11.2～11.3 节的只读查询入口（`freshness_state`、`line_to_features`、`select_tests`、`file_probe_coverage`、`verdict_facts`、`verdict_baseline_snapshots`、`record_query`、`file_identities_of`、`target_universe`、`instrumentable_lines_of`、`execution_evidence`、`gherkin_face_for`）零写盘（不写账本、不写 `.qa-cache`、不改兼容图；B01 `line_to_features` 无 heads 回退与 `select_tests` 仅只读旧图/声明/源码文件）。
+  - `refresh_ledger` / `select_and_renew` 的写入边界当前同第 5 节（底层 `refresh_ledger_round` 在 B05 前仍按现行单轮导出兼容图并清理私有临时产物）；B05 切账本原生闭环后停写 `attribution-map.json`（只写 `.qa-cache/ledger-v1/` 与私有临时产物 `finally` 清理），B09 由 `§SPEC-021`（`GQT_NO_LEGACY_MAP_IO=1`）全量机器拦截验证。

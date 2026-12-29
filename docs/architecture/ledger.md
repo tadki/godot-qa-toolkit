@@ -15,6 +15,7 @@
 ```mermaid
 flowchart LR
     subgraph FACADE["公开入口（attrmap 门面）"]
+        ENTRY["ledger_entry：D18 统一门面"]
         STATUS["map_status.status"]
         VIEW["map_read.view"]
         REFRESH["map_contract.refresh"]
@@ -40,6 +41,9 @@ flowchart LR
     STATUS --> GATE
     VIEW --> STATUS
     REFRESH --> RENEW
+    ENTRY --> GATE
+    ENTRY --> QUERY
+    ENTRY --> RENEW
     QUERY --> KEY
     QUERY --> STORE
     RENEW --> GATE
@@ -79,7 +83,8 @@ flowchart LR
 | `ledger_projection` | 模块级只 `ledger_store`；延迟取 `ledger_evidence`、`ledger_gate.records_state`、`map_source`、`map_view`、`map_errors`、`map_facts`、`digest`、`toolchain_face` | `map_status`、`map_read`、`map_contract`、`ledger_renew`、`ledger_ingest` | 上述 grep |
 | `ledger_scope` | `ledger_store`、`ledger_key`、`digest`、`toolchain_face` | `ledger_gate`、`ledger_projection`、`ledger_renew` 与三个门面 | 上述 grep |
 | `ledger_gate` | `ledger_store`、`ledger_key`、`map_plan`、`map_facts`、`toolchain_face`、`digest`；延迟取 `ledger_scope`、`run_switches`、`map_errors` | `ledger_projection` 与任何导出函数；三个门面 | 上述 grep |
-| `ledger_query` | `ledger_store`、`ledger_key`；延迟取 `map_source.read_map_doc_soft`、`map_fresh.assert_map_fresh`（无账本回退）、`map_facts`、`gdself`、`map_errors` | 三个门面 | 上述 grep |
+| `ledger_query` | `ledger_store`、`ledger_key`；延迟取 `map_source.read_map_doc_soft`、`map_fresh.assert_map_fresh`（无账本回退，B02 删）、`map_facts`、`gdself`、`map_errors`、`test_identity`、`toolchain_face`（`ledger_gate` 仅函数内延迟取 `records_state`） | `map_contract`、`map_status`、`map_read`（三门面） | 上述 grep；B01 新增覆盖/判定/身份只读查询 |
+| `ledger_entry` | 函数内延迟只取同域 `ledger_gate`、`ledger_query`、`ledger_renew` 公开函数（`freshness_state` 组装与 `select_and_renew` 组合） | `map_contract`、`map_status`、`map_read`、`verdict_source`、`map_fresh`、`ledger_projection`、直接文件 IO、模块级可变状态 | `tests/unit/test_see1794_unified_ledger_api.py`（§SPEC-019 B01 契约） |
 | `ledger_renew` | 模块级只 `map_errors`、`map_plan`；`ledger_gate`、`ledger_scope`、`ledger_ingest`、`ledger_projection`、`ledger_evidence`、`ledger_store`、`map_source`、`map_view`、`map_read.view_from_doc`、`map_facts`、`toolchain_face`、`verdict_source`、`map_generate` 全部在函数内延迟 | `map_contract`（门面单向调用本模块）、`map_status` | 上述 grep |
 | 三个门面 | `map_status` 延迟取 `ledger_store`、`ledger_gate`、`ledger_projection`；`map_read` 延迟取 `ledger_store`、`ledger_query`；`map_contract` 模块级再导出 `ledger_query` 的两个查询，延迟取 `ledger_ingest`、`ledger_projection`、`ledger_store`、`ledger_renew` | 无（约束在对面：账本模块不得反向 import 门面，见下表） | 上述 grep |
 | `measurement/env_subkey` | `digest`、`gutexec` 的 `engine` / `face` / `version_probe`、`measurement` 的 `classify` / `toolchain` | `attrmap`（账本域经 `toolchain_face` 取用本模块，反向即成跨域环） | `tests/unit/test_atomization_lint_see1771.py` 的 `test_d4_real_tree_file_level_acyclic`、`test_p5_real_tree_zero_cross_domain_scc` |
@@ -88,6 +93,7 @@ flowchart LR
 | 红线 | 守卫 |
 |---|---|
 | `ledger_gate` 不得 import `ledger_projection`（`export_legacy_map` 已延迟取 `records_state`，反向即递归） | 未守卫：同域环，D4 只单列不判红 |
+| `ledger_entry` 只做运行时薄委托与契约状态/组合薄组装，不导入旧门面或 `verdict_source`、不直接 IO、不做旧图投影 | `tests/unit/test_see1794_unified_ledger_api.py`（AST 静态门 + 定义模块公开函数补丁缝测试） |
 | 账本模块不得 import `map_contract` 与 `map_status`；除 `ledger_renew` 延迟取 `map_read.view_from_doc` 外，也不得 import `map_read` | 未守卫：同上 |
 | 全树模块级 import 无环 | `tests/unit/test_atomization_lint_see1771.py` 的 `test_d4_real_tree_module_level_acyclic`；`ledger_store.make_record` 与 `ledger_key` 之间的文件级延迟互引是单域分量，D4 只单列 |
 | 有 heads 时读门只取 `records_state`，补跑后仍失配即具名失败、不调整图全量重建 | `tests/unit/test_see1794_env_disclosure.py` 的 `test_verification3_still_stale_named_failure_no_full`；`tests/unit/test_see1794_ledger_read_api.py` 的 `test_r3_still_stale_named_failure_no_export_no_fallback` |

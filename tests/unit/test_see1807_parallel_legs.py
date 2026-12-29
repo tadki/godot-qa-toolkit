@@ -84,8 +84,11 @@ def test_parallel_batches_merge_facts_and_distinct_run_uuids(monkeypatch, tmp_pa
     for ru, arm, xdg_list in st["read_calls"]:
         assert xdg_list == [f"/tmp/fake_xdg_{ru}"]
         assert arm == "gut_full"
-    # 环境透传给每个并行执行批次
-    assert all(c[2] == {"GQT_CSV_READ_LOG": "/tmp/fake_log.jsonl"} for c in st["exec_calls"])
+    # B06a 并发隔离契约：各并行批收到独立派生的 CSV 日志路径（其余 env_extra 键透传不变）
+    batch_logs = [str((c[2] or {}).get("GQT_CSV_READ_LOG") or "") for c in st["exec_calls"]]
+    assert all(p.startswith("/tmp/fake_log") and p.endswith(".jsonl") for p in batch_logs)
+    assert len(set(batch_logs)) == 3
+    assert set(out["csv_log_paths"]) == set(batch_logs)
 
     # 9 个脚本无重复无遗漏覆盖
     all_exec_names = sorted(n for c in st["exec_calls"] for n in c[0])

@@ -154,17 +154,29 @@ def _parse_jsonl_line(raw: str, lineno: int, path_label: str):
     return obj
 
 
-def _read_jsonl_entries(csv_log_path) -> list:
+def _csv_log_files(csv_log_path) -> list:
     if not csv_log_path:
         return []
-    p = Path(csv_log_path)
-    if not p.is_file():
-        return []
+    if isinstance(csv_log_path, (str, Path)):
+        return [Path(csv_log_path)]
+    return [Path(x) for x in csv_log_path if x]
+
+
+def _read_one_jsonl(p: Path) -> list:
     out: list = []
     for i, raw in enumerate(p.read_text(encoding="utf-8").splitlines(), start=1):
         obj = _parse_jsonl_line(raw, i, str(p))
         if obj is not None:
             out.append(obj)
+    return out
+
+
+def _read_jsonl_entries(csv_log_path) -> list:
+    """读取单路径（str/Path）或路径序列（并发批各自独立 JSONL）合并为 entries；任一文件坏行 fail-loud。"""
+    out: list = []
+    for p in _csv_log_files(csv_log_path):
+        if p.is_file():
+            out.extend(_read_one_jsonl(p))
     return out
 
 
@@ -190,7 +202,11 @@ def _all_csv_entries(entries, csv_log_path) -> list:
 def harvest_csv_read_log(project_root, csv_log_path=None, *, entries=None,
                          replace_scripts=(), tables=None, remove_csv_rels=None,
                          timeout_s=30.0) -> dict:
-    """把 JSONL 读表日志（或给定 `entries`）合并进 `csv_reads.json`，返回合并后文档。"""
+    """把 JSONL 读表日志（单路径或路径序列，或给定 `entries`）合并进 `csv_reads.json` 并返回文档。
+
+    `csv_log_path` 接受单个 `str | Path` 或路径序列（各并行执行批各自独立日志文件，
+    无多进程并发追加同一文件）：缺失文件按 0 行处理；任一文件出现坏 JSON 或非对象行
+    立即抛 `MapContractError`（消息含文件名与物理行号），绝不跳过坏行。"""
     root = _s(Path(project_root).resolve())
     all_entries = _all_csv_entries(entries, csv_log_path)
     reps = _clean_script_list(replace_scripts)

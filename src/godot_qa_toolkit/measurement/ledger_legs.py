@@ -435,7 +435,8 @@ def _run_gut_batches(root: Path, dirs: list, script_names: list, timeout_s: int,
         return [r], [m]
     from godot_qa_toolkit.gutexec import perf
 
-    tasks = [(root, dirs, ch, timeout_s, templates, f"{base_uuid}_p{i}", env_extra)
+    tasks = [(root, dirs, ch, timeout_s, templates, f"{base_uuid}_p{i}",
+              _batch_env(env_extra, i, True))
              for i, ch in enumerate(chunks)]
     pairs = perf.thread_fanout(_fanout_batch, tasks, len(chunks))
     return _split_pairs(pairs)
@@ -443,6 +444,38 @@ def _run_gut_batches(root: Path, dirs: list, script_names: list, timeout_s: int,
 
 def _resolve_workers(workers, root: Path, script_count: int) -> int:
     return int(workers) if workers else _auto_gut_workers(root, script_count)
+
+
+def _base_csv_log(env_extra) -> str:
+    return _s(_d(env_extra).get("GQT_CSV_READ_LOG"))
+
+
+def _batch_csv_path(base: str, idx: int) -> str:
+    p = Path(base)
+    suffix = p.suffix or ".jsonl"
+    return str(p.with_name(f"{p.stem}.batch{int(idx)}{suffix}"))
+
+
+def _batch_env(env_extra, idx: int, multi: bool):
+    base = _base_csv_log(env_extra)
+    if not multi or not base:
+        return env_extra
+    out = dict(_d(env_extra))
+    out["GQT_CSV_READ_LOG"] = _batch_csv_path(base, idx)
+    return out
+
+
+def _batch_csv_log_paths(env_extra, chunk_count: int) -> list:
+    base = _base_csv_log(env_extra)
+    if not base:
+        return []
+    if chunk_count <= 1:
+        return [base]
+    return [_batch_csv_path(base, i) for i in range(chunk_count)]
+
+
+def _single_csv_list(csv_log_path) -> list:
+    return [_s(csv_log_path)] if csv_log_path else []
 
 
 def _flatten_lists(lists: list) -> list:
@@ -457,7 +490,8 @@ def _pluck(maps: list, key: str) -> list:
 
 
 def _assemble_gut_facts(results: list, t2l: dict, s2l: dict, pa: dict,
-                        templates: dict, maps: list, t0: float) -> dict:
+                        templates: dict, maps: list, t0: float,
+                        csv_logs: list) -> dict:
     verdicts, ran_idents = _build_gut_verdicts(
         _candidate_method_idents(results, t2l), pa["accounts"])
     return {
@@ -468,6 +502,7 @@ def _assemble_gut_facts(results: list, t2l: dict, s2l: dict, pa: dict,
         "executed_scripts": _executed_script_paths(results, pa["accounts"]),
         "not_run": pa["not_run"], "timed_out": pa["timed_out"],
         "leg_evidence": _merge_leg_evidence(_pluck(maps, "leg_evidence"), len(templates)),
+        "csv_log_paths": list(csv_logs),
         "arm_exec_s": round(time.monotonic() - t0, 3),
     }
 
@@ -487,6 +522,7 @@ class LedgerLegRunner:
         dirs = list(gut_dirs or ["res://tests/"])
         names = list(script_names)
         wk = _resolve_workers(workers, root, len(names))
+        n_chunks = len(_round_robin_chunks(names, wk))
         uuid_s = _run_uuid(run_uuid)
         t0 = time.monotonic()
         templates = _prepare_templates(root, instrument_rels, recipe, dirs)
@@ -495,8 +531,9 @@ class LedgerLegRunner:
         results = _flatten_lists(rlists)
         t2l = _merge_by_rel_map(_pluck(maps, "test_to_lines"))
         s2l = _merge_by_rel_map(_pluck(maps, "script_to_lines"))
+        csv_logs = _batch_csv_log_paths(env_extra, n_chunks)
         return _assemble_gut_facts(results, t2l, s2l, parse_gut_script_results(results),
-                                   templates, maps, t0)
+                                   templates, maps, t0, csv_logs)
 
     def measure_gut_uninstrumented(self, project_root, script_rels,
                                    timeout_s, *, csv_log_path=None,
@@ -517,7 +554,8 @@ class LedgerLegRunner:
             "verdicts": verdicts, "ran_idents": ran_idents,
             "executed_scripts": _executed_script_paths(results, pa["accounts"]),
             "not_run": pa["not_run"], "timed_out": pa["timed_out"],
-            "leg_evidence": None, "arm_exec_s": 0.0,
+            "leg_evidence": None, "csv_log_paths": _single_csv_list(csv_log_path),
+            "arm_exec_s": 0.0,
         }
 
     def measure_gherkin(self, project_root, feature_keys, instrument_rels,

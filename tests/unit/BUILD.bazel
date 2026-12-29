@@ -6436,3 +6436,17 @@ pytest_test(
         "//tests:conftest",
     ],
 )
+
+pytest_test(
+    name = "test_see1807_csv_log_isolation",
+    srcs = ["test_see1807_csv_log_isolation.py"],
+    deps = [
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:increment_runner",
+        "//src/godot_qa_toolkit/measurement:ledger_legs",
+        "//tests:conftest",
+        "//tests/support:ledger_seed",
+        "@pypi//pytest",
+    ],
+)

@@ -356,26 +356,39 @@ def _assert_leg_not_run(payload, label: str) -> None:
             f"ledger renewal {label} leg failed to execute scripts (no forgery, abort): {not_run}")
 
 
+def _default_csv_log_list(default_path) -> list:
+    return [_s(default_path)] if default_path else []
+
+
+def _csv_log_paths_of(fg, default_path) -> list:
+    paths = _d(fg).get("csv_log_paths")
+    out = [_s(p) for p in _l(paths) if _s(p)]
+    if out:
+        return out
+    return _default_csv_log_list(default_path)
+
+
 def _run_gut_parts(root: str, runner, split: dict, inst_targets: list, timeout_s, gut_dirs: list, recipe: dict,
                    tmp_dir: str) -> tuple:
     gut_scripts = split["gut_scripts"]
     names = [Path(s).name for s in gut_scripts]
     csv_log_path = str(Path(tmp_dir) / "csv_reads.jsonl")
     if names and inst_targets:
-        # 插桩腿归属钩子自带当前测试 meta：一次运行同时拿行覆盖与 CSV JSONL，不重跑非插桩
+        # 插桩腿归属钩子自带当前测试 meta：一次运行同时拿行覆盖与 CSV JSONL，不重跑非插桩；
+        # 并行多批各自写独立日志文件并在 facts["csv_log_paths"] 返回路径表
         fg = runner.measure_gut_instrumented(
             root, inst_targets, names, timeout_s, gut_dirs=gut_dirs,
             run_uuid=f"lc{time.time_ns():x}", recipe=recipe,
             env_extra={"GQT_CSV_READ_LOG": csv_log_path})
         _assert_leg_not_run(fg, "gut_instrumented")
-        return fg, csv_log_path
+        return fg, _csv_log_paths_of(fg, csv_log_path)
     if names:
         fg = runner.measure_gut_uninstrumented(
             root, gut_scripts, timeout_s, csv_log_path=csv_log_path,
             gut_dirs=gut_dirs, mark_current_test=True)
         _assert_leg_not_run(fg, "gut_uninstrumented")
-        return fg, csv_log_path
-    return None, None
+        return fg, _csv_log_paths_of(fg, csv_log_path)
+    return None, []
 
 
 def _run_gh_part(root: str, runner, feature_keys: list, inst_targets: list, timeout_s, recipe: dict) -> dict:

@@ -17,8 +17,8 @@
 | `webhook-probe` | 向红源通知的入口 POST 一份测试负载 | 手动，`probe_webhook=true` |
 | `notify-red` | 门变红时经 webhook 通知 | 任一门作业失败或被取消；整轮被取消时不跑 |
 
-- **触发**：定时每天两次，加手动 `workflow_dispatch`；不随 push 或 PR 触发。定时是
-  北京时间 12:00 与 20:00（cron `0 4 * * *` 与 `0 12 * * *`，UTC）。
+- **触发**：定时每天一次，北京时间 12:00（UTC `0 4 * * *`），加手动 `workflow_dispatch`；不随 push
+  或 PR 触发（Owner 2026-12-29 指令 `01a2c05a` 与《大计划》v1.4 定为每天一次单班）。
 - **定时只在默认分支上生效。** GitHub 的 `schedule` 只触发 master 上的工作流文件。
 - **定时触发时刻与 cron 对不上，原因未查。** 2026-12-06 07:45 UTC 实查（命令见
   下）：master 上事件类型为 `schedule` 的运行当时只有一条，run
@@ -131,9 +131,9 @@ gh workflow run ci-realmachine.yml --repo tadki/godot-qa-toolkit --ref master \
 | 整轮 | 227 |
 | 各作业墙钟之和 | 1392（约 23.2 分钟，按作业起止时间戳） |
 
-按上面三次运行推算，每天两次大约 45 到 46 个 runner 分钟（估计）。
+按上面三次运行推算，单次约 22–23、每天一次合计约 22–23 个 runner 分钟（估计，较原两班合计减半）。
 
-定位：`ci-realmachine.yml` 每天两次在 CI 上跑全量原生运行器与原生对照，跑红经 webhook
+定位：`ci-realmachine.yml` 每天一次（北京时间 12:00，UTC `0 4 * * *`）加手动触发在 CI 上跑全量原生运行器与原生对照，跑红经 webhook
 通知 Atlas 安排处理，通知机制做在 GitHub CI 这一侧，本工作流自身不作 PR 闸口；PR 合并门禁
 由 `ci-bazel.yml` 的 Bazel 选测检查承担（见 [ADR-0032](../adr/0032-bazel-ledger-selection-and-two-tier-ci.md)）。
 
@@ -206,7 +206,7 @@ Bazel 真机车道（`.github/workflows/ci-bazel.yml` 的 `Real-Godot tests (aff
 - **CI 命令**（不加 `--keep_going` 或 `--nocache_test_results`）：
   - 快车道（job `affected-fast-pytest`）：`bazel test --test_tag_filters=-real_godot //... --test_output=summary`
   - 真机（job `affected-real-godot`）：`bazel test --test_tag_filters=real_godot //... --local_test_jobs=4 --test_output=summary`
-- **零 pip 仅限门禁与预热**：`ci-bazel.yml` 两 job 与 `ci-bazel-prewarm.yml` 全文无 `pip install`，Bazel 8.9.0 官方直链下载并 `sha256sum -c` 核对（sha256 前缀 `bc4b5efb`），Python 3.12 由 hermetic toolchain 提供；`ci-realmachine.yml` 各原生 job 仍是 `pip install -e '.[test]'` + `actions/setup-python` 3.12（`native-fast-pytest` 另装 `setup-node` 20 并按树 2 底提交 `ae05b3e5…` `submodules: recursive` 检出 KOL 到 `KingOfLikes-Godot`、设 `SEE1288_REPO`）。正式全量真机验收与每天两次全量巡检仍为 `ci-realmachine.yml` 调 `isolation_runner standalone`（每用例一进程）；Bazel 真机目标是每目标文件一个 pytest 进程，作选测必需门与本地日常。
+- **零 pip 仅限门禁与预热**：`ci-bazel.yml` 两 job 与 `ci-bazel-prewarm.yml` 全文无 `pip install`，Bazel 8.9.0 官方直链下载并 `sha256sum -c` 核对（sha256 前缀 `bc4b5efb`），Python 3.12 由 hermetic toolchain 提供；`ci-realmachine.yml` 各原生 job 仍是 `pip install -e '.[test]'` + `actions/setup-python` 3.12（`native-fast-pytest` 另装 `setup-node` 20 并按树 2 底提交 `ae05b3e5…` `submodules: recursive` 检出 KOL 到 `KingOfLikes-Godot`、设 `SEE1288_REPO`）。正式全量真机验收与每天一次（UTC `0 4 * * *`）全量巡检仍为 `ci-realmachine.yml` 调 `isolation_runner standalone`（每用例一进程）；Bazel 真机目标是每目标文件一个 pytest 进程，作选测必需门与本地日常。
 
 ### 三窄缓存、key 模板与独立预热
 

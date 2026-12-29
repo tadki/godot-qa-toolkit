@@ -23,8 +23,8 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 
 | 车道 | 怎么选 | 用例 | 引擎 | 进 CI |
 |---|---|---|---|---|
-| 快车道 | 默认，`pytest tests/`；Bazel 形态 `bazel test --test_tag_filters=-real_godot //...`（见 [testing-bazel.md](testing-bazel.md)） | 未标记 `real_godot` 的全部用例，含录制回放用例 | conftest 注入的 stub，不拉真引擎 | Bazel 选测目标必需检查 `Fast pytest (affected)`（非 Draft PR，Draft 跳过、转 ready 触发）；原生全量对照 `native-fast-pytest`（每天两次，非必需） |
-| 真机组 | 显式选 `real_godot`；Bazel 形态 `bazel test --test_tag_filters=real_godot //... --local_test_jobs=4`；正式跑法经运行器 `isolation_runner standalone`（见 [testing-gate.md](testing-gate.md)） | 带 `real_godot` marker 的用例（`tests/real/` 17 个目标 + 原 10 个纯真机目标，共 27 目标 74 条），含重录比对 | 真实 Godot（引擎与 GUT 由 `bazel/real_inputs.bzl` 固定） | Bazel 选测目标必需检查 `Real-Godot tests (affected)`（非 Draft PR）；原生全量运行器 `ci-realmachine` 每天两次定时（非必需） |
+| 快车道 | 默认，`pytest tests/`；Bazel 形态 `bazel test --test_tag_filters=-real_godot //...`（见 [testing-bazel.md](testing-bazel.md)） | 未标记 `real_godot` 的全部用例，含录制回放用例 | conftest 注入的 stub，不拉真引擎 | Bazel 选测目标必需检查 `Fast pytest (affected)`（非 Draft PR，Draft 跳过、转 ready 触发）；原生全量对照 `native-fast-pytest`（每天一次北京时间 12:00 定时，非必需） |
+| 真机组 | 显式选 `real_godot`；Bazel 形态 `bazel test --test_tag_filters=real_godot //... --local_test_jobs=4`；正式跑法经运行器 `isolation_runner standalone`（见 [testing-gate.md](testing-gate.md)） | 带 `real_godot` marker 的用例（`tests/real/` 17 个目标 + 原 10 个纯真机目标，共 27 目标 74 条），含重录比对 | 真实 Godot（引擎与 GUT 由 `bazel/real_inputs.bzl` 固定） | Bazel 选测目标必需检查 `Real-Godot tests (affected)`（非 Draft PR）；原生全量运行器 `ci-realmachine` 每天一次北京时间 12:00 定时（非必需） |
 
 - **默认只跑快车道。** 未传 `-m` 时选择式是 `not real_godot`；命令行传了 `-m`
   就以传入的为准。两组不相交，并集是全部用例。
@@ -82,10 +82,10 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 - `.github/workflows/ci-bazel-prewarm.yml` 只由 `schedule`（`17 3 * * *` UTC）与
   `workflow_dispatch` 触发（无 `pull_request`），预热 master 作用域的三窄缓存供 PR
   经 `restore-keys` 公共前缀读取；旧原生检查 `ci-pytest.yml` 在本 PR 换门中退役删除。
-- `.github/workflows/ci-realmachine.yml` 的触发是两条 `schedule`（UTC `0 4 * * *` /
-  `0 12 * * *`，即北京时间 12:00 / 20:00）与 `workflow_dispatch`，不在 ruleset
-  `25349180` 内，也不拦截 PR：原生 `standalone` 运行器跑每天两次全量真机
-  （`standalone-aggregate` 带 `always()`），原生对照 job `native-fast-pytest` 跑全量
+- `.github/workflows/ci-realmachine.yml` 的触发是一条 `schedule`（UTC `0 4 * * *`，
+  即每天一次北京时间 12:00；Owner 2026-12-29 指令 `01a2c05a` 与《大计划》v1.4 定）与
+  `workflow_dispatch`，不在 ruleset `25349180` 内，也不拦截 PR：原生 `standalone`
+  运行器跑每天一次全量真机（`standalone-aggregate` 带 `always()`），原生对照 `native-fast-pytest` 跑全量
   快车道原生 pytest、三道静态门原生命令并上传两份合并报告兜底账本漏记（触发器细节、
   红源通知与通路自检见 [testing-ci-gate.md](testing-ci-gate.md)）。门禁与缓存细节见
   [testing-bazel.md](testing-bazel.md)「CI 阶段边界与门禁切换」与

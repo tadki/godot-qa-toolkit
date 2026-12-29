@@ -1,8 +1,9 @@
 """SEE-1821 CF1 判据⑤：根 conftest 公共依赖背包防回归 lint。
 
 用纯 Python AST 检查根 ``tests/conftest.py``（含函数体等全部位置的
-import）：禁 ``import *``、业务/BDD 包 import 必须过窄白名单、且从根
-conftest 出发的静态传递闭包在 ``src/godot_qa_toolkit/`` 下不得超上限。
+import 与动态 import）：禁 ``import *``、业务/BDD 包 import（含
+``import_module``/``__import__`` 字面量）必须过窄白名单，非字面量动态
+import 判违规，且静态传递闭包在 ``src/godot_qa_toolkit/`` 下不得超上限。
 """
 
 from __future__ import annotations
@@ -82,14 +83,54 @@ def _resolve_import_from_base(rel: str, node: ast.ImportFrom) -> str | None:
     return node.module or None
 
 
+def _import_func_names(tree: ast.AST) -> set[str]:
+    """收集 import_module 的裸调用绑定名（含 from importlib import ... as 别名）。"""
+    names = {"import_module", "__import__"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "importlib":
+            for alias in node.names:
+                if alias.name == "import_module":
+                    names.add(alias.asname or alias.name)
+    return names
+
+
+def _is_dynamic_call(func: ast.expr, bare_names: set[str]) -> bool:
+    if isinstance(func, ast.Attribute):
+        return func.attr in ("import_module", "__import__")
+    return isinstance(func, ast.Name) and func.id in bare_names
+
+
+def _is_literal_tuple_loop_var(tree: ast.AST, call: ast.Call, arg: ast.expr) -> bool:
+    # 存量例外：_see1819_clear_lru_caches 内 `for modname in (<字面量元组>)`
+    # 的循环变量只在闭集字面量内取值做 cache_clear，非外部变量拼接；不产闭包边。
+    if not isinstance(arg, ast.Name):
+        return False
+    for node in ast.walk(tree):
+        ok_for = (isinstance(node, ast.For) and isinstance(node.target, ast.Name)
+                  and node.target.id == arg.id and isinstance(node.iter, (ast.Tuple, ast.List))
+                  and node.iter.elts and all(
+                      isinstance(e, ast.Constant) and isinstance(e.value, str) and e.value
+                      for e in node.iter.elts))
+        if ok_for and any(n is call for s in node.body for n in ast.walk(s)):
+            return True
+    return False
+
+
 def _iter_imports(rel: str, source: str):
     tree = ast.parse(source, filename=rel)
+    bare_names = _import_func_names(tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             base = _resolve_import_from_base(rel, node)
             yield ("from", base, [a.name for a in node.names], node.lineno)
         elif isinstance(node, ast.Import):
             yield ("import", "", [a.name for a in node.names], node.lineno)
+        elif isinstance(node, ast.Call) and _is_dynamic_call(node.func, bare_names):
+            if (node.args and isinstance(node.args[0], ast.Constant)
+                    and isinstance(node.args[0].value, str) and node.args[0].value):
+                yield ("dyn", "", [node.args[0].value], node.lineno)
+            elif not _is_literal_tuple_loop_var(tree, node, node.args[0] if node.args else node.func):
+                yield ("dyn_nonliteral", "", [], node.lineno)
 
 
 def _is_guarded_module(mod: str) -> bool:
@@ -104,7 +145,7 @@ def _is_guarded_module(mod: str) -> bool:
 def _referenced_modules(
     kind: str, base: str | None, names: list[str], index: dict[str, str]
 ) -> list[str]:
-    if kind == "import":
+    if kind in ("import", "dyn"):
         return list(names)
     if not base:
         return []
@@ -127,6 +168,9 @@ def _lint_import_rules(
 ) -> list[str]:
     violations: list[str] = []
     for kind, base, names, lineno in _iter_imports(rel, source):
+        if kind == "dyn_nonliteral":
+            violations.append(f"D: {rel}:{lineno} 根 conftest 禁止非字面量动态 import")
+            continue
         if kind == "from" and "*" in names:
             violations.append(f"A: {rel}:{lineno} 禁止 import *")
         for mod in _referenced_modules(kind, base, names, index):
@@ -138,7 +182,7 @@ def _lint_import_rules(
 def _local_targets(
     kind: str, base: str | None, names: list[str], index: dict[str, str]
 ) -> list[str]:
-    if kind == "import":
+    if kind in ("import", "dyn"):
         return [n for n in names if n in index]
     if not base:
         return []
@@ -296,3 +340,40 @@ def test_rejects_static_closure_over_limit() -> None:
 def test_whitelist_and_closure_cap_stay_narrow() -> None:
     assert ALLOWED_ROOT_CONFTEST_IMPORTS <= {"godot_qa_toolkit.gutexec.perf"}
     assert MAX_SRC_CLOSURE_FILES <= 15
+
+
+def test_dynamic_import_rules_and_closure() -> None:
+    for src in (
+        'import importlib\nimportlib.import_module("godot_qa_toolkit.attrmap.map_source")\n',
+        'from importlib import import_module\nimport_module("tests.bdd.plugin")\n',
+        '__import__("godot_qa_toolkit.mutation.planner")\n',
+        'def f():\n    import importlib\n    importlib.import_module("godot_qa_toolkit.attrmap.map_source")\n',
+        'from importlib import import_module as im\nim("tests.bdd.plugin")\n',
+    ):
+        assert any(v.startswith("B:") for v in lint_conftest_dependency({"tests/conftest.py": src})), src
+    for src in (
+        "import importlib\nimportlib.import_module(name_var)\n",
+        "from importlib import import_module\nimport_module()\n",
+        '__import__("tests.bdd." + "plugin")\n',
+        '__import__(f"{mod}")\n',
+    ):
+        assert any(v.startswith("D:") for v in lint_conftest_dependency({"tests/conftest.py": src})), src
+    # 动态字面量拉入 src 模块文件与包 __init__ 均计入闭包。
+    chain = {
+        "tests/conftest.py": ('import importlib\n'
+                              'importlib.import_module("godot_qa_toolkit.pkg.a")\n'
+                              'importlib.import_module("godot_qa_toolkit.pkg")\n'),
+        "src/godot_qa_toolkit/pkg/__init__.py": "",
+        "src/godot_qa_toolkit/pkg/a.py": "from godot_qa_toolkit.pkg import b\n",
+        "src/godot_qa_toolkit/pkg/b.py": 'import importlib\nimportlib.import_module("godot_qa_toolkit.pkg.c")\n',
+        "src/godot_qa_toolkit/pkg/c.py": "import os\n",
+    }
+    assert src_closure_count(chain) == 4
+    allowed = {
+        "tests/conftest.py": ('import importlib\n'
+                              'importlib.import_module("godot_qa_toolkit.gutexec.perf")\n'
+                              'importlib.import_module("json")\n'),
+        "src/godot_qa_toolkit/gutexec/perf.py": "import os\n",
+    }
+    assert lint_conftest_dependency(allowed) == []
+    assert src_closure_count(allowed) == 1

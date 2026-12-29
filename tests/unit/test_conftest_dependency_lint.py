@@ -67,6 +67,9 @@ def _index_sources(sources: dict[str, str]) -> dict[str, str]:
 
 
 def _resolve_import_from_base(rel: str, node: ast.ImportFrom) -> str | None:
+    # 相对 ImportFrom 换算：按受检文件所在包的绝对路径回退 level-1 层。
+    # 根 tests/conftest.py 的包路径是 tests（tests/__init__.py 在位），
+    # 故 level=1 的 `from .bdd.plugin import X` 解析为 tests.bdd.plugin。
     if node.level:
         pkg = _package_parts_for(rel)
         drop = node.level - 1

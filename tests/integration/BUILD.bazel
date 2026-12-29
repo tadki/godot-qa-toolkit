@@ -265,5 +265,15 @@ py_binary(
     name = "check_see1794_runplan_u2_cycle",
     srcs = ["check_see1794_runplan_u2_cycle.py"],
     visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:ledger_legs",
+    ],
+)
+
+py_binary(
+    name = "check_see1794_select_cache",
+    srcs = ["check_see1794_select_cache.py"],
+    visibility = ["//:__subpackages__"],
     deps = ["//src/godot_qa_toolkit/attrmap"],
 )

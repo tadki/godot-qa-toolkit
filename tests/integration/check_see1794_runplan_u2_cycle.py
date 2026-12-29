@@ -68,6 +68,18 @@ def _reject_reason(project_root: Path) -> str | None:
     return None
 
 
+def _symlink_escapes(root: Path) -> list:
+    """C5.4：符号链接解析到复制件之外（尤其指向种子）的路径清单。"""
+    out = []
+    root_res = str(root.resolve())
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            target = path.resolve()
+            if str(target) != root_res and not str(target).startswith(root_res + os.sep):
+                out.append(f"{path.relative_to(root)} -> {target}")
+    return out
+
+
 def _hardlink_violations(root: Path, rels) -> list:
     """扫 nlink != 1 的文件；``rels=None`` 时全树扫描（Q5.1 守卫真实复制件）。"""
     out = []
@@ -113,12 +125,21 @@ def main() -> int:
     root = str(root_arg)
     report["guards"] = "ok"
 
-    # Q5.1：硬链接守卫作用于真实复制件全树（nlink != 1 的副本拒绝，
-    # 防续新写账本穿透回种子）
+    # Q5.1/Q5.4：硬链接与符号链接逃逸守卫作用于真实复制件全树
     hl = _hardlink_violations(root_arg, None)
     if hl:
-        return _fail(report, "guard", f"copy contains hardlinked files: {hl[:5]}")
+        report["reason_code"] = "hardlinked_copy"
+        report["detail"] = f"copy contains hardlinked files: {hl[:5]}"
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 2
+    se = _symlink_escapes(root_arg)
+    if se:
+        report["reason_code"] = "symlink_escape"
+        report["detail"] = f"symlinks resolve outside copy: {se[:5]}"
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 2
     report["hardlink_scan"] = "ok"
+    report["symlink_scan"] = "ok"
 
     neg = _negative_controls(root_arg)
     if neg:
@@ -135,30 +156,23 @@ def main() -> int:
                      f"seed copy ledger not all fresh: {pre.get('stale_n', '?')} stale")
     report["precondition_fresh"] = True
 
-    gut_rel = _pick_gut_target(root)
+    gut_rel, gut_sel = _pick_gut_target(root, lsel)
     if not gut_rel:
-        return _fail(report, "select_target", "no suitable GUT-covered prod file found")
+        return _fail(report, "select_target",
+                     "no candidate with GUT-only selection within 5 tries")
+    expect_scripts = gut_sel
     report["gut_target"] = gut_rel
-
+    report["gut_selected_n"] = len(expect_scripts)
     ledger_path = str(Path(tempfile.mkdtemp(prefix="gqt-u2-g6-")) / "g6.jsonl")
     os.environ["GQT_G6_LEDGER"] = ledger_path
-
-    # ── GUT 轮 ──
-    sel = lsel.select_tests_for_changes(root, changed_files=[gut_rel])
-    sel_items = sorted({_as_res(s) for s in sel.get("scripts") or []})
-    features_in_sel = [s for s in sel_items if s.endswith(".feature")]
-    if features_in_sel:
-        return _fail(report, "select_target",
-                     f"selection not GUT-only: {features_in_sel}")
-    expect_scripts = sel_items
-    report["gut_selected_n"] = len(expect_scripts)
     before_keys = _record_keys(root)
     t0 = time.monotonic()
     (root_arg / gut_rel).write_text(
         (root_arg / gut_rel).read_text(encoding="utf-8") + "# u2 touch\n",
         encoding="utf-8")
+    ran_cap = _ran_capturing_runner(le)
     try:
-        out = le.select_and_renew(root, [gut_rel], timeout_s=600)
+        out = le.select_and_renew(root, [gut_rel], timeout_s=600, runner=ran_cap)
     except Exception as e:  # noqa: BLE001 — 探针如实上报
         return _fail(report, "gut_renew", f"{type(e).__name__}: {e}")
     wall = round(time.monotonic() - t0, 1)
@@ -178,8 +192,10 @@ def main() -> int:
     post = le.freshness_state(root)
     if not post.get("fresh"):
         return _fail(report, "gut_renew", "post state not fresh")
-    if not _durations_present(root, expect_scripts, before_keys):
-        return _fail(report, "gut_renew", "renewed test records have empty duration_s")
+    if not _durations_present(root, ran_cap.last_ran_idents):
+        return _fail(report, "gut_renew",
+                     f"ran test records have empty duration_s "
+                     f"(ran_n={len(ran_cap.last_ran_idents)})")
     report["gut_round"] = {"wall_s": wall, "executed_n": len(executed),
                            "effective_width": eff_w, "planned_batches": expect_batches,
                            "business_gut_launches": launches,
@@ -247,15 +263,32 @@ def _set_mismatch(actual: list, expected: list) -> str:
     return ""
 
 
-def _durations_present(root: str, scripts: list, before_keys: dict) -> bool:
-    """§SPEC-036 原文口径：只对本轮执行的测试记录判（本轮刷新即 key 变化，
-    Q5.4：未执行/被跳过的测试记录不纳入）。"""
+def _durations_present(root: str, ran_idents: list) -> bool:
+    """C5.2：只对「本轮真正执行」的测试身份判 ``duration_s`` 非空（被跳过或
+    未执行的测试记录不纳入，避免 KOL 上误红）。"""
     from godot_qa_toolkit.attrmap import ledger_store as ls
 
+    if not ran_idents:
+        return False
     recs = ls.current_records(root, lane="test", arm=ls.ARM_GUT)
-    refreshed = [r for r in recs
-                 if before_keys.get(str(r.get("identity"))) != r.get("key")]
-    return bool(refreshed) and all(r.get("duration_s") is not None for r in refreshed)
+    by_ident = {str(r.get("identity")): r for r in recs}
+    touched = [by_ident[i] for i in ran_idents if i in by_ident]
+    return bool(touched) and all(r.get("duration_s") is not None for r in touched)
+
+
+def _ran_capturing_runner(le):
+    """包装默认 runner，捕获本轮 gut facts 的 ``ran_idents``（C5.2）。"""
+    from godot_qa_toolkit.measurement import ledger_legs
+
+    class _Cap(ledger_legs.LedgerLegRunner):
+        last_ran_idents: list = []
+
+        def measure_gut_instrumented(self, *a, **kw):
+            facts = super().measure_gut_instrumented(*a, **kw)
+            self.last_ran_idents = list(facts.get("ran_idents") or [])
+            return facts
+
+    return _Cap()
 
 
 def _record_keys(root: str) -> dict:
@@ -265,10 +298,9 @@ def _record_keys(root: str) -> dict:
             for r in ls.current_records(root, lane="test", arm=ls.ARM_GUT)}
 
 
-def _pick_gut_target(root: str) -> str:
-    """Q5.2/Q5.3：从账本记录直接挑候选——选只被 GUT 测试记录（无 Gherkin
-    身份）覆盖且覆盖数较多的生产文件；只对挑中的文件做一次选测核对
-    （GUT-only 由调用方对 `select_tests_for_changes` 结果核对一次）。"""
+def _pick_gut_target(root: str, lsel, max_tries: int = 5):
+    """C5.1/C5.3：从账本记录按覆盖数从高到低挑候选，逐个做一次选测核对
+    （最多 `max_tries` 次），取第一个选测集只含 GUT 脚本的；都不行才失败。"""
     from godot_qa_toolkit.attrmap import ledger_store as ls
 
     cover: dict = {}
@@ -281,11 +313,13 @@ def _pick_gut_target(root: str) -> str:
         for prod_rel, hits in lines.items():
             if hits:
                 cover.setdefault(str(prod_rel), set()).add(rel)
-    best, best_n = "", 0
-    for prod_rel, testers in cover.items():
-        if len(testers) > best_n:
-            best, best_n = prod_rel, len(testers)
-    return best
+    candidates = sorted(cover, key=lambda k: -len(cover[k]))
+    for rel in candidates[:max_tries]:
+        sel = lsel.select_tests_for_changes(root, changed_files=[rel])
+        items = {_as_res(s) for s in (sel.get("scripts") or [])}
+        if items and not any(str(s).endswith(".feature") for s in items):
+            return rel, sorted(items)
+    return "", []
 
 
 def _negative_controls(root: Path) -> str:
@@ -301,6 +335,9 @@ def _negative_controls(root: Path) -> str:
         os.link(root / "addons" / "gut" / "gut_cmdln.gd", dst)
         if not _hardlink_violations(hl_dir, ["hl_target.gd"]):
             return "negative control failed: hardlink not detected"
+        (hl_dir / "escape_link").symlink_to(SEED_PATH, target_is_directory=True)
+        if not _symlink_escapes(hl_dir):
+            return "negative control failed: symlink escape not detected"
         if _set_mismatch(["res://a.gd"], ["res://a.gd", "res://b.gd"]) == "":
             return "negative control failed: set mismatch not detected"
     finally:

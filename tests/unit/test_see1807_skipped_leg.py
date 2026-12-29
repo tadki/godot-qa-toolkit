@@ -1,10 +1,11 @@
 """SEE-1807 B06d-1：非插桩腿 GUT 脚本级显式跳过与零执行证据区分单测（秒级、零引擎）。
 
 真机根因（B06b）：KOL visual 脚本 headless 下被 GUT 显式跳过（``[Script skipped]``、
-``rc=0``），逐脚本 fail-close 误判 ``not_run`` 中止闭环。批化改钉（B06d-1）：批次
-RunResult 经 ``cold_batch_runner`` 注入缝驱动 runplan 冷通道，段落级判定保持同一不变量
-——``rc==0`` 腿内显式跳过标记 → 头记录照常刷新、不进 ``not_run``；零测试内容无标记、
-非零腿内标记、超时未确认仍必须 fail-loud。
+``rc=0``），逐脚本 fail-close 误判 ``not_run`` 中止闭环。批化改钉（B06d-1 Q1 语义）：
+批次 RunResult 经 ``cold_batch_runner`` 注入缝驱动 runplan 冷通道，跳过豁免按脚本
+自己的段落判定、不因同批其他脚本失败连坐——腿**正常收尾**（终态 status 且输出到达
+Run Summary）时段内显式跳过标记 → 头记录照常刷新、不进 ``not_run``；零测试内容无
+标记、腿超时、拉起失败、输出未收尾（截断）时仍必须 fail-loud。
 """
 
 from __future__ import annotations
@@ -96,25 +97,37 @@ def test_skipped_marker_with_red_sibling_not_scapegoated(tmp_path):
 
 
 def test_markers_not_honored_when_leg_not_finished():
-    """超时/截断（无 Run Summary）的腿里跳过标记不豁免（Q1 不变量）。"""
-    marker_only = ("res://tests/unit/test_visual.gd\n"
-                   "    - [Script skipped]:  Skipped: visual\n")
+    """Q1/C4 判别：超时腿里已确认前缀的跳过脚本仍进 not_run（零执行证据）；
+    输出未收尾（passed 无 Run Summary）的标记也不豁免。"""
+    timeout_out = (
+        "res://tests/unit/test_visual.gd\n"
+        "    - [Script skipped]:  Skipped: visual\n"
+        "res://tests/unit/test_slow.gd\n* test_bad\n[Failed]\n"
+    )
 
     def _timeout_runner(req, scripts, pre_run_hook_res=None):
-        return _batch_result("timeout", None, marker_only,
+        return _batch_result("timeout", None, timeout_out,
                              list(req.script_batch or scripts))
-    out_to = _uninst(["res://tests/unit/test_visual.gd"], _timeout_runner)
+    out_to = _uninst(["res://tests/unit/test_visual.gd",
+                      "res://tests/unit/test_slow.gd"], _timeout_runner)
     shapes = {x["script"]: x["shape"] for x in out_to["not_run"]}
-    assert shapes.get("res://tests/unit/test_visual.gd") in ("timeout", "zero_execution_evidence"), \
+    # 已确认前缀的跳过脚本：标记因腿未收尾不豁免 → 零执行证据（判别点）
+    assert shapes.get("res://tests/unit/test_visual.gd") == "zero_execution_evidence", \
         out_to["not_run"]
+    assert shapes.get("res://tests/unit/test_slow.gd") == "timeout", out_to["not_run"]
 
     def _truncated_runner(req, scripts, pre_run_hook_res=None):
         # 输出没正常收尾（无 Run Summary）——状态 passed 也不豁免
-        return _batch_result("passed", 0, marker_only,
+        return _batch_result("passed", 0, marker_only_out(),
                              list(req.script_batch or scripts))
     out_tr = _uninst(["res://tests/unit/test_visual.gd"], _truncated_runner)
     assert {x["script"] for x in out_tr["not_run"]} == {"res://tests/unit/test_visual.gd"}, \
         out_tr["not_run"]
+
+
+def marker_only_out():
+    return ("res://tests/unit/test_visual.gd\n"
+            "    - [Script skipped]:  Skipped: visual\n")
 
 
 def test_zero_content_unmarked_still_fail_loud():

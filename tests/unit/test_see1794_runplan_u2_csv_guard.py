@@ -149,9 +149,6 @@ def test_zero_read_leg_no_abort_no_replace_disclosed(tmp_path):
         shard_width=2, num_batches=2,
         slot_executor=_exec, machine_snapshot=_ROOMY)
     # 真实链路贯通：facts 缺失披露含零读表腿的计划路径，且不中止
-    import sys as _sys
-    print("LEGS_DEBUG:", legs, file=_sys.stderr)
-    import sys as _sys
     assert len(legs) == 2
     assert facts["csv_missing_paths"], "零读表腿计划路径必须进缺失披露"
     assert facts["csv_log_paths"] and all(

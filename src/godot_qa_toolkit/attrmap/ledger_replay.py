@@ -146,6 +146,18 @@ def _default_selection_fn(root, files):
     return le.select_tests(root, files)
 
 
+def _shared_context_selection_fn(context):
+    """B06d-2：共用一个选测只读上下文并省略全库 `expired_unfilled` 的批量
+    回放选测函数（`scripts`/`sources` 与默认路径逐项一致）。"""
+    from godot_qa_toolkit.attrmap import ledger_select as lsel
+
+    def _select(root, files):
+        return lsel.select_tests_for_changes(
+            root, files, context=context, include_expired_unfilled=False)
+
+    return _select
+
+
 def _default_freshness_fn(root):
     from godot_qa_toolkit.attrmap import ledger_entry as le
 
@@ -349,7 +361,14 @@ def run_select_replay(project_root, *, build_if_missing=True, replay=True,
     root = _s(Path(project_root).resolve())
     t_start = time.monotonic()
     bfn = _or_default(build_fn, _default_build_fn)
-    sfn = _or_default(selection_fn, _default_selection_fn)
+    if selection_fn is None:
+        # B06d-2：默认批量回放共用一个选测只读上下文并省略全库
+        # expired_unfilled（scripts/sources 与默认路径逐项一致）。
+        from godot_qa_toolkit.attrmap import ledger_cache as lc
+
+        sfn = _shared_context_selection_fn(lc.build_select_context(root))
+    else:
+        sfn = selection_fn
     ffn = _or_default(freshness_fn, _default_freshness_fn)
     ctx, early = _prepare_stage(root, build_if_missing, timeout_s, bfn, ffn)
     if early is not None:

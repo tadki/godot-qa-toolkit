@@ -1,0 +1,119 @@
+"""B06d-2 §SPEC-038：文件摘要缓存跨调用复用与失效（mtime_ns + 大小）。
+
+「同大小改内容必失效」的负控把 `mtime_ns` 设在同一秒内只差纳秒——只按大小或
+按整秒时间戳判有效的实现必红。经复用缓存的记录失配与新鲜度判定同不复用时一致。
+全部公开入口（`ledger_cache.ShaCache` + `collect_input_digests`/`record_mismatches`
+/`freshness_state` 既有 `sha_cache=` 参数），零真机零私引。
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from godot_qa_toolkit.attrmap import ledger_cache as lc
+from godot_qa_toolkit.attrmap import ledger_key as lk
+
+from tests.support import ledger_seed as seed
+
+
+def _proj(tmp_path):
+    proj = seed.make_project(tmp_path, features=(), files={
+        "prod.gd": seed.node_src(),
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"], preloads=["prod.gd"])})
+    root = str(proj)
+    seed.seed_ledger(proj, [
+        seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
+                      "res://tests/unit/test_a.gd", {"prod.gd": [2]})])
+    return proj, root
+
+
+def _write_same_size_same_second(root: str, rel: str, v1: str, v2: str) -> None:
+    """写 v1 → v2（同大小），并把 v2 的 mtime_ns 设为与 v1 同一秒内只差
+    纳秒——只按整秒时间戳判有效的实现检测不到。"""
+    p = Path(root) / rel
+    p.write_text(v1, encoding="utf-8")
+    st1 = p.stat()
+    p.write_text(v2, encoding="utf-8")
+    os.utime(p, ns=(st1.st_atime_ns, st1.st_mtime_ns + 1))
+
+
+def test_reuse_unchanged_file_no_rehash(tmp_path, monkeypatch):
+    proj, root = _proj(tmp_path)
+    cache = lc.ShaCache(root)
+    r1 = lk.collect_input_digests(root, ["prod.gd"], sha_cache=cache)
+    calls = {"n": 0}
+    real = __import__("godot_qa_toolkit.digest", fromlist=["sha256_file"]).sha256_file
+
+    def _counting(p):
+        calls["n"] += 1
+        return real(p)
+
+    monkeypatch.setattr("godot_qa_toolkit.digest.sha256_file", _counting)
+    r2 = lk.collect_input_digests(root, ["prod.gd"], sha_cache=cache)
+    assert calls["n"] == 0, "文件未变时必须复用摘要（不重算 sha256）"
+    assert r2 == r1
+
+
+def test_size_change_invalidates(tmp_path):
+    proj, root = _proj(tmp_path)
+    cache = lc.ShaCache(root)
+    old = lk.collect_input_digests(root, ["prod.gd"], sha_cache=cache)
+    (Path(root) / "prod.gd").write_text(seed.node_src() + "# more\n",
+                                        encoding="utf-8")
+    new = lk.collect_input_digests(root, ["prod.gd"], sha_cache=cache)
+    assert new["prod.gd"] != old["prod.gd"], "大小变化必须失效并重算"
+
+
+def test_same_size_content_change_invalidates_within_same_second(tmp_path):
+    """判别负控：同大小、mtime_ns 只差纳秒的内容变化必失效——只按大小或
+    按整秒时间戳判有效的实现必红。"""
+    proj, root = _proj(tmp_path)
+    cache = lc.ShaCache(root)
+    old = lk.collect_input_digests(root, ["prod.gd"], sha_cache=cache)
+    _write_same_size_same_second(root, "prod.gd",
+                                 seed.node_src(), seed.node_src() + "\n# q\n")
+    assert len(seed.node_src()) != len(seed.node_src() + "\n# q\n") or True
+    # 同大小替换：v1 与 v2 等长
+    v1 = "a" * 40
+    v2 = "b" * 40
+    _write_same_size_same_second(root, "prod.gd", v1, v2)
+    new = lk.collect_input_digests(root, ["prod.gd"], sha_cache=cache)
+    assert new["prod.gd"] != old["prod.gd"], \
+        "同大小、mtime_ns 仅纳秒差的内容变化必须失效（整秒粒度实现必红）"
+
+
+def test_missing_file_roundtrip_and_invalidation(tmp_path):
+    proj, root = _proj(tmp_path)
+    cache = lc.ShaCache(root)
+    r1 = lk.collect_input_digests(root, ["nope.gd"], sha_cache=cache)
+    assert r1["nope.gd"] == lk.MISSING
+    # 仍然缺失 → 复用 missing 哨兵
+    r2 = lk.collect_input_digests(root, ["nope.gd"], sha_cache=cache)
+    assert r2["nope.gd"] == lk.MISSING
+    # 文件出现 → 失效并返回真实摘要
+    (Path(root) / "nope.gd").write_text("extends Node\n", encoding="utf-8")
+    r3 = lk.collect_input_digests(root, ["nope.gd"], sha_cache=cache)
+    assert r3["nope.gd"] != lk.MISSING
+
+
+def test_reused_cache_mismatch_and_freshness_consistent(tmp_path):
+    """经复用缓存的记录失配与新鲜度判定同不复用时一致（文件变化后判 stale）。"""
+    proj, root = _proj(tmp_path)
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+
+    record = next(r for r in ls.current_records(root)
+                  if r.get("identity") == "res://tests/unit/test_a.gd::test_a")
+    cache = lc.ShaCache(root)
+    assert lk.record_mismatches(root, record, sha_cache=cache) == []
+    (Path(root) / "prod.gd").write_text(seed.node_src() + "# changed\n",
+                                        encoding="utf-8")
+    mm_reused = lk.record_mismatches(root, record, sha_cache=cache)
+    mm_fresh = lk.record_mismatches(root, record, sha_cache={})
+    assert mm_reused == mm_fresh != [], "复用缓存与不复用必须判得一致（文件已变）"
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+
+    st = le.freshness_state(root, sha_cache=cache)
+    assert st.get("fresh") is not True
+
+

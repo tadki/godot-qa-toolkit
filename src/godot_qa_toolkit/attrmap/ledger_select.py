@@ -632,33 +632,85 @@ def _instrument_targets(ctx: dict, grouped: dict) -> list:
     return sorted({rel for rel in rels if (Path(ctx["root"]) / rel).is_file()})
 
 
-def select_tests_for_changes(project_root, changed_files=None, *,
-                             include_declared=True, include_static=True,
-                             env_subkey_provider=None, old_text_provider=None,
-                             csv_reads=None) -> dict:
-    """选测集合唯一实体实现（含 D17 CSV 各轨与声明并集，只增不减不截断）。
+def _apply_context(ctx: dict, context) -> None:
+    """把复用上下文的预装载面写进选测 ctx（Q6：主函数 cc 降到 ≤7）。"""
+    if context is None:
+        return
+    ctx["deps"] = context.get("deps") or ctx["deps"]
+    ctx["prod_set"] = set(context.get("prod_universe") or ())
+    ctx["provider_cache"] = context.get("provider_cache") or {}
+    ctx["sha_cache"] = context.get("sha_cache") or {}
 
-    公开三键 `scripts`/`expired_unfilled`/`sources` 与 `instrument_targets`（插桩生产
-    `.gd` 仓相对路径差集）同源一次算出。`old_text_provider`/`csv_reads` 供续新与
-    回放脚本注入旧文本或读表快照；缺省从 `csv_reads.json` 与 `ledger_store` 读取。"""
-    ctx = _make_ctx(project_root, changed_files,
-                    include_declared=include_declared,
-                    include_static=include_static,
-                    env_subkey_provider=env_subkey_provider,
-                    old_text_provider=old_text_provider,
-                    csv_reads=csv_reads)
+
+def _renewed_context(project_root: str, context):
+    """失效即自动重建（契约：不具名拒绝）；``context=None`` 原样返回。"""
+    if context is None:
+        return None
+    from godot_qa_toolkit.attrmap import ledger_cache as lc
+
+    return lc.ensure_select_context(project_root, context)
+
+
+def _run_selection_handlers(ctx: dict) -> tuple:
     acc = {"scripts": set(), "sources": {}, "excluded": set()}
     grouped: dict = {}
     if ctx["changed_rels"] is None:
         _track_stale_records(ctx, acc)
-    else:
-        grouped = _group_kinds(ctx)
-        _run_handlers(ctx, grouped, acc)
-        _apply_declared(ctx, acc)
+        return acc, grouped
+    grouped = _group_kinds(ctx)
+    _run_handlers(ctx, grouped, acc)
+    _apply_declared(ctx, acc)
+    return acc, grouped
+
+
+def select_tests_for_changes(project_root, changed_files=None, *,
+                             include_declared=True, include_static=True,
+                             env_subkey_provider=None, old_text_provider=None,
+                             csv_reads=None, context=None,
+                             include_expired_unfilled=True) -> dict:
+    """选测集合唯一实体实现（含 D17 CSV 各轨与声明并集，只增不减不截断）。
+
+    公开三键 `scripts`/`expired_unfilled`/`sources` 与 `instrument_targets`（插桩生产
+    `.gd` 仓相对路径差集）同源一次算出。`old_text_provider`/`csv_reads` 供续新与
+    回放脚本注入旧文本或读表快照；缺省从 `csv_reads.json` 与 `ledger_store` 读取。
+    B06d-2：`context` 传 `ledger_cache.build_select_context` 产物时复用其静态索引/
+    记录集/生产全集/声明依赖（失效即自动重建，契约见 ledger-selection.md）；
+    `include_expired_unfilled=False` 跳过全库 `expired_unfilled` 计算（批量回放
+    用，`scripts`/`sources` 不变）；两者缺省时行为与改前逐项一致。"""
+    context = _renewed_context(project_root, context)
+    ctx = _preloaded_ctx(project_root, changed_files, context,
+                         include_declared=include_declared,
+                         include_static=include_static,
+                         env_subkey_provider=env_subkey_provider,
+                         old_text_provider=old_text_provider,
+                         csv_reads=csv_reads)
+    _apply_context(ctx, context)
+    acc, grouped = _run_selection_handlers(ctx)
+    return _select_result(ctx, grouped, acc, include_expired_unfilled)
+
+
+def _preloaded_ctx(project_root, changed_files, context, *, include_declared,
+                   include_static, env_subkey_provider, old_text_provider,
+                   csv_reads) -> dict:
+    return _make_ctx(project_root, changed_files,
+                     include_declared=include_declared,
+                     include_static=include_static,
+                     env_subkey_provider=env_subkey_provider,
+                     index=(context or {}).get("index"),
+                     heads=(context or {}).get("heads"),
+                     records=(context or {}).get("records"),
+                     old_text_provider=old_text_provider,
+                     csv_reads=csv_reads)
+
+
+def _select_result(ctx: dict, grouped: dict, acc: dict,
+                   include_expired_unfilled: bool) -> dict:
     scripts = sorted(s for s in acc["scripts"] if s not in acc["excluded"])
     sources = {s: sorted(acc["sources"][s]) for s in scripts}
+    expired = (_expired_unfilled(ctx, set(scripts))
+               if include_expired_unfilled else [])
     return {"scripts": scripts,
-            "expired_unfilled": _expired_unfilled(ctx, set(scripts)),
+            "expired_unfilled": expired,
             "sources": sources,
             "instrument_targets": _instrument_targets(ctx, grouped)}
 

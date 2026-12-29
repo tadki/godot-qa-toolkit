@@ -1,14 +1,14 @@
-"""SEE-1807 B06a：CSV 读表日志并发隔离与多文件收割单测（秒级、零真机零子进程）。
+"""SEE-1807 B06d-1：CSV 读表日志按腿绑定隔离与多文件收割单测（秒级、零真机零子进程）。
 
-锁定：并行插桩批各写独立 JSONL 文件（无多进程并发追加同一文件）、单执行路径 `GQT_CSV_READ_LOG`
-路径行为不变、`harvest_csv_read_log` 支持路径序列与单路径兼容、任一文件坏行具名 fail-loud、
-闭环经真实 `LedgerLegRunner` 合并多批日志并按本轮执行脚本替换 `csv_reads` 旧项。
+锁定（B06d-1 改钉到 runplan 计划绑定缝）：插桩批各腿由执行计划绑定独立 ``GQT_CSV_READ_LOG``
+绝对路径（无多进程并发追加同一文件）、批进程 env 白名单组装（声明键透传、CSV 计划键最后
+覆盖）、`harvest_csv_read_log` 支持路径序列与单路径兼容、坏行具名 fail-loud、闭环只把
+「确认跑完且日志已读」的脚本交给 `replace_scripts`（R-6 防洗白）。
 """
 
 from __future__ import annotations
 
 import json
-import threading
 from pathlib import Path
 
 import pytest
@@ -16,97 +16,91 @@ import pytest
 from godot_qa_toolkit.attrmap import ledger_csv as lcsv
 from godot_qa_toolkit.attrmap import ledger_cycle as lcyc
 from godot_qa_toolkit.attrmap import ledger_writeback as lwb
+from godot_qa_toolkit.gutexec.types import RunResult
 from godot_qa_toolkit.map_errors import MapContractError
-from godot_qa_toolkit.measurement import increment_runner, ledger_legs
+from godot_qa_toolkit.measurement import ledger_gut_leg
 
 from tests.support import ledger_seed as seed
 
-
-def _patch_mod(monkeypatch, mod, mapping):
-    for sym, fn in mapping.items():
-        monkeypatch.setattr(mod, sym, fn)
-
-
-def _install_gut_fakes(monkeypatch, state):
-    lock = threading.Lock()
-
-    def _fake_exec(root, dirs, script_names, timeout_s, templates, causal, run_uuid, *, env_extra=None):
-        names = list(script_names)
-        log_p = (env_extra or {}).get("GQT_CSV_READ_LOG")
-        with lock:
-            state.setdefault("calls", []).append((list(names), run_uuid, log_p, dict(env_extra or {})))
-            state["by_uuid"] = state.get("by_uuid", {})
-            state["by_uuid"][run_uuid] = names
-            if log_p:
-                # 同一执行进程连续追加记录（模拟单进程内多行写同一自有日志）
-                with open(log_p, "a", encoding="utf-8") as f:
-                    for n in names:
-                        sres = f"res://tests/unit/{n}"
-                        row = {"identity": f"{sres}::test_a", "script": sres,
-                               "test": "test_a", "table": "data/c1.csv",
-                               "line": 2, "row_key": f"{log_p}"}
-                        if state.get("only_test_a") and not n.startswith("test_a"):
-                            continue
-                        f.write(json.dumps(row) + "\n")
-        results = []
-        for n in names:
-            sres = f"res://tests/unit/{n}"
-            results.append({"script": n, "rc": 0, "error": None,
-                            "out": f"{sres}\n* test_a\n[Passed]\n",
-                            "evidence": {"executed": [sres], "pairs": [], "failing": []}})
-        return results, [f"/tmp/fake_b06a_xdg_{run_uuid}"]
-
-    def _fake_read(root, run_uuid, templates, xdg_homes, *, arm="gut_full"):
-        t2l = {}
-        for n in state["by_uuid"].get(run_uuid, []):
-            sres = f"res://tests/unit/{n}"
-            t2l[f"{sres}::test_a"] = {"prod.gd": [2]}
-        return {"test_to_lines": t2l, "script_to_lines": {},
-                "test_to_functions": {}, "script_to_functions": {},
-                "leg_evidence": {"bundles": 1, "probes_fired": 4, "vacuous": False}}
-
-    _patch_mod(monkeypatch, increment_runner, {
-        "prepare_attr_templates": lambda *a, **k: {
-            "prod.gd": {"abs": "/x/prod.gd", "src": "", "template": "t"}},
-        "execute_rerun_scripts": _fake_exec,
-        "read_probe_facts": _fake_read,
-    })
+_ROOMY = {"sampled_at": 0.0, "mem_total_mib": 131072, "mem_available_mib": 120000,
+          "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
+          "load1": 0.0, "load5": 0.0, "cores": 64}
 
 
-def test_parallel_batches_use_distinct_csv_log_files(monkeypatch, tmp_path):
-    state = {}
-    _install_gut_fakes(monkeypatch, state)
-    base_log = str(tmp_path / "csv_reads.jsonl")
-    names = [f"test_{i:02d}.gd" for i in range(9)]
-    out = ledger_legs.LedgerLegRunner().measure_gut_instrumented(
-        str(tmp_path), ["prod.gd"], names, 60, workers=3, run_uuid="isoA",
-        env_extra={"GQT_CSV_READ_LOG": base_log, "GQT_OTHER": "keep"})
+def _batch_pass(units, csv_path):
+    lines, executed = [], []
+    for u in units:
+        sres = u if str(u).startswith("res://") else "res://" + str(u)
+        lines.append(f"{sres}\n* test_a\n[Passed]\n")
+        executed.append(sres)
+    if csv_path:
+        p = Path(csv_path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "a", encoding="utf-8") as f:
+            for sres in executed:
+                f.write(json.dumps({"identity": f"{sres}::test_a", "script": sres,
+                                    "test": "test_a", "table": "data/c1.csv",
+                                    "line": 2, "row_key": f"{csv_path}"}) + "\n")
+    return RunResult(status="passed", rc=0, tail="", stdout="".join(lines),
+                     tests_ran=len(units), pass_count=len(units), fail_count=0,
+                     executed_scripts=executed,
+                     evidence={"executed": executed, "pairs": [], "failing": []})
 
-    log_paths = [c[2] for c in state["calls"]]
+
+def test_parallel_legs_get_distinct_planned_csv_paths(tmp_path):
+    state = {"legs": []}
+
+    def _exec(slot_root, units, timeout_s, leg_env, leg_id):
+        state["legs"].append({"units": list(units), "leg_env": dict(leg_env),
+                              "env": ledger_gut_leg.batch_env(
+                                  {"GQT_CSV_READ_LOG": str(tmp_path / "base.jsonl"),
+                                   "GQT_OTHER": "keep"},
+                                  leg_env, "/xdg", "/home", "/tmp")})
+        return _batch_pass(list(units), (leg_env or {}).get("GQT_CSV_READ_LOG"))
+
+    units = [f"res://tests/unit/test_{i:02d}.gd" for i in range(9)]
+    out = ledger_gut_leg.run_instrumented(
+        str(tmp_path), ["prod.gd"], units, 60, gut_dirs=["res://tests/"],
+        run_uuid="isoA", env_extra={"GQT_CSV_READ_LOG": str(tmp_path / "base.jsonl"),
+                                    "GQT_OTHER": "keep"},
+        shard_width=3, slot_executor=_exec, machine_snapshot=_ROOMY)
+
+    log_paths = [leg["leg_env"].get("GQT_CSV_READ_LOG") for leg in state["legs"]]
     assert len(log_paths) == 3 and len(set(log_paths)) == 3, log_paths
-    assert all(lp != base_log for lp in log_paths)
-    assert all(c[3].get("GQT_OTHER") == "keep" for c in state["calls"])
+    assert all(lp and lp != str(tmp_path / "base.jsonl") for lp in log_paths)
+    # R-12 白名单：声明键透传、隔离基底就位、计划 CSV 键最后覆盖
+    for leg in state["legs"]:
+        assert leg["env"]["GQT_OTHER"] == "keep"
+        assert leg["env"]["HOME"] == "/home" and leg["env"]["XDG_DATA_HOME"] == "/xdg"
+        assert leg["env"]["GQT_CSV_READ_LOG"] == leg["leg_env"]["GQT_CSV_READ_LOG"]
     assert sorted(out["csv_log_paths"]) == sorted(log_paths)
-    # 每个批次日志独立落盘且含各自脚本记录，原 base 文件未多批共写
-    merged_lines = []
+    # 每腿日志独立落盘且只含各自脚本记录；base 未被共写
+    merged = []
     for lp in log_paths:
         assert Path(lp).is_file()
-        merged_lines.extend(Path(lp).read_text(encoding="utf-8").splitlines())
-    assert len(merged_lines) == 9
-    assert not Path(base_log).exists()
+        merged.extend(Path(lp).read_text(encoding="utf-8").splitlines())
+    assert len(merged) == 9
+    assert not Path(tmp_path / "base.jsonl").exists()
 
 
-def test_single_worker_path_preserves_exact_csv_log_env(monkeypatch, tmp_path):
-    state = {}
-    _install_gut_fakes(monkeypatch, state)
-    base_log = str(tmp_path / "single.csv.jsonl")
-    out = ledger_legs.LedgerLegRunner().measure_gut_instrumented(
-        str(tmp_path), ["prod.gd"], ["test_a.gd", "test_b.gd"], 60,
-        run_uuid="singleU", env_extra={"GQT_CSV_READ_LOG": base_log})
-    assert len(state["calls"]) == 1
-    assert state["calls"][0][2] == base_log
-    assert out["csv_log_paths"] == [base_log]
-    assert Path(base_log).is_file()
+def test_single_leg_planned_csv_path_bound(tmp_path):
+    state = {"legs": []}
+
+    def _exec(slot_root, units, timeout_s, leg_env, leg_id):
+        state["legs"].append({"units": list(units), "leg_env": dict(leg_env)})
+        return _batch_pass(list(units), (leg_env or {}).get("GQT_CSV_READ_LOG"))
+
+    out = ledger_gut_leg.run_instrumented(
+        str(tmp_path), ["prod.gd"], ["res://tests/unit/test_a.gd",
+                                     "res://tests/unit/test_b.gd"], 60,
+        gut_dirs=["res://tests/"], run_uuid="singleU",
+        env_extra={"GQT_CSV_READ_LOG": str(tmp_path / "single.csv.jsonl")},
+        slot_executor=_exec, machine_snapshot=_ROOMY)
+    assert len(state["legs"]) == 1
+    bound = state["legs"][0]["leg_env"].get("GQT_CSV_READ_LOG")
+    assert bound and bound != str(tmp_path / "single.csv.jsonl"), bound
+    assert out["csv_log_paths"] == [bound]
+    assert Path(bound).is_file()
 
 
 def test_harvest_csv_read_log_accepts_list_and_single_str(tmp_path):
@@ -145,7 +139,7 @@ def test_harvest_multi_file_bad_line_fail_loud_with_file_label(tmp_path):
     assert "bad_part_2.jsonl" in str(ei.value)
 
 
-def test_closed_loop_parallel_batches_harvest_and_replace_csv_reads(monkeypatch, tmp_path):
+def test_closed_loop_replaces_only_confirmed_csv_scripts(monkeypatch, tmp_path):
     seed.install_fake_env(monkeypatch)
     monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED", raising=False)
     csv_rel = "data/c1.csv"
@@ -165,12 +159,23 @@ def test_closed_loop_parallel_batches_harvest_and_replace_csv_reads(monkeypatch,
         "script": "tests/unit/test_b.gd", "table": csv_rel, "line": 99, "row_key": "stale_b"}])
     assert csv_rel in lcsv.load_csv_reads(root)["by_script"].get("tests/unit/test_b.gd", {})
 
-    state = {"only_test_a": True}
-    _install_gut_fakes(monkeypatch, state)
+    state = {"legs": []}
 
-    class _ParallelRunner(ledger_legs.LedgerLegRunner):
+    def _exec(slot_root, units, timeout_s, leg_env, leg_id):
+        csv_p = (leg_env or {}).get("GQT_CSV_READ_LOG")
+        state["legs"].append({"units": list(units), "csv": csv_p})
+        res = _batch_pass(list(units), csv_p)
+        # 只保留 test_a 的读表行（模拟 test_b 本轮未读该表）
+        keep = [ln for ln in Path(csv_p).read_text(encoding="utf-8").splitlines()
+                if "test_a.gd" in ln]
+        Path(csv_p).write_text("".join(ln + "\n" for ln in keep), encoding="utf-8")
+        return res
+
+    class _ParallelRunner(ledger_gut_leg_runner()):
         def measure_gut_instrumented(self, *args, **kw):
             kw["workers"] = 2
+            kw["slot_executor"] = _exec
+            kw["machine_snapshot"] = _ROOMY
             return super().measure_gut_instrumented(*args, **kw)
 
     # 改 prod.gd 触发增量选测（含 test_a 与 test_b）与插桩腿
@@ -178,12 +183,17 @@ def test_closed_loop_parallel_batches_harvest_and_replace_csv_reads(monkeypatch,
     out = lcyc.refresh_cycle(root, files=["prod.gd"], timeout_s=60,
                              runner=_ParallelRunner())
     assert out["fresh"] is True
+    assert len(state["legs"]) == 2
 
-    log_paths = [c[2] for c in state["calls"]]
-    assert len(set(log_paths)) == 2, log_paths
     bs = lcsv.load_csv_reads(root)["by_script"]
     assert "tests/unit/test_a.gd" in bs
     assert bs["tests/unit/test_a.gd"][csv_rel]["rows"] == [2]
     assert bs["tests/unit/test_a.gd"][csv_rel]["row_keys"] != ["stale_b"]
-    # test_b 本轮重跑未读该 CSV，旧项已被清理
+    # test_b 本轮重跑未读该 CSV，旧项已被清理（replace 只含确认跑完的脚本）
     assert "tests/unit/test_b.gd" not in bs
+
+
+def ledger_gut_leg_runner():
+    from godot_qa_toolkit.measurement import ledger_legs
+
+    return ledger_legs.LedgerLegRunner

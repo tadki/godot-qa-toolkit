@@ -362,9 +362,36 @@ py_library(
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
     deps = [
+        ":ledger_gherkin_leg",
+        ":ledger_gut_leg",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "ledger_gherkin_leg",
+    srcs = ["ledger_gherkin_leg.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
         ":increment_runner",
         "//src/godot_qa_toolkit:digest",
         "//src/godot_qa_toolkit:map_facts",
+        "//src/godot_qa_toolkit/runplan:__init__",
+    ],
+)
+
+py_library(
+    name = "ledger_gut_leg",
+    srcs = ["ledger_gut_leg.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":backup",
+        ":increment_runner",
+        ":prepcache",
+        ":shadowio",
         "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/runplan:__init__",
     ],
 )

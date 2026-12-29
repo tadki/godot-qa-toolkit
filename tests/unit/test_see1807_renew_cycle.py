@@ -57,54 +57,74 @@ class FakeRunner:
     def measure_gut_instrumented(self, project_root, instrument_rels,
                                  script_names, timeout_s, *,
                                  gut_dirs=None, run_uuid=None, recipe=None,
-                                 env_extra=None):
+                                 env_extra=None, workers=None,
+                                 renew_budget_s=None, machine_snapshot=None,
+                                 slot_executor=None):
         self.calls["inst"].append({
             "instrument_rels": sorted(instrument_rels),
             "script_names": sorted(script_names), "timeout_s": timeout_s,
-            "env_extra": dict(env_extra) if env_extra else None})
+            "env_extra": dict(env_extra) if env_extra else None,
+            "workers": workers})
         if self.fail_instrumented:
             return {"probe_measured": True, "test_to_lines": {},
                     "script_to_lines": {}, "verdicts": {}, "ran_idents": [],
                     "executed_scripts": [], "not_run": ["instrumented_fail"],
                     "timed_out": []}
         log_p = (env_extra or {}).get("GQT_CSV_READ_LOG") if env_extra else None
+        wrote = False
         if log_p and self.csv_reads:
             Path(log_p).write_text(
                 "".join(json.dumps(r) + "\n" for r in self.csv_reads), encoding="utf-8")
+            wrote = True
         all_res = toolchain_face.gut_test_scripts(project_root)
-        scripts_res = sorted({r for r in all_res for b in script_names
-                              if Path(r).name == b})
+        wanted = {Path(s).name for s in script_names}
+        scripts_res = sorted({r for r in all_res if Path(r).name in wanted})
         p = self._gut_payload(scripts_res)
         p["probe_measured"] = True
         p["leg_evidence"] = {"bundles": len(instrument_rels) or 1,
                              "probes_fired": 3, "vacuous": False}
+        p["csv_log_paths"] = [log_p] if wrote else []
+        p["csv_completed_scripts"] = list(scripts_res) if wrote else []
+        p["csv_missing_paths"] = []
+        p["parallelism"] = int(workers) if workers else 1
         return p
 
     def measure_gut_uninstrumented(self, project_root, script_rels,
                                    timeout_s, *, csv_log_path=None,
-                                   gut_dirs=None, mark_current_test=True):
+                                   gut_dirs=None, mark_current_test=True,
+                                   workers=None, renew_budget_s=None,
+                                   machine_snapshot=None):
         self.calls["uninst"].append({
             "script_rels": sorted(script_rels), "mark_current_test": mark_current_test,
-            "csv_log_path": csv_log_path})
+            "csv_log_path": csv_log_path, "workers": workers})
         assert mark_current_test is True
         if self.fail_uninstrumented:
             return {"probe_measured": False, "test_to_lines": {},
                     "script_to_lines": {}, "verdicts": {}, "ran_idents": [],
                     "executed_scripts": [], "not_run": list(script_rels),
                     "timed_out": []}
+        wrote = False
         if csv_log_path:
             rows = [r for r in self.csv_reads if True]
             if rows:
                 Path(csv_log_path).write_text(
                     "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+                wrote = True
         scripts_res = [s if s.startswith("res://") else "res://" + s
                        for s in script_rels]
-        return self._gut_payload(scripts_res)
+        out = self._gut_payload(scripts_res)
+        out["csv_log_paths"] = [csv_log_path] if wrote else []
+        out["csv_completed_scripts"] = list(scripts_res) if wrote else []
+        out["csv_missing_paths"] = []
+        out["parallelism"] = int(workers) if workers else 1
+        return out
 
     def measure_gherkin(self, project_root, feature_keys, instrument_rels,
-                        timeout_s, *, run_uuid=None, recipe=None):
+                        timeout_s, *, run_uuid=None, recipe=None, shards=None,
+                        renew_budget_s=None, machine_snapshot=None):
         self.calls["gh"].append({"feature_keys": sorted(feature_keys),
-                                 "instrument_rels": sorted(instrument_rels)})
+                                 "instrument_rels": sorted(instrument_rels),
+                                 "shards": shards})
         t2l = {f"gherkin://feature/{k}::sc_1": dict(self.lines) for k in feature_keys}
         return {
             "test_to_lines": t2l, "test_to_functions": {},
@@ -214,7 +234,8 @@ def test_select_and_renew_single_selection_matches_executed_set(env_stub, tmp_pa
     assert "res://tests/unit/test_a.gd" in sel["scripts"]
     assert "res://tests/unit/test_other.gd" not in sel["scripts"]
     assert fake.calls["inst"][0]["instrument_rels"] == ["prod.gd"]
-    assert fake.calls["inst"][0]["script_names"] == ["test_a.gd"]
+    # B06d-1 契约（R-1）：腿脚本清单以 res:// 全路径传递，杜绝 basename 撞名
+    assert fake.calls["inst"][0]["script_names"] == ["res://tests/unit/test_a.gd"]
     assert fake.calls["gh"] == []  # 无 .feature 选中不跑 Gherkin
 
 

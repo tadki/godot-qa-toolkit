@@ -289,10 +289,11 @@ def test_end_to_end_prod_changed_closed_loop_refreshes_only_changed_file(env_stu
         def measure_gut_instrumented(self, project_root, instrument_rels,
                                      script_names, timeout_s, *,
                                      gut_dirs=None, run_uuid=None, recipe=None,
-                                     env_extra=None):
+                                     env_extra=None, **kw):
             self.inst_args.append((sorted(instrument_rels), sorted(script_names)))
-            t2l = {f"res://tests/unit/{n.removesuffix('.gd')}.gd::test_a":
-                   {"prod.gd": [2, 5]} for n in script_names if n.startswith("test_")}
+            t2l = {f"{s.removesuffix('.gd')}.gd::test_a":
+                   {"prod.gd": [2, 5]} for s in script_names
+                   if Path(s).name.startswith("test_")}
             ran = sorted(t2l)
             return {
                 "probe_measured": True, "test_to_lines": t2l, "script_to_lines": {},
@@ -307,7 +308,7 @@ def test_end_to_end_prod_changed_closed_loop_refreshes_only_changed_file(env_stu
 
         def measure_gut_uninstrumented(self, project_root, script_rels,
                                        timeout_s, *, csv_log_path=None,
-                                       gut_dirs=None, mark_current_test=True):
+                                       gut_dirs=None, mark_current_test=True, **kw):
             return {"probe_measured": False, "test_to_lines": {}, "script_to_lines": {},
                     "verdicts": {}, "ran_idents": [], "executed_scripts": [],
                     "not_run": [], "timed_out": []}
@@ -378,28 +379,37 @@ def test_read_probe_facts_public_and_instrumented_leg_via_fake_runner_prims(env_
         "_fid_by_line_from_registry": lambda reg: {},
         "build_attribution_map": lambda *a, **k: dict(fake_arm),
     })
-    templates = {"prod.gd": {"probe_lines": [2], "block_map": {}, "registry": {}}}
+    templates = {"prod.gd": {"abs": str(Path(root) / "prod.gd"), "src": "",
+                             "template": "t", "probe_lines": [2], "block_map": {},
+                             "registry": {}}}
 
     # 直接测公开 increment_runner.read_probe_facts
     fp = increment_runner.read_probe_facts(root, "u1", templates, [str(xdg_dir)])
     assert fp["test_to_lines"] == fake_arm["test_to_lines"]
     assert fp["leg_evidence"]["probes_fired"] == 4
 
-    # 经 LedgerLegRunner.measure_gut_instrumented 跑完整组装（patch increment_runner 公开执行缝）
+    # 经 LedgerLegRunner.measure_gut_instrumented 跑完整组装（假 slot_executor 注入缝）
     xdg_dir.mkdir(exist_ok=True)
     (xdg_dir / "f.txt").write_text("x", encoding="utf-8")
     _patch_syms(monkeypatch, increment_runner, {
         "prepare_attr_templates": lambda *a, **k: templates,
-        "execute_rerun_scripts": lambda *a, **k: ([{
-            "script": "test_a.gd", "rc": 1, "error": None, "error_kind": None,
-            "evidence": {"failing": ["test_a"],
-                         "pairs": [["res://tests/unit/test_a.gd", "test_a"]],
-                         "executed": ["res://tests/unit/test_a.gd"]},
-            "out": "res://tests/unit/test_a.gd\n* test_a\n[Failed]\n",
-        }], [str(xdg_dir)]),
     })
+
+    def _fake_exec(slot_root, units, timeout_s, leg_env, leg_id):
+        from godot_qa_toolkit.gutexec.types import RunResult
+
+        return RunResult(status="failed", rc=1, tail="",
+                         stdout="res://tests/unit/test_a.gd\n* test_a\n[Failed]\n",
+                         tests_ran=1, pass_count=0, fail_count=1,
+                         executed_scripts=["res://tests/unit/test_a.gd"],
+                         failing_pairs=[("res://tests/unit/test_a.gd", "test_a")],
+                         evidence={"executed": ["res://tests/unit/test_a.gd"],
+                                   "pairs": [["res://tests/unit/test_a.gd", "test_a"]],
+                                   "failing": ["test_a"]})
+
     out = ledger_legs.LedgerLegRunner().measure_gut_instrumented(
-        root, ["prod.gd"], ["test_a.gd"], 30)
+        root, ["prod.gd"], ["res://tests/unit/test_a.gd"], 30,
+        slot_executor=_fake_exec, machine_snapshot=_b06d1_roomy())
     assert out["probe_measured"] is True
     assert out["test_to_lines"]["res://tests/unit/test_a.gd::test_a"] == {"prod.gd": [2]}
     v = out["verdicts"]["res://tests/unit/test_a.gd::test_a"]
@@ -409,63 +419,75 @@ def test_read_probe_facts_public_and_instrumented_leg_via_fake_runner_prims(env_
 
 
 def test_ledger_legs_uninstrumented_cold_run_mark_flag_and_accounts(env_stub, tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    from godot_qa_toolkit.gutexec import cold as cold_mod
-    from godot_qa_toolkit.gutexec.types import RunRequest
-    from godot_qa_toolkit.measurement import ledger_legs
+    from godot_qa_toolkit.gutexec.types import RunRequest, RunResult
+    from godot_qa_toolkit.measurement import ledger_gut_leg, ledger_legs
 
     assert RunRequest(project_root="x").mark_current_test is False
     reqs = []
+    _ROOMY = _b06d1_roomy()
 
-    def _fake_run_once(req):
+    def _fake_batch(req, scripts, pre_run_hook_res=None):
         reqs.append(req)
-        return SimpleNamespace(
-            status="passed", rc=0, stdout="res://tests/unit/test_a.gd\n* test_a\n[Passed]\n",
-            stderr="", tail="", evidence={"executed": ["res://tests/unit/test_a.gd"], "pairs": [], "failing": []})
+        return RunResult(status="passed", rc=0, tail="",
+                         stdout="res://tests/unit/test_a.gd\n* test_a\n[Passed]\n",
+                         tests_ran=1, pass_count=1, fail_count=0,
+                         executed_scripts=["res://tests/unit/test_a.gd"],
+                         evidence={"executed": ["res://tests/unit/test_a.gd"],
+                                   "pairs": [], "failing": []})
 
-    monkeypatch.setattr(cold_mod, "run_once", _fake_run_once)
     logp = tmp_path / "reads.jsonl"
-    out = ledger_legs.LedgerLegRunner().measure_gut_uninstrumented(
-        str(tmp_path), ["res://tests/unit/test_a.gd"], 45, csv_log_path=str(logp))
+    out = ledger_gut_leg.run_uninstrumented(
+        str(tmp_path), ["res://tests/unit/test_a.gd"], 45,
+        csv_log_path=str(logp), gut_dirs=["res://tests/"],
+        mark_current_test=True, cold_batch_runner=_fake_batch,
+        machine_snapshot=_ROOMY)
     assert len(reqs) == 1
     assert reqs[0].mark_current_test is True
-    assert reqs[0].env_extra == {"GQT_CSV_READ_LOG": str(logp)}
-    assert reqs[0].isolation == "fresh"
+    # B06d-1 契约：CSV 路径由执行计划按腿绑定（非调用方默认路径）；隔离为批级
+    # 用户目录（经 leg_env 注入 HOME/XDG，请求层不用引擎一次性 fresh）
+    assert (reqs[0].env_extra or {}).get("GQT_CSV_READ_LOG")
+    assert (reqs[0].env_extra or {}).get("GQT_CSV_READ_LOG") != str(logp)
+    assert reqs[0].isolation is None
+    assert ((reqs[0].env_extra or {}).get("HOME") or "").endswith("/leg-0000/home")
     assert out["ran_idents"] == ["res://tests/unit/test_a.gd::test_a"]
     assert out["verdicts"]["res://tests/unit/test_a.gd::test_a"]["verdict"] == "green"
     assert out["not_run"] == []
 
-    # 执行账分离四类：timeout、launch（error）、rc!=0 无失败名、rc=0 零证据，以及正常红（带通配对）
-    res_list = [
-        {"script": "t1.gd", "error_kind": "timeout", "rc": None},
-        {"script": "t2.gd", "error": "boom", "rc": None},
-        {"script": "t3.gd", "rc": 2, "evidence": {}},
-        {"script": "t4.gd", "rc": 0, "evidence": {}},
-        {"script": "t5.gd", "rc": 1, "evidence": {"failing": ["test_a"], "pairs": [["*", "test_a"]], "executed": ["res://tests/unit/t5.gd"]}},
-    ]
-    pa = ledger_legs.parse_gut_script_results(res_list)
-    assert pa["timed_out"] == ["t1.gd"] and len(pa["not_run"]) == 3
-    assert "t5.gd" in pa["accounts"]
-    # * 通配失败对与具体名集合回退（concrete 同名存在豁免，否则判红）
-    assert ledger_legs.gut_ident_verdict("res://tests/unit/t5.gd::test_a", pa["accounts"])["verdict"] == "red"
-    assert ledger_legs.gut_ident_verdict("res://tests/unit/t9.gd::test_a", pa["accounts"]) is None
-    assert ledger_legs.gut_ident_verdict("res://tests/unit/t5.gd::test_b", pa["accounts"])["verdict"] == "green"
-    # 同名碰撞：acct executed 为其它脚本 → None 继承不改写；prior 红 classification 保留
-    other_acct = {"t5.gd": {"rc": 1, "failing": {"test_a"}, "pairs": set(), "executed": {"res://tests/unit/other.gd"}}}
-    assert ledger_legs.gut_ident_verdict("res://tests/unit/t5.gd::test_a", other_acct) is None
-    red_prior = ledger_legs.gut_ident_verdict(
-        "res://tests/unit/t5.gd::test_a", pa["accounts"],
-        {"verdict": "red", "classification": "pre_existing"})
-    assert red_prior["classification"] == "pre_existing"
+    # 通配失败对（"*", name）：无具体同名失败时判红、具体名在场时让位（语义与旧账一致）
+    def _fake_wildcard(req, scripts, pre_run_hook_res=None):
+        return RunResult(status="failed", rc=1, tail="",
+                         stdout="res://tests/unit/t5.gd\n* test_a\n[Failed]\n- test_b\n[Passed]\n",
+                         tests_ran=2, pass_count=1, fail_count=1,
+                         executed_scripts=["res://tests/unit/t5.gd"],
+                         failing_pairs=[("*", "test_a")],
+                         evidence={"executed": ["res://tests/unit/t5.gd"],
+                                   "pairs": [["*", "test_a"]],
+                                   "failing": ["test_a"]})
+
+    out2 = ledger_gut_leg.run_uninstrumented(
+        str(tmp_path), ["res://tests/unit/t5.gd"], 45,
+        gut_dirs=["res://tests/"], mark_current_test=True,
+        cold_batch_runner=_fake_wildcard, machine_snapshot=_ROOMY)
+    assert out2["verdicts"]["res://tests/unit/t5.gd::test_a"]["verdict"] == "red"
+    assert out2["verdicts"]["res://tests/unit/t5.gd::test_b"]["verdict"] == "green"
+    # 未跑过的脚本不进 verdicts（None 继承不改写的等价形态：缺席）
+    assert "res://tests/unit/t9.gd::test_a" not in out2["verdicts"]
+    # prior 红 classification 保留已上移写回合并（_gut_opt 以 old.classification 兜底），不在腿层断言
     # ANSI 前缀测试行与 Run Summary 截断
     pairs_ansi = ledger_legs.ran_test_pairs("\x1b[0mres://tests/unit/test_a.gd\n\x1b[0m* test_a\x1b[0m\nRun Summary\n- test_a\n")
     assert pairs_ansi == [("res://tests/unit/test_a.gd", "test_a")]
 
 
+def _b06d1_roomy() -> dict:
+    return {"sampled_at": 0.0, "mem_total_mib": 131072, "mem_available_mib": 120000,
+            "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
+            "load1": 0.0, "load5": 0.0, "cores": 64}
+
+
 def test_ledger_legs_gherkin_runner_branches(env_stub, tmp_path, monkeypatch):
     from godot_qa_toolkit.measurement import increment_runner, ledger_legs
 
+    _ROOMY = _b06d1_roomy()
     runner = ledger_legs.LedgerLegRunner()
     empty = runner.measure_gherkin(str(tmp_path), [], [], 30)
     assert empty["feature_keys"] == [] and empty["verdicts"] == {}
@@ -474,30 +496,44 @@ def test_ledger_legs_gherkin_runner_branches(env_stub, tmp_path, monkeypatch):
         "test_to_lines": {"gherkin://feature/demo::sc_a": {"prod.gd": [3]}},
         "gherkin_scenarios": {"gherkin://feature/demo::sc_a": {}, "gherkin://feature/demo::sc_b": {}},
         "test_to_functions": {}, "leg_evidence": {"bundles": 1, "probes_fired": 2, "vacuous": False},
+        "durations": {"gherkin://feature/demo::sc_a": 1.5},
     }
-    # 场景一：一红一绿（sc_a 在 failing_tests，sc_b 不在 → sc_b green、sc_a red）
+    gh_calls = []
+
+    def _fake_leg(*a, **kw):
+        gh_calls.append({"key": a[1], "timeout_s": a[6] if len(a) > 6 else kw.get("timeout_s")})
+        return (fresh, [{"rc": 1, "failing_tests": ["sc_a"]}], None)
+
+    # 场景一：一红一绿（sc_a 在 failing_tests，sc_b 不在 → sc_b green、sc_a red；
+    # B06d-1 精确归属：单 feature 腿内失败名结构上只属于该 feature）
     _patch_syms(monkeypatch, increment_runner, {
         "prepare_attr_templates": lambda *a, **k: {},
-        "run_gherkin_increment_leg": lambda *a, **k: (
-            fresh, [{"rc": 1, "failing_tests": ["sc_a"]}], None),
+        "run_gherkin_increment_leg": _fake_leg,
     })
-    out1 = runner.measure_gherkin(str(tmp_path), ["demo"], [], 30)
+    out1 = runner.measure_gherkin(str(tmp_path), ["demo"], [], 30,
+                                  shards=3, machine_snapshot=_ROOMY)
     assert out1["verdicts"]["gherkin://feature/demo::sc_a"]["verdict"] == "red"
+    assert out1["verdicts"]["gherkin://feature/demo::sc_a"]["classification"] == "new"
     assert out1["verdicts"]["gherkin://feature/demo::sc_b"]["verdict"] == "green"
     assert out1["not_run"] == []
+    assert out1["durations"].get("gherkin://feature/demo::sc_a") == 1.5
+    assert len(gh_calls) == 1 and gh_calls[0]["timeout_s"] == 30
 
-    # 场景二：腿失败零可归因失败名 → 保守整键红；executions 空 → not_run 全键
+    # 场景二（R-8/G-24）：腿 rc!=0 且零可归因失败名 → 不再一律判红；
+    # 身份进 not_run（含 gherkin:// 全身份），verdicts 不伪造
     _patch_syms(monkeypatch, increment_runner, {
         "run_gherkin_increment_leg": lambda *a, **k: (fresh, [{"rc": 1, "failing_tests": []}], None),
     })
-    out2 = runner.measure_gherkin(str(tmp_path), ["demo"], [], 30)
-    assert all(v["verdict"] == "red" for v in out2["verdicts"].values())
-    assert out2["not_run"] == ["demo"]
+    out2 = runner.measure_gherkin(str(tmp_path), ["demo"], [], 30, machine_snapshot=_ROOMY)
+    assert out2["verdicts"] == {}
+    assert sorted(out2["not_run"]) == ["gherkin://feature/demo::sc_a",
+                                       "gherkin://feature/demo::sc_b"]
     _patch_syms(monkeypatch, increment_runner, {
         "run_gherkin_increment_leg": lambda *a, **k: (fresh, [], None),
     })
-    out3 = runner.measure_gherkin(str(tmp_path), ["demo"], [], 30)
-    assert out3["not_run"] == ["demo"]
+    out3 = runner.measure_gherkin(str(tmp_path), ["demo"], [], 30, machine_snapshot=_ROOMY)
+    assert out3["not_run"] == ["gherkin://feature/demo::sc_a",
+                               "gherkin://feature/demo::sc_b"]
 
 
 def test_make_record_explicit_env_and_csv_read_rels_blanks(env_stub, tmp_path):
@@ -624,9 +660,11 @@ def test_n4_read_probe_facts_passes_arm_param_to_map(env_stub, tmp_path, monkeyp
 
 
 def test_n4_instrumented_leg_cleans_xdg_only_once(env_stub, tmp_path, monkeypatch):
+    from godot_qa_toolkit.gutexec.types import RunResult
     from godot_qa_toolkit.measurement import attribution, increment_runner, ledger_legs, shadowio
 
     removed = []
+    xdg = str(tmp_path / "xdg_only_once")
 
     def _spy_rmtree(p, reason):
         removed.append((str(p), reason))
@@ -640,12 +678,20 @@ def test_n4_instrumented_leg_cleans_xdg_only_once(env_stub, tmp_path, monkeypatc
     _patch_syms(monkeypatch, attribution, {
         "_fid_by_line_from_registry": lambda reg: {},
         "build_attribution_map": lambda *a, **k: {"test_to_lines": {}, "script_to_lines": {}}})
-    xdg = str(tmp_path / "xdg_only_once")
     _patch_syms(monkeypatch, increment_runner, {
-        "prepare_attr_templates": lambda *a, **k: {"prod.gd": {"probe_lines": [], "block_map": {}, "registry": {}}},
-        "execute_rerun_scripts": lambda *a, **k: ([], [xdg])})
+        "prepare_attr_templates": lambda *a, **k: {"prod.gd": {
+            "abs": str(tmp_path / "prod.gd"), "src": "", "template": "t",
+            "probe_lines": [], "block_map": {}, "registry": {}}}})
+
+    def _fake_exec(slot_root, units, timeout_s, leg_env, leg_id):
+        return RunResult(status="passed", rc=0, tail="", stdout="", tests_ran=0,
+                         pass_count=0, fail_count=0, executed_scripts=[],
+                         evidence={"executed": [], "pairs": [], "failing": []})
 
     ledger_legs.LedgerLegRunner().measure_gut_instrumented(
-        str(tmp_path), ["prod.gd"], ["test_a.gd"], 30)
+        str(tmp_path), ["prod.gd"], ["res://tests/unit/test_a.gd"], 30,
+        slot_executor=_fake_exec, xdg_factory=lambda: xdg,
+        machine_snapshot=_b06d1_roomy())
+    # R-5：xdg 登记恰好一条、由 read_probe_facts 内部回收恰一次
     xdg_calls = [r for r in removed if r[0] == xdg]
     assert len(xdg_calls) == 1, f"xdg_homes 应只由 read_probe_facts 内部清理一次，实得 {xdg_calls}"

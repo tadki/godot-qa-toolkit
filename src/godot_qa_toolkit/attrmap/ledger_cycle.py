@@ -368,35 +368,41 @@ def _csv_log_paths_of(fg, default_path) -> list:
     return _default_csv_log_list(default_path)
 
 
-def _run_gut_parts(root: str, runner, split: dict, inst_targets: list, timeout_s, gut_dirs: list, recipe: dict,
-                   tmp_dir: str) -> tuple:
+def _run_gut_parts(root: str, runner, split: dict, inst_targets: list, timeout_s,
+                   gut_dirs: list, recipe: dict, tmp_dir: str, *,
+                   workers=None, budget=None) -> tuple:
     gut_scripts = split["gut_scripts"]
     names = [Path(s).name for s in gut_scripts]
     csv_log_path = str(Path(tmp_dir) / "csv_reads.jsonl")
     if names and inst_targets:
         # 插桩腿归属钩子自带当前测试 meta：一次运行同时拿行覆盖与 CSV JSONL，不重跑非插桩；
-        # 并行多批各自写独立日志文件并在 facts["csv_log_paths"] 返回路径表
+        # 脚本清单以 res:// 全路径传递（R-1），批切分与并发由 runplan 计划按 workers 生效
         fg = runner.measure_gut_instrumented(
-            root, inst_targets, names, timeout_s, gut_dirs=gut_dirs,
+            root, inst_targets, gut_scripts, timeout_s, gut_dirs=gut_dirs,
             run_uuid=f"lc{time.time_ns():x}", recipe=recipe,
-            env_extra={"GQT_CSV_READ_LOG": csv_log_path})
+            env_extra={"GQT_CSV_READ_LOG": csv_log_path},
+            workers=workers,
+            renew_budget_s=(budget.left("gut_instrumented") if budget else None))
         _assert_leg_not_run(fg, "gut_instrumented")
         return fg, _csv_log_paths_of(fg, csv_log_path)
     if names:
         fg = runner.measure_gut_uninstrumented(
             root, gut_scripts, timeout_s, csv_log_path=csv_log_path,
-            gut_dirs=gut_dirs, mark_current_test=True)
+            gut_dirs=gut_dirs, mark_current_test=True, workers=workers,
+            renew_budget_s=(budget.left("gut_uninstrumented") if budget else None))
         _assert_leg_not_run(fg, "gut_uninstrumented")
         return fg, _csv_log_paths_of(fg, csv_log_path)
     return None, []
 
 
-def _run_gh_part(root: str, runner, feature_keys: list, inst_targets: list, timeout_s, recipe: dict) -> dict:
+def _run_gh_part(root: str, runner, feature_keys: list, inst_targets: list,
+                 timeout_s, recipe: dict, *, shards=None, budget=None) -> dict:
     if not feature_keys:
         return None
     gh = runner.measure_gherkin(
         root, feature_keys, inst_targets, timeout_s,
-        run_uuid=f"lgh{time.time_ns():x}", recipe=recipe)
+        run_uuid=f"lgh{time.time_ns():x}", recipe=recipe, shards=shards,
+        renew_budget_s=(budget.left("gherkin") if budget else None))
     _assert_leg_not_run(gh, "gherkin")
     return gh
 
@@ -420,10 +426,49 @@ def _executed_items_from_facts(fg, fgh, split: dict) -> list:
     return sorted(out)
 
 
-def _csv_replace_scripts_from_facts(fg, csv_log_path) -> list:
-    if not csv_log_path or not isinstance(fg, dict):
+def _csv_replace_scripts_from_facts(fg, csv_log_path=None) -> list:
+    """§SPEC-035/R-6：``replace_scripts`` 只认「确认跑完且其批 CSV 日志已完整
+    读入」的脚本（``csv_completed_scripts``），绝不取全部 ``executed_scripts``
+    ——未跑成或日志缺失的脚本旧读表边原样保留（G-22 防洗白）。"""
+    if not isinstance(fg, dict):
         return []
-    return sorted({_norm(s) for s in _l(fg.get("executed_scripts"))})
+    return sorted({_norm(s) for s in _l(fg.get("csv_completed_scripts"))})
+
+
+def _csv_harvest_plan(fg, default_path) -> tuple:
+    """CSV 收割计划：路径表取执行 facts 的按批计划路径；显式开启采集而应有
+    批路径缺失时具名报错（不按 0 行洗白）；返回 ``(paths, replace_rels)``。"""
+    if not isinstance(fg, dict):
+        return [], []
+    paths = _csv_fact_paths(fg)
+    if paths is None:
+        return _csv_default_plan(default_path)
+    return paths, _csv_replace_scripts_from_facts(fg)
+
+
+def _csv_fact_paths(fg: dict):
+    missing = [_s(x) for x in _l(fg.get("csv_missing_paths"))]
+    if missing:
+        raise MapContractError(
+            f"csv collection enabled but batch log missing (no 0-row laundering): {missing}")
+    fact_paths = [_s(p) for p in _l(fg.get("csv_log_paths")) if _s(p)]
+    if not fact_paths:
+        return None
+    _require_existing(fact_paths)
+    return fact_paths
+
+
+def _require_existing(paths: list) -> None:
+    gone = [p for p in paths if not Path(p).is_file()]
+    if gone:
+        raise MapContractError(f"planned csv log missing before harvest: {gone}")
+
+
+def _csv_default_plan(default_path) -> tuple:
+    default_paths = _default_csv_log_list(default_path)
+    if default_paths and Path(default_paths[0]).is_file():
+        return default_paths, []
+    return [], []
 
 
 def _removed_candidates(files, pre_state: dict, heads_before: dict) -> set:
@@ -453,28 +498,27 @@ def _csv_changed_rels_for_cycle(files, pre_state: dict) -> list:
 # ───────────────── 5. outcome 组装与闭环主流程 ─────────────────
 
 
-def _width_pair(v, default: int) -> tuple:
-    if v is None:
-        return default, "default"
-    return int(v), "parameter"
-
-
 def _slots_pair() -> tuple:
-    raw = os.environ.get("GQT_GLOBAL_GODOT_SLOTS")
-    if raw is None:
-        return None, "default"
-    try:
-        return int(raw), "env"
-    except ValueError:
-        return None, "invalid_env"
+    from godot_qa_toolkit.attrmap.map_contract import resolve_global_godot_slots
+
+    sl, sl_s = resolve_global_godot_slots()
+    return sl, sl_s
 
 
-def _parallelism_out(shard_width, gherkin_shards) -> dict:
-    sw, sw_s = _width_pair(shard_width, 6)
-    gh, gh_s = _width_pair(gherkin_shards, 4)
+def _parallelism_out(shard_width, gherkin_shards, gut_eff=None, gh_eff=None) -> dict:
+    """§SPEC-034：宽度解析与 ``map_contract`` 同源（参数 > env > 默认 6/4）；
+    ``gut_parallelism``/``gherkin_parallelism`` 汇报执行适配器实收的生效值
+    （RP-G4：真实消费而非只进展示）。"""
+    from godot_qa_toolkit.attrmap.map_contract import (
+        resolve_map_gherkin_shards, resolve_map_shard_width)
+
+    sw, sw_s = resolve_map_shard_width(shard_width)
+    gh, gh_s = resolve_map_gherkin_shards(gherkin_shards)
     sl, sl_s = _slots_pair()
     return {"shard_width": sw, "shard_width_source": sw_s,
             "gherkin_shards": gh, "gherkin_shards_source": gh_s,
+            "gut_parallelism": int(gut_eff if gut_eff is not None else sw),
+            "gherkin_parallelism": int(gh_eff if gh_eff is not None else gh),
             "global_godot_slots": sl, "global_godot_slots_source": sl_s}
 
 
@@ -495,6 +539,25 @@ def _outcome(*, fresh: bool, already_fresh: bool, channel: str, full_flag: bool,
     }
 
 
+class _CycleBudget:
+    """§SPEC-034：``renew_budget_s`` 作为闭环总预算——各腿超时与截止按剩余
+    预算钳制，耗尽具名退出且不写回（MapContractError 先于任何写回抛出）。"""
+
+    def __init__(self, renew_budget_s):
+        self._deadline = (time.monotonic() + int(renew_budget_s)
+                          if renew_budget_s else None)
+
+    def left(self, label: str):
+        if self._deadline is None:
+            return None
+        left = int(self._deadline - time.monotonic())
+        if left < 1:
+            raise MapContractError(
+                f"ledger renewal budget exhausted before {label} leg "
+                f"(renew_budget_s) — aborting without writeback")
+        return left
+
+
 def _run_cycle(root: str, sel_full: dict, files, *, timeout_s, renew_budget_s,
                shard_width, gherkin_shards, runner, env_p, heads_before,
                records_before, pre_state: dict) -> dict:
@@ -505,22 +568,29 @@ def _run_cycle(root: str, sel_full: dict, files, *, timeout_s, renew_budget_s,
     runner_eff = runner if runner is not None else _default_runner()
     gut_dirs = _gut_dirs(root)
     recipe = _recipe_for(env_p, root)
+    budget = _CycleBudget(renew_budget_s)
+    sw_req = _parallelism_out(shard_width, gherkin_shards)
     tmp_dir = tempfile.mkdtemp(prefix="gqt-ledger-cycle-")
     try:
         fg, csv_log_path = _run_gut_parts(
-            root, runner_eff, split, inst_targets, timeout_s, gut_dirs, recipe, tmp_dir)
-        fgh = _run_gh_part(root, runner_eff, gh_keys, inst_targets, timeout_s, recipe)
-        _write_and_commit(root, fg, fgh, inst_targets, files, pre_state, heads_before,
-                          split, csv_log_path, env_p)
+            root, runner_eff, split, inst_targets, timeout_s, gut_dirs, recipe,
+            tmp_dir, workers=sw_req["shard_width"], budget=budget)
+        fgh = _run_gh_part(root, runner_eff, gh_keys, inst_targets, timeout_s,
+                           recipe, shards=sw_req["gherkin_shards"], budget=budget)
+        csv_plan = _write_and_commit(root, fg, fgh, inst_targets, files, pre_state,
+                                     heads_before, split, csv_log_path, env_p)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
     post = _records_state(root, env_p)
     if not post.get("fresh"):
         _raise_round_fail(post)
     channel = "full_measurement" if full_flag else "incremental"
+    parallelism = _parallelism_out(shard_width, gherkin_shards,
+                                   gut_eff=_facts_int(fg, "parallelism"),
+                                   gh_eff=_facts_int(fgh, "parallelism"))
     return _outcome(
         fresh=True, already_fresh=False, channel=channel, full_flag=full_flag,
-        parallelism=_parallelism_out(shard_width, gherkin_shards),
+        parallelism=parallelism,
         selected_scripts=_executed_items_from_facts(fg, fgh, split),
         instrumented_files=inst_targets)
 
@@ -530,14 +600,22 @@ def _gherkin_keys_allowed(keys: list) -> list:
 
 
 def _write_and_commit(root: str, fg, fgh, inst_targets: list, files, pre_state: dict,
-                      heads_before: dict, split: dict, csv_log_path, env_p) -> None:
+                      heads_before: dict, split: dict, csv_log_path, env_p) -> list:
+    paths, replace = _csv_harvest_plan(fg, csv_log_path)
     lwb.ingest_probe_facts(
         root, {"gut": fg, "gherkin": fgh}, instrumented_rels=inst_targets,
         removed_rels=_removed_rels_for_cycle(root, files, pre_state, heads_before),
         dropped_scripts=split["removed_test_scripts"],
-        csv_log_path=csv_log_path, changed_csv_rels=_csv_changed_rels_for_cycle(files, pre_state),
-        csv_replace_scripts=_csv_replace_scripts_from_facts(fg, csv_log_path),
+        csv_log_path=(paths or None),
+        changed_csv_rels=_csv_changed_rels_for_cycle(files, pre_state),
+        csv_replace_scripts=replace,
         env_subkey_provider=env_p)
+    return paths
+
+
+def _facts_int(facts, key: str):
+    v = _d(facts).get(key) if isinstance(facts, dict) else None
+    return int(v) if isinstance(v, (int, float)) else None
 
 
 def refresh_cycle(project_root, files=None, timeout_s=600, renew_budget_s=None, *,

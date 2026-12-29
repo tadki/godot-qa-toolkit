@@ -260,3 +260,13 @@ py_binary(
         "//src/godot_qa_toolkit/runplan:__init__",
     ],
 )
+
+py_binary(
+    name = "check_see1794_runplan_u2_cycle",
+    srcs = ["check_see1794_runplan_u2_cycle.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/attrmap",
+    ],
+)

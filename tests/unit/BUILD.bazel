@@ -6394,6 +6394,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:attribution",
         "//src/godot_qa_toolkit/measurement:backup",
         "//src/godot_qa_toolkit/measurement:increment_runner",
+        "//src/godot_qa_toolkit/measurement:ledger_gut_leg",
         "//src/godot_qa_toolkit/measurement:ledger_legs",
         "//src/godot_qa_toolkit/measurement:shadowio",
         "//tests:conftest",
@@ -6431,8 +6432,9 @@ pytest_test(
     name = "test_see1807_parallel_legs",
     srcs = ["test_see1807_parallel_legs.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:increment_runner",
-        "//src/godot_qa_toolkit/measurement:ledger_legs",
+        "//src/godot_qa_toolkit/measurement:ledger_gut_leg",
         "//tests:conftest",
     ],
 )
@@ -6443,7 +6445,8 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit:map_errors",
         "//src/godot_qa_toolkit/attrmap",
-        "//src/godot_qa_toolkit/measurement:increment_runner",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:ledger_gut_leg",
         "//src/godot_qa_toolkit/measurement:ledger_legs",
         "//tests:conftest",
         "//tests/support:ledger_seed",
@@ -6467,7 +6470,7 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
-        "//src/godot_qa_toolkit/measurement:ledger_legs",
+        "//src/godot_qa_toolkit/measurement:ledger_gut_leg",
         "//tests:conftest",
         "//tests/support:ledger_seed",
     ],
@@ -6505,6 +6508,54 @@ pytest_test(
         "//src/godot_qa_toolkit/runplan:observe",
         "//tests:conftest",
         "//tests/support:runplan_e2e_verify",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1794_runplan_u2_csv_guard",
+    srcs = ["test_see1794_runplan_u2_csv_guard.py"],
+    deps = [
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests:conftest",
+        "//tests/support:ledger_seed",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1794_runplan_u2_cycle_params",
+    srcs = ["test_see1794_runplan_u2_cycle_params.py"],
+    deps = [
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests:conftest",
+        "//tests/support:ledger_seed",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1794_runplan_u2_gherkin_verdicts",
+    srcs = ["test_see1794_runplan_u2_gherkin_verdicts.py"],
+    deps = [
+        "//src/godot_qa_toolkit/measurement:ledger_gherkin_leg",
+        "//tests:conftest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1794_runplan_u2_ledger_legs",
+    srcs = ["test_see1794_runplan_u2_ledger_legs.py"],
+    deps = [
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:increment_runner",
+        "//src/godot_qa_toolkit/measurement:ledger_gut_leg",
+        "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )

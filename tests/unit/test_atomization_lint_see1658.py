@@ -44,7 +44,7 @@ from tests.unit.lint_rules_see1658_s5_s7 import (
 )
 
 SUPPORT = TESTS_DIR / "support"
-MARKED_COUNT_PIN = 74  # SEE-1806 §SPEC-009 真机标记开关×通道四组 +4
+MARKED_COUNT_PIN = 88  # SEE-1806 §SPEC-009 真机标记开关×通道四组 +4；SEE-1807 B06c U1 E2E +14（gut 9 + cap_matrix 5）
 
 # S2 白名单：探测/隔离单源只允许在 tests/support 下定义
 _S2_ALLOW_FILES = {"tests/support/real_godot.py"}

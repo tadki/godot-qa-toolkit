@@ -40,7 +40,7 @@ TIMING -.-> GUTEXEC; FSPROBE["fsprobe.py（未接线）"] -.-> GUTEXEC; MUTATION
 RUNPLAN["runplan/（U1 未接线）"] --> GUTEXEC
 ```
 
-读图：实线=模块级 import，虚线=仅函数内延迟 import；分组节点（H7、STATIC、LEAF）内部归属见 §2.1。`run_switches.py` 为跨单元边全延迟的中立叶（§3.1、§4.1）；`map_facts`/`toolchain_face`/`coverlink` 非 §3.1 中立叶；`projectroot`/`timing`/`fsprobe` 为准叶，`fsprobe` 零 importer（§3.3）；`gutexec/diagnostics_ledger.py` 读写边并入 `gutexec/`；`runplan/`（U1 跑法决策与调度）仅 M→`gutexec`，`src/` 内暂无 importer（§3.3）。
+读图：实线=模块级 import，虚线=仅函数内延迟 import；分组节点（H7、STATIC、LEAF）内部归属见 §2.1。`run_switches.py` 为跨单元边全延迟的中立叶（§3.1、§4.1）；`map_facts`/`toolchain_face`/`coverlink` 非 §3.1 中立叶；`projectroot`/`timing`/`fsprobe` 为准叶，`fsprobe` 零 importer（§3.3）；`gutexec/diagnostics_ledger.py` 读写边并入 `gutexec/`；`runplan/`（U1 跑法决策与调度）仅 M→`gutexec`，`src/` 内 importer 为 `measurement/` 账本闭环腿薄适配（§3.3）。
 
 ### 2.1 依赖矩阵
 
@@ -64,7 +64,7 @@ RUNPLAN["runplan/（U1 未接线）"] --> GUTEXEC
 | `doctor.py` | 无 | 无 | — |
 | `gherkin/` | `digest`、`gutexec` | `fileops` | `suite`/`addon`/`run`/`mutate_runner` 等发起 |
 | `mutation/` | `attrmap`、`coverlink`、`gd_ast_utils`、`gdscan`、`gdself`、`grammar_override`、`gutexec`、`registry`、`source_io`、`stagetiming`、`timing` | `map_errors`、`measurement`、`run_switches`、`test_identity`、`toolchain_face` | `truth_select`/`prefilter` 等发起；对 `measurement.orchestrator` import 为 0 |
-| `measurement/` | `coverage`、`digest`、`fileops`、`gherkin`、`grammar_override`、`gutexec`、`map_decision`、`map_facts` | `gdtoolkit_compat`、`map_errors`、`map_plan`、`registry`、`risk`、`run_switches`、`source_io`、`stagetiming`、`toolchain_face` | `increment` 等 M 取 `map_decision`；对 `mutation`/`attrmap` import 为 0 |
+| `measurement/` | `coverage`、`digest`、`fileops`、`gherkin`、`grammar_override`、`gutexec`、`map_decision`、`map_facts`、`runplan` | `gdtoolkit_compat`、`map_errors`、`map_plan`、`registry`、`risk`、`run_switches`、`source_io`、`stagetiming`、`toolchain_face` | `increment` 等 M 取 `map_decision`；对 `mutation`/`attrmap` import 为 0（账本闭环腿 `ledger_gut_leg`/`ledger_gherkin_leg` 薄适配 `runplan`） |
 | `attrmap/`（归属地图共享域） | `digest`、`map_errors`、`map_facts`、`map_plan` | `coverlink`、`gdself`、`gutexec`、`map_decision`、`measurement`、`projectroot`、`run_switches`、`source_io`、`test_identity`、`toolchain_face` | 包内边见表下；跨域 D 取 `measurement`、`gdself` 等 |
 | `map_decision.py` | `gutexec`、`map_facts`、`measurement` | `gdself`、`gherkin`、`map_plan` | 顶部取 `gutexec.face`/`map_facts`/`classify`，余者延迟（见 §3.4） |
 | `coverlink.py` | `digest`、`map_facts`、`timing` | `toolchain_face` | 顶层中立投影与缓存基座；零业务域出边 |

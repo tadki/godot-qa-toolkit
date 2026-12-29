@@ -653,9 +653,11 @@ def _maybe_row_keys_match(entry: dict, row_keys) -> bool:
     return True if row_keys is None else _row_keys_match(entry, row_keys)
 
 
-def tests_reading_csv(project_root, csv_rel, row_keys=None) -> set:
-    """返回读过 `csv_rel` 的测试脚本 `res://` 路径集合；`row_keys` 非 None 时按行标识交集过滤。"""
-    doc = load_csv_reads(project_root)
+def _resolve_csv_reads_doc(project_root, csv_reads) -> dict:
+    return load_csv_reads(project_root) if csv_reads is None else csv_reads
+
+
+def _readers_from_doc(doc: dict, csv_rel, row_keys) -> set:
     by_script = doc.get("by_script") or {}
     target = _norm_rel(csv_rel)
     out: set = set()
@@ -666,6 +668,16 @@ def tests_reading_csv(project_root, csv_rel, row_keys=None) -> set:
         if _maybe_row_keys_match(entry, row_keys):
             out.add(_as_res_script(s_rel))
     return out
+
+
+def tests_reading_csv(project_root, csv_rel, row_keys=None, *, csv_reads=None) -> set:
+    """返回读过 `csv_rel` 的测试脚本 `res://` 路径集合；`row_keys` 非 None 时按行标识交集过滤。
+
+    `csv_reads` 缺省（None）读磁盘 `csv_reads.json`（向后兼容）；显式传入内存文档时
+    在该文档上过滤、不读盘，供 `ledger_select` 与快照 diff 共用同一 `csv_reads` 视图。
+    """
+    doc = _resolve_csv_reads_doc(project_root, csv_reads)
+    return _readers_from_doc(doc, csv_rel, row_keys)
 
 
 def _as_res_script(s) -> str:

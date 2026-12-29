@@ -15,7 +15,10 @@ from pathlib import Path
 import pytest
 
 from godot_qa_toolkit.attrmap import ledger_csv as lc
+from godot_qa_toolkit.attrmap import ledger_select as lsel
 from godot_qa_toolkit.map_errors import MapContractError, MapLockWaitTimeoutError
+
+from tests.support import ledger_seed as seed
 
 
 def test_parse_line_kol_quote_escape_and_strip_rules():
@@ -273,3 +276,57 @@ def test_old_text_provider_cache_and_bad_entries_skip(tmp_path, monkeypatch):
         {"script": "tests/ok.gd", "table": csv_rel, "line": 2, "row_key": "r1"},
     ])
     assert set(merged["by_script"]) == {"tests/ok.gd"}
+
+
+def test_csv_reads_mem_injection_unified_view_vs_disk(tmp_path, monkeypatch):
+    # C-B04-1：内存 mem_doc 与磁盘 csv_reads.json 内容不同，读表记录轨与快照 diff
+    # 必须同用传入的 mem_doc；不传 csv_reads 时仍读磁盘且磁盘文件不被改写。
+    seed.install_fake_env(monkeypatch)
+    csv_rel = "data/inj_view.csv"
+    new_text = "key,value\nrow_alpha,10\nrow_beta,20\n"
+    proj = seed.make_project(tmp_path, files={
+        csv_rel: new_text,
+        "tests/unit/test_disk_reader.gd": seed.gut_src(["test_a"]),
+        "tests/unit/test_mem_reader.gd": seed.gut_src(["test_a"]),
+    }, features=())
+    root = str(proj)
+    disk_old = "key,value\nrow_alpha,99\nrow_beta,20\n"
+    lc.merge_csv_reads(root, [{
+        "script": "res://tests/unit/test_disk_reader.gd", "test": "test_a",
+        "table": csv_rel, "line": 2, "row_key": "row_alpha"}],
+        tables={csv_rel: lc.csv_snapshot_of(lc.parse_csv_text(disk_old))})
+
+    mem_snap = lc.csv_snapshot_of(lc.parse_csv_text(new_text))
+    mem_doc = {
+        "schema_version": lc.CSV_READS_SCHEMA,
+        "by_script": {"tests/unit/test_mem_reader.gd": {csv_rel: {
+            "rows": [3], "row_keys": ["row_beta"], "csv_sha256": "memsha",
+            "header": ["key", "value"]}}},
+        "tables": {csv_rel: mem_snap},
+    }
+
+    assert lc.tests_reading_csv(root, csv_rel, csv_reads=mem_doc) == {
+        "res://tests/unit/test_mem_reader.gd"}
+    assert lc.tests_reading_csv(root, csv_rel) == {
+        "res://tests/unit/test_disk_reader.gd"}
+
+    seen_snaps = []
+    real_diff_snapshot = lc.diff_snapshot
+
+    def _spy_diff_snapshot(snap, text):
+        seen_snaps.append(snap)
+        return real_diff_snapshot(snap, text)
+
+    monkeypatch.setattr(lc, "diff_snapshot", _spy_diff_snapshot)
+    out_mem = lsel.select_tests_for_changes(root, [csv_rel], csv_reads=mem_doc)
+    assert len(seen_snaps) == 1 and seen_snaps[0] is mem_snap
+    assert out_mem["scripts"] == ["res://tests/unit/test_mem_reader.gd"]
+    assert out_mem["sources"] == {"res://tests/unit/test_mem_reader.gd": ["record"]}
+
+    seen_snaps.clear()
+    out_disk = lsel.select_tests_for_changes(root, [csv_rel])
+    assert out_disk["scripts"] == ["res://tests/unit/test_disk_reader.gd"]
+    assert out_disk["sources"] == {"res://tests/unit/test_disk_reader.gd": ["record"]}
+    assert seen_snaps and all(s is not mem_snap for s in seen_snaps)
+    assert set(lc.load_csv_reads(root)["by_script"]) == {
+        "tests/unit/test_disk_reader.gd"}

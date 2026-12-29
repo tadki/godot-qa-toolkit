@@ -490,7 +490,8 @@ def _add_name_matched_code(ctx: dict, acc: dict, diff: dict) -> None:
 
 def _select_existing_csv(ctx: dict, rel: str, acc: dict) -> None:
     diff = _csv_diff_for(ctx, rel, _csv_new_text(ctx, rel))
-    for s in lcsv.tests_reading_csv(ctx["root"], rel):
+    for s in lcsv.tests_reading_csv(ctx["root"], rel,
+                                    csv_reads=_csv_reads_doc(ctx)):
         _add(acc, s, ls.SOURCE_RECORD)
     _add_name_matched_code(ctx, acc, diff)
     if ctx["include_static"]:

@@ -31,7 +31,7 @@
 
 ### 2.2 `ledger_select.select_tests_for_changes(project_root, changed_files=None, *, include_declared=True, include_static=True, env_subkey_provider=None, old_text_provider=None, csv_reads=None) -> dict`
 
-返回四键：`scripts`、`expired_unfilled`、`sources`（与 `select_tests` 逐值相等）加 `instrument_targets`（`list[str]` 本轮插桩生产 `.gd` 差集，规则见第 5 节）。`select_tests` 只是该四键字典取前三键的薄封装。后两个可选参数供 B05 续新与回放脚本直接注入旧 CSV 文本回调或预读的 `csv_reads` 字典（缺省 `None` 时分别回退 `csv_reads.json` 快照与 `ledger_store` 磁盘读取）；`old_text_provider` 在一次选测调用内对同一 CSV 至多调用一次（局部 `old_texts` 缓存）。公开 `select_tests`（四门面）签名不含这两参、保持原签名不变。
+返回四键：`scripts`、`expired_unfilled`、`sources`（与 `select_tests` 逐值相等）加 `instrument_targets`（`list[str]` 本轮插桩生产 `.gd` 差集，规则见第 5 节）。`select_tests` 只是该四键字典取前三键的薄封装。可选参数 `old_text_provider` 供 B05 续新与回放脚本注入旧 CSV 文本回调（在一次选测调用内对同一 CSV 至多调用一次，局部 `old_texts` 缓存）；`csv_reads` 供注入内存 `csv_reads` 文档，传入后**快照 diff、CSV 新增快照判定与读表记录轨统一使用这一份内存文档**（均不读磁盘 `csv_reads.json`），缺省 `None` 时三者共用同一份从磁盘 `csv_reads.json` 加载并缓存在本次调用上下文里的文档（`ledger_store`/`gdself` 数据仍从账本缓存读取）。公开 `select_tests`（四门面）签名不含这两参、保持原签名不变。
 
 ### 2.3 `ledger_select.compute_instrument_targets(project_root, changed_files=None, *, selection=None) -> list[str]`
 
@@ -150,7 +150,7 @@
 `ledger_select` 的 CSV handler（`_track_csv`）把下述各轨并入公共 `scripts`/`sources` 累加器（来源词表仍只有 `record`/`declared`/`static`，随后声明轨照常只增不减并集，不截断）：
 
 - **既有 CSV `mode=="value"` 三轨**：
-  1. **读表记录轨**：`ledger_csv.tests_reading_csv(root, rel)`（`row_keys=None` 不过滤行，即读过该 CSV 的全部测试）返回的 `res://` 脚本，来源 `record`。
+  1. **读表记录轨**：`ledger_csv.tests_reading_csv(root, rel, csv_reads=<ctx 当前 csv_reads 视图>)`（恒传 `_csv_reads_doc(ctx)` 的同一文档；`row_keys=None` 不过滤行，即该视图内读过该 CSV 的全部测试）返回的 `res://` 脚本，来源 `record`。
   2. **搜被改行名字代码记录轨**：`G = code_files_matching_terms(root, search_terms_for_diff(diff)["terms"])`；对 `g ∈ G` 并入其 `lines` 非空覆盖记录的执行脚本（`record`），`include_static=True` 时再并入 `g` 的穿透 `gut_test` 消费者（`max_depth=32`，`static`）以及当 `g` 本身是 GUT 测试脚本时其自身（`static`）。
   3. **直接写路径测试轨**：`include_static=True` 时对 `rel` 调穿透 `query_consumers` 取 `gut_test` 项（`static`，`max_depth=32`）——命中源码中直接写该 CSV `res://` 路径的测试（含穿透 helper）。
   - **既有 CSV `mode=="full"`**：同三轨结构，只是第 2 轨搜索词换成第 8.3 节 `full` 全表名字集合（第一轨读表记录与第三轨路径测试不变）。
@@ -180,5 +180,5 @@
     - `replace_scripts` 中的脚本（剥 `res://`）先从 `by_script` 移除；随后把本批 `agg` 中出现的脚本聚合项写入（覆盖该脚本旧读表集）；未点名的其它脚本项保留。
     - `tables` 快照：先按本批涉及的 CSV 用当前盘上文件自动更新快照（锁外预读文件字节与解析），再把显式参数 `tables` 中的项覆盖写入（显式快照优先）。
     - 并发与原子写：锁外聚合与文件快照计算，短锁（独立 `csv_reads.json.lock` 上 `fcntl.flock(LOCK_EX|LOCK_NB)` 轮询，间隔 `0.01s`）内重读 `csv_reads.json`、合并、`mkstemp` 同目录临时文件 + `fsync` + `os.replace` 原子替换。锁竞争 `EACCES`/`EAGAIN`/`EWOULDBLOCK` 到 `timeout_s` 超时抛 **`MapLockWaitTimeoutError`**（`MapContractError` 子类，带 `cap_s`/`source`）；非锁竞争 IO 错误**立即原样上抛**（不改抛锁超时）；`finally` 解锁与关闭句柄绝不掩盖主异常。返回落盘后的完整字典。`sha_cache` 为兼容保留参数（当前在锁外批量读盘，每 CSV 每轮最多读 1 次）。
-  - `tests_reading_csv(project_root, csv_rel, row_keys=None) -> set[str]`：返回读过 `csv_rel`（`csv_rel` 剥 `res://` 比较）的测试脚本 `res://` 路径集合；`row_keys=None` 不过滤行，`row_keys` 给定集合/列表（含空列表 → 交集为空返回空集）时要求该脚本 `row_keys` 与给定 `row_keys` 交集非空。
+  - `tests_reading_csv(project_root, csv_rel, row_keys=None, *, csv_reads=None) -> set[str]`：返回读过 `csv_rel`（`csv_rel` 剥 `res://` 比较）的测试脚本 `res://` 路径集合；`row_keys=None` 不过滤行，`row_keys` 给定集合/列表（含空列表 → 交集为空返回空集）时要求该脚本 `row_keys` 与给定 `row_keys` 交集非空。`csv_reads=None`（缺省）时调 `load_csv_reads(project_root)` 读磁盘，向后兼容全部既有调用；显式传入 `csv_reads` 内存文档时直接在该文档上过滤、**不读盘不写盘**。过滤逻辑在内部纯函数单源复用；`ledger_select` CSV 读表记录轨恒传 `_csv_reads_doc(ctx)`，因此传入 `csv_reads=` 时快照 diff、`_csv_is_new` 与读表记录轨使用**同一份内存视图**，未传时也共用同一份经 ctx 缓存的磁盘加载文档（选测只读）。
   - **写入边界与 D7**：只有 `merge_csv_reads` 写 `.qa-cache/ledger-v1/csv_reads.json` 与其 `.lock`；其余 `ledger_csv` 函数零写盘。读表日志只供选测与 B05 CSV 输入超集，**绝不进入探针记录 `lines` 覆盖行集或 CRAP/变异覆盖分子**（D7 覆盖轨只认探针实测）。

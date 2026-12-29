@@ -45,10 +45,10 @@ def line_to_features(project_root, rel, line) -> dict:
 def select_tests(project_root, changed_files=None, *,
                  include_declared=True, include_static=True,
                  env_subkey_provider=None) -> dict:
-    """按变更选测（B01 薄委托 `ledger_query.select_tests`，B03 切统一选测单源）。"""
-    from godot_qa_toolkit.attrmap import ledger_query
+    """按变更选测（薄委托唯一选测单源 `ledger_select.select_tests`）。"""
+    from godot_qa_toolkit.attrmap import ledger_select
 
-    return ledger_query.select_tests(
+    return ledger_select.select_tests(
         project_root, changed_files, include_declared=include_declared,
         include_static=include_static, env_subkey_provider=env_subkey_provider)
 

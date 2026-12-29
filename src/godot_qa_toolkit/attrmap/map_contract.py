@@ -37,9 +37,22 @@ from godot_qa_toolkit.attrmap.map_view import MapView
 from godot_qa_toolkit.map_facts import features_disk_sha256
 from godot_qa_toolkit.map_facts import ATTRIBUTION_SCHEMA  # noqa: F401 — schema 词汇再导出（唯一定义 map_facts，SEE-1771 H2）
 from godot_qa_toolkit.attrmap.map_source import map_path
-# SEE-1805 D11：新增公开查询薄委托再导出（唯一实现在 ledger_query；
-# map_read 侧同名薄委托指向同一实现——公共入口单点再导出）。
-from godot_qa_toolkit.attrmap.ledger_query import line_to_features, select_tests  # noqa: F401
+# SEE-1805 D11：`line_to_features` 再导出；`select_tests` 按 C1 改为薄委托函数
+# 指向 `ledger_select` 统一选测单源（与其它门面同一实现）。
+from godot_qa_toolkit.attrmap.ledger_query import line_to_features  # noqa: F401
+
+
+def select_tests(project_root: str, changed_files=None, *,
+                 include_declared=True, include_static=True,
+                 env_subkey_provider=None) -> dict:
+    """选测接口公共门面薄委托（唯一实现 `ledger_select.select_tests`）。"""
+    from godot_qa_toolkit.attrmap import ledger_select as _impl
+
+    return _impl.select_tests(
+        project_root, changed_files,
+        include_declared=include_declared,
+        include_static=include_static,
+        env_subkey_provider=env_subkey_provider)
 
 
 # ─── P3c/P3d（r2.5/r2.6）迁出说明 ───

@@ -16,6 +16,7 @@ py_library(
         "ledger_query.py",
         "ledger_renew.py",
         "ledger_scope.py",
+        "ledger_select.py",
         "ledger_store.py",
         "map_build.py",
         "map_contract.py",

@@ -1,8 +1,8 @@
 """SEE-1805 §SPEC-007/008 与 SEE-1807 D18：公开查询——``line_to_features``
 （按行查覆盖它的测试与 feature；过期显式标出、保留数据不拒查；裁定⑦ 夹具窗口
-单列；B02 起无 heads 不回退旧图，如实返回空集 + ``stale=True`` + ``map_missing``）、
-``select_tests``（R5：选中脚本、过期未补记录、每条选择来源；I-A/I-B 不变量）及
-只读账本探针覆盖/判定/文件身份查询组。
+单列；B02 起无 heads 不回退旧图，如实返回空集 + ``stale=True`` + ``map_missing``）
+的实体实现，以及 ``select_tests`` 的薄委托（B03 起选测唯一实现迁至
+``ledger_select``）与只读账本探针覆盖/判定/文件身份查询组。
 
 依赖：模块级 ledger_store / ledger_key（单向链尾）；函数内按需延迟取
 ledger_gate / map_facts / map_errors / test_identity / gdself / toolchain_face
@@ -180,150 +180,19 @@ def line_to_features(project_root, rel, line) -> dict:
                               provider_cache, deps)
 
 
-# ───────────────── select_tests（R5） ─────────────────
-
-
-def _normalize_changed(root: str, changed_files) -> "list[str]":
-    rels: "list[str]" = []
-    for raw in (changed_files if changed_files is not None else []):
-        p = Path(str(raw))
-        if p.is_absolute():
-            try:
-                rel = str(p.resolve().relative_to(Path(root)))
-            except ValueError:
-                rel = str(raw)
-        else:
-            rel = str(raw).removeprefix("res://")
-        rels.append(rel)
-    return sorted(set(rels))
-
-
-def _script_res(ident: str, feature_path: "str | None" = None) -> str:
-    """记录 → 执行脚本身份（裁定⑦ res:// 键）：GUT 取身份脚本段；
-    Gherkin 取 ``res://<feature_path>``。"""
-    if str(ident).startswith("gherkin://"):
-        if feature_path:
-            return "res://" + str(feature_path)
-        return str(ident)
-    return str(ident).partition("::")[0]
-
-
-def _changed_or_none(root, changed_files) -> "list[str] | None":
-    """changed_files 归一（None 语义保留＝不按变更集过滤）。"""
-    if changed_files is None:
-        return None
-    return _normalize_changed(root, changed_files)
-
-
-def _sorted_sources(sources) -> dict:
-    """sources 键序化输出。"""
-    return {s: sorted(v) for s, v in sorted(sources.items())}
+# ───────────────── select_tests（薄委托 ledger_select 单源，C1） ─────────────────
 
 
 def select_tests(project_root, changed_files=None, *,
                  include_declared=True, include_static=True,
                  env_subkey_provider=None) -> dict:
-    """选测接口（D13/D6 前置）：返回三键 ``scripts``（res:// 排序）、
-    ``expired_unfilled``（因本次变更过期记录 identity 排序）、``sources``
-    ({script: sorted 来源}，来源 ∈ record/declared/static)。
+    """选测接口薄委托（B03 起唯一实现 `ledger_select.select_tests`）：三键
+    `scripts`/`expired_unfilled`/`sources` 签名与契约不变，本模块不残留选测逻辑。"""
+    from godot_qa_toolkit.attrmap import ledger_select
 
-    I-A：``expired_unfilled`` 每条记录的脚本都在 ``scripts``；I-B：因
-    变更集文件失配（或声明列表变化）的当前记录都在 ``expired_unfilled``
-    （指针悬空的旧指针不入选——对象缺席由读门入口
-    ``collect_ledger_record_mismatches`` 具名 ``object_missing`` 披露）。
-    ``static``/``declared`` 只在 ``scripts`` 上只增不减并入。S1：共享
-    局部 sha/provider/gd_index。各扫描段以本函数作用域内的闭包实现
-    （捕获本批共享缓存与 ``_add``）。"""
-    from godot_qa_toolkit import gdself
-
-    root = str(Path(project_root).resolve())
-    sha_cache: dict = {}
-    provider_cache: dict = {}
-    deps = ls.load_decl_deps(root)
-    changed_rels = _changed_or_none(root, changed_files)
-    heads = ls.read_heads(root)
-    scripts: set = set()
-    sources: dict = {}
-    expired: set = set()
-    index = None  # H-3：共享索引按需建（无账本静态轨同样可用）
-
-    def _add(script_res: str, source: str) -> None:
-        scripts.add(script_res)
-        sources.setdefault(script_res, set()).add(source)
-
-    def _relevant(rec) -> bool:
-        mm = lk.record_mismatches(root, rec, decl_deps=deps,
-                                  env_subkey_provider=env_subkey_provider,
-                                  sha_cache=sha_cache,
-                                  provider_cache=provider_cache)
-        if changed_rels is None:
-            return bool(mm)
-        for m in mm:
-            if m.get("file") in changed_rels \
-                    or m.get("reason") == "declared_changed":
-                return True
-        return False
-
-    def _record_scan() -> None:
-        for rec in ls.current_records(root):
-            if not _relevant(rec):
-                continue
-            expired.add(str(rec.get("identity")))
-            _add(_script_res(str(rec.get("identity")),
-                             rec.get("feature_path")), ls.SOURCE_RECORD)
-
-    def _feature_add(rel) -> None:
-        if rel.startswith(FEATURES_REL_PREFIX) \
-                and (Path(root) / rel).is_file():
-            _add("res://" + rel, ls.SOURCE_RECORD)
-
-    def _gd_add(rel) -> None:
-        if not rel.endswith(".gd") or not (Path(root) / rel).is_file():
-            return
-        info = index["files"].get(("res://" + rel).casefold())
-        if info and info.get("gut_test"):
-            _add("res://" + rel, ls.SOURCE_RECORD)
-
-    def _changed_script_scan() -> None:
-        # 改/增测试脚本与 .feature 自身：经共享索引的 gut_test 终端
-        # 标记判 GUT 可执行（公开判据；无 measurement 反向 import）
-        nonlocal index
-        for rel in changed_rels:
-            if rel.endswith(".feature"):
-                _feature_add(rel)
-                continue
-            _gd_add(rel)
-
-    def _declared_scan() -> None:
-        for key, rels in _of(deps, "deps").items():
-            if any(str(r) in set(changed_rels) for r in (rels or ())):
-                _add(_script_res(str(key)), ls.SOURCE_DECLARED)
-
-    def _static_scan() -> None:
-        nonlocal index
-        if index is None:
-            index = gdself.build_index(root)  # H-3：无账本按需建一次
-        for rel in changed_rels:
-            result = gdself.query_consumers(
-                root, "res://" + rel, Path(root) / "tests", index=index)
-            for consumer in result.get("consumers") or ():
-                c_res = str(consumer.get("res") or "")
-                info = index["files"].get(c_res.casefold())
-                if info and info.get("gut_test"):
-                    _add(c_res, ls.SOURCE_STATIC)
-
-    if heads is not None:
-        index = gdself.build_index(root)
-        _record_scan()
-        if changed_rels:
-            _changed_script_scan()
-    if changed_rels and include_declared:
-        _declared_scan()
-    if changed_rels and include_static:
-        _static_scan()
-    return {"scripts": sorted(scripts),
-            "expired_unfilled": sorted(expired),
-            "sources": _sorted_sources(sources)}
+    return ledger_select.select_tests(
+        project_root, changed_files, include_declared=include_declared,
+        include_static=include_static, env_subkey_provider=env_subkey_provider)
 
 
 # ───────────── SEE-1807 B01：只读账本覆盖/判定/身份查询（D18） ─────────────

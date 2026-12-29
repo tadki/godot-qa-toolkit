@@ -26,6 +26,7 @@ from godot_qa_toolkit.attrmap import ledger_entry as le
 from godot_qa_toolkit.attrmap import ledger_gate as lg
 from godot_qa_toolkit.attrmap import ledger_key as lk
 from godot_qa_toolkit.attrmap import ledger_query as lq
+from godot_qa_toolkit.attrmap import ledger_select as lsel
 from godot_qa_toolkit.attrmap import ledger_renew as lr
 from godot_qa_toolkit.attrmap import ledger_store as ls
 from godot_qa_toolkit.digest import sha256_file
@@ -657,7 +658,7 @@ def test_refresh_and_select_and_renew_thin_delegate(stub_env, tmp_path, monkeypa
         raise MapContractError("ledger_round_failed_sentinel")
 
     monkeypatch.setattr(lr, "refresh_ledger_round", _boom)
-    monkeypatch.setattr(lq, "select_tests", lambda *a, **kw: sel_obj)
+    monkeypatch.setattr(lsel, "select_tests", lambda *a, **kw: sel_obj)
     with pytest.raises(MapContractError, match="ledger_round_failed_sentinel"):
         le.select_and_renew(root, ["prod.gd"])
 
@@ -668,7 +669,7 @@ def test_entry_runtime_patch_seams_on_defining_modules(stub_env, tmp_path, monke
     sentinel = {"sentinel": True}
     cases = [
         ("line_to_features", lq, "line_to_features", (root, "prod.gd", 2), {}),
-        ("select_tests", lq, "select_tests", (root,), {"changed_files": ["prod.gd"]}),
+        ("select_tests", lsel, "select_tests", (root,), {"changed_files": ["prod.gd"]}),
         ("file_probe_coverage", lq, "file_probe_coverage", (root, "prod.gd"), {}),
         ("verdict_facts", lq, "verdict_facts", (root,), {}),
         ("verdict_baseline_snapshots", lq, "verdict_baseline_snapshots",

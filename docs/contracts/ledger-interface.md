@@ -57,7 +57,7 @@
 
 - `status(project_root, files=None) -> dict`（`map_contract.status` 再导出）。账本路径返回 `{present, fresh, factors, would_refresh, scope, reason, last_cost, mismatches, stale_records}`：`fresh` 与 `mismatches`、`stale_records` 取自 `records_state`；`factors` 为逐条失配文案（第 3 节格式）；`scope` 为因素 `:` 前缀去重排序；`fresh=True` 时另带 `view`（账本投影视图）。展示兜底：`fresh=False` 而计划未给动作时 `would_refresh="increment"`、`reason="ledger_records_stale"`（执行侧 `refresh` 重算计划并按第 5 节失败，不依赖这两个展示值）。导出图不可读且投影为 `None` 时返回 `present=False`、`fresh=False`、`would_refresh="create"`、`factors=["no attribution map and no ledger projection"]`、`mismatches=[]`、`stale_records=[]`。
 - `view(project_root) -> MapView`（`map_contract.view` 再导出）：`fresh=True` 返回与 `status` 同一个投影视图；否则抛 `MapContractError("attribution map is not fresh: " + "; ".join(factors))`，异常属性 `.mismatches`、`.stale_records` 同 `status`。
-- `line_to_features(project_root, rel, line)` 与 `select_tests(project_root, changed_files=None, *, include_declared=True, include_static=True, env_subkey_provider=None)` 是 `ledger_query` 同名函数的薄委托，键表见 [measure-map.md](measure-map.md) 第 4 节。
+- `line_to_features` 薄委托 `ledger_query`；`select_tests` 自 B03 起四个公开入口（`ledger_entry`/`map_read`/`map_contract`/`ledger_query`）均薄委托 `ledger_select.select_tests`（C1），键表见 [ledger-selection.md](ledger-selection.md) 与 [measure-map.md](measure-map.md) 第 4 节。
 
 ## 5. 维护入口：`map_contract.refresh` 与账本单轮
 
@@ -129,17 +129,17 @@
 
 ## 11. 统一账本公开门面 `ledger_entry`
 
-`src/godot_qa_toolkit/attrmap/ledger_entry.py` 是 D18 账本对外的唯一公开门面模块（`SEE-1807`）：函数体内惰性导入定义模块、调用时读取模块当前公开属性再调用（保定义模块公开函数上的补丁缝），不导入 `map_contract`/`map_status`/`map_read`/`verdict_source`，不做旧图投影、不直接文件 IO、不持模块级可变状态。`__all__` 恰为下表 14 个公开函数；消费方在对应切源批次后统一改接本门面，仍禁止直读 `.qa-cache/ledger-v1/` 内部文件。
+`attrmap/ledger_entry.py` 是 D18 账本对外统一门面：函数内惰性导入定义模块、调用时读当前公开属性调用（保补丁缝），不导入旧三门面/`verdict_source`，无旧图投影/直接 IO/模块级可变状态。`__all__` 恰为下表 14 个函数；消费方按切源批次改接本门面，禁止直读 `.qa-cache/ledger-v1/` 内部文件。
 
 ### 11.1 定义单源、薄委托关系与切源批次
 
-下表「当前（B02）落点」为本批交付态；后续批次切换时保持本节所列目标 schema 与薄委托方向（除注明新增可选键外，键集不缩）。
+下表「当前落点」为当前交付态（B01～B03 已交付部分）；后续批次切换时保持本节所列目标 schema 与薄委托方向（除注明新增可选键外，键集不缩）。
 
-| 公开入口（`ledger_entry`） | 定义单源 | 当前（B02）薄委托落点 | 后续切源批次 |
+| 公开入口（`ledger_entry`） | 定义单源 | 当前薄委托落点 | 后续切源批次 |
 |---|---|---|---|
-| `freshness_state` | `ledger_gate.records_state` + `ledger_gate.rerun_plan`（组装单源 `ledger_gate.ledger_status_dict`） | 薄委托 `ledger_gate.ledger_status_dict`（11 键，无 `view`） | B08 `map_status.status`/`map_contract.status` 薄委托本接口并附 `view`（本批不提前改旧门面） |
-| `line_to_features` | `ledger_query.line_to_features` | 薄委托（B02 已删 `_legacy_fallback`，无 heads 纯账本空集 + `map_missing`） | B08 `map_read`/`map_contract`/`MapView` 统一收敛（现薄委托关系不变） |
-| `select_tests` | B01 为 `ledger_query.select_tests`；B03 起唯一实体 `ledger_select.select_tests_for_changes` | 薄委托 `ledger_query.select_tests` | B03 切 `ledger_select` 单源，`ledger_query`/`map_read`/`map_contract` 同名入口薄委托同一单源（C1） |
+| `freshness_state` | `ledger_gate.records_state` + `ledger_gate.rerun_plan`（组装单源 `ledger_gate.ledger_status_dict`） | 薄委托 `ledger_gate.ledger_status_dict`（11 键，无 `view`） | B08 `map_status.status`/`map_contract.status` 薄委托本接口并附 `view` |
+| `line_to_features` | `ledger_query.line_to_features` | 薄委托（已删 `_legacy_fallback`，无 heads 纯账本空集 + `map_missing`） | B08 `map_read`/`map_contract`/`MapView` 统一收敛（现薄委托关系不变） |
+| `select_tests` | `ledger_select.select_tests_for_changes`（公开三键 `ledger_select.select_tests`） | `ledger_entry`/`ledger_query`/`map_read`/`map_contract` 全部薄委托 `ledger_select.select_tests` | B04 接 CSV 精确轨；B05 `rerun_plan` 切统一选测并接续新闭环 |
 | `file_probe_coverage` | `ledger_query.file_probe_coverage` | 薄委托 | B07 `coverage/mapping`、`risk/map_measure`、`prefilter` 等消费方接入 |
 | `verdict_facts` | `ledger_query.verdict_facts` | 薄委托 | B07/B08 消费方接入；B08 `MapView.executable_reds` 薄委托 |
 | `verdict_baseline_snapshots` | `ledger_query.verdict_baseline_snapshots` | 薄委托 | B08 `verdict_source.py` 精简壳单向薄委托本接口（P18） |
@@ -159,10 +159,11 @@
   - 返回键：`rel, line, tests, features, script_windows, expired_tests, expired_features, expired_script_windows, stale, gherkin_stale, details`（键定义见 [measure-map.md](measure-map.md) 第 4 节；过期命中保留主列表并额外入 `expired_*`）。
   - 新鲜/过期：有 heads 只扫当前指针记录；无 heads 返回全空列表、`stale=True`、`gherkin_stale=False`，`details=[{"identity": None, "kind": "map_missing", "file": None, "reason": "map_missing"}]`（P2），不回读 `attribution-map.json`、不调 `assert_map_fresh`（`_legacy_fallback` 与 `_load_usable_map` 等专属 helper 已物理删除）。
   - 错误出口：`rel` 为仓外绝对路径，或 `line` 非正整数/为布尔值 → `ValueError`（M-3，先于 heads 检查执行）。
-- **`select_tests(project_root, changed_files=None, *, include_declared=True, include_static=True, env_subkey_provider=None) -> dict`**
-  - 返回三键：`scripts`（`res://` 排序去重）、`expired_unfilled`（失配记录 `identity` 排序）、`sources`（`{script: sorted 来源}`，来源严格 ∈ `{"record", "declared", "static"}`）。声明轨只增不减并入、零数量/比例截断。
-  - 当前有 heads 走 `ledger_query` 记录/声明/静态三轨（无 heads 仅声明/静态轨可用）；B03 起统一由 `ledger_select.select_tests_for_changes` 按变更类型选测（含 P8 新增 `.gd` 选全部 GUT ∪ 全部 Gherkin `res://<feature_path>`）。`expired_unfilled` 口径在 B03 按计划适配并入台账。
-  - 错误出口：`decl_deps.json` 非法 JSON 或 schema 不符 → `MapContractError`（P5，`ledger_store.load_decl_deps` fail-loud 透传，不静默丢声明）。
+- **`select_tests(project_root, changed_files=None, *, include_declared=True, include_static=True, env_subkey_provider=None) -> dict`**（只读零写盘）
+  - 完整逐变更轨公式、分类优先级、`compute_instrument_targets` 插桩差集与 `classify_change` 词表见 [ledger-selection.md](ledger-selection.md)。
+  - 三键：`scripts`（`res://` 脚本或 `res://<feature_path>` 排序去重）、`expired_unfilled`（记录 `identity` 排序，I-A 恒成立）、`sources`（键集同 `scripts`、值非空 ⊆ `{record,declared,static}`）。声明只增不减并集；不设数量/比例阈值、不截断。
+  - 单源：唯一实体 `ledger_select.select_tests_for_changes`；四个同名公开入口均薄委托 `ledger_select.select_tests`（`ledger_query` 旧选测实现体已删）。
+  - 语义/错误：`changed_files=None` 选当前失配记录；坏 `decl_deps.json` 抛 `MapContractError`（P5）；仓外绝对路径抛 `ValueError`。B04 接 CSV 精确轨，B05 接 `rerun_plan`/续新。
 
 ### 11.3 探针覆盖、判定基线与文件/记录查询
 

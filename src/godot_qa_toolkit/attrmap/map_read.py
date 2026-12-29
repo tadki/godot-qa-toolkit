@@ -9,7 +9,8 @@ prefilter）/ risk 等只读消费方改走本入口（`map_contract.view` 为�
 SEE-1805：不新鲜拒绝时异常携带账本级 ``mismatches``/``stale_records``
 （消息含 factors 全部具体文件与原因）；fresh 且有账本时与 `status`
 共用同一投影视图（`st["view"]`，同口径零二次构造）；另薄委托
-`line_to_features`/`select_tests`（唯一实现 ledger_query，旧签名零变）。
+`line_to_features`（ledger_query）与 `select_tests`（B03 起薄委托
+`ledger_select` 统一选测单源，旧签名零变）。
 
 依赖允许集（r2 §3-P3d）：map_status / map_view / map_source（map_path
 与 `_load_map_doc` 打桩缝）/ map_errors（具名错误）/ ledger_query（薄
@@ -89,11 +90,12 @@ def line_to_features(project_root: str, rel: str, line: int) -> dict:
 def select_tests(project_root: str, changed_files=None, *,
                  include_declared=True, include_static=True,
                  env_subkey_provider=None) -> dict:
-    """R5 选测接口薄委托（唯一实现 ledger_query）：选中脚本、过期未补
-    记录、每条选择来源。"""
-    from godot_qa_toolkit.attrmap.ledger_query import select_tests as _impl
+    """选测接口薄委托（唯一实现 `ledger_select.select_tests`）：选中脚本、
+    过期未补记录、每条选择来源。"""
+    from godot_qa_toolkit.attrmap import ledger_select as _impl
 
-    return _impl(project_root, changed_files,
-                 include_declared=include_declared,
-                 include_static=include_static,
-                 env_subkey_provider=env_subkey_provider)
+    return _impl.select_tests(
+        project_root, changed_files,
+        include_declared=include_declared,
+        include_static=include_static,
+        env_subkey_provider=env_subkey_provider)

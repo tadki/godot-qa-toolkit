@@ -1,0 +1,260 @@
+"""SEE-1807 §SPEC-019 B03 递进补充：`select_tests` 四门统一薄委托单源。
+
+`test_see1794_unified_ledger_api.py` 已满 18 条，按 C2/C5 把 B03 薄委托一致性与
+`ledger_select` 单源 AST 断言放入本文件（≤18 条，零 skip/xfail，普通绝对 import，
+五张按需表不加）。
+"""
+
+from __future__ import annotations
+
+import ast
+import inspect
+
+import pytest
+
+from godot_qa_toolkit.attrmap import ledger_entry as le
+from godot_qa_toolkit.attrmap import ledger_query as lq
+from godot_qa_toolkit.attrmap import ledger_select as lsel
+from godot_qa_toolkit.attrmap import ledger_store as ls
+from godot_qa_toolkit.attrmap import map_contract as mc
+from godot_qa_toolkit.attrmap import map_read as mr
+
+from tests.support import ledger_seed as seed
+
+FACADES = (le.select_tests, lq.select_tests, mr.select_tests, mc.select_tests)
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    seed.install_fake_env(monkeypatch)
+
+
+def _mixed_proj(tmp_path):
+    proj = seed.make_project(tmp_path, files={
+        "prod.gd": seed.node_src(),
+        "other.gd": seed.node_src(),
+        "h.gd": seed.node_src(),  # 顶层非测试辅助（scope 内生产或非生产按 classify 判定）
+        "tests/unit/h_test.gd": seed.node_src(),
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"], preloads=["prod.gd"]),
+        "tests/unit/test_b.gd": seed.gut_src(["test_b"], preloads=["prod.gd"]),
+    }, features=("demo",))
+    root = str(proj)
+    rec = seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
+                        "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    seed.seed_ledger(proj, [rec])
+    ls_save_decl(root)
+    return root
+
+
+def ls_save_decl(root):
+    ls.save_decl_deps(root, {"res://tests/unit/test_b.gd": ["prod.gd"]})
+
+
+def test_all_four_select_tests_entries_deep_equal_mixed_changes(tmp_path):
+    root = _mixed_proj(tmp_path)
+    scenarios = [
+        ["prod.gd"],
+        ["tests/unit/h_test.gd"],
+        ["addons/gqt_gherkin/features/demo.feature"],
+        ["prod.gd", "data_unknown.txt"],
+        [],
+        None,
+    ]
+    for changed in scenarios:
+        vals = [fn(root, changed) for fn in FACADES]
+        assert vals[0] == vals[1] == vals[2] == vals[3], changed
+        assert set(vals[0]) == {"scripts", "expired_unfilled", "sources"}
+        assert set(vals[0]["sources"]) == set(vals[0]["scripts"])
+        assert all(set(s) <= {"record", "declared", "static"}
+                   for s in vals[0]["sources"].values())
+
+
+def test_all_four_select_tests_runtime_patch_seam_on_ledger_select(tmp_path, monkeypatch):
+    root = _mixed_proj(tmp_path)
+    sentinel = {"scripts": ["res://stub.gd"], "expired_unfilled": [], "sources": {}}
+    for fn in FACADES:
+        hits = []
+
+        def _fake(*a, **kw):
+            hits.append((a, kw))
+            return sentinel
+
+        with monkeypatch.context() as m:
+            m.setattr(lsel, "select_tests", _fake)
+            got = fn(root, ["prod.gd"])
+        assert got is sentinel
+        assert len(hits) == 1
+
+
+def test_four_facade_select_tests_ast_thin_and_query_has_no_body():
+    for fn in FACADES:
+        ftree = ast.parse(inspect.getsource(fn))
+        assert not any(isinstance(n, (ast.For, ast.While, ast.If, ast.AsyncFor))
+                       for n in ast.walk(ftree))
+        returns = [n for n in ast.walk(ftree) if isinstance(n, ast.Return)]
+        assert len(returns) == 1
+    qtree = ast.parse(inspect.getsource(lq))
+    qnames = {n.name for n in ast.walk(qtree) if isinstance(n, ast.FunctionDef)}
+    assert "_record_scan" not in qnames and "_static_scan" not in qnames
+    assert "_declared_scan" not in qnames
+    for node in ast.walk(qtree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            assert "map_fresh" not in node.module and "map_source" not in node.module
+
+
+def test_ledger_select_single_source_import_and_def_boundary():
+    src = inspect.getsource(lsel)
+    tree = ast.parse(src)
+    banned = ("ledger_query", "map_contract", "map_read", "map_status",
+              "map_fresh", "map_decision", "ledger_projection", "verdict_source")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            mod = node.module or ""
+            assert not any(b in mod for b in banned), mod
+            for a in node.names:
+                assert a.name not in banned and not a.name.startswith("_")
+        elif isinstance(node, ast.Import):
+            for a in node.names:
+                assert not any(b in a.name for b in banned)
+    defs = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+            and n.name == "select_tests_for_changes"]
+    assert len(defs) == 1
+    assert not any(isinstance(n, ast.Attribute) and n.attr.startswith("_")
+                   and not n.attr.startswith("__") for n in ast.walk(tree))
+
+
+def test_compute_instrument_targets_reuses_selection_without_recompute(monkeypatch, tmp_path):
+    root = _mixed_proj(tmp_path)
+    pre = lsel.select_tests_for_changes(root, ["prod.gd", "tests/unit/h_test.gd"])
+    assert pre["instrument_targets"] == ["prod.gd"]
+
+    def _must_not_run(*a, **kw):
+        raise AssertionError("selection 已给定时不得重算 select_tests_for_changes")
+
+    with monkeypatch.context() as m:
+        m.setattr(lsel, "select_tests_for_changes", _must_not_run)
+        assert lsel.compute_instrument_targets(
+            root, ["prod.gd"], selection=pre) == ["prod.gd"]
+
+
+def test_classify_change_public_labels_cover_tracks(tmp_path):
+    proj = seed.make_project(tmp_path, files={
+        "prod.gd": seed.node_src(),
+        "tests/unit/helper_u.gd": seed.node_src(),
+        "tests/unit/test_u.gd": seed.gut_src(["test_a"]),
+        "scenes/u.tscn": seed.tscn_src(["prod.gd"]),
+        "data.csv": "k,v\na,1\n",
+    }, features=("u",))
+    root = str(proj)
+    seed.seed_ledger(proj, [])
+    labels = {
+        lsel.classify_change(root, "prod.gd"),
+        lsel.classify_change(root, "tests/unit/helper_u.gd"),
+        lsel.classify_change(root, "tests/unit/test_u.gd"),
+        lsel.classify_change(root, "scenes/u.tscn"),
+        lsel.classify_change(root, "data.csv"),
+        lsel.classify_change(root, "addons/gqt_gherkin/features/u.feature"),
+        lsel.classify_change(root, "project.godot"),
+    }
+    assert len(labels) == 7, labels
+
+
+def test_gherkin_harness_change_only_touches_gherkin_arm(tmp_path):
+    proj = seed.make_project(tmp_path, files={
+        "prod.gd": seed.node_src(),
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"]),
+        "addons/gqt_gherkin/adapter_x.gd": seed.node_src(),
+    }, features=("demo",))
+    root = str(proj)
+    f_rel = "addons/gqt_gherkin/features/demo.feature"
+    gh = seed.make_rec(root, "gherkin://feature/demo::s0", "res://" + f_rel,
+                       {"prod.gd": [2]}, arm="gherkin",
+                       feature_key="demo", feature_path=f_rel)
+    seed.seed_ledger(proj, [gh])
+    out = le.select_tests(root, ["addons/gqt_gherkin/adapter_x.gd"])
+    assert out["scripts"] == ["res://" + f_rel]
+    assert "res://tests/unit/test_a.gd" not in out["scripts"]
+
+
+def test_sources_never_leak_non_vocab_labels_across_tracks(tmp_path):
+    proj = seed.make_project(tmp_path, files={
+        "prod.gd": seed.node_src(),
+        "new_p.gd": seed.node_src(),
+        "tests/unit/hh.gd": seed.node_src(),
+        "tests/unit/test_s.gd": seed.gut_src(["test_a"], preloads=["prod.gd"]),
+        "scenes/sc.tscn": seed.tscn_src(["prod.gd"]),
+    }, features=("demo",))
+    root = str(proj)
+    rec = seed.make_rec(root, "res://tests/unit/test_s.gd::test_a",
+                        "res://tests/unit/test_s.gd", {"prod.gd": [2]})
+    seed.seed_ledger(proj, [rec])
+    out = le.select_tests(root, ["prod.gd", "tests/unit/hh.gd", "scenes/sc.tscn"])
+    for v in out["sources"].values():
+        assert v and set(v) <= {"record", "declared", "static"}
+
+
+def test_global_config_track_selects_env_drifted_records(tmp_path, monkeypatch):
+    from godot_qa_toolkit import toolchain_face
+    from godot_qa_toolkit.digest import sha256_file
+    from pathlib import Path
+
+    def _env_with_cfg(root, arm, lane):
+        base = seed.fake_env_subkeys(root, arm, lane)
+        cfg = Path(root) / ".gutconfig.json"
+        base["gut_full"] = {**base.get("gut_full", {}),
+                            "cfg_file_sha": sha256_file(cfg)}
+        return base
+
+    proj = seed.make_project(tmp_path, files={
+        "prod.gd": seed.node_src(),
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"]),
+    }, features=())
+    root = str(proj)
+    with monkeypatch.context() as m:
+        m.setattr(toolchain_face, "env_subkeys", _env_with_cfg)
+        rec = seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
+                            "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+        seed.seed_ledger(proj, [rec])
+        assert le.select_tests(root, [".gutconfig.json"])["scripts"] == []
+        (proj / ".gutconfig.json").write_text(
+            '{"dirs": ["res://tests/"], "include_subdirs": true, "prefix": "test2_"}',
+            encoding="utf-8")
+        out = le.select_tests(root, [".gutconfig.json"])
+    assert out["scripts"] == ["res://tests/unit/test_a.gd"]
+    assert "record" in out["sources"]["res://tests/unit/test_a.gd"]
+
+
+def test_csv_interim_and_other_resource_input_record_tracks(tmp_path):
+    # 注意过渡期窄口径 `_csv_content_rels` 会把生产 CSV 放进所有 GUT 记录
+    # `input_files`（B05 移除该窄口径），CSV 轨用单记录项目精确断言
+    p_csv = seed.make_project(tmp_path, "pcsv", files={
+        "data_table.csv": "k,v\na,1\n",
+        "tests/unit/test_csv_u.gd": seed.gut_src(["test_a"]),
+    }, features=())
+    rc = str(p_csv)
+    r_csv = seed.make_rec(rc, "res://tests/unit/test_csv_u.gd::test_a",
+                          "res://tests/unit/test_csv_u.gd",
+                          {"data_table.csv": [1]})
+    seed.seed_ledger(p_csv, [r_csv])
+    assert lsel.classify_change(rc, "data_table.csv") == "csv"
+    assert le.select_tests(rc, ["data_table.csv"])["scripts"] == [
+        "res://tests/unit/test_csv_u.gd"]
+
+    p_txt = seed.make_project(tmp_path, "ptxt", files={
+        "note_resource.txt": "hello\n",
+        "tests/unit/test_res_u.gd": seed.gut_src(["test_a"]),
+        "tests/unit/test_other_u.gd": seed.gut_src(["test_a"]),
+    }, features=())
+    rt = str(p_txt)
+    r_txt = seed.make_rec(rt, "res://tests/unit/test_res_u.gd::test_a",
+                          "res://tests/unit/test_res_u.gd",
+                          {"note_resource.txt": [1]})
+    r_oth = seed.make_rec(rt, "res://tests/unit/test_other_u.gd::test_a",
+                          "res://tests/unit/test_other_u.gd", {"note_resource.txt": [1]})
+    # r_oth 不含 note_resource.txt：覆盖另一独立文件，避免被 input 轨选中
+    r_oth = seed.make_rec(rt, "res://tests/unit/test_other_u.gd::test_a",
+                          "res://tests/unit/test_other_u.gd", {})
+    seed.seed_ledger(p_txt, [r_txt, r_oth])
+    assert lsel.classify_change(rt, "note_resource.txt") == "other"
+    assert le.select_tests(rt, ["note_resource.txt"])["scripts"] == [
+        "res://tests/unit/test_res_u.gd"]

@@ -165,7 +165,6 @@ def main() -> int:
     report["gut_selected_n"] = len(expect_scripts)
     ledger_path = str(Path(tempfile.mkdtemp(prefix="gqt-u2-g6-")) / "g6.jsonl")
     os.environ["GQT_G6_LEDGER"] = ledger_path
-    before_keys = _record_keys(root)
     t0 = time.monotonic()
     (root_arg / gut_rel).write_text(
         (root_arg / gut_rel).read_text(encoding="utf-8") + "# u2 touch\n",
@@ -289,14 +288,6 @@ def _ran_capturing_runner(le):
             return facts
 
     return _Cap()
-
-
-def _record_keys(root: str) -> dict:
-    from godot_qa_toolkit.attrmap import ledger_store as ls
-
-    return {str(r.get("identity")): r.get("key")
-            for r in ls.current_records(root, lane="test", arm=ls.ARM_GUT)}
-
 
 def _pick_gut_target(root: str, lsel, max_tries: int = 5):
     """C5.1/C5.3：从账本记录按覆盖数从高到低挑候选，逐个做一次选测核对

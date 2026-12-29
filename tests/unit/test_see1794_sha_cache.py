@@ -66,21 +66,23 @@ def test_size_change_invalidates(tmp_path):
 
 
 def test_same_size_content_change_invalidates_within_same_second(tmp_path):
-    """判别负控：同大小、mtime_ns 只差纳秒的内容变化必失效——只按大小或
-    按整秒时间戳判有效的实现必红。"""
+    """判别负控（K2）：先让缓存登记某内容摘要，再换成**同大小**的另一份内容、
+    mtime_ns 与原值同一秒内只差 1 纳秒——取摘要必须未命中且等于新内容的真实
+    摘要。只按大小或按整秒时间戳判有效的实现必红（RED 证据见汇报）。"""
     proj, root = _proj(tmp_path)
+    p = Path(root) / "prod.gd"
+    p.write_text("a" * 40, encoding="utf-8")
     cache = lc.ShaCache(root)
     old = lk.collect_input_digests(root, ["prod.gd"], sha_cache=cache)
-    _write_same_size_same_second(root, "prod.gd",
-                                 seed.node_src(), seed.node_src() + "\n# q\n")
-    assert len(seed.node_src()) != len(seed.node_src() + "\n# q\n") or True
-    # 同大小替换：v1 与 v2 等长
-    v1 = "a" * 40
-    v2 = "b" * 40
-    _write_same_size_same_second(root, "prod.gd", v1, v2)
+    assert old["prod.gd"] != lk.MISSING
+    st1 = p.stat()
+    p.write_text("b" * 40, encoding="utf-8")
+    os.utime(p, ns=(st1.st_atime_ns, st1.st_mtime_ns + 1))
     new = lk.collect_input_digests(root, ["prod.gd"], sha_cache=cache)
+    real = lc.file_digest(root, "prod.gd")
+    assert new["prod.gd"] == real, "必须取到新内容的真实摘要（未命中缓存）"
     assert new["prod.gd"] != old["prod.gd"], \
-        "同大小、mtime_ns 仅纳秒差的内容变化必须失效（整秒粒度实现必红）"
+        "同大小、mtime_ns 仅纳秒差的内容变化必须失效（只看大小/整秒粒度必红）"
 
 
 def test_missing_file_roundtrip_and_invalidation(tmp_path):

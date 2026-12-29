@@ -187,6 +187,10 @@ def main() -> int:
     if rc != 0:
         report["replay"]["failure_reason"] = rep.get("failure_reason")
         return _fail(report, "replay", f"replay rc={rc}")
+    # K3：全程不建账——回放报告必须 built_ledger=False
+    if rep.get("built_ledger") is not False:
+        return _fail(report, "replay",
+                     f"built_ledger must be false (no build allowed): {rep.get('built_ledger')}")
     if rep.get("stats", {}).get("missing_items_total") != 0:
         return _fail(report, "replay", "replay reported missing items")
     if wall > 600:
@@ -230,8 +234,33 @@ def _extra_samples(root: str, ctx: dict, lsel, ls) -> dict:
         out["feature_sample"] = {"file": rel,
                                  "equal": shared["scripts"] == default["scripts"]
                                  and shared["sources"] == default["sources"]}
-    for k in ("csv_sample", "feature_sample"):
-        if k in out and not out[k]["equal"]:
+    # K3：场景（.tscn）样本按判据原文取账本记录里出现过的 .tscn；没有场景
+    # 覆盖记录时如实写「无场景样本」，不拿 feature 顶替。
+    scene_rels = set()
+    for rec in ls.current_records(root):
+        for k in (str(rec.get("script") or ""), ):
+            if k.endswith(".tscn"):
+                scene_rels.add(k.removeprefix("res://"))
+        for prod_rel in (rec.get("lines") or {}):
+            if str(prod_rel).endswith(".tscn"):
+                scene_rels.add(str(prod_rel))
+        for k in (rec.get("input_files") or {}):
+            if str(k).endswith(".tscn"):
+                scene_rels.add(str(k).removeprefix("res://"))
+    scene_rels = sorted(r for r in scene_rels if (Path(root) / r).is_file())
+    if scene_rels:
+        rel = scene_rels[0]
+        default = lsel.select_tests_for_changes(root, changed_files=[rel])
+        shared = lsel.select_tests_for_changes(root, changed_files=[rel],
+                                               context=ctx,
+                                               include_expired_unfilled=False)
+        out["scene_sample"] = {"file": rel,
+                               "equal": shared["scripts"] == default["scripts"]
+                               and shared["sources"] == default["sources"]}
+    else:
+        out["scene_sample"] = {"file": None, "note": "无场景覆盖记录，无场景样本"}
+    for k in ("csv_sample", "feature_sample", "scene_sample"):
+        if k in out and out[k].get("equal") is False:
             out["errors"] = f"{k} A/B mismatch"
             break
     return out

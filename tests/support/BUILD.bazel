@@ -199,3 +199,9 @@ py_library(
         "//src/godot_qa_toolkit/attrmap",
     ],
 )
+
+py_library(
+    name = "runplan_e2e_verify",
+    srcs = ["runplan_e2e_verify.py"],
+    visibility = ["//:__subpackages__"],
+)

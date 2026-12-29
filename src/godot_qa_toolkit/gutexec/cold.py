@@ -27,6 +27,7 @@ import subprocess
 import sys
 import time
 from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 
 from . import engine
@@ -126,6 +127,195 @@ def _cold_face_argv(selection) -> list[str]:
         if is_dir and selection.recurse:
             extra = [*extra, "-ginclude_subdirs"]
     return extra
+
+
+def _bad_script_path(p: str) -> bool:
+    return not (p.startswith("res://") and p.endswith(".gd")
+                and "," not in p and ".." not in p.split("/"))
+
+
+def _assert_valid_script_path(p: str) -> None:
+    if _bad_script_path(p):
+        raise ColdSelectionUnsupportedError(
+            "script_batch entries must be full res:// .gd paths without "
+            f"commas or '..', got {p!r}")
+
+
+def _validate_batch_scripts(scripts) -> list[str]:
+    paths = [str(s) for s in (scripts or ())]
+    if not paths:
+        raise ColdSelectionUnsupportedError(
+            "script_batch requires at least one res:// .gd script path")
+    for p in paths:
+        _assert_valid_script_path(p)
+    return paths
+
+
+def script_batch_argv(scripts) -> list[str]:
+    """独立多脚本精确冷批 argv 投影（不动 ``Selection`` 27 格契约）。
+
+    GUT ``optparse`` 把 ``-gdir=`` 解析为空列表 ``[]`` 并在命令行层覆盖
+    ``.gutconfig`` 的 ``dirs``（零目录收集），``-gtest=<res:// 路径逗号列表>``
+    逐项走 ``gut.add_script`` 精确装载；不经过 ``-gselect`` 子串匹配。
+    """
+    paths = _validate_batch_scripts(scripts)
+    return ["-gdir=", "-gtest=" + ",".join(paths)]
+
+
+def _has_pre_run_argv(tokens) -> bool:
+    return any(t == "-gpre_run_script" or t.startswith("-gpre_run_script=")
+               for t in (tokens or ()))
+
+
+def _validate_pre_hook_res(pre_run_hook_res: str | None) -> None:
+    if pre_run_hook_res is None:
+        return
+    if not (str(pre_run_hook_res).startswith("res://")
+            and str(pre_run_hook_res).endswith(".gd")):
+        raise ColdSelectionUnsupportedError(
+            f"pre_run_hook_res must be a res:// .gd path, got {pre_run_hook_res!r}")
+
+
+def _non_default_selection(sel) -> bool:
+    if sel is None:
+        return False
+    return (sel.tests_glob is not None or bool(sel.scripts)
+            or sel.recurse is not None)
+
+
+def _reject_batch_selection_conflicts(request: RunRequest) -> None:
+    if _non_default_selection(request.selection):
+        raise ColdSelectionUnsupportedError(
+            "script_batch is mutually exclusive with a non-default selection "
+            f"face (got {request.selection!r}) — omit selection when passing script_batch")
+
+
+def _reject_batch_io_overrides(request: RunRequest) -> None:
+    if request.raw_gut_args is not None:
+        raise ColdSelectionUnsupportedError(
+            "script_batch projects standard cold argv and never uses raw_gut_args")
+    if request.pre_run_scripts:
+        raise ColdSelectionUnsupportedError(
+            "script_batch forbids pre_run_scripts callables; use pre_run_hook_res")
+    if request.extra_argv:
+        raise ColdSelectionUnsupportedError(
+            "script_batch forbids extra_argv so -gexit stays last and unique")
+
+
+def _validate_batch_request(request: RunRequest, scripts) -> list[str]:
+    paths = _validate_batch_scripts(scripts)
+    _reject_batch_selection_conflicts(request)
+    _reject_batch_io_overrides(request)
+    return paths
+
+
+def _has_explicit_hook_conflict(request: RunRequest) -> bool:
+    if request.pre_run_hook_res is None:
+        return False
+    return (_has_pre_run_argv(request.extra_argv)
+            or _has_pre_run_argv(request.raw_gut_args))
+
+
+def _validate_pre_hook_combos(request: RunRequest) -> None:
+    _validate_pre_hook_res(request.pre_run_hook_res)
+    if request.pre_run_hook_res and request.mark_current_test:
+        raise ColdSelectionUnsupportedError(
+            "pre_run_hook_res and mark_current_test are mutually exclusive "
+            "(GUT -gpre_run_script is a single scalar option)")
+    if _has_explicit_hook_conflict(request):
+        raise ColdSelectionUnsupportedError(
+            "pre_run_hook_res conflicts with an existing -gpre_run_script "
+            "in extra_argv/raw_gut_args")
+
+
+def _validate_isolation_mode(request: RunRequest) -> None:
+    if request.isolation is not None and request.isolation != "fresh":
+        raise UnknownIsolationModeError(
+            f"unknown isolation mode: {request.isolation!r} — expected "
+            f"None (inherit host env) or 'fresh' (one-shot HOME/XDG/TMPDIR)")
+
+
+def _cold_extra_for(request: RunRequest) -> tuple[list[str], bool]:
+    if request.script_batch:
+        _validate_batch_request(request, request.script_batch)
+        return script_batch_argv(request.script_batch), False
+    if request.raw_gut_args is not None:
+        return list(request.raw_gut_args), True
+    return _cold_face_argv(request.selection), False
+
+
+def _mark_cm_for(request: RunRequest):
+    return nullcontext(None) if not request.mark_current_test else _mark_stage(request)
+
+
+def _mark_argv_for(mark_res) -> tuple:
+    return (f"{MARK_ARGV_KEY}={mark_res}",) if mark_res else ()
+
+
+def _hook_argv_for(request: RunRequest, mark_res) -> tuple:
+    if request.pre_run_hook_res:
+        return (f"-gpre_run_script={request.pre_run_hook_res}",)
+    return _mark_argv_for(mark_res)
+
+
+def _gate_kwargs(gate_cls, timeout_s: int) -> dict:
+    if not engine.gate_accepts_wait(gate_cls):
+        return {}
+    return {"wait_timeout_s": engine.resolve_gate_wait_s(timeout_s)[0]}
+
+
+def _cold_argv(command, project_path, root: str, script: str, extra: list,
+               hook_argv: tuple, extra_argv) -> list:
+    return [command(), "--headless", "--path", project_path(root),
+            "-s", script, *extra, *hook_argv, "-gexit", *extra_argv]
+
+
+def _cold_spawn(request: RunRequest, extra: list, hook_argv: tuple, gate_cls,
+                spawn, command, project_path):
+    root = request.project_root
+    gate_kwargs = _gate_kwargs(gate_cls, request.timeout_s)
+    with _isolation_cm(request) as iso_env:
+        env = _spawn_env(request, iso_env)
+        with gate_cls(request.gate_root or root, **gate_kwargs):
+            return spawn(_cold_argv(command, project_path, root, request.script,
+                                    extra, hook_argv, request.extra_argv),
+                         capture_output=True, text=True, timeout=request.timeout_s,
+                         cwd=root, env=env)
+
+
+def _gate_wait_result(request: RunRequest, e, t0: float) -> RunResult:
+    return RunResult(
+        status="gate_wait_timeout", rc=None,
+        tail=_frame_tail("", str(e)), stdout="", stderr=str(e),
+        elapsed_s=round(time.monotonic() - t0, 6),
+        transport="cold", source="text",
+        evidence={"transport": "cold",
+                  "gate_wait_timeout_s": e.cap_s,
+                  "gate_wait_source": e.source},
+        label=request.label)
+
+
+def _engine_denied_result(request: RunRequest, e, t0: float) -> RunResult:
+    print("mutation worker: engine extra denied "
+          "(budget_engine_slot_denied) — cold leg named-failed", file=sys.stderr)
+    return RunResult(
+        status="engine_slot_denied", rc=None,
+        tail=_frame_tail("", f"budget_engine_slot_denied: {e} (short-wait denied)"),
+        stdout="", stderr=str(e), elapsed_s=round(time.monotonic() - t0, 6),
+        transport="cold", source="text",
+        evidence={"transport": "cold", "budget_reason": "engine_slot_denied"},
+        label=request.label)
+
+
+def _timeout_or_raise(request: RunRequest, e, t0: float) -> RunResult:
+    if request.raise_on_timeout:
+        raise e
+    return _timeout_result(request, e, t0)
+
+
+def _run_pre_hooks(request: RunRequest) -> None:
+    for hook in request.pre_run_scripts:
+        hook()
 
 
 def record_py_worker_sample(project_root=None, dry_run: bool = False) -> float:
@@ -287,113 +477,52 @@ def _mark_stage(request: RunRequest):
 
 
 def run_once(request: RunRequest) -> RunResult:
-    """在项目里 headless 跑一批 GUT（冷通道，一次进程，权威）。
+    """在项目里 headless 跑一次冷进程 GUT（权威冷入口）。
 
-    argv 形态、env 组装、闸与 tail 组帧与搬移前的
-    ``runner._run_gut_on_project`` 逐字节一致；spawn/command/project_path/gate
-    经 ``RunRequest`` 注入（缺省用 engine 的权威对象），供旧外壳保持其
-    命名空间的动态补丁语义。
-
-    接口增量（仅新消费者可见，既有路径零行为）：
-    - ``pre_run_scripts``：插桩钩子（callable），spawn 前顺序调用、异常
-      原样上抛（sink 布线属调用方契约）；
-    - ``extra_argv``：附加 GUT argv（追加在 ``-gexit`` **之后**，不进
-      ``_gut_extra_args`` 的选面投影）；
-    - ``isolation``：``None`` = 继承宿主 env（现状形态）；``"fresh"`` =
-      ``engine.isolated_godot_env()`` 一次性 HOME/XDG/TMPDIR（退出即毁，
-      禁止用于需要事后读盘的腿）；其余取值具名拒绝（**校验先于任何副
-      作用**，含插桩钩子）；
-    - ``raise_on_timeout``：``False``（缺省，标准入口语义）= 腿超时映射为
-      ``RunResult(status="timeout", rc=None)``；``True`` = ``TimeoutExpired``
-      原样上抛——``runner._run_gut_on_project`` 旧外壳经此保持既有异常
-      语义（调用方按超时分类，行为逐位不变）。
-    - ``raw_gut_args``（SEE-1705 M7 建图腿的原样通道）：非 ``None`` 时
-      ``selection`` 不消费，参数列表按调用方次序原样落在 ``-gexit`` 之前；
-      同时跳过导入缓存前置与 GUT 入口脚本存在性前置（前置归调用方），
-      ``env_extra`` 原样透传（``None`` = 继承进程 env）——``--path``/cwd/
-      env/超时经调用方注入的接缝值逐字节保持调用方原样；执行账与 Run
-      Summary 计数解析同样跳过（消费方只取 rc/stdout/stderr，结果账面
-      不带解析字段）。
+    argv/env/闸/tail 与旧 ``runner._run_gut_on_project`` 逐字节一致；``spawn`` /
+    ``command`` / ``project_path`` / ``gate`` 经 ``RunRequest`` 注入（缺省取 ``engine``）。
+    - ``pre_run_scripts``（spawn 前 Python callable）与 ``extra_argv``（置于 ``-gexit`` 后）
+      保持既有接缝语义；``isolation`` 仅允许 ``None`` 或 ``"fresh"``（先于副作用校验）；
+    - ``raise_on_timeout=False``（缺省）映射 ``status="timeout", rc=None``；``True`` 原样上抛
+      ``TimeoutExpired``；``raw_gut_args`` 原样参数通道跳过前置与执行账解析（旧建图契约）。
+    - ``script_batch`` / ``pre_run_hook_res``（B06c U1）：多脚本精确批走
+      ``-gdir= -gtest=<完整 res:// 路径列表>``，至多一个 pre-hook、一个 ``-gexit``，
+      不走 ``raw_gut_args``，走标准执行账解析；互斥冲突在 spawn 前具名拒绝。
     """
-    if request.isolation is not None and request.isolation != "fresh":
-        # 具名校验先于任何副作用（含 require_import_cache 与插桩钩子）。
-        raise UnknownIsolationModeError(
-            f"unknown isolation mode: {request.isolation!r} — expected "
-            f"None (inherit host env) or 'fresh' (one-shot HOME/XDG/TMPDIR)")
+    _validate_isolation_mode(request)
+    _validate_pre_hook_combos(request)
     root = request.project_root
     _require_std_preconditions(request)
-    raw = request.raw_gut_args is not None
-    extra = (list(request.raw_gut_args) if raw
-             else _cold_face_argv(request.selection))
-    for hook in request.pre_run_scripts:
-        hook()
+    extra, raw = _cold_extra_for(request)
+    _run_pre_hooks(request)
     spawn, command, project_path, gate_cls = _seam_chain(request)
-
-    # SEE-1806 批 6：当前测试标记（缺省关闭 = argv 与工程树零变化）。
-    # 开启时挂唯一钩子文件并追加 -gpre_run_script；任何退出路径（含
-    # 超时/闸超限）经 stage 的 finally 只清理本运行文件。
-    mark_cm = (nullcontext(None) if not request.mark_current_test
-               else _mark_stage(request))
+    mark_cm = _mark_cm_for(request)
     t0 = time.monotonic()
     try:
         with mark_cm as mark_res:
-            # 关闭（nullcontext None）→ mark_argv 空 → argv 逐字节不变
-            mark_argv = ((f"{MARK_ARGV_KEY}={mark_res}",)
-                         if mark_res else ())
-            with _isolation_cm(request) as iso_env:
-                env = _spawn_env(request, iso_env)
-                # 等槽上限按签名探测下发：接缝补丁与缺省闸常是同一模块属性
-                # （恒等检查区分不了真闸与旧命名空间补丁），签名能收窄到
-                # 「类声明接受该形参」——旧测试假闸不受影响，真闸必得上限。
-                gate_kwargs = ({"wait_timeout_s": engine.resolve_gate_wait_s(
-                    request.timeout_s)[0]}
-                    if engine.gate_accepts_wait(gate_cls) else {})
-                with gate_cls(request.gate_root or root, **gate_kwargs):
-                    r = spawn(
-                        [command(), "--headless", "--path",
-                         project_path(root),
-                         "-s", request.script, *extra,
-                         *mark_argv, "-gexit",
-                         *request.extra_argv],
-                        capture_output=True,
-                        text=True,
-                        timeout=request.timeout_s,
-                        cwd=root,
-                        env=env,
-                    )
+            r = _cold_spawn(request, extra, _hook_argv_for(request, mark_res),
+                            gate_cls, spawn, command, project_path)
     except engine.GateWaitTimeoutError as e:
-        # 等槽超限（§SPEC-003）：具名状态上报、不计通过；rc=None——
-        # 引擎未拉起，无权威退出码。
-        return RunResult(
-            status="gate_wait_timeout", rc=None,
-            tail=_frame_tail("", str(e)), stdout="", stderr=str(e),
-            elapsed_s=round(time.monotonic() - t0, 6),
-            transport="cold", source="text",
-            evidence={"transport": "cold",
-                      "gate_wait_timeout_s": e.cap_s,
-                      "gate_wait_source": e.source},
-            label=request.label)
+        return _gate_wait_result(request, e, t0)
     except _perf.EngineSlotDenied as e:
-        # SEE-1802 2B 返修（高 2/D-002 选 A）：进程本地 credit 耗尽且
-        # extra 补额短等让路（软拒绝，绝不裸抛 BudgetWaitTimeout）——
-        # 具名状态上报、不计通过；canary 冷对照经 `_canary_soft` 软跳过
-        # （None = 通道不作废），必需冷腿经 `_RESOURCE_CAP_STATUSES`
-        # 具名 run_error（与 gate_wait_timeout 同型消费链）。
-        print("mutation worker: engine extra denied "
-              "(budget_engine_slot_denied) — cold leg named-failed",
-              file=sys.stderr)
-        return RunResult(
-            status="engine_slot_denied", rc=None,
-            tail=_frame_tail("", "budget_engine_slot_denied: "
-                              f"{e} (short-wait denied)"),
-            stdout="", stderr=str(e),
-            elapsed_s=round(time.monotonic() - t0, 6),
-            transport="cold", source="text",
-            evidence={"transport": "cold",
-                      "budget_reason": "engine_slot_denied"},
-            label=request.label)
+        return _engine_denied_result(request, e, t0)
     except subprocess.TimeoutExpired as e:
-        if request.raise_on_timeout:
-            raise  # 旧外壳契约：TimeoutExpired 原样上抛（调用方按超时分类）
-        return _timeout_result(request, e, t0)
+        return _timeout_or_raise(request, e, t0)
     return _final_result(request, r, t0, parse_evidence=not raw)
+
+
+def run_script_batch(request: RunRequest, scripts,
+                     *, pre_run_hook_res: str | None = None) -> RunResult:
+    """独立多脚本精确冷批原语：一次冷进程精确跑 ``scripts`` 清单。
+
+    走标准冷通道前置检查、引擎闸与完整 ``stdout`` 执行账/Run Summary 解析
+    （不使用 ``raw_gut_args``、不跳过 ``_parse_account``）；投影固定为
+    ``-gdir= -gtest=<完整 res:// 路径列表>``，至多一个 pre-hook 与一个 ``-gexit``。
+    纯复制入参 ``RunRequest`` 后复用 ``run_once`` 主路径，不修改调用方对象。
+    """
+    hook = (pre_run_hook_res if pre_run_hook_res is not None
+            else request.pre_run_hook_res)
+    batch_req = replace(request, script_batch=tuple(scripts),
+                        pre_run_hook_res=hook)
+    _validate_batch_request(batch_req, batch_req.script_batch)
+    return run_once(batch_req)

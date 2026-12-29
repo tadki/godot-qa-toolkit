@@ -20,6 +20,8 @@ REAL_GODOT_LABELS = [
     "//tests/real:test_see1674_cap60_real",
     "//tests/real:test_see1717_gut_diagnostics_real",
     "//tests/real:test_see1769_exclude_paths_real",
+    "//tests/real:test_see1794_runplan_e2e_cap_matrix",
+    "//tests/real:test_see1794_runplan_e2e_gut",
     "//tests/real:test_see1806_test_marker_part02_real",
     "//tests/real:test_spec052_test_lane_see1656_real",
     "//tests/real:test_spec053_gut_dirs_res_form_see1656_real",

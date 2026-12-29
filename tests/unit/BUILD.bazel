@@ -6472,3 +6472,39 @@ pytest_test(
         "//tests/support:ledger_seed",
     ],
 )
+
+pytest_test(
+    name = "test_gutexec_script_batch",
+    srcs = ["test_gutexec_script_batch.py"],
+    deps = [
+        "//src/godot_qa_toolkit/gutexec",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_runplan_policy_core",
+    srcs = ["test_runplan_policy_core.py"],
+    deps = [
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/runplan:__init__",
+        "//src/godot_qa_toolkit/runplan:executor",
+        "//src/godot_qa_toolkit/runplan:observe",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_runplan_policy_guards",
+    srcs = ["test_runplan_policy_guards.py"],
+    deps = [
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/runplan:__init__",
+        "//src/godot_qa_toolkit/runplan:observe",
+        "//tests:conftest",
+        "//tests/support:runplan_e2e_verify",
+        "@pypi//pytest",
+    ],
+)

@@ -94,13 +94,15 @@ from .workspace import (  # noqa: F401 — 工作区层
     reissue_after_drift,
     require_import_cache,
 )
-from .cold import _gut_extra_args, run_once  # noqa: F401
+from .cold import (  # noqa: F401
+    _gut_extra_args, run_once, run_script_batch, script_batch_argv)
 from .resident import ResidentSession, WorkerLegResult, WorkerSession  # noqa: F401
 
 
 def open_session(workspace: Workspace, leg_timeout_s: int = 600,
                  env_extra: dict | None = None,
-                 godot_bin: str | None = None) -> ResidentSession:
+                 godot_bin: str | None = None,
+                 allow_bail: bool = True) -> ResidentSession:
     """常驻会话入口（定案三入口之二）：槽工作区上的标准会话形态。
 
     返回 ``ResidentSession``（``run(request)`` / ``close()``，支持 with）；
@@ -109,7 +111,8 @@ def open_session(workspace: Workspace, leg_timeout_s: int = 600,
     ``run_leg`` 形态）不变。
     """
     return ResidentSession(workspace, leg_timeout_s=leg_timeout_s,
-                           env_extra=env_extra, godot_bin=godot_bin)
+                           env_extra=env_extra, godot_bin=godot_bin,
+                           allow_bail=allow_bail)
 
 
 def _project_leg_selection(selection: Selection,
@@ -341,5 +344,5 @@ __all__ = [
     "spawn_godot", "ResidentSession", "WorkerLegResult", "WorkerSession",
     "Workspace", "RunRequest", "RunResult", "Selection", "LegSpec",
     "RoutePolicy", "EquivalenceGate", "LegsResult", "LegResult",
-    "executed_script_headers",
+    "executed_script_headers", "run_script_batch", "script_batch_argv",
 ]

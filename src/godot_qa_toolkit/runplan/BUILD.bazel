@@ -1,0 +1,85 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "__init__",
+    srcs = ["__init__.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":executor",
+        ":model",
+        ":policy",
+        ":ports",
+    ],
+)
+
+py_library(
+    name = "budget",
+    srcs = ["budget.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":model",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "executor",
+    srcs = ["executor.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":budget",
+        ":model",
+        ":observe",
+        ":policy",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "guards",
+    srcs = ["guards.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [":model"],
+)
+
+py_library(
+    name = "model",
+    srcs = ["model.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "observe",
+    srcs = ["observe.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":model",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "policy",
+    srcs = ["policy.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":budget",
+        ":guards",
+        ":model",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "ports",
+    srcs = ["ports.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)

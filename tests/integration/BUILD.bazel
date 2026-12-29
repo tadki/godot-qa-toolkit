@@ -250,3 +250,13 @@ py_binary(
     visibility = ["//:__subpackages__"],
     deps = ["//src/godot_qa_toolkit/attrmap"],
 )
+
+py_binary(
+    name = "check_see1794_runplan_u1",
+    srcs = ["check_see1794_runplan_u1.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/runplan:__init__",
+    ],
+)

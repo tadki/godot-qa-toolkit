@@ -224,3 +224,29 @@ pytest_test(
         "@pypi//pytest",
     ],
 )
+
+pytest_test(
+    name = "test_see1794_runplan_e2e_cap_matrix",
+    srcs = ["test_see1794_runplan_e2e_cap_matrix.py"],
+    deps = [
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/runplan:__init__",
+        "//tests:conftest",
+        "//tests/support:real_godot",
+        "//tests/support:runplan_e2e_verify",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1794_runplan_e2e_gut",
+    srcs = ["test_see1794_runplan_e2e_gut.py"],
+    deps = [
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/runplan:__init__",
+        "//tests:conftest",
+        "//tests/support:real_godot",
+        "//tests/support:runplan_e2e_verify",
+        "@pypi//pytest",
+    ],
+)

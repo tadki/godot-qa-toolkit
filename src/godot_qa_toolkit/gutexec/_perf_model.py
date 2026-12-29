@@ -321,6 +321,11 @@ PROFILES = {
                     "units": {"engine": {"mib": 2688, "weight": 2,
                                          "engine": 1}},
                     "force_k1": True},
+    # B06c U1 合法 Gherkin 多片分片画像：按 gherkin_shard 单元计价，不继承
+    # gherkin_run 的 force_k1 单引擎限制；既有 PROFILES 键逐字不动。
+    "gherkin_shards": {"base_mib": 1920,
+                       "units": {"gherkin_shard": {"mib": 2688, "weight": 2,
+                                                  "engine": 1}}},
     "gherkin_mutate": {"base_mib": 1920,
                        "units": {"engine": {"mib": 2688, "weight": 2,
                                             "engine": 1}},

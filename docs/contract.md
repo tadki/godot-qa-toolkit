@@ -76,6 +76,7 @@ gqt
 | `fsprobe.py`（`FsBaselineStore` / `probe_environment` / `recommend_projection`） | 没有任何子命令调用它：`probe_environment` 只读零写入，`FsBaselineStore.record` 会写 `<project>/.qa-cache/gqt-fsprobe/`，两条路径都不被触达。保留裁决见 [ADR-0027](adr/0027-reset-gates-removal-and-g3-deferred.md)；行为由 `tests/unit/test_fsprobe_see1405.py` 钉住 | mutation 报告链决定采用 fs 启动税投影时接线：把 `recommend_projection` 的输出并入报告的 `summary.fs_projection`，在 cli/collector 层落地，配套基线 store 与运行期探测 | 接线后本条移除，`fs_projection` 键在对应分册登记 |
 | `mutation/gdself_stats.py` | 只能经 `python -m godot_qa_toolkit.mutation.gdself_stats --project-root <KOL>` 主动执行的一次性诊断脚本；行为由 `tests/unit/test_gdself_stats_see1405.py` 钉住 | 无日常接线义务；gdself 正向索引立项且需要定期量化收益时重估为周期工具 | 接线为周期工具后本条移除 |
 | G3 静态重放门（设计稿，非模块） | 无生产实现。判定语义、所需输入与未接线原因见 [ADR-0027](adr/0027-reset-gates-removal-and-g3-deferred.md)；其余重置门的生产钉子见 [mutation-pipeline.md](architecture/mutation-pipeline.md) 第 3 节 | 宿主 worker 协议新增逐成员静态值回报字段，且 Owner 批准把它升级为事前门（行为变更，另行立项） | 按设计稿实现后本条移除 |
+| `runplan/` 包（`plan_run`/`execute_run`/`RunSpec`/`RunOptions`/`ExecutionPlan`/`RunObservation`） | 仅 Python API 可导入（`godot_qa_toolkit.runplan`），**未接线**任何旧 CLI 子命令或业务调用方，`src/` 内零业务 importer；契约见 [gut-and-doctor.md](contracts/gut-and-doctor.md) §4，行为由 `tests/unit/test_runplan_policy_core.py` 与 `test_runplan_policy_guards.py`（§SPEC-027）钉住 | B06d(U2) 起账本建账/续新调用方迁移接入，后续 U3/U4 接 GUT/Gherkin/mutation 入口并改钉对应契约 | 接线后在对应命令分册登记生效跑法参数并删除本条 deferred 登记 |
 
 `fs_projection` 键不属于任何子命令的 `summary`；该接口属后续演进，不属于当前契约。
 

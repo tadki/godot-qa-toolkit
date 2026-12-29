@@ -21,6 +21,14 @@ ALLOWED_ROOT_CONFTEST_IMPORTS = frozenset({
     "godot_qa_toolkit.gutexec.perf",
 })
 
+# 仅允许根 `conftest` 的 Bazel 沙箱 lru_cache 软复位（逐个 try/except 跳过未加载模块）以字面量动态调用；不产生静态闭包边，严禁新增元素
+SOFT_CACHE_CLEAR_MODULES = frozenset({
+    "godot_qa_toolkit.attrmap.map_source",
+    "godot_qa_toolkit.mutation.sitefold",
+    "godot_qa_toolkit.mutation.channel_router",
+    "godot_qa_toolkit.mutation.truth_select",
+})
+
 # 实测静态 src 闭包 N=8（perf/_perf_ledger/_perf_model/_perf_probe/
 # _perf_run/_perf_entry/engine/_launch_ledger）+ 2 余量，且严于 ≤15 上限。
 MAX_SRC_CLOSURE_FILES = 10
@@ -100,36 +108,6 @@ def _is_dynamic_call(func: ast.expr, bare_names: set[str]) -> bool:
     return isinstance(func, ast.Name) and func.id in bare_names
 
 
-def _is_literal_tuple_loop_var(tree: ast.AST, call: ast.Call, arg: ast.expr) -> bool:
-    # 存量例外：_see1819_clear_lru_caches 内 `for modname in (<字面量元组>)`
-    # 的循环变量只在闭集字面量内取值做 cache_clear，非外部变量拼接；不产闭包边。
-    # 仅匹配包住 call 的最内层同名循环，且循环体内无重赋值、同名绑定或嵌套 def/lambda。
-    if not isinstance(arg, ast.Name):
-        return False
-    loops = [n for n in ast.walk(tree) if isinstance(n, ast.For)
-             and isinstance(n.target, ast.Name) and n.target.id == arg.id
-             and any(c is call for s in n.body for c in ast.walk(s))]
-    if not loops:
-        return False
-    node = min(loops, key=lambda n: sum(1 for _ in ast.walk(n)))
-    if not (isinstance(node.iter, (ast.Tuple, ast.List)) and node.iter.elts and all(
-            isinstance(e, ast.Constant) and isinstance(e.value, str) and e.value
-            for e in node.iter.elts)):
-        return False
-    body_nodes = [c for s in node.body for c in ast.walk(s)]
-    if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)) for n in body_nodes):
-        return False
-    if any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id == arg.id and n is not node.target
-           for n in body_nodes):
-        return False
-    return not any(
-        (isinstance(n, ast.ExceptHandler) and n.name == arg.id)
-        or (isinstance(n, (ast.Import, ast.ImportFrom)) and any(
-            (a.asname or a.name.split(".")[0]) == arg.id for a in n.names))
-        for n in body_nodes
-    )
-
-
 def _iter_imports(rel: str, source: str):
     tree = ast.parse(source, filename=rel)
     bare_names = _import_func_names(tree)
@@ -142,8 +120,10 @@ def _iter_imports(rel: str, source: str):
         elif isinstance(node, ast.Call) and _is_dynamic_call(node.func, bare_names):
             if (node.args and isinstance(node.args[0], ast.Constant)
                     and isinstance(node.args[0].value, str) and node.args[0].value):
-                yield ("dyn", "", [node.args[0].value], node.lineno)
-            elif not _is_literal_tuple_loop_var(tree, node, node.args[0] if node.args else node.func):
+                mod = node.args[0].value
+                tag = "dyn_soft" if mod in SOFT_CACHE_CLEAR_MODULES else "dyn"
+                yield (tag, "", [mod], node.lineno)
+            else:
                 yield ("dyn_nonliteral", "", [], node.lineno)
 
 
@@ -182,6 +162,8 @@ def _lint_import_rules(
 ) -> list[str]:
     violations: list[str] = []
     for kind, base, names, lineno in _iter_imports(rel, source):
+        if kind == "dyn_soft":
+            continue  # 仅动态软白名单放行（对应 _local_targets 不计边），静态 import 不走此 tag
         if kind == "dyn_nonliteral":
             violations.append(f"D: {rel}:{lineno} 根 conftest 禁止非字面量动态 import")
             continue
@@ -196,6 +178,8 @@ def _lint_import_rules(
 def _local_targets(
     kind: str, base: str | None, names: list[str], index: dict[str, str]
 ) -> list[str]:
+    if kind == "dyn_soft":
+        return []
     if kind in ("import", "dyn"):
         return [n for n in names if n in index]
     if not base:
@@ -353,15 +337,21 @@ def test_rejects_static_closure_over_limit() -> None:
 
 def test_whitelist_and_closure_cap_stay_narrow() -> None:
     assert ALLOWED_ROOT_CONFTEST_IMPORTS <= {"godot_qa_toolkit.gutexec.perf"}
+    assert SOFT_CACHE_CLEAR_MODULES == frozenset({
+        "godot_qa_toolkit.attrmap.map_source",
+        "godot_qa_toolkit.mutation.sitefold",
+        "godot_qa_toolkit.mutation.channel_router",
+        "godot_qa_toolkit.mutation.truth_select",
+    })
     assert MAX_SRC_CLOSURE_FILES <= 15
 
 
 def test_dynamic_import_rules_and_closure() -> None:
     for src in (
-        'import importlib\nimportlib.import_module("godot_qa_toolkit.attrmap.map_source")\n',
+        'import importlib\nimportlib.import_module("godot_qa_toolkit.attrmap.map_contract")\n',
         'from importlib import import_module\nimport_module("tests.bdd.plugin")\n',
         '__import__("godot_qa_toolkit.mutation.planner")\n',
-        'def f():\n    import importlib\n    importlib.import_module("godot_qa_toolkit.attrmap.map_source")\n',
+        'def f():\n    import importlib\n    importlib.import_module("godot_qa_toolkit.attrmap.map_contract")\n',
         'from importlib import import_module as im\nim("tests.bdd.plugin")\n',
     ):
         assert any(v.startswith("B:") for v in lint_conftest_dependency({"tests/conftest.py": src})), src
@@ -370,8 +360,21 @@ def test_dynamic_import_rules_and_closure() -> None:
         "from importlib import import_module\nimport_module()\n",
         '__import__("tests.bdd." + "plugin")\n',
         '__import__(f"{mod}")\n',
+        'for modname in ("json",):\n    import importlib\n    importlib.import_module(modname)\n',
+        'for modname in ("json",):\n    match "godot_qa_toolkit.attrmap.map_source":\n        case modname:\n            import importlib\n            importlib.import_module(modname)\n',
     ):
         assert any(v.startswith("D:") for v in lint_conftest_dependency({"tests/conftest.py": src})), src
+    for src in (
+        "from godot_qa_toolkit.attrmap import map_source\n",
+        "import godot_qa_toolkit.attrmap.map_source\n",
+    ):
+        assert any(v.startswith("B:") for v in lint_conftest_dependency({"tests/conftest.py": src})), src
+    soft = {
+        "tests/conftest.py": 'import importlib\nimportlib.import_module("godot_qa_toolkit.attrmap.map_source")\n',
+        "src/godot_qa_toolkit/attrmap/map_source.py": "import os\n",
+    }
+    assert lint_conftest_dependency(soft) == []
+    assert src_closure_count(soft) == 0
     # 动态字面量拉入 src 模块文件与包 __init__ 均计入闭包。
     chain = {
         "tests/conftest.py": ('import importlib\n'
@@ -391,23 +394,3 @@ def test_dynamic_import_rules_and_closure() -> None:
     }
     assert lint_conftest_dependency(allowed) == []
     assert src_closure_count(allowed) == 1
-    for bad_loop in (
-        'import importlib\nfor modname in ("json",):\n    modname = "godot_qa_toolkit.attrmap.map_source"\n    importlib.import_module(modname)\n',
-        'import importlib\nfor modname in ("json",):\n    modname = name_from_outside\n    importlib.import_module(modname)\n',
-        'import importlib\nfor modname in ("json",):\n    for modname in ("json2",):\n        pass\n    importlib.import_module(modname)\n',
-        'import importlib\nfor modname in ("json",):\n    with open("p") as modname:\n        importlib.import_module(modname)\n',
-        'import importlib\nfor modname in ("json",):\n    def f(modname=modname):\n        return importlib.import_module(modname)\n',
-    ):
-        v = lint_conftest_dependency({"tests/conftest.py": bad_loop})
-        assert any(x.startswith("D:") for x in v), (bad_loop, v)
-    stock_loop = (
-        "import importlib\n"
-        "def _clear():\n"
-        "    for modname in (\"godot_qa_toolkit.attrmap.map_source\", \"os\"):\n"
-        "        try:\n"
-        "            mod = importlib.import_module(modname)\n"
-        "        except Exception:\n"
-        "            pass\n"
-    )
-    stock_v = lint_conftest_dependency({"tests/conftest.py": stock_loop})
-    assert not any(x.startswith("D:") for x in stock_v), stock_v

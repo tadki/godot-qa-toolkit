@@ -132,28 +132,41 @@ _see1819_bazel_lane_defaults()
 _see1820_resolve_real_input_paths()
 
 
+def _clear_lru_on_module(mod) -> None:
+    """对单个模块内所有带 cache_clear 的对象逐个容错清缓存。"""
+    for obj in list(vars(mod).values()):
+        clear = getattr(obj, "cache_clear", None)
+        if callable(clear):
+            try:
+                clear()
+            except Exception:
+                pass
+
+
 def _see1819_clear_lru_caches() -> None:
     """SEE-1819：Bazel 车道下 pytest-bazel 以 `tmp_path_retention_policy=failed`
     在用例通过后即刻删除其 tmp 目录，名称截断到 30 字符同名前缀的两个用例
     会拿到同一个 tmp_path；src 里按路径字符串 lru_cache 的函数因此会返回
     上一个用例的旧值（原生 tmp 目录逐个编号不复用，无此现象）。用例间清
-    这些缓存，恢复原生等价语义。"""
+    这些缓存，恢复原生等价语义。模块名逐字写字面量（SEE-1821 CF1 防回归 lint
+    只接受字面量动态导入），4 块各自 try/except 与原循环 continue 等价。"""
     import importlib
-    for modname in ("godot_qa_toolkit.attrmap.map_source",
-                    "godot_qa_toolkit.mutation.sitefold",
-                    "godot_qa_toolkit.mutation.channel_router",
-                    "godot_qa_toolkit.mutation.truth_select"):
-        try:
-            mod = importlib.import_module(modname)
-        except Exception:
-            continue
-        for obj in list(vars(mod).values()):
-            clear = getattr(obj, "cache_clear", None)
-            if callable(clear):
-                try:
-                    clear()
-                except Exception:
-                    pass
+    try:
+        _clear_lru_on_module(importlib.import_module("godot_qa_toolkit.attrmap.map_source"))
+    except Exception:
+        pass
+    try:
+        _clear_lru_on_module(importlib.import_module("godot_qa_toolkit.mutation.sitefold"))
+    except Exception:
+        pass
+    try:
+        _clear_lru_on_module(importlib.import_module("godot_qa_toolkit.mutation.channel_router"))
+    except Exception:
+        pass
+    try:
+        _clear_lru_on_module(importlib.import_module("godot_qa_toolkit.mutation.truth_select"))
+    except Exception:
+        pass
 
 
 @pytest.fixture(autouse=True)

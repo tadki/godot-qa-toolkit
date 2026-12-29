@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from godot_qa_toolkit.map_errors import BaselineSourceError
+from godot_qa_toolkit.map_error_types import BaselineSourceError
 from godot_qa_toolkit.map_facts import (ATTRIBUTION_SCHEMA, feature_disk_key,
                          features_disk_sha256)
 

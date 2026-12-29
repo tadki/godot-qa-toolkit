@@ -185,7 +185,8 @@ KOL_DIR=/path/to/KingOfLikes-Godot GODOT_MCP_DIR=/path/to/godot-mcp \
 | 行为 | 生效车道 | 说明 |
 |---|---|---|
 | `collect_ignore_glob = ["*_boot.py"]` | 两侧全局 | 排除 `pytest_test` 生成的入口脚本 |
-| `pytest_collection_modifyitems` 查 cap | 两侧执行 | 先调 `tests.bdd.plugin` 同名钩子再查 cap（`check_stale=False`），违规抛 `pytest.UsageError`；`SEE1819_CAP_REPORT_ONLY=1` 跳过 cap 段 |
+| `pytest_collection_modifyitems` 查 cap | 两侧执行 | 只查 18 条上限（`check_stale=False`），违规抛 `pytest.UsageError`；`SEE1819_CAP_REPORT_ONLY=1` 跳过 cap 段 |
+| BDD 插件钩子与 `--bdd-step-report` | 钩子：BDD 子树；选项：两侧全局 | `tests/bdd/conftest.py` 挂 `tests.bdd.plugin` 钩子；根 `conftest.py` 仅以 `pytest_addoption` 注册 `--bdd-step-report` |
 | 子进程 `PYTHONPATH` | Bazel 专有 | 把 runfiles `_main/src` 与各 hub `site-packages` 追加进 `PYTHONPATH` |
 | `GQT_PERF_BUDGET_DIR` / `__main__.__spec__` | Bazel 专有 | 预算目录指到 `TEST_TMPDIR`（沙箱 `/var/tmp` 只读）；补空 `__main__.__spec__` 防 spawn/forkserver 二次进 pytest |
 | 每用例后清 `lru_cache` | Bazel 专有 | 清 `attrmap.map_source`、`mutation.sitefold` / `channel_router` / `truth_select` 缓存（`pytest-bazel` 复用截断 `tmp_path`） |
@@ -196,18 +197,18 @@ KOL_DIR=/path/to/KingOfLikes-Godot GODOT_MCP_DIR=/path/to/godot-mcp \
 
 选测靠 Bazel 原生 `rdeps` 与结果缓存。`tests/` 测试目标 `deps` 都直挂 `//tests:conftest`，依赖图都含其传递闭包。
 
-- **闭包实测**（2026-12-29 于 `2f1128ef` `bazel query`）：`deps(//tests:conftest) intersect kind("py_library rule", //src/...)` 为 **59** 个 `py_library`（`attrmap` 包闭包 58 个 + `tests/bdd:plugin` 的 `mutation` 边）。
-- **影响面双探针**：改闭包外 `//src/godot_qa_toolkit:cli_envelope.py`，`rdeps` 命中 **195** 个 `py_test`、真机 **11/27**；改闭包内 `//src/godot_qa_toolkit:map_errors.py`，命中 **548** 个 `py_test`、真机 **27/27**（同次 `rdeps` 复核一致）。日常 `bazel test` 叠加结果缓存跳过未变目标。
-- **conftest 急切闭包瘦身评估结论与已知边界（结论：不做，本阶段不改 conftest 代码）**：闭包含 59 个 `src` 目标、与 `tests/bdd/plugin.py` 顶层 import 链绑定；把少量测试用到的顶层 import 下沉或拆薄 helper 牵涉大量测试文件改动，风险高于本阶段换门收益（闭包内 `map_errors` 波及 548 个 `py_test` / 27 真机，闭包外 `cli_envelope.py` 仅 195 / 11）。保留闭包原样作为已知边界，后续单独立项。
+- **闭包实测**（2026-12-29 于本分支 `bazel query`）：`deps(//tests:conftest) intersect kind("py_library rule", //src/...)` 为 **2** 个 `py_library`（`//src/godot_qa_toolkit/gutexec:gutexec`、`//src/godot_qa_toolkit:digest`）；`tests/bdd:plugin` 的 py_test `rdeps` 为 **13** 个 `//tests/bdd:*` 目标（非 BDD 单测不进入）。根 `conftest.py` 不静态 import `attrmap` 与 `tests.bdd.plugin`（模式环境变量名用常量 `GQT_ATTRIBUTION_MAP_MODE`、账本仅在 `map_source` 已入 `sys.modules` 时复位），业务侧只保留 `gutexec.perf`。
+- **影响面双探针**（`rdeps` py_test 命中数、真机命中）：`//src/godot_qa_toolkit:cli_envelope.py` 为 **197** 个、真机 **11/27**；`//src/godot_qa_toolkit:map_errors.py` 为 **66** 个、真机 **2/27**（公开错误类型定义在 `map_error_types.py`，`map_errors.py` 作兼容再导出，命中为直接引用兼容叶的目标与全树扫描类目标）。日常 `bazel test` 叠加结果缓存跳过未变目标。
+- **公共背包防回归 lint**：`tests/unit/test_conftest_dependency_lint.py` 全 AST（含函数体内）检查根 `tests/conftest.py`：禁 `import *`；`godot_qa_toolkit*` / `tests.bdd*` import 须在白名单 `ALLOWED_ROOT_CONFTEST_IMPORTS`（仅 `godot_qa_toolkit.gutexec.perf`）；纯 Python AST 静态 `src/godot_qa_toolkit/` 传递闭包文件数上限 `MAX_SRC_CLOSURE_FILES = 10`（实测 8）。
 
-目标计数口径（2026-12-29 于 `2f1128ef` 实测 `git ls-files` 与 `bazel query`，随增删测试变化）：
+目标计数口径（2026-12-29 于本分支实测 `git ls-files` 与 `bazel query`，随增删测试变化）：
 
 | 口径 | 实测值 | 查法与构成 |
 |---|---|---|
-| `tests/**/test_*.py` 数 = `py_test` 目标数 | **545 = 545** | `git ls-files 'tests/**/test_*.py'` 与 `bazel query 'kind("py_test rule", //tests/...)'` |
+| `tests/**/test_*.py` 数 = `py_test` 目标数 | **546 = 546** | `git ls-files 'tests/**/test_*.py'` 与 `bazel query 'kind("py_test rule", //tests/...)'` |
 | `real_godot` 真机目标 | **27** | `attr(tags, "real_godot", kind("py_test rule", //tests/...))`（10 原纯真机 + 17 `tests/real`，无 `manual`） |
-| `tests/` 下 `fast` 标签目标 | **518** | `attr(tags, "fast", kind("py_test rule", //tests/...))`（545 - 27） |
-| 日常 `--test_tag_filters=-real_godot //...` 目标数 | **525** | `tests(//...) except attr(tags, "real_godot", tests(//...))` = 518 + 7 个根非真机测试目标（5 个手写门、`//:gazelle_test`、套件展开 `//:gazelle_python_manifest.test`）；`tests(//...)` 全展开 552 |
+| `tests/` 下 `fast` 标签目标 | **519** | `attr(tags, "fast", kind("py_test rule", //tests/...))`（546 - 27） |
+| 日常 `--test_tag_filters=-real_godot //...` 目标数 | **526** | `tests(//...) except attr(tags, "real_godot", tests(//...))` = 519 + 7 个根非真机测试目标（5 个手写门、`//:gazelle_test`、套件展开 `//:gazelle_python_manifest.test`）；`tests(//...)` 全展开 553 |
 
 - `*_bootstrap` 是 `py_binary` 非测试目标，不计入上表。
 - **与原生逐条对账方法**：同机放好两棵 tar 时，比对原生 `-m "not real_godot"` nodeid 与 `"$(bazel info bazel-testlogs)"` 下 `test.xml` 的 `<testcase>`（`classname` 转 `路径.py` + 类名拼 `name`，保留参数化后缀）的 `comm -3`。通过条件：双向差 0、`failures=0`、`errors=0`、KOL 无 `<skipped/>`；总条数不写死。

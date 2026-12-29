@@ -53,6 +53,7 @@ pytest_test(
     deps = [
         ":_support",
         ":collection",
+        ":conftest",
         ":contract",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
@@ -65,6 +66,7 @@ pytest_test(
     name = "test_see1288_fork_cli",
     srcs = ["test_see1288_fork_cli.py"],
     deps = [
+        ":conftest",
         "//tests:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bdd",
@@ -76,6 +78,7 @@ pytest_test(
     srcs = ["test_see1356_timing.py"],
     deps = [
         ":_support",
+        ":conftest",
         "//src/godot_qa_toolkit:timing",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
@@ -89,6 +92,7 @@ pytest_test(
     srcs = ["test_see1400_global_gate.py"],
     deps = [
         ":_support",
+        ":conftest",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
@@ -102,6 +106,7 @@ pytest_test(
     srcs = ["test_see1400_launch_guard.py"],
     deps = [
         ":_support",
+        ":conftest",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "@pypi//pytest",
@@ -114,6 +119,7 @@ pytest_test(
     srcs = ["test_see1405_gdself.py"],
     deps = [
         ":_support",
+        ":conftest",
         "//src/godot_qa_toolkit:gdself",
         "//tests:conftest",
         "@pypi//pytest_bdd",
@@ -125,6 +131,7 @@ pytest_test(
     srcs = ["test_see1405_keys.py"],
     deps = [
         ":_support",
+        ":conftest",
         "//src/godot_qa_toolkit:timing",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
@@ -137,6 +144,7 @@ pytest_test(
     srcs = ["test_see1413_default_parallel.py"],
     deps = [
         ":_support",
+        ":conftest",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
@@ -152,6 +160,7 @@ pytest_test(
     srcs = ["test_see1546_shadow.py"],
     deps = [
         ":_support",
+        ":conftest",
         "//src/godot_qa_toolkit/risk:contract",
         "//src/godot_qa_toolkit/risk:formula",
         "//src/godot_qa_toolkit/risk:identity",
@@ -167,6 +176,7 @@ pytest_test(
     srcs = ["test_see1546_wp1a.py"],
     deps = [
         ":_support",
+        ":conftest",
         "//src/godot_qa_toolkit/complexity:collector",
         "//src/godot_qa_toolkit/complexity:gd_ast_oracle",
         "//src/godot_qa_toolkit/complexity:sanitizer",
@@ -182,6 +192,7 @@ pytest_test(
     srcs = ["test_see1546_wp1a_kol.py"],
     deps = [
         ":_support",
+        ":conftest",
         "//src/godot_qa_toolkit/complexity:collector",
         "//src/godot_qa_toolkit/complexity:gate",
         "//src/godot_qa_toolkit/complexity:gd_ast_oracle",
@@ -197,6 +208,7 @@ pytest_test(
     srcs = ["test_see1546_wp1b.py"],
     deps = [
         ":_support",
+        ":conftest",
         "//src/godot_qa_toolkit/complexity:parity",
         "//src/godot_qa_toolkit/coverage:runner",
         "//src/godot_qa_toolkit/registry:functions",
@@ -212,6 +224,7 @@ pytest_test(
     name = "test_see1550_forms",
     srcs = ["test_see1550_forms.py"],
     deps = [
+        ":conftest",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "//tests/support:real_godot",
@@ -228,4 +241,12 @@ filegroup(
         allow_empty = True,
     ),
     visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "conftest",
+    testonly = True,
+    srcs = ["conftest.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [":plugin"],
 )

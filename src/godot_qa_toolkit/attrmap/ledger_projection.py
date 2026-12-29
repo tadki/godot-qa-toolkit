@@ -469,7 +469,7 @@ def export_legacy_map(project_root: str) -> "str | None":
     """逐记录 fresh + 视图契约通过才导出（快照自守）：先 ``records_state``
     自守，再投影当前对齐字段并过 ``check_view_contract``；已有导出与候选
     逐 JSON 相等时零写盘（已对齐不重写）。"""
-    from godot_qa_toolkit.map_errors import BaselineSourceError
+    from godot_qa_toolkit.map_error_types import BaselineSourceError
     from godot_qa_toolkit.attrmap.ledger_gate import records_state
     from godot_qa_toolkit.attrmap.map_source import default_map_path
     from godot_qa_toolkit.attrmap.map_view import check_view_contract

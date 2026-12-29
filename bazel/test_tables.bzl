@@ -45,6 +45,7 @@ SCAN_TEST_LABELS = [
     "//tests/unit:test_c3r6_fakekill_see1631",
     "//tests/unit:test_c3r6_replay_rerecord_see1695",
     "//tests/unit:test_ci_workflow_contract",
+    "//tests/unit:test_conftest_dependency_lint",
     "//tests/unit:test_default_parallel_see1413",
     "//tests/unit:test_doctor",
     "//tests/unit:test_final_review_r25",
@@ -64,6 +65,7 @@ SCAN_TEST_LABELS = [
     "//tests/unit:test_see1659_hardener_pins",
     "//tests/unit:test_see1706_facade_removed",
     "//tests/unit:test_see1720_cap_consumers",
+    "//tests/unit:test_see1720_wait_caps_sites",
     "//tests/unit:test_see1726_version",
     "//tests/unit:test_see1756_bump_disclosure",
     "//tests/unit:test_see1756_entry_granularity",
@@ -266,5 +268,22 @@ EXTRA_DATA_BY_LABEL = {
 EXTRA_DEPS_BY_LABEL = {
     "//tests/unit:test_see1726_replay_toolchain_align": [
         "//tests/support:r6_replay_flow",
+    ],
+    # SEE-1821 CF1：coverage/mapping.py 用 importlib 动态取 mutation.truth_select
+    # （SEE-1819 破环适配）；此前靠根 conftest 的 BDD 插件链兜住 runfiles，
+    # conftest 收窄后这几支直接测 risk/coverage 入口的用例需显式声明。
+    "//tests/unit:test_see1717_risk_union": ["//src/godot_qa_toolkit/mutation"],
+    "//tests/unit:test_see1717_risk_single_scan": ["//src/godot_qa_toolkit/mutation"],
+    "//tests/unit:test_see1623_m9_empty_selection_face": ["//src/godot_qa_toolkit/mutation"],
+    "//tests/unit:test_see1728_c3d3_projection_reason": ["//src/godot_qa_toolkit/mutation"],
+    "//tests/unit:test_coverage_launch_gap_see1420": ["//src/godot_qa_toolkit/mutation"],
+    "//tests/unit:test_see1771_p0_prepare_order": ["//src/godot_qa_toolkit/mutation"],
+    # SEE-1821 CF1：本扫描测试在沙箱内拉起子进程 pytest tests/ 收集 real_godot
+    # 钉数；子进程会加载 tests/bdd/conftest.py（import tests.bdd.plugin），
+    # 需要插件运行期依赖在 runfiles（不挂 tests/bdd:plugin 目标，避免非 BDD
+    # 单测进入 plugin 的 rdeps；文件本体由 tests/bdd:py_tree data 提供）。
+    "//tests/unit:test_atomization_lint_see1658": [
+        "//src/godot_qa_toolkit/mutation",
+        "@pypi//pytest_bdd",
     ],
 }

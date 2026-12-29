@@ -78,7 +78,7 @@ py_library(
     deps = [
         ":cli_envelope",
         ":cli_preflight",
-        ":map_errors",
+        ":map_error_types",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
     ],
@@ -92,7 +92,7 @@ py_library(
     deps = [
         ":cli_envelope",
         ":cli_preflight",
-        ":map_errors",
+        ":map_error_types",
         ":source_io",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:classify",
@@ -147,7 +147,7 @@ py_library(
         ":cli_mutation_run",
         ":cli_mutation_targets",
         ":cli_preflight",
-        ":map_errors",
+        ":map_error_types",
         ":run_switches",
         ":source_io",
         "//src/godot_qa_toolkit/attrmap",
@@ -312,6 +312,7 @@ py_library(
     srcs = ["map_errors.py"],
     imports = [".."],
     visibility = ["//:__subpackages__"],
+    deps = [":map_error_types"],
 )
 
 py_library(
@@ -399,5 +400,12 @@ py_library(
 filegroup(
     name = "py_tree",
     srcs = glob(["*.py"]),
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "map_error_types",
+    srcs = ["map_error_types.py"],
+    imports = [".."],
     visibility = ["//:__subpackages__"],
 )

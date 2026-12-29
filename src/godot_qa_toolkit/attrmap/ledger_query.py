@@ -128,7 +128,7 @@ def _load_usable_map(root, out):
     """``read_map_doc_soft`` + ``assert_map_fresh``（公开函数）判整体
     新鲜；不可用/缺席/失配时填 ``out``（具名 details、整体 stale 且保留
     数据不拒查）并返回 None。"""
-    from godot_qa_toolkit.map_errors import BaselineSourceError
+    from godot_qa_toolkit.map_error_types import BaselineSourceError
     from godot_qa_toolkit.attrmap.map_fresh import assert_map_fresh
     from godot_qa_toolkit.attrmap.map_source import SelectionError, read_map_doc_soft
 

@@ -633,7 +633,7 @@ def site_granularity(project_root: str, path, src: str, mutants: list,
         rel = rel[len(root):].lstrip("/")
     else:
         return None, None, None, None
-    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.map_error_types import MapContractError
     from godot_qa_toolkit.attrmap.map_read import view as _mc_view
     try:
         doc = _mc_view(root).doc

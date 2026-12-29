@@ -24,6 +24,7 @@ _VISUAL_OUT = (
     "res://tests/unit/test_visual.gd\n"
     "    - [Script skipped]:  Skipped: visual test requires display server\n"
     "[ERROR]:  Nothing was run.\n"
+    "Run Summary (v4.6.2): \n\nTotals\n\n"
     "[INFO]:  Exiting with code 0\n"
 )
 
@@ -72,20 +73,60 @@ def test_explicit_script_skip_rc0_not_not_run_and_csv_bound(tmp_path):
     assert out["csv_log_paths"] == [bound]
 
 
-def test_zero_content_and_marker_on_failing_leg_fail_loud():
-    unmarked = ("Godot Engine\nres://tests/unit/test_empty.gd\n"
-                "[ERROR]:  Nothing was run.\n")
-    marker_fail_leg = ("res://tests/unit/test_bad.gd\n[Script skipped] fake\n")
+def test_skipped_marker_with_red_sibling_not_scapegoated(tmp_path):
+    """Q1 判别：同批一红一跳过——跳过脚本按自己段落豁免（不连坐），红脚本照常判红。"""
+    out_lines = (
+        "res://tests/unit/test_red.gd\n* test_bad\n[Failed]\n"
+        "res://tests/unit/test_visual.gd\n"
+        "    - [Script skipped]:  Skipped: visual\n"
+        "Run Summary (v4.6.2): \nTotals\n"
+    )
 
     def _runner(req, scripts, pre_run_hook_res=None):
-        return _batch_result("failed", 1, unmarked + marker_fail_leg,
-                             list(req.script_batch or scripts))
-    out = _uninst(["res://tests/unit/test_empty.gd", "res://tests/unit/test_bad.gd"],
+        res = _batch_result("failed", 1, out_lines,
+                            list(req.script_batch or scripts))
+        res.failing_pairs = [("res://tests/unit/test_red.gd", "test_bad")]
+        return res
+    out = _uninst(["res://tests/unit/test_red.gd", "res://tests/unit/test_visual.gd"],
                   _runner)
+    nr = {x.get("script") for x in out["not_run"]}
+    assert nr == set(), f"跳过脚本不得连坐进 not_run: {out['not_run']}"
+    assert {"res://tests/unit/test_red.gd", "res://tests/unit/test_visual.gd"} <= set(out["executed_scripts"])
+    assert out["verdicts"]["res://tests/unit/test_red.gd::test_bad"]["verdict"] == "red"
+
+
+def test_markers_not_honored_when_leg_not_finished():
+    """超时/截断（无 Run Summary）的腿里跳过标记不豁免（Q1 不变量）。"""
+    marker_only = ("res://tests/unit/test_visual.gd\n"
+                   "    - [Script skipped]:  Skipped: visual\n")
+
+    def _timeout_runner(req, scripts, pre_run_hook_res=None):
+        return _batch_result("timeout", None, marker_only,
+                             list(req.script_batch or scripts))
+    out_to = _uninst(["res://tests/unit/test_visual.gd"], _timeout_runner)
+    shapes = {x["script"]: x["shape"] for x in out_to["not_run"]}
+    assert shapes.get("res://tests/unit/test_visual.gd") in ("timeout", "zero_execution_evidence"), \
+        out_to["not_run"]
+
+    def _truncated_runner(req, scripts, pre_run_hook_res=None):
+        # 输出没正常收尾（无 Run Summary）——状态 passed 也不豁免
+        return _batch_result("passed", 0, marker_only,
+                             list(req.script_batch or scripts))
+    out_tr = _uninst(["res://tests/unit/test_visual.gd"], _truncated_runner)
+    assert {x["script"] for x in out_tr["not_run"]} == {"res://tests/unit/test_visual.gd"}, \
+        out_tr["not_run"]
+
+
+def test_zero_content_unmarked_still_fail_loud():
+    unmarked = ("Godot Engine\nres://tests/unit/test_empty.gd\n"
+                "[ERROR]:  Nothing was run.\nRun Summary\nTotals\n")
+
+    def _runner(req, scripts, pre_run_hook_res=None):
+        return _batch_result("passed", 0, unmarked,
+                             list(req.script_batch or scripts))
+    out = _uninst(["res://tests/unit/test_empty.gd"], _runner)
     nr = {x.get("script"): x.get("shape") for x in out["not_run"]}
     assert nr.get("res://tests/unit/test_empty.gd") == "zero_execution_evidence", out["not_run"]
-    # 非零腿内的显式跳过标记不豁免（B06b fail-loud 不变量在批化语义下保持）
-    assert nr.get("res://tests/unit/test_bad.gd") == "zero_execution_evidence", out["not_run"]
     assert "res://tests/unit/test_empty.gd" not in out["executed_scripts"]
 
 
@@ -106,7 +147,8 @@ def test_timeout_confirms_only_completed_prefix():
 def test_mixed_normal_and_skipped_scripts_share_executed_scripts():
     out_lines = ("res://tests/unit/test_visual.gd\n"
                  "    - [Script skipped]:  Skipped: visual\n"
-                 "res://tests/unit/test_real.gd\n* test_a\n[Passed]\n")
+                 "res://tests/unit/test_real.gd\n* test_a\n[Passed]\n"
+                 "Run Summary\nTotals\n")
 
     def _runner(req, scripts, pre_run_hook_res=None):
         return _batch_result("passed", 0, out_lines,

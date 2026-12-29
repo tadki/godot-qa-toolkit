@@ -68,8 +68,14 @@ def _reject_reason(project_root: Path) -> str | None:
     return None
 
 
-def _hardlink_violations(root: Path, rels: list) -> list:
+def _hardlink_violations(root: Path, rels) -> list:
+    """扫 nlink != 1 的文件；``rels=None`` 时全树扫描（Q5.1 守卫真实复制件）。"""
     out = []
+    if rels is None:
+        for path in sorted(root.rglob("*")):
+            if path.is_file() and os.stat(path).st_nlink != 1:
+                out.append(str(path.relative_to(root)))
+        return out
     for rel in rels:
         p = root / rel
         if p.is_file() and os.stat(p).st_nlink != 1:
@@ -107,6 +113,13 @@ def main() -> int:
     root = str(root_arg)
     report["guards"] = "ok"
 
+    # Q5.1：硬链接守卫作用于真实复制件全树（nlink != 1 的副本拒绝，
+    # 防续新写账本穿透回种子）
+    hl = _hardlink_violations(root_arg, None)
+    if hl:
+        return _fail(report, "guard", f"copy contains hardlinked files: {hl[:5]}")
+    report["hardlink_scan"] = "ok"
+
     neg = _negative_controls(root_arg)
     if neg:
         return _fail(report, "negative_controls", neg)
@@ -132,9 +145,14 @@ def main() -> int:
 
     # ── GUT 轮 ──
     sel = lsel.select_tests_for_changes(root, changed_files=[gut_rel])
-    expect_scripts = sorted({_as_res(s) for s in sel.get("scripts") or []
-                             if str(s).endswith(".gd")})
+    sel_items = sorted({_as_res(s) for s in sel.get("scripts") or []})
+    features_in_sel = [s for s in sel_items if s.endswith(".feature")]
+    if features_in_sel:
+        return _fail(report, "select_target",
+                     f"selection not GUT-only: {features_in_sel}")
+    expect_scripts = sel_items
     report["gut_selected_n"] = len(expect_scripts)
+    before_keys = _record_keys(root)
     t0 = time.monotonic()
     (root_arg / gut_rel).write_text(
         (root_arg / gut_rel).read_text(encoding="utf-8") + "# u2 touch\n",
@@ -160,7 +178,7 @@ def main() -> int:
     post = le.freshness_state(root)
     if not post.get("fresh"):
         return _fail(report, "gut_renew", "post state not fresh")
-    if not _durations_present(root, expect_scripts):
+    if not _durations_present(root, expect_scripts, before_keys):
         return _fail(report, "gut_renew", "renewed test records have empty duration_s")
     report["gut_round"] = {"wall_s": wall, "executed_n": len(executed),
                            "effective_width": eff_w, "planned_batches": expect_batches,
@@ -229,33 +247,45 @@ def _set_mismatch(actual: list, expected: list) -> str:
     return ""
 
 
-def _durations_present(root: str, scripts: list) -> bool:
+def _durations_present(root: str, scripts: list, before_keys: dict) -> bool:
+    """§SPEC-036 原文口径：只对本轮执行的测试记录判（本轮刷新即 key 变化，
+    Q5.4：未执行/被跳过的测试记录不纳入）。"""
     from godot_qa_toolkit.attrmap import ledger_store as ls
 
-    recs = ls.current_records(root, lane="test")
-    wanted = {s.partition("::")[0] for s in scripts}
-    touched = [r for r in recs
-               if str(r.get("script")) in wanted and r.get("arm") == ls.ARM_GUT]
-    return bool(touched) and all(r.get("duration_s") is not None for r in touched)
+    recs = ls.current_records(root, lane="test", arm=ls.ARM_GUT)
+    refreshed = [r for r in recs
+                 if before_keys.get(str(r.get("identity"))) != r.get("key")]
+    return bool(refreshed) and all(r.get("duration_s") is not None for r in refreshed)
+
+
+def _record_keys(root: str) -> dict:
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+
+    return {str(r.get("identity")): r.get("key")
+            for r in ls.current_records(root, lane="test", arm=ls.ARM_GUT)}
 
 
 def _pick_gut_target(root: str) -> str:
-    """挑一个选测集只含 GUT 脚本且覆盖数较多的生产文件（探针自选，可复核）。"""
-    from godot_qa_toolkit.attrmap import ledger_select as lsel
+    """Q5.2/Q5.3：从账本记录直接挑候选——选只被 GUT 测试记录（无 Gherkin
+    身份）覆盖且覆盖数较多的生产文件；只对挑中的文件做一次选测核对
+    （GUT-only 由调用方对 `select_tests_for_changes` 结果核对一次）。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
 
+    cover: dict = {}
+    for rec in ls.current_records(root):
+        ident = str(rec.get("identity") or "")
+        rel = str(rec.get("script") or "").removeprefix("res://")
+        if not rel.endswith(".gd") or ident.startswith("gherkin://"):
+            continue
+        lines = rec.get("lines") or {}
+        for prod_rel, hits in lines.items():
+            if hits:
+                cover.setdefault(str(prod_rel), set()).add(rel)
     best, best_n = "", 0
-    for rel in sorted(map_facts_prod_files(root)):
-        sel = lsel.select_tests_for_changes(root, changed_files=[rel])
-        scripts = [s for s in (sel.get("scripts") or []) if str(s).endswith(".gd")]
-        if len(scripts) > best_n:
-            best, best_n = rel, len(scripts)
+    for prod_rel, testers in cover.items():
+        if len(testers) > best_n:
+            best, best_n = prod_rel, len(testers)
     return best
-
-
-def map_facts_prod_files(root: str) -> list:
-    from godot_qa_toolkit import toolchain_face
-
-    return sorted(toolchain_face.production_gd_universe(root))
 
 
 def _negative_controls(root: Path) -> str:

@@ -61,21 +61,30 @@ def build_gherkin_leg_verdicts(feature_records: list) -> tuple:
     verdicts: dict = {}
     not_run: list = []
     for rec in _l(feature_records):
-        key = _s(_d(rec).get("key"))
-        scenarios = [_s(i) for i in _l(_d(rec).get("scenarios"))]
-        if not _d(rec).get("launched"):
-            not_run.extend(scenarios or [f"gherkin://feature/{key}"])
-            continue
-        failing = {_s(n) for n in _l(_d(rec).get("failing"))}
-        for ident in scenarios:
-            nm = ident.partition("::")[2]
-            if nm in failing:
-                verdicts[ident] = {"verdict": "red", "classification": "new",
-                                   "script": f"test_{key}.gd"}
-            else:
-                verdicts[ident] = {"verdict": "green", "classification": None,
-                                   "script": f"test_{key}.gd"}
+        v, nr = _one_feature_verdicts(rec)
+        verdicts.update(v)
+        not_run.extend(nr)
     return verdicts, sorted(set(not_run))
+
+
+def _one_feature_verdicts(rec: dict) -> tuple:
+    key = _s(_d(rec).get("key"))
+    scenarios = [_s(i) for i in _l(_d(rec).get("scenarios"))]
+    if not _d(rec).get("launched"):
+        return {}, (scenarios or [f"gherkin://feature/{key}"])
+    return _scenario_verdicts(key, scenarios, rec), []
+
+
+def _scenario_verdicts(key: str, scenarios: list, rec: dict) -> dict:
+    failing = {_s(n) for n in _l(_d(rec).get("failing"))}
+    script = f"test_{key}.gd"
+
+    def _entry(ident: str) -> dict:
+        red = ident.partition("::")[2] in failing
+        return {"verdict": "red" if red else "green",
+                "classification": "new" if red else None, "script": script}
+
+    return {ident: _entry(ident) for ident in scenarios}
 
 
 class GherkinFeatureLegAdapter:

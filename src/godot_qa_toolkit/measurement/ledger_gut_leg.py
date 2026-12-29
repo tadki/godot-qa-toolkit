@@ -104,6 +104,20 @@ def batch_env(env_extra, leg_env, xdg: str, home: str, tmpdir: str) -> dict:
     return env
 
 
+def _adapter_cfg(root, gut_dirs, instrument_rels, recipe, run_uuid, env_extra) -> tuple:
+    """适配器构造参数归一（默认值单点，Q6：__init__ cc 降到 ≤7 以下）。"""
+    return (Path(root).resolve(),
+            _as_str_list(gut_dirs, ["res://tests/"]),
+            _as_str_list(instrument_rels, []),
+            dict(recipe) if recipe else {},
+            str(run_uuid or _default_uuid()),
+            dict(env_extra or {}))
+
+
+def _as_str_list(v, default: list) -> list:
+    return [str(x) for x in (v if v is not None else default)]
+
+
 class GutInstrumentedAdapter:
     """probe_sink 域适配器：一波一槽、槽内一次插桩，每腿一个冷进程精确批。
 
@@ -113,12 +127,9 @@ class GutInstrumentedAdapter:
 
     def __init__(self, root, gut_dirs, instrument_rels, recipe, run_uuid,
                  env_extra=None, slot_executor=None, xdg_factory=None):
-        self._root = Path(root).resolve()
-        self._dirs = [str(x) for x in (gut_dirs or ["res://tests/"])]
-        self._rels = [str(x) for x in (instrument_rels or [])]
-        self._recipe = recipe if recipe else {}
-        self._uuid = str(run_uuid or _default_uuid())
-        self._env_extra = dict(env_extra or {})
+        cfg = _adapter_cfg(root, gut_dirs, instrument_rels, recipe, run_uuid, env_extra)
+        (self._root, self._dirs, self._rels, self._recipe, self._uuid,
+         self._env_extra) = cfg
         self._slot_executor = slot_executor
         self._xdg_factory = xdg_factory
         self._templates: dict = {}
@@ -255,17 +266,29 @@ def _scan_output_lines(stdout: str):
         yield current, stripped
 
 
-def _script_ran_sections(stdout: str, leg_rc) -> dict:
+def _leg_finished(stdout: str, status: str) -> bool:
+    """腿正常收尾：status 落在终态且输出到达 Run Summary（截断/超时/拉起
+    失败的腿输出不完整，跳过标记不可信）。"""
+    if status not in ("passed", "failed"):
+        return False
+    for raw in (stdout or "").splitlines():
+        s = strip_ansi(raw).replace("\r", "").strip()
+        if "Run Summary" in s or s.startswith("Totals"):
+            return True
+    return False
+
+
+def _script_ran_sections(stdout: str, finished: bool) -> dict:
     """逐脚本段判定是否有实际执行内容：测试行（``*``/``-`` test_）或显式
-    ``[Script skipped]``（仅腿 ``rc==0`` 时豁免——批化后 rc 为腿级聚合，
-    非零腿内标记不豁免，保持 B06b fail-loud 不变量）。"""
+    ``[Script skipped]``（仅腿正常收尾时豁免——跳过与否按脚本自己的段落
+    判定，不因同批其他脚本失败连坐；超时/拉起失败/输出未收尾的腿不豁免）。"""
     ran: dict = {}
     for current, stripped in _scan_output_lines(stdout):
         if not current:
             continue
         ran.setdefault(current, False)
         if _TEST_LINE_RE.match(stripped) or (
-                "[Script skipped]" in stripped and leg_rc == 0):
+                "[Script skipped]" in stripped and finished):
             ran[current] = True
     return ran
 
@@ -303,8 +326,9 @@ def _obs_not_run_entries(obs) -> list:
 def _leg_ran_maps(obs) -> dict:
     ran: dict = {}
     for rep in _l(getattr(obs, "leg_reports", ()) or ()):
-        ran.update(_script_ran_sections(_s(_d(rep).get("stdout")),
-                                        _d(rep).get("rc")))
+        stdout = _s(_d(rep).get("stdout"))
+        finished = _leg_finished(stdout, _s(_d(rep).get("status")))
+        ran.update(_script_ran_sections(stdout, finished))
     return ran
 
 
@@ -375,7 +399,7 @@ def assemble_gut_facts(obs, *, requested=(), probe_measured: bool,
         "leg_evidence": _d(de.get("leg_evidence")),
         "csv_log_paths": [_s(x) for x in _l(getattr(obs, "csv_log_paths", ()) or ())],
         "csv_completed_scripts": [_s(x) for x in _l(getattr(obs, "csv_completed_scripts", ()) or ())],
-        "csv_missing_paths": [_s(x) for x in _l(_d(de.get("csv_missing_paths")))],
+        "csv_missing_paths": [_s(x) for x in _l(de.get("csv_missing_paths"))],
         "durations": _d(de.get("durations")),
         "parallelism": int(_d(getattr(obs, "plan_echo", {})).get("parallelism", 1) or 1),
         "arm_exec_s": round(float(arm_exec_s), 3),
@@ -384,8 +408,9 @@ def assemble_gut_facts(obs, *, requested=(), probe_measured: bool,
 
 def run_instrumented(project_root, instrument_rels, script_names, timeout_s, *,
                      gut_dirs=None, run_uuid=None, recipe=None, env_extra=None,
-                     shard_width=None, slot_executor=None, xdg_factory=None,
-                     machine_snapshot=None, renew_budget_s=None) -> dict:
+                     shard_width=None, num_batches=None, slot_executor=None,
+                     xdg_factory=None, machine_snapshot=None,
+                     renew_budget_s=None) -> dict:
     """插桩 GUT 腿：runplan 一波一槽、每腿一冷进程精确批；返回账本 facts。"""
     root = str(Path(project_root).resolve())
     units = tuple(_as_res(s) for s in _l(script_names))
@@ -394,8 +419,7 @@ def run_instrumented(project_root, instrument_rels, script_names, timeout_s, *,
                    data_needs=DataNeeds(probe_mode="attr",
                                         need_csv_reads=bool(csv_base)),
                    project_root=root, gut_dirs=tuple(str(d) for d in (gut_dirs or ())))
-    opts = RunOptions(channel="cold",
-                      parallelism=(max(1, int(shard_width)) if shard_width else None))
+    opts = _cold_opts(shard_width, num_batches)
     adapter = GutInstrumentedAdapter(root, gut_dirs, instrument_rels, recipe,
                                      run_uuid or _default_uuid(), env_extra,
                                      slot_executor=slot_executor,
@@ -411,6 +435,15 @@ def run_instrumented(project_root, instrument_rels, script_names, timeout_s, *,
         raise
     return assemble_gut_facts(obs, requested=units, probe_measured=True,
                               arm_exec_s=time.monotonic() - t0)
+
+
+def _cold_opts(shard_width, num_batches) -> RunOptions:
+    return RunOptions(channel="cold", parallelism=_int_or_none(shard_width),
+                      num_batches=_int_or_none(num_batches))
+
+
+def _int_or_none(v):
+    return max(1, int(v)) if v else None
 
 
 def run_uninstrumented(project_root, script_rels, timeout_s, *, csv_log_path=None,

@@ -69,11 +69,19 @@ def _install_fakes(monkeypatch):
 
 def test_batches_one_process_per_batch_merge_and_distinct_csv(monkeypatch, tmp_path):
     st = _install_fakes(monkeypatch)
+    registered_xdg: list = []
+
+    def _xdg_factory():
+        xdg = str(tmp_path / f"xdg_leg_{len(registered_xdg):02d}")
+        registered_xdg.append(xdg)
+        return xdg
+
     units = [f"res://tests/unit/test_{i:02d}.gd" for i in range(9)]
     out = ledger_gut_leg.run_instrumented(
         str(tmp_path), ["p1.gd"], units, 60, gut_dirs=["res://tests/"],
         run_uuid="baseA", env_extra={"GQT_CSV_READ_LOG": str(tmp_path / "log.jsonl")},
-        shard_width=3, slot_executor=_fake_leg_exec(st), machine_snapshot=_ROOMY)
+        shard_width=3, slot_executor=_fake_leg_exec(st), xdg_factory=_xdg_factory,
+        machine_snapshot=_ROOMY)
 
     # 一进程一批：腿数==批数==3，各腿精确不相交、并集==全部脚本
     assert len(st["legs"]) == 3
@@ -87,9 +95,11 @@ def test_batches_one_process_per_batch_merge_and_distinct_csv(monkeypatch, tmp_p
     assert len(set(batch_logs)) == 3
     assert sorted(out["csv_log_paths"]) == sorted(batch_logs)
     assert sorted(out["csv_completed_scripts"]) == sorted(units)
-    # 探针读回恰一次（R-5 单次收齐；真实 xdg 登记在真机 §SPEC-036 验证），单 uuid 透传
+    # R-5/I-13：每腿登记独立 XDG 目录，唯一一次读回收到的清单与登记一致
+    assert len(registered_xdg) == 3 and len(set(registered_xdg)) == 3
     assert len(st["read_calls"]) == 1
     assert st["read_calls"][0]["uuid"] == "baseA" and st["read_calls"][0]["arm"] == "gut_full"
+    assert st["read_calls"][0]["xdg"] == registered_xdg
     assert out["test_to_lines"] and len(out["test_to_lines"]) == 9
     all_lines = sorted({v["p1.gd"][0] for v in out["test_to_lines"].values()})
     assert all_lines == [10, 11, 12]

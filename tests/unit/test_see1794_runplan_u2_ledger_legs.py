@@ -113,6 +113,54 @@ def test_one_process_per_batch_and_durations_backfilled(monkeypatch, tmp_path):
     assert out["durations"] == {"res://tests/unit/test_a.gd::test_a": 0.5}
 
 
+def test_launch_failure_counts_all_scripts_into_not_run(monkeypatch, tmp_path):
+    """Q7：启动失败（launch_error）整腿计入 not_run（四类口径之一）。"""
+    state = {"read_calls": 0, "legs": [], "executed": []}
+
+    def _exec(slot_root, units, timeout_s, leg_env, leg_id):
+        state["legs"].append(list(units))
+        return _batch("",
+                      [], status="launch_error", rc=1)
+
+    _patch_mod(monkeypatch, increment_runner, {
+        "prepare_attr_templates": lambda root, *a, **k: {
+            "prod.gd": {"abs": str(Path(root) / "prod.gd"), "src": "", "template": "t"}},
+        "read_probe_facts": _fake_read_factory(state)})
+    units = ("res://tests/unit/test_a.gd", "res://tests/unit/test_b.gd")
+    out = ledger_gut_leg.run_instrumented(
+        str(tmp_path), ["prod.gd"], units, 60, gut_dirs=["res://tests/"],
+        run_uuid="u_launch", shard_width=1, slot_executor=_exec,
+        machine_snapshot=_ROOMY)
+    shapes = {e["script"]: e["shape"] for e in out["not_run"]}
+    assert shapes.get("res://tests/unit/test_a.gd") == "launch_error", out["not_run"]
+    assert shapes.get("res://tests/unit/test_b.gd") == "launch_error", out["not_run"]
+    assert out["executed_scripts"] == []
+
+
+def test_uninstrumented_batches_not_serial_per_script(monkeypatch, tmp_path):
+    """Q7：非插桩腿不再逐脚本串行——多脚本批数少于脚本数、并集等于全部。"""
+    calls = {"n": 0, "units": []}
+
+    def _batch_runner(req, scripts, pre_run_hook_res=None):
+        calls["n"] += 1
+        got = [str(u) for u in (req.script_batch or scripts)]
+        calls["units"].extend(got)
+        return RunResult(status="passed", rc=0, tail="",
+                         stdout="".join(f"{u}\n- test_a\n[Passed]\n" for u in got),
+                         tests_ran=len(got), pass_count=len(got), fail_count=0,
+                         executed_scripts=got,
+                         evidence={"executed": got, "pairs": [], "failing": []})
+
+    units = [f"res://tests/unit/test_b{i:02d}.gd" for i in range(8)]
+    out = ledger_gut_leg.run_uninstrumented(
+        "/nonexistent-proj", units, 60, gut_dirs=["res://tests/"],
+        mark_current_test=True, shard_width=2, cold_batch_runner=_batch_runner,
+        machine_snapshot=_ROOMY)
+    assert 1 <= calls["n"] < len(units), f"批数必须少于脚本数: {calls['n']}"
+    assert sorted(calls["units"]) == sorted(units)
+    assert out["not_run"] == [] and set(out["executed_scripts"]) == set(units)
+
+
 def test_unconfirmed_scripts_all_in_not_run_shapes(monkeypatch, tmp_path):
     state = {"read_calls": 0, "legs": [], "executed": ["res://tests/unit/test_a.gd"]}
 

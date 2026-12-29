@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import tempfile
 import time
@@ -436,8 +435,10 @@ def _csv_replace_scripts_from_facts(fg, csv_log_path=None) -> list:
 
 
 def _csv_harvest_plan(fg, default_path) -> tuple:
-    """CSV 收割计划：路径表取执行 facts 的按批计划路径；显式开启采集而应有
-    批路径缺失时具名报错（不按 0 行洗白）；返回 ``(paths, replace_rels)``。"""
+    """CSV 收割计划（R-6/G-22 口径）：路径表取执行 facts 已报告收割的计划路径，
+    这类文件收割前消失才具名报错；某腿跑完但没生成日志（零读表）不中止——
+    该腿脚本不进 ``replace_scripts``（旧读表边保留），缺失路径由 facts
+    ``csv_missing_paths`` 如实披露。返回 ``(paths, replace_rels)``。"""
     if not isinstance(fg, dict):
         return [], []
     paths = _csv_fact_paths(fg)
@@ -447,10 +448,6 @@ def _csv_harvest_plan(fg, default_path) -> tuple:
 
 
 def _csv_fact_paths(fg: dict):
-    missing = [_s(x) for x in _l(fg.get("csv_missing_paths"))]
-    if missing:
-        raise MapContractError(
-            f"csv collection enabled but batch log missing (no 0-row laundering): {missing}")
     fact_paths = [_s(p) for p in _l(fg.get("csv_log_paths")) if _s(p)]
     if not fact_paths:
         return None
@@ -577,8 +574,8 @@ def _run_cycle(root: str, sel_full: dict, files, *, timeout_s, renew_budget_s,
             tmp_dir, workers=sw_req["shard_width"], budget=budget)
         fgh = _run_gh_part(root, runner_eff, gh_keys, inst_targets, timeout_s,
                            recipe, shards=sw_req["gherkin_shards"], budget=budget)
-        csv_plan = _write_and_commit(root, fg, fgh, inst_targets, files, pre_state,
-                                     heads_before, split, csv_log_path, env_p)
+        _write_and_commit(root, fg, fgh, inst_targets, files, pre_state,
+                          heads_before, split, csv_log_path, env_p)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
     post = _records_state(root, env_p)

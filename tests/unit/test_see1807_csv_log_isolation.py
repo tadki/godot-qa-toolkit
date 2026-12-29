@@ -154,7 +154,8 @@ def test_closed_loop_replaces_only_confirmed_csv_scripts(monkeypatch, tmp_path):
         seed.make_rec(root, "res://tests/unit/test_b.gd::test_a",
                       "res://tests/unit/test_b.gd", {"prod.gd": [2]}),
     ])
-    # 预置 test_b 的旧 CSV 读表项，本轮 test_b 重跑后未读该表 → 必须被 replace_scripts 清除
+    # 预置 test_b 的旧 CSV 读表项；真实记录器零读表时不建文件（Q3），本轮
+    # test_b 腿无日志 → 不进 csv_completed → 旧读表边保留（不洗白）
     lcsv.merge_csv_reads(root, [{
         "script": "tests/unit/test_b.gd", "table": csv_rel, "line": 99, "row_key": "stale_b"}])
     assert csv_rel in lcsv.load_csv_reads(root)["by_script"].get("tests/unit/test_b.gd", {})
@@ -163,12 +164,19 @@ def test_closed_loop_replaces_only_confirmed_csv_scripts(monkeypatch, tmp_path):
 
     def _exec(slot_root, units, timeout_s, leg_env, leg_id):
         csv_p = (leg_env or {}).get("GQT_CSV_READ_LOG")
-        state["legs"].append({"units": list(units), "csv": csv_p})
-        res = _batch_pass(list(units), csv_p)
-        # 只保留 test_a 的读表行（模拟 test_b 本轮未读该表）
-        keep = [ln for ln in Path(csv_p).read_text(encoding="utf-8").splitlines()
-                if "test_a.gd" in ln]
-        Path(csv_p).write_text("".join(ln + "\n" for ln in keep), encoding="utf-8")
+        state["legs"].append({"units": [str(u) for u in units], "csv": csv_p})
+        res = _batch_pass(list(units), "")
+        # 真实记录器建模：只有 test_a 腿读表建文件；test_b 腿零读表不建文件
+        if any(str(u).endswith("test_a.gd") for u in units):
+            p = Path(csv_p)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with open(p, "a", encoding="utf-8") as f:
+                for u in units:
+                    if str(u).endswith("test_a.gd"):
+                        f.write(json.dumps(
+                            {"script": str(u).removeprefix("res://"),
+                             "table": csv_rel, "line": 2,
+                             "row_key": "new_a"}) + "\n")
         return res
 
     class _ParallelRunner(ledger_gut_leg_runner()):
@@ -188,9 +196,11 @@ def test_closed_loop_replaces_only_confirmed_csv_scripts(monkeypatch, tmp_path):
     bs = lcsv.load_csv_reads(root)["by_script"]
     assert "tests/unit/test_a.gd" in bs
     assert bs["tests/unit/test_a.gd"][csv_rel]["rows"] == [2]
-    assert bs["tests/unit/test_a.gd"][csv_rel]["row_keys"] != ["stale_b"]
-    # test_b 本轮重跑未读该 CSV，旧项已被清理（replace 只含确认跑完的脚本）
-    assert "tests/unit/test_b.gd" not in bs
+    assert bs["tests/unit/test_a.gd"][csv_rel]["row_keys"] == ["new_a"]
+    # Q3 真实记录器建模：test_b 腿零读表无日志 → 不进 csv_completed、不进
+    # replace_scripts → 旧读表边保留（真实契约；「零读表清旧边」语义留待
+    # B06d-3 连同记录器心跳设计）
+    assert bs["tests/unit/test_b.gd"][csv_rel]["row_keys"] == ["stale_b"]
 
 
 def ledger_gut_leg_runner():

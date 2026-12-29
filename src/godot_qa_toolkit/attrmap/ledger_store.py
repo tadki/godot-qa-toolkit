@@ -22,7 +22,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from godot_qa_toolkit.digest import canonical_sha256
-from godot_qa_toolkit.map_errors import MapContractError, MapLockWaitTimeoutError
+from godot_qa_toolkit.map_error_types import MapContractError, MapLockWaitTimeoutError
 
 LEDGER_DIR_REL = ".qa-cache/ledger-v1"
 LEDGER_HEADS_SCHEMA = "gqt-ledger-heads/1"

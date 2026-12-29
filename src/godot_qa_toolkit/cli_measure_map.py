@@ -17,7 +17,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     # SEE-1753 §SPEC-003：并行度非法值在入口具名失败（exit 1、单条 JSON、
     # 零 traceback）——校验走解析单源（refresh 内同函数再查一遍），错误
     # 含字段名与非法原值。
-    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.map_error_types import MapContractError
     from godot_qa_toolkit.attrmap.map_contract import (resolve_map_gherkin_shards,
                                        resolve_map_shard_width)
     try:
@@ -37,7 +37,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     # 抛出的任何具名失败都转具名 JSON（零 traceback；旧图字节不变由
     # 契约 refresh 的原子装填承担）。C3-R32：`reason` 取计划对象的原因
     # （status 输出的 `reason` 键）——不再从因素前缀字符串反推。
-    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.map_error_types import MapContractError
     from godot_qa_toolkit.attrmap.map_contract import refresh, status
     from godot_qa_toolkit.attrmap.map_source import (
         MutationSelectionError, SelectionError,

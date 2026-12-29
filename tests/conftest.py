@@ -10,13 +10,33 @@ import os
 
 import pytest
 
-from godot_qa_toolkit.attrmap import map_source as ams
-
-from tests.bdd.plugin import *
-
 # 测试辅助模块（attribution_fixtures 等）与被测用例同目录
 
 _REPO_ROOT = Path(__file__).parent.parent
+
+# SEE-1821 CF1：与 godot_qa_toolkit.attrmap.map_source.ENV_MODE 同值（等价性
+# 见交付说明的探针证据）；账本复位仅在 map_source 已被导入时动态调用，避免根
+# conftest 静态依赖 attrmap 包级闭包。BDD 钩子已下沉到 tests/bdd/conftest.py。
+_ATTRMAP_ENV_MODE = "GQT_ATTRIBUTION_MAP_MODE"
+
+
+def _reset_attribution_map_ledger() -> None:
+    mod = sys.modules.get("godot_qa_toolkit.attrmap.map_source")
+    if mod is None:
+        return
+    reset = getattr(mod, "reset_ledger", None)
+    if callable(reset):
+        reset()
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """BDD 插件选项：仅根 conftest/初始插件可注册 addoption。"""
+    parser.addoption(
+        "--bdd-step-report",
+        action="store",
+        default=None,
+        help="write collection-time pytest-bdd step-resolution JSON",
+    )
 
 # SEE-1819：Bazel 车道 runfiles 的 tests/<pkg>/ 下会有 rules_python pytest_test
 # 生成的入口脚本 <name>_boot.py（顶层无守卫直接 pytest_bazel.main(args)）——
@@ -112,28 +132,41 @@ _see1819_bazel_lane_defaults()
 _see1820_resolve_real_input_paths()
 
 
+def _clear_lru_on_module(mod) -> None:
+    """对单个模块内所有带 cache_clear 的对象逐个容错清缓存。"""
+    for obj in list(vars(mod).values()):
+        clear = getattr(obj, "cache_clear", None)
+        if callable(clear):
+            try:
+                clear()
+            except Exception:
+                pass
+
+
 def _see1819_clear_lru_caches() -> None:
     """SEE-1819：Bazel 车道下 pytest-bazel 以 `tmp_path_retention_policy=failed`
     在用例通过后即刻删除其 tmp 目录，名称截断到 30 字符同名前缀的两个用例
     会拿到同一个 tmp_path；src 里按路径字符串 lru_cache 的函数因此会返回
     上一个用例的旧值（原生 tmp 目录逐个编号不复用，无此现象）。用例间清
-    这些缓存，恢复原生等价语义。"""
+    这些缓存，恢复原生等价语义。模块名逐字写字面量（SEE-1821 CF1 防回归 lint
+    只接受字面量动态导入），4 块各自 try/except 与原循环 continue 等价。"""
     import importlib
-    for modname in ("godot_qa_toolkit.attrmap.map_source",
-                    "godot_qa_toolkit.mutation.sitefold",
-                    "godot_qa_toolkit.mutation.channel_router",
-                    "godot_qa_toolkit.mutation.truth_select"):
-        try:
-            mod = importlib.import_module(modname)
-        except Exception:
-            continue
-        for obj in list(vars(mod).values()):
-            clear = getattr(obj, "cache_clear", None)
-            if callable(clear):
-                try:
-                    clear()
-                except Exception:
-                    pass
+    try:
+        _clear_lru_on_module(importlib.import_module("godot_qa_toolkit.attrmap.map_source"))
+    except Exception:
+        pass
+    try:
+        _clear_lru_on_module(importlib.import_module("godot_qa_toolkit.mutation.sitefold"))
+    except Exception:
+        pass
+    try:
+        _clear_lru_on_module(importlib.import_module("godot_qa_toolkit.mutation.channel_router"))
+    except Exception:
+        pass
+    try:
+        _clear_lru_on_module(importlib.import_module("godot_qa_toolkit.mutation.truth_select"))
+    except Exception:
+        pass
 
 
 @pytest.fixture(autouse=True)
@@ -145,19 +178,13 @@ def _see1819_bazel_tmp_path_cache_reset():
 
 
 def pytest_collection_modifyitems(session, config: pytest.Config, items) -> None:
-    """先跑 BDD 插件的同名钩子（star import 来的 plugin 钩子被本定义遮蔽，
-    原实现依赖它建 config._gqt_bdd_collection），再做 SEE-1819 §SPEC-A15
-    18 条上限 + 存量基线只降不升。
-
-    收集完成后按文件计「默认 not real_godot 口径」的收集条数，违规即
-    `pytest.UsageError` 使本 pytest 进程以非零码退出（A9 的单目标负控
-    因此变红并点名当前条数与上限 18）。计数与核对规则见
+    """SEE-1819 §SPEC-A15：收集完成后按文件计「默认 not real_godot 口径」的
+    收集条数，违规即 `pytest.UsageError` 使本 pytest 进程以非零码退出（A9
+    的单目标负控因此变红并点名当前条数与上限 18）。计数与核对规则见
     tools/lint/see1819_cap_rule.py（与 tools/lint/see1819_cap.py 同源）。
     环境变量 SEE1819_CAP_REPORT_ONLY=1 时只跳过本钩子（tools/lint/
-    see1819_cap.py 统一评估并打印）。"""
-    from tests.bdd.plugin import pytest_collection_modifyitems as _bdd_collect
-
-    _bdd_collect(session, config, items)
+    see1819_cap.py 统一评估并打印）。BDD 收集钩子已移至 tests/bdd/conftest.py
+    （SEE-1821 CF1），本钩子不再拉入 BDD 插件链。"""
     if os.environ.get("SEE1819_CAP_REPORT_ONLY") == "1":
         return
     rule = _load_cap_rule()
@@ -194,13 +221,8 @@ def pytest_configure(config: pytest.Config) -> None:
     """SEE-1658 §SPEC-004：注册 real_godot marker；默认只跑快车道
     （用户显式传 -m 时尊重用户选择）。--strict-markers 已在
     pyproject addopts 开启（F2）：未注册 marker 收集期直接报错，
-    行为由 lint S1b 探针真实覆盖。
-
-    注意：本定义遮蔽了 `from tests.bdd.plugin import *` 带入的
-    pytest_configure（内含 bdd 报告面 initialize）——必须在同处
-    显式补调，否则 _gqt_bdd_* 报告钩子在首个 bdd 场景即崩。"""
-    from tests.bdd.plugin import initialize as _bdd_initialize
-    _bdd_initialize(config)
+    行为由 lint S1b 探针真实覆盖。BDD 报告面 initialize 由
+    tests/bdd/conftest.py 的 pytest_configure 承担（SEE-1821 CF1）。"""
     config.addinivalue_line(
         "markers",
         "real_godot: 用例拉起真实 Godot 引擎（真机组；默认快车道自动"
@@ -246,16 +268,15 @@ def _attribution_map_default_off(monkeypatch):
     需要映射语义的用例显式写映射（attribution_fixtures.write_map），新鲜
     映射仍会被正常消费；auto 生成属于 CLI 生产默认，不在单元测试触发。
     """
-    from godot_qa_toolkit.attrmap import map_source as truth_select
-    monkeypatch.setenv(ams.ENV_MODE, "off")
+    monkeypatch.setenv(_ATTRMAP_ENV_MODE, "off")
     monkeypatch.delenv("GQT_ATTRIBUTION_MAP", raising=False)
     # SEE-1594 §SPEC-019：单元测试不得触发真实 `godot --import`（假
     # project.godot fixture 会让自动导入外呼真实引擎）；零配置自动导入只
     # 在真实 KOL 矩阵/生产路径生效。
     monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
-    ams.reset_ledger()
+    _reset_attribution_map_ledger()
     yield
-    ams.reset_ledger()
+    _reset_attribution_map_ledger()
 
 
 @pytest.fixture(autouse=True)

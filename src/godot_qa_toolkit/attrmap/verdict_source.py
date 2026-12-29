@@ -22,7 +22,7 @@ ENV_BASELINE_SOURCE = "GQT_MUTATION_BASELINE_SOURCE"
 _SNAPSHOT_SOURCE = "map"
 
 
-from godot_qa_toolkit.map_errors import BaselineSourceError
+from godot_qa_toolkit.map_error_types import BaselineSourceError
 # 本模块自用绑定（patch 缝：路由测试对本模块属性打桩，如
 # assert_map_fresh→增量腿装填后校验、_assert_fresh→基线合成与装填复检、
 # _production_universe→prepare 宇宙）；非 map_fresh 兼容再导出层——
@@ -307,7 +307,7 @@ def _verify_prepared(project_root: str, files: list[str]) -> str:
         # 异常类型分类（MutationSelectionError 等）在此无差异披露——
         # 两路同文，收敛为单一具名出口（疑似未完成的分类意图，已登记
         # 交 Leader 复核）。
-        from godot_qa_toolkit.map_errors import carry_failure_attrs
+        from godot_qa_toolkit.map_error_types import carry_failure_attrs
 
         raise carry_failure_attrs(
             BaselineSourceError(

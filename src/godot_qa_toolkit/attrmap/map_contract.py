@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from godot_qa_toolkit.map_errors import MapContractError
+from godot_qa_toolkit.map_error_types import MapContractError
 from godot_qa_toolkit.map_plan import RefreshPlan
 from godot_qa_toolkit.attrmap.map_fresh import BaselineSourceError, assert_map_fresh
 # P3c（r2.5）：status 全文与计划构建迁 `map_status`（只读层）——本门面

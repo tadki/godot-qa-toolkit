@@ -210,7 +210,7 @@ def _map_source_prepare_early(args: argparse.Namespace,
     """SEE-1631 §SPEC-021：map 源判定基线（默认）下，full-face / 显式
     --tests 入口同样要求 map 新鲜——prepare 阶段自动续新（此前这三类
     入口提前 None 直接进 run，map 源在 loop 层具名拒绝）。"""
-    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.map_error_types import MapContractError
     from godot_qa_toolkit.attrmap.map_source import MutationSelectionError, SelectionError
     from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
     # C3-R13 退回1：续新失败四类（建图 / 全量重建 / 增量 / map 不可读）
@@ -305,7 +305,7 @@ def _prepare_mapping_face(args: argparse.Namespace, _truth) -> "int | None":
         return None
     full_face = getattr(args, "select_mode", "line") == "full"
     from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
-    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.map_error_types import MapContractError
     from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
     _files_all = [str(f) for f in (getattr(args, "files", None) or [])]
     # C3-R13 退回1：gate 也纳入 try——默认与 fn 入口的续新失败与
@@ -455,7 +455,7 @@ def cmd_mutation(args: argparse.Namespace) -> int:
 
 def _cmd_mutation_body(args: argparse.Namespace, command_started) -> int:
     from godot_qa_toolkit.gutexec.engine import detect_binary_kind
-    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.map_error_types import MapContractError
 
     # §SPEC-1525-002 + 修复轮 F-1/F-2：覆盖注入与二进制早验证/重判统一在
     # cli_preflight._apply_godot_bin_or_contract（三子命令同源同形态）——此处取已重钉的

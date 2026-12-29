@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from godot_qa_toolkit.map_errors import MapContractError
+from godot_qa_toolkit.map_error_types import MapContractError
 from godot_qa_toolkit.attrmap.map_status import status
 from godot_qa_toolkit.attrmap.map_view import MapView
 
@@ -72,7 +72,7 @@ def view(project_root: str) -> MapView:
     except MapContractError as e:
         # 契约自洽缺口（R15/定案 22）：判定新鲜但视图构造失败 → 视为
         # 不新鲜（由 prepare 重建），不要求用户手删地图。
-        from godot_qa_toolkit.map_errors import carry_failure_attrs
+        from godot_qa_toolkit.map_error_types import carry_failure_attrs
 
         raise carry_failure_attrs(MapContractError(
             "attribution map judged fresh but view construction failed "

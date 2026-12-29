@@ -6392,6 +6392,7 @@ pytest_test(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:attribution",
+        "//src/godot_qa_toolkit/measurement:backup",
         "//src/godot_qa_toolkit/measurement:increment_runner",
         "//src/godot_qa_toolkit/measurement:ledger_legs",
         "//src/godot_qa_toolkit/measurement:shadowio",

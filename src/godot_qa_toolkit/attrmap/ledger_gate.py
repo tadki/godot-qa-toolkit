@@ -601,18 +601,15 @@ def ledger_status_dict(project_root, files=None, provider=None,
     """统一账本新鲜状态字典组装单源（D18）：`records_state` + 新闭环同源计划摘要。
 
     `ledger_entry.freshness_state` 直接薄委托本函数（B08 `map_status.status` 切源时共用）。
-    `would_refresh`/`reason` 取 `ledger_cycle.plan_brief`（与原生闭环同源，不走旧
-    `rerun_plan`/`map_plan.decide` 阈值阶梯，不改未迁 `map_status` 所用的 `rerun_plan`）。
-    `scope` 为失配 `mismatches.kind` 非空去重排序集合；`files` 为签名兼容保留参数。"""
+    `would_refresh`/`reason` 取 `ledger_cycle.plan_brief(state, heads, records)`
+    （与原生闭环共用全量/增量判定原语，不跑 `select_tests_for_changes` 也不调旧
+    `rerun_plan`）。`scope` 为失配 `mismatches.kind` 非空去重排序集合；`files` 为兼容保留参数。"""
     heads, records = load_inputs(project_root)
     state = records_state(project_root, provider=provider, sha_cache=sha_cache,
                           heads=heads, records=records)
     if heads is None:
         return _status_missing()
     from godot_qa_toolkit.attrmap import ledger_cycle as lcyc
-    from godot_qa_toolkit.attrmap import ledger_select as lsel
 
-    sel = lsel.select_tests_for_changes(
-        project_root, None, env_subkey_provider=provider)
-    would, reason = lcyc.plan_brief(state, sel)
+    would, reason = lcyc.plan_brief(state, heads, records)
     return _assemble_status(heads, state, would, reason)

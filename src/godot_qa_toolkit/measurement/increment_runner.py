@@ -125,22 +125,26 @@ def _execution_record(name: str, rc, full_out: str,
             "error": error, "evidence": script_evidence(full_out)}
 
 
+def _rerun_env(xdg: str, home: str, tmpdir: str, env_extra=None) -> dict:
+    env = dict(os.environ)
+    env.update({"XDG_DATA_HOME": xdg, "HOME": home, "TMPDIR": tmpdir})
+    env.update(env_extra or {})
+    return env
+
+
 def _rerun_one(root: Path, name: str, args_head: list[str], timeout_s: int,
-               xdg: str) -> dict:
+               xdg: str, *, env_extra=None) -> dict:
     """单脚本 `-gselect` 跑 GUT（独立 XDG user:// + 独立 HOME/TMPDIR，
     SEE-1805 §3.6 范围 10；临时目录用后即清）；单脚本失败不断链。
     §SPEC-047：超时与其它执行失败是两种语义——`error_kind` 区分
-    （timeout → 按名排除；其余 → 续新作废）。"""
+    （timeout → 按名排除；其余 → 续新作废）。`env_extra` 可选追加到子进程 env。"""
     from godot_qa_toolkit.measurement.backup import GutTimeoutError
     from godot_qa_toolkit.measurement.shadowio import force_rmtree
     from godot_qa_toolkit.gutexec import exec_slot
 
     home = tempfile.mkdtemp(prefix="gqt-incr-home-")
     tmpdir = tempfile.mkdtemp(prefix="gqt-incr-tmp-")
-    env = dict(os.environ)
-    env["XDG_DATA_HOME"] = xdg
-    env["HOME"] = home
-    env["TMPDIR"] = tmpdir
+    env = _rerun_env(xdg, home, tmpdir, env_extra)
     argv_gut = [*args_head, f"-gselect={name}",
                 "-gpre_run_script=res://" + _PRE_HOOK_RELPATH]
     try:
@@ -197,85 +201,89 @@ def _increment_backup_stage(root: Path, started_files: "dict[str, str]",
     return backup_dir
 
 
+def _rerun_hook_files(run_uuid: str, causal: bool) -> list:
+    pre_hook_gd = _ATTR_PRE_HOOK_GD.replace(_ATTR_RUN_UUID_PLACEHOLDER, run_uuid)
+    extra = [(_ATTR_CTX_RELPATH, _ATTR_CTX_GD)] if causal else []
+    return [(_FLUSHER_RELPATH, _ATTR_FLUSHER_GD), (_PRE_HOOK_RELPATH, pre_hook_gd)] + extra
+
+
+def _rerun_args_head(gut_dirs: list[str]) -> list:
+    return ([("-gdir=" + ",".join(gut_dirs))] if gut_dirs else []) + ["-ginclude_subdirs"]
+
+
+def _call_rerun_one(root, name, args_head, timeout_s, xdg, env_extra=None) -> dict:
+    # 未传 env_extra 时保持严格 5 位置参（兼容只收 5 参的既有 `_rerun_one` 测试替身）
+    if env_extra:
+        return _rerun_one(root, name, args_head, timeout_s, xdg, env_extra=env_extra)
+    return _rerun_one(root, name, args_head, timeout_s, xdg)
+
+
+def _map_slot_stages(slot_root: Path, root_resolved: Path, started_files, instrumented) -> tuple:
+    slot_started, slot_instrumented = {}, {}
+    for abs_path, src in started_files.items():
+        spath = str(slot_root / Path(abs_path).resolve().relative_to(root_resolved))
+        slot_started[spath] = src
+        slot_instrumented[spath] = instrumented[abs_path]
+    return slot_started, slot_instrumented
+
+
+def _put_text_map(mapping: dict) -> None:
+    for p, text in mapping.items():
+        Path(p).write_text(text, encoding="utf-8")
+
+
+def _run_slot_rerun_stage(slot, root_resolved: Path, gut_dirs, script_names, timeout_s,
+                          started_files, instrumented, hook_files, run_uuid, env_extra) -> tuple:
+    from godot_qa_toolkit.measurement.shadowio import force_rmtree
+
+    slot_started, slot_instrumented = _map_slot_stages(
+        slot.root, root_resolved, started_files, instrumented)
+    backup_dir = _increment_backup_stage(slot.root, slot_started, hook_files, run_uuid)
+    args_head, results, xdg_homes = _rerun_args_head(gut_dirs), [], []
+    try:
+        _put_text_map(slot_instrumented)
+        for relpath, text in hook_files:
+            hp = slot.root / relpath
+            hp.parent.mkdir(parents=True, exist_ok=True)
+            hp.write_text(text, encoding="utf-8")
+        for name in script_names:
+            xdg = tempfile.mkdtemp(prefix=f"gqt-incr-{run_uuid[:8]}-")
+            xdg_homes.append(xdg)
+            results.append(_call_rerun_one(slot.root, name, args_head, timeout_s, xdg, env_extra))
+    finally:
+        _put_text_map(slot_started)
+        for relpath, _text in hook_files:
+            (slot.root / relpath).unlink(missing_ok=True)
+        force_rmtree(backup_dir, "increment backup")
+    return results, xdg_homes
+
+
 def execute_rerun_scripts(root: Path, gut_dirs: list[str],
                           script_names: list[str], timeout_s: int,
                           templates: dict, causal: bool,
-                          run_uuid: str) -> tuple[list[dict], list[str]]:
-    """SEE-1805 D12：隔离槽内写插桩与钩子并逐脚本 `-gselect` 跑 GUT
-    （源树零插桩写；真实根只保留恢复走廊守卫），finally 恢复槽内原文/
-    清槽内钩子/清槽内备份。返回 (逐脚本结果, xdg_homes)——xdg 由调用方
-    读回 sink 后清理，结构与键不变。"""
-    started_files, instrumented = _rerun_stage(root, templates, None,
-                                               run_uuid)
-    # 归属模板必须配 ATTR finalizer/pre-hook（默认 flusher 不排空
-    # gqt_cov_attr——实测踩过：错配默认 flusher 时 hits 正常、归属静默全空）
-    flusher_gd = _ATTR_FLUSHER_GD
-    pre_hook_gd = _ATTR_PRE_HOOK_GD.replace(_ATTR_RUN_UUID_PLACEHOLDER,
-                                            run_uuid)
-    extra = [(_ATTR_CTX_RELPATH, _ATTR_CTX_GD)] if causal else []
-    hook_files = [(_FLUSHER_RELPATH, flusher_gd),
-                  (_PRE_HOOK_RELPATH, pre_hook_gd)] + extra
-    # SEE-1665 §SPEC-011：扫描面 = 项目生产面 ∪ 本次改写面（started_files，
-    # 真实根路径）；写入前「恢复 → 残留守卫」在真实根执行（守卫语义不变）。
+                          run_uuid: str, *, env_extra=None) -> tuple[list[dict], list[str]]:
+    """SEE-1805 D12：隔离槽内写插桩与钩子并逐脚本 `-gselect` 跑 GUT（源树零插桩写），
+    finally 恢复槽内原文/清槽内钩子/清槽内备份。返回 (逐脚本结果, xdg_homes)。
+    可选 `env_extra` 透传子进程 env（如 `GQT_CSV_READ_LOG`），缺省 None 行为不变。"""
+    started_files, instrumented = _rerun_stage(root, templates, None, run_uuid)
+    hook_files = _rerun_hook_files(run_uuid, causal)
     from godot_qa_toolkit.measurement.backup import _recover_stale_backups, require_clean_stage_face
+    from godot_qa_toolkit.gutexec import exec_slot
+    from godot_qa_toolkit.measurement.errors import MeasurementError
 
     recovered = _recover_stale_backups(root)
-    require_clean_stage_face(
-        root, recovered=recovered, rewrite_face=started_files.keys(),
-        hook_relpaths=tuple(rel for rel, _text in hook_files))
-    from godot_qa_toolkit.gutexec import exec_slot
-
-    root_resolved = Path(root).resolve()
-    from godot_qa_toolkit.measurement.errors import MeasurementError
+    require_clean_stage_face(root, recovered=recovered, rewrite_face=started_files.keys(),
+                             hook_relpaths=tuple(rel for rel, _text in hook_files))
     try:
-        with exec_slot.acquire_exec_slot(str(root),
-                                         group="incr-gut") as slot:
+        with exec_slot.acquire_exec_slot(str(root), group="incr-gut") as slot:
             exec_slot.sync_slot_tree(root, slot.root)
-            # 源 abs → 槽 abs：插桩与备份走廊全部落槽副本
-            slot_started: dict = {}
-            slot_instrumented: dict = {}
-            for abs_path, src in started_files.items():
-                rel = Path(abs_path).resolve().relative_to(root_resolved)
-                spath = str(slot.root / rel)
-                slot_started[spath] = src
-                slot_instrumented[spath] = instrumented[abs_path]
-            backup_dir = _increment_backup_stage(slot.root, slot_started,
-                                                 hook_files, run_uuid)
-            results: list[dict] = []
-            xdg_homes: list[str] = []
-            try:
-                for spath, inst in slot_instrumented.items():
-                    Path(spath).write_text(inst, encoding="utf-8")
-                for relpath, text in hook_files:
-                    hp = slot.root / relpath
-                    hp.parent.mkdir(parents=True, exist_ok=True)
-                    hp.write_text(text, encoding="utf-8")
-                args_head = ([("-gdir=" + ",".join(gut_dirs))]
-                             if gut_dirs else [])
-                args_head += ["-ginclude_subdirs"]
-                for name in script_names:
-                    xdg = tempfile.mkdtemp(prefix=f"gqt-incr-{run_uuid[:8]}-")
-                    xdg_homes.append(xdg)
-                    # 严格 5 位置参：第 1 参 = 槽根（gate 锚真实根在
-                    # _rerun_one 内解析）
-                    results.append(_rerun_one(slot.root, name, args_head,
-                                              timeout_s, xdg))
-            finally:
-                for spath, original in slot_started.items():
-                    Path(spath).write_text(original, encoding="utf-8")
-                for relpath, _text in hook_files:
-                    Path(slot.root / relpath).unlink(missing_ok=True)
-                from godot_qa_toolkit.measurement.shadowio import force_rmtree
-
-                force_rmtree(backup_dir, "increment backup")
+            results, xdg_homes = _run_slot_rerun_stage(
+                slot, Path(root).resolve(), gut_dirs, script_names, timeout_s,
+                started_files, instrumented, hook_files, run_uuid, env_extra)
     except exec_slot.engine.GateWaitTimeoutError as e:
-        # SEE-1813 DEF-14：等槽超时转本路径既用领域错误（具名原因保留）
         raise MeasurementError(f"gate_wait_timeout: {e}") from e
     except exec_slot.SlotSyncError as e:
         raise MeasurementError(str(e)) from e
-    # SEE-1805 §3.5：耗时采集（xdg 由调用方读回 sink 后清理，这里在
-    # 清理前读——注册表 consume=False，不干扰调用方的归属读回；摘要只
-    # 写真实根 .qa-cache）。
     if results:
         from godot_qa_toolkit.measurement.shadowio import persist_duration_summary
 
@@ -579,7 +587,7 @@ def read_probe_facts(project_root, run_uuid: str, templates: dict,
     （`bundles`/`probes_fired`/`vacuous`）的行事实字典；`finally` 回收 `xdg_homes`，
     不触碰任何 `attribution-map.json`。"""
     return _collect_probe_payload(Path(project_root).resolve(), run_uuid,
-                                  templates, xdg_homes, "increment", None,
+                                  templates, xdg_homes, arm, None,
                                   "increment gut xdg")
 
 

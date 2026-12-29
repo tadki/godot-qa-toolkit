@@ -334,8 +334,8 @@ def test_freshness_state_records_state_patch_seam(stub_env, tmp_path, monkeypatc
     monkeypatch.setattr(lg, "records_state", lambda *a, **kw: fake_state)
     seen = []
 
-    def _spy_brief(state, selection):
-        seen.append((state, selection))
+    def _spy_brief(state, heads, records):
+        seen.append((state, heads, records))
         return "full", "stub_full"
 
     monkeypatch.setattr(lcyc, "plan_brief", _spy_brief)

@@ -42,6 +42,7 @@ py_library(
         "//src/godot_qa_toolkit:grammar_override",
         "//src/godot_qa_toolkit:map_decision",
         "//src/godot_qa_toolkit:map_error_types",
+        "//src/godot_qa_toolkit:map_errors",
         "//src/godot_qa_toolkit:map_facts",
         "//src/godot_qa_toolkit:map_plan",
         "//src/godot_qa_toolkit:projectroot",

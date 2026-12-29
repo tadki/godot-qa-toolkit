@@ -204,11 +204,37 @@ def _plan_reason(state: dict) -> str:
     return "ledger_records_stale"
 
 
-def plan_brief(state, selection) -> tuple:
-    """`(would_refresh, reason)` 单源计划摘要（`selection` 保留参数供调用侧对齐）。"""
-    if _d(state).get("fresh"):
+def _is_gut_test_rec(rec) -> bool:
+    r = _d(rec)
+    return r.get("arm") == ls.ARM_GUT and r.get("lane") == ls.LANE_TEST
+
+
+def _gut_test_idents(records) -> set:
+    return {_s(r.get("identity")) for r in _l(records) if _is_gut_test_rec(r)}
+
+
+def _stale_identities(state) -> set:
+    return {_s(s.get("identity")) for s in _l(_d(state).get("stale_records")) if _d(s).get("identity")}
+
+
+def _full_renewal_required(state, heads, records) -> bool:
+    """全量插桩判定原语（无 heads 首建或全部 GUT 方法记录均过期）。"""
+    if heads is None:
+        return True
+    gut_ids = _gut_test_idents(records)
+    if not gut_ids:
+        return False
+    return gut_ids <= _stale_identities(state)
+
+
+def plan_brief(state, heads, records) -> tuple:
+    """`(would_refresh, reason)` 单源计划摘要（与 `_run_cycle` 共用 `_full_renewal_required`）。"""
+    st = _d(state)
+    if st.get("fresh"):
         return None, None
-    return "increment", _plan_reason(_d(state))
+    if _full_renewal_required(st, heads, records):
+        return "full", "ledger_full_renewal"
+    return "increment", _plan_reason(st)
 
 
 # ───────────────── 3. 选测计算（一次调用产出选测与插桩差集） ─────────────────
@@ -314,12 +340,13 @@ def _gherkin_on() -> bool:
     return not run_switches.gherkin_arm_disabled_fact()
 
 
-def _all_gut_stale(pre_state: dict, root: str) -> bool:
-    recs = [r for r in ls.current_records(root, arm=ls.ARM_GUT) if r.get("lane") == ls.LANE_TEST]
-    if not recs:
-        return False
-    stale_ids = {_s(s.get("identity")) for s in _l(_d(pre_state).get("stale_records"))}
-    return all(_s(r.get("identity")) in stale_ids for r in recs)
+def _load_state(root: str, env_p) -> tuple:
+    """一次装载 `(heads, records, records_state)` 共享给计划判定与后续流程。"""
+    from godot_qa_toolkit.attrmap import ledger_gate as lg
+
+    heads, records = lg.load_inputs(root)
+    state = lg.records_state(root, provider=env_p, heads=heads, records=records)
+    return heads, records, state
 
 
 def _assert_leg_not_run(payload, label: str) -> None:
@@ -334,16 +361,13 @@ def _run_gut_parts(root: str, runner, split: dict, inst_targets: list, timeout_s
     gut_scripts = split["gut_scripts"]
     names = [Path(s).name for s in gut_scripts]
     csv_log_path = str(Path(tmp_dir) / "csv_reads.jsonl")
-    fg = None
     if names and inst_targets:
+        # 插桩腿归属钩子自带当前测试 meta：一次运行同时拿行覆盖与 CSV JSONL，不重跑非插桩
         fg = runner.measure_gut_instrumented(
             root, inst_targets, names, timeout_s, gut_dirs=gut_dirs,
-            run_uuid=f"lc{time.time_ns():x}", recipe=recipe)
+            run_uuid=f"lc{time.time_ns():x}", recipe=recipe,
+            env_extra={"GQT_CSV_READ_LOG": csv_log_path})
         _assert_leg_not_run(fg, "gut_instrumented")
-        uninst = runner.measure_gut_uninstrumented(
-            root, gut_scripts, timeout_s, csv_log_path=csv_log_path,
-            gut_dirs=gut_dirs, mark_current_test=True)
-        _assert_leg_not_run(uninst, "gut_uninstrumented_csv_log")
         return fg, csv_log_path
     if names:
         fg = runner.measure_gut_uninstrumented(
@@ -459,11 +483,10 @@ def _outcome(*, fresh: bool, already_fresh: bool, channel: str, full_flag: bool,
 
 
 def _run_cycle(root: str, sel_full: dict, files, *, timeout_s, renew_budget_s,
-               shard_width, gherkin_shards, runner, env_p, heads_before: dict,
-               pre_state: dict) -> dict:
+               shard_width, gherkin_shards, runner, env_p, heads_before,
+               records_before, pre_state: dict) -> dict:
     split = split_selection_for_renew(root, sel_full)
-    is_initial = heads_before is None
-    full_flag = is_initial or _all_gut_stale(pre_state, root)
+    full_flag = _full_renewal_required(pre_state, heads_before, records_before)
     inst_targets = _prod_universe(root) if full_flag else _live_instrument_targets(root, sel_full)
     gh_keys = _gherkin_keys_allowed(split["feature_keys"])
     runner_eff = runner if runner is not None else _default_runner()
@@ -517,8 +540,7 @@ def refresh_cycle(project_root, files=None, timeout_s=600, renew_budget_s=None, 
     """
     root = _s(Path(project_root).resolve())
     env_p = _shared_env(env_subkey_provider)
-    heads_before = ls.read_heads(root)
-    pre_state = _records_state(root, env_p)
+    heads_before, records_before, pre_state = _load_state(root, env_p)
     parallelism = _parallelism_out(shard_width, gherkin_shards)
     if heads_before is not None and pre_state.get("fresh") and selection is None and files is None:
         return _outcome(fresh=True, already_fresh=True, channel="noop", full_flag=False,
@@ -529,7 +551,8 @@ def refresh_cycle(project_root, files=None, timeout_s=600, renew_budget_s=None, 
     return _run_cycle(root, sel_full, files, timeout_s=timeout_s,
                       renew_budget_s=renew_budget_s, shard_width=shard_width,
                       gherkin_shards=gherkin_shards, runner=runner, env_p=env_p,
-                      heads_before=heads_before, pre_state=pre_state)
+                      heads_before=heads_before, records_before=records_before,
+                      pre_state=pre_state)
 
 
 def select_and_renew_cycle(project_root, changed_files, *, timeout_s=600,
@@ -541,12 +564,12 @@ def select_and_renew_cycle(project_root, changed_files, *, timeout_s=600,
     """
     root = _s(Path(project_root).resolve())
     env_p = _shared_env(env_subkey_provider)
-    heads_before = ls.read_heads(root)
-    pre_state = _records_state(root, env_p)
+    heads_before, records_before, pre_state = _load_state(root, env_p)
     raw_sel = _compute_selection(root, changed_files, heads_before, pre_state, env_p)
     sel_full = _ensure_inst_targets(raw_sel, root, changed_files)
     outcome = _run_cycle(root, sel_full, changed_files, timeout_s=timeout_s,
                          renew_budget_s=renew_budget_s, shard_width=None,
                          gherkin_shards=None, runner=runner, env_p=env_p,
-                         heads_before=heads_before, pre_state=pre_state)
+                         heads_before=heads_before, records_before=records_before,
+                         pre_state=pre_state)
     return {"selection": _public_three(sel_full), "refresh": outcome}

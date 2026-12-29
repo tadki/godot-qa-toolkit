@@ -288,7 +288,8 @@ def test_end_to_end_prod_changed_closed_loop_refreshes_only_changed_file(env_stu
 
         def measure_gut_instrumented(self, project_root, instrument_rels,
                                      script_names, timeout_s, *,
-                                     gut_dirs=None, run_uuid=None, recipe=None):
+                                     gut_dirs=None, run_uuid=None, recipe=None,
+                                     env_extra=None):
             self.inst_args.append((sorted(instrument_rels), sorted(script_names)))
             t2l = {f"res://tests/unit/{n.removesuffix('.gd')}.gd::test_a":
                    {"prod.gd": [2, 5]} for n in script_names if n.startswith("test_")}
@@ -510,3 +511,141 @@ def test_make_record_explicit_env_and_csv_read_rels_blanks(env_stub, tmp_path):
                          env_subkey=env_d, csv_read_rels=["", "  "])
     assert rec["env_subkey"] == env_d
     assert not any(k.endswith(".csv") for k in rec["input_files"])
+
+
+def test_n2_execute_rerun_scripts_env_extra_reaches_subprocess_env(env_stub, tmp_path, monkeypatch):
+    import shutil
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from godot_qa_toolkit.gutexec import exec_slot
+    from godot_qa_toolkit.measurement import backup, increment_runner, shadowio
+
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "prod.gd").write_text("extends Node\n", encoding="utf-8")
+    slot_root = tmp_path / "slot_tree"
+    slot_root.mkdir()
+
+    @contextmanager
+    def _fake_slot(*a, **kw):
+        yield SimpleNamespace(root=slot_root)
+
+    def _fake_sync(src, dst, *a, **kw):
+        (slot_root / "prod.gd").parent.mkdir(parents=True, exist_ok=True)
+        (slot_root / "prod.gd").write_text("extends Node\n", encoding="utf-8")
+
+    _patch_syms(monkeypatch, exec_slot, {
+        "acquire_exec_slot": _fake_slot, "sync_slot_tree": _fake_sync,
+        "real_root_of": lambda r: None})
+    def _fake_backup_base(*a, **k):
+        b = tmp_path / "bk"
+        b.mkdir(parents=True, exist_ok=True)
+        return b
+
+    _patch_syms(monkeypatch, backup, {
+        "_recover_stale_backups": lambda *a, **k: [],
+        "require_clean_stage_face": lambda *a, **k: None,
+        "_backup_base": _fake_backup_base})
+    _patch_syms(monkeypatch, shadowio, {"persist_duration_summary": lambda *a, **k: None})
+
+    seen_envs = []
+
+    def _fake_run_one_gut(r, argv, timeout_s, *, env=None, **kw):
+        seen_envs.append(dict(env or {}))
+        return (SimpleNamespace(returncode=0, stdout="* test_a\n[Passed]\n", stderr=""), None)
+
+    _patch_syms(monkeypatch, increment_runner, {"_run_one_gut": _fake_run_one_gut, "_leg_cap_status": lambda r: None})
+    templates = {"prod.gd": {"abs": str(root / "prod.gd"), "src": "extends Node\n",
+                             "template": "inst_text", "probe_lines": [1], "block_map": {}, "registry": {}}}
+    log_abs = str(tmp_path / "inst_csv_reads.jsonl")
+    xdg_list = []
+    try:
+        results, xdg_list = increment_runner.execute_rerun_scripts(
+            root, ["res://tests/"], ["test_a.gd"], 30, templates, False, "u_n2",
+            env_extra={"GQT_CSV_READ_LOG": log_abs})
+        assert len(results) == 1 and results[0]["rc"] == 0
+        assert seen_envs[-1].get("GQT_CSV_READ_LOG") == log_abs
+        assert seen_envs[-1].get("XDG_DATA_HOME")
+        # 兼容不传 env_extra 的旧调用（默认 None 不注入额外 env 键）
+        res2, xdg_list2 = increment_runner.execute_rerun_scripts(
+            root, ["res://tests/"], ["test_a.gd"], 30, templates, False, "u_n2b")
+        assert len(res2) == 1
+        assert "GQT_CSV_READ_LOG" not in seen_envs[-1]
+        for x in xdg_list2:
+            shutil.rmtree(x, ignore_errors=True)
+        # _rerun_one 超时与执行异常分支覆盖（error_kind 区分、不中断后续脚本）
+        from godot_qa_toolkit.measurement.backup import GutTimeoutError
+
+        def _raise_to(r, argv, timeout_s, **kw):
+            raise GutTimeoutError("simulated timeout")
+
+        def _raise_err(r, argv, timeout_s, **kw):
+            raise RuntimeError("simulated launch error")
+
+        _patch_syms(monkeypatch, increment_runner, {"_run_one_gut": _raise_to})
+        r_to, xd_to = increment_runner.execute_rerun_scripts(
+            root, [], ["test_a.gd"], 30, templates, False, "u_to",
+            env_extra={"GQT_CSV_READ_LOG": log_abs})
+        assert r_to[0]["error_kind"] == "timeout" and r_to[0]["rc"] is None
+        _patch_syms(monkeypatch, increment_runner, {"_run_one_gut": _raise_err})
+        r_er, xd_er = increment_runner.execute_rerun_scripts(
+            root, [], ["test_a.gd"], 30, templates, False, "u_er")
+        assert r_er[0]["error_kind"] == "error" and "simulated launch error" in r_er[0]["error"]
+        for x in list(xd_to) + list(xd_er):
+            shutil.rmtree(x, ignore_errors=True)
+    finally:
+        for x in xdg_list:
+            shutil.rmtree(x, ignore_errors=True)
+
+
+def test_n4_read_probe_facts_passes_arm_param_to_map(env_stub, tmp_path, monkeypatch):
+    from godot_qa_toolkit.measurement import attribution, increment_runner, shadowio
+
+    seen_labels = []
+
+    def _fake_bam(arm_label, *a, **kw):
+        seen_labels.append(arm_label)
+        return {"test_to_lines": {}, "script_to_lines": {}}
+
+    _patch_syms(monkeypatch, shadowio, {
+        "_read_attr_merged": lambda *a, **k: {},
+        "persist_duration_summary": lambda *a, **k: None,
+        "_read_registries": lambda *a, **k: ({}, {}),
+        "_read_hits_merged": lambda *a, **k: ({}, 0),
+        "force_rmtree": lambda *a, **k: None})
+    _patch_syms(monkeypatch, attribution, {
+        "_fid_by_line_from_registry": lambda reg: {}, "build_attribution_map": _fake_bam})
+    templates = {"prod.gd": {"probe_lines": [], "block_map": {}, "registry": {}}}
+
+    increment_runner.read_probe_facts(str(tmp_path), "u_n4", templates, [], arm="custom_arm")
+    increment_runner.read_probe_facts(str(tmp_path), "u_n4b", templates, [])
+    assert seen_labels == ["custom_arm", "gut_full"], seen_labels
+
+
+def test_n4_instrumented_leg_cleans_xdg_only_once(env_stub, tmp_path, monkeypatch):
+    from godot_qa_toolkit.measurement import attribution, increment_runner, ledger_legs, shadowio
+
+    removed = []
+
+    def _spy_rmtree(p, reason):
+        removed.append((str(p), reason))
+
+    _patch_syms(monkeypatch, shadowio, {
+        "_read_attr_merged": lambda *a, **k: {},
+        "persist_duration_summary": lambda *a, **k: None,
+        "_read_registries": lambda *a, **k: ({}, {}),
+        "_read_hits_merged": lambda *a, **k: ({}, 0),
+        "force_rmtree": _spy_rmtree})
+    _patch_syms(monkeypatch, attribution, {
+        "_fid_by_line_from_registry": lambda reg: {},
+        "build_attribution_map": lambda *a, **k: {"test_to_lines": {}, "script_to_lines": {}}})
+    xdg = str(tmp_path / "xdg_only_once")
+    _patch_syms(monkeypatch, increment_runner, {
+        "prepare_attr_templates": lambda *a, **k: {"prod.gd": {"probe_lines": [], "block_map": {}, "registry": {}}},
+        "execute_rerun_scripts": lambda *a, **k: ([], [xdg])})
+
+    ledger_legs.LedgerLegRunner().measure_gut_instrumented(
+        str(tmp_path), ["prod.gd"], ["test_a.gd"], 30)
+    xdg_calls = [r for r in removed if r[0] == xdg]
+    assert len(xdg_calls) == 1, f"xdg_homes 应只由 read_probe_facts 内部清理一次，实得 {xdg_calls}"

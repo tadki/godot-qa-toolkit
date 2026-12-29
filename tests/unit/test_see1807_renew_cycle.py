@@ -30,18 +30,18 @@ class FakeRunner:
     """记录分流与插桩参数的公开契约假执行原语（可注入失败/超时）。"""
 
     def __init__(self, *, lines=None, verdict="green", csv_reads=None,
-                 fail_uninstrumented=False, skip_exec=False):
+                 fail_uninstrumented=False, fail_instrumented=False, skip_exec=False):
         self.calls = {"inst": [], "uninst": [], "gh": []}
         self.lines = lines or {}
         self.verdict = verdict
         self.csv_reads = csv_reads or []
         self.fail_uninstrumented = fail_uninstrumented
+        self.fail_instrumented = fail_instrumented
         self.skip_exec = skip_exec
 
     def _gut_payload(self, scripts_res):
         t2l, verdicts, ran_idents = {}, {}, []
         for s_res in scripts_res:
-            rel_g = s_res.removeprefix("res://")
             ident = f"{s_res}::test_a"
             t2l[ident] = {k: list(v) for k, v in self.lines.items()}
             verdicts[ident] = {"verdict": self.verdict, "classification": None}
@@ -56,10 +56,21 @@ class FakeRunner:
 
     def measure_gut_instrumented(self, project_root, instrument_rels,
                                  script_names, timeout_s, *,
-                                 gut_dirs=None, run_uuid=None, recipe=None):
+                                 gut_dirs=None, run_uuid=None, recipe=None,
+                                 env_extra=None):
         self.calls["inst"].append({
             "instrument_rels": sorted(instrument_rels),
-            "script_names": sorted(script_names), "timeout_s": timeout_s})
+            "script_names": sorted(script_names), "timeout_s": timeout_s,
+            "env_extra": dict(env_extra) if env_extra else None})
+        if self.fail_instrumented:
+            return {"probe_measured": True, "test_to_lines": {},
+                    "script_to_lines": {}, "verdicts": {}, "ran_idents": [],
+                    "executed_scripts": [], "not_run": ["instrumented_fail"],
+                    "timed_out": []}
+        log_p = (env_extra or {}).get("GQT_CSV_READ_LOG") if env_extra else None
+        if log_p and self.csv_reads:
+            Path(log_p).write_text(
+                "".join(json.dumps(r) + "\n" for r in self.csv_reads), encoding="utf-8")
         all_res = toolchain_face.gut_test_scripts(project_root)
         scripts_res = sorted({r for r in all_res for b in script_names
                               if Path(r).name == b})
@@ -304,7 +315,7 @@ def test_closed_loop_fails_loud_on_execution_failure(env_stub, tmp_path):
         seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
                       "res://tests/unit/test_a.gd", {"prod.gd": [2]})])
     (proj / "prod.gd").write_text(seed.node_src() + "# prod changed\n", encoding="utf-8")
-    fake = FakeRunner(fail_uninstrumented=True)
+    fake = FakeRunner(fail_instrumented=True)
     with pytest.raises(MapContractError, match="not_run|failed to execute"):
         lcyc.select_and_renew_cycle(root, ["prod.gd"], runner=fake)
 
@@ -329,8 +340,8 @@ def test_ledger_status_dict_plan_source_and_scope_no_rerun_plan(env_stub, tmp_pa
 
     (proj / "prod.gd").write_text(seed.node_src() + "# stale\n", encoding="utf-8")
     st_stale = le.freshness_state(root)
-    sel = lsel.select_tests_for_changes(root, None)
-    expected_brief = lcyc.plan_brief(lg.records_state(root), sel)
+    h_s, recs_s = lg.load_inputs(root)
+    expected_brief = lcyc.plan_brief(lg.records_state(root), h_s, recs_s)
     assert (st_stale["would_refresh"], st_stale["reason"]) == tuple(expected_brief)
     assert st_stale["would_refresh"] is not None and st_stale["reason"]
     assert st_stale["scope"] == sorted({m["kind"] for m in st_stale["mismatches"] if m.get("kind")})
@@ -403,3 +414,120 @@ def test_ingest_probe_facts_remove_deleted_csv_from_store_and_inputs(env_stub, t
     r_now = ls.current_records(root)[0]
     assert csv_rel not in r_now["input_files"]
     assert lg.records_state(root)["fresh"] is True
+
+
+def _csv_read_jsonl(script_res, table, row_key):
+    return {"identity": f"{script_res}::test_a", "script": script_res,
+            "test": "test_a", "table": table, "line": 2, "row_key": row_key}
+
+
+def test_n2_instrumented_runs_once_with_env_extra_and_harvests_csv(env_stub, tmp_path):
+    csv_rel = "data/n2.csv"
+    proj = _proj(tmp_path, features=(), files={
+        "prod.gd": seed.node_src(), csv_rel: "k,v\nr_old,1\nr_new,2\n",
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"])})
+    root = str(proj)
+    lcsv.merge_csv_reads(root, [_csv_read_jsonl("res://tests/unit/test_a.gd", csv_rel, "r_old")])
+    seed.seed_ledger(proj, [
+        seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
+                      "res://tests/unit/test_a.gd", {"prod.gd": [2]})])
+    (proj / "prod.gd").write_text(seed.node_src() + "# prod v2\n", encoding="utf-8")
+    (proj / csv_rel).write_text("k,v\nr_old,1\nr_new,2\n", encoding="utf-8")
+
+    fake = FakeRunner(lines={"prod.gd": [3]}, csv_reads=[
+        _csv_read_jsonl("res://tests/unit/test_a.gd", csv_rel, "r_new")])
+    out = lcyc.select_and_renew_cycle(root, ["prod.gd", csv_rel], runner=fake)
+    assert out["refresh"]["fresh"] is True
+    # 插桩分支只跑一次插桩腿，不再白跑第二遍非插桩腿
+    assert len(fake.calls["inst"]) == 1
+    assert fake.calls["uninst"] == [], fake.calls["uninst"]
+    env_x = fake.calls["inst"][0]["env_extra"]
+    assert env_x and str(env_x.get("GQT_CSV_READ_LOG", "")).endswith(".jsonl")
+    assert Path(env_x["GQT_CSV_READ_LOG"]).is_absolute()
+    # 行覆盖与 CSV 读表日志一次插桩运行同时产出写回
+    cur = {r["identity"]: r for r in ls.current_records(root, lane="test")}
+    r_a = cur["res://tests/unit/test_a.gd::test_a"]
+    assert r_a["lines"]["prod.gd"] == [3]
+    cr = lcsv.load_csv_reads(root)
+    assert cr["by_script"]["tests/unit/test_a.gd"][csv_rel]["row_keys"] == ["r_new"]
+    assert r_a["input_files"][csv_rel] and lg.records_state(root)["fresh"] is True
+
+
+def test_n2_no_instrument_targets_runs_uninstrumented_once_writes_verdict(env_stub, tmp_path):
+    csv_rel = "data/n2b.csv"
+    proj = _proj(tmp_path, features=(), files={
+        "prod.gd": seed.node_src(), "other.gd": seed.node_src(), csv_rel: "k,v\nr1,1\n",
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"]),
+        "tests/unit/test_b.gd": seed.gut_src(["test_a"])})
+    root = str(proj)
+    lcsv.merge_csv_reads(root, [_csv_read_jsonl("res://tests/unit/test_a.gd", csv_rel, "r1")])
+    # 2 条 GUT 记录仅 test_a 因读 CSV 过期 → 非全量（普通差集）且 CSV 变更插桩目标为空 → 走非插桩腿
+    seed.seed_ledger(proj, [
+        seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
+                      "res://tests/unit/test_a.gd", {"prod.gd": [2]}),
+        seed.make_rec(root, "res://tests/unit/test_b.gd::test_a",
+                      "res://tests/unit/test_b.gd", {"other.gd": [2]})])
+    (proj / csv_rel).write_text("k,v\nr1,9\n", encoding="utf-8")
+
+    fake = FakeRunner(verdict="red", csv_reads=[
+        _csv_read_jsonl("res://tests/unit/test_a.gd", csv_rel, "r1")])
+    out = lcyc.select_and_renew_cycle(root, [csv_rel], runner=fake)
+    assert out["refresh"]["instrumented_files"] == []
+    assert fake.calls["inst"] == []
+    assert len(fake.calls["uninst"]) == 1
+    assert fake.calls["uninst"][0]["mark_current_test"] is True
+    assert fake.calls["uninst"][0]["csv_log_path"]
+    r_a = ls.current_records(root, lane="test")[0]
+    assert r_a["verdict"] == "red"  # 非插桩腿 verdict 正常写回
+    assert out["refresh"]["fresh"] is True and lg.records_state(root)["fresh"] is True
+
+
+def test_n3_plan_brief_shared_full_increment_and_status_no_select(env_stub, tmp_path, monkeypatch):
+    # 全量条件：账本全部 GUT test 记录均过期 → would_refresh="full" 且闭环 channel="full_measurement"
+    proj = _proj(tmp_path, features=(), files={
+        "prod.gd": seed.node_src(), "tests/unit/test_a.gd": seed.gut_src(["test_a"])})
+    root = str(proj)
+    seed.seed_ledger(proj, [
+        seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
+                      "res://tests/unit/test_a.gd", {"prod.gd": [2]})])
+    (proj / "prod.gd").write_text(seed.node_src() + "# all gut stale\n", encoding="utf-8")
+
+    assert "selection" not in inspect.signature(lcyc.plan_brief).parameters
+    h, recs = lg.load_inputs(root)
+    st = lg.records_state(root)
+    brief_full = lcyc.plan_brief(st, h, recs)
+    assert brief_full[0] == "full", brief_full
+
+    def _no_select(*a, **kw):
+        raise AssertionError("ledger_status_dict must not run select_tests_for_changes")
+
+    with monkeypatch.context() as m:
+        m.setattr(lsel, "select_tests_for_changes", _no_select)
+        fs_full = le.freshness_state(root)
+        assert fs_full["would_refresh"] == "full" and fs_full["reason"]
+
+    out_full = lcyc.refresh_cycle(root, files=None, runner=FakeRunner(lines={"prod.gd": [2]}))
+    assert out_full["executor"]["channel"] == "full_measurement"
+    assert le.freshness_state(root)["would_refresh"] is None  # fresh → None
+
+    # 普通差集对照：2 条 GUT 记录只 1 条过期 → would_refresh="increment" 且闭环 channel="incremental"
+    proj2 = _proj(tmp_path, name="inc", features=(), files={
+        "prod.gd": seed.node_src(), "other.gd": seed.node_src(),
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"]),
+        "tests/unit/test_b.gd": seed.gut_src(["test_a"])})
+    root2 = str(proj2)
+    seed.seed_ledger(proj2, [
+        seed.make_rec(root2, "res://tests/unit/test_a.gd::test_a",
+                      "res://tests/unit/test_a.gd", {"prod.gd": [2]}),
+        seed.make_rec(root2, "res://tests/unit/test_b.gd::test_a",
+                      "res://tests/unit/test_b.gd", {"other.gd": [2]})])
+    (proj2 / "prod.gd").write_text(seed.node_src() + "# one of two stale\n", encoding="utf-8")
+    h2, recs2 = lg.load_inputs(root2)
+    st2 = lg.records_state(root2)
+    assert lcyc.plan_brief(st2, h2, recs2)[0] == "increment"
+    with monkeypatch.context() as m:
+        m.setattr(lsel, "select_tests_for_changes", _no_select)
+        assert le.freshness_state(root2)["would_refresh"] == "increment"
+    fake2 = FakeRunner(lines={"prod.gd": [2]})
+    out_inc = lcyc.refresh_cycle(root2, files=None, runner=fake2)
+    assert out_inc["executor"]["channel"] == "incremental"

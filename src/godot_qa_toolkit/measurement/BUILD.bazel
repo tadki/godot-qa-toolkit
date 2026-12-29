@@ -363,7 +363,6 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         ":increment_runner",
-        ":shadowio",
         "//src/godot_qa_toolkit:digest",
         "//src/godot_qa_toolkit:map_facts",
         "//src/godot_qa_toolkit/gutexec",

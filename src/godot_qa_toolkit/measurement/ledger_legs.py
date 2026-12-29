@@ -361,24 +361,21 @@ class LedgerLegRunner:
 
     def measure_gut_instrumented(self, project_root, instrument_rels,
                                  script_names, timeout_s, *,
-                                 gut_dirs=None, run_uuid=None, recipe=None):
-        from godot_qa_toolkit.measurement.shadowio import force_rmtree
-
+                                 gut_dirs=None, run_uuid=None, recipe=None,
+                                 env_extra=None):
+        """插桩 GUT 腿：透传 `env_extra`（如 `GQT_CSV_READ_LOG`）到子进程 env；
+        返回的 `xdg_homes` 由 `read_probe_facts`（内部 `_collect_probe_payload` 的
+        `finally`）统一回收一次，本方法不再外层重复 `force_rmtree`。"""
         root = Path(project_root).resolve()
         dirs = list(gut_dirs or ["res://tests/"])
         uuid_s = _run_uuid(run_uuid)
         t0 = time.monotonic()
         templates = _prepare_templates(root, instrument_rels, recipe, dirs)
-        xdg_homes: list[str] = []
-        try:
-            results, xdg_homes = increment_runner.execute_rerun_scripts(
-                root, dirs, list(script_names), int(timeout_s),
-                templates, False, uuid_s)
-            arm_map = increment_runner.read_probe_facts(
-                root, uuid_s, templates, xdg_homes)
-        finally:
-            for xdg in list(xdg_homes or []):
-                force_rmtree(Path(xdg), "ledger cycle gut xdg")
+        results, xdg_homes = increment_runner.execute_rerun_scripts(
+            root, dirs, list(script_names), int(timeout_s),
+            templates, False, uuid_s, env_extra=env_extra)
+        arm_map = increment_runner.read_probe_facts(
+            root, uuid_s, templates, xdg_homes)
         t2l, s2l = _lines_map(arm_map.get("test_to_lines")), _lines_map(arm_map.get("script_to_lines"))
         pa = parse_gut_script_results(results)
         verdicts, ran_idents = _build_gut_verdicts(

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from godot_qa_toolkit.map_errors import BaselineSourceError
+from godot_qa_toolkit.map_error_types import BaselineSourceError
 from godot_qa_toolkit.map_facts import features_disk_sha256
 from godot_qa_toolkit.map_plan import (
     MISSING_FINGERPRINT_FULL,

@@ -6241,3 +6241,9 @@ pytest_test(
         "//tests/support:real_godot",
     ],
 )
+
+pytest_test(
+    name = "test_conftest_dependency_lint",
+    srcs = ["test_conftest_dependency_lint.py"],
+    deps = ["//tests:conftest"],
+)

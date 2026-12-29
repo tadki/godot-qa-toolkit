@@ -45,6 +45,7 @@ SCAN_TEST_LABELS = [
     "//tests/unit:test_c3r6_fakekill_see1631",
     "//tests/unit:test_c3r6_replay_rerecord_see1695",
     "//tests/unit:test_ci_workflow_contract",
+    "//tests/unit:test_conftest_dependency_lint",
     "//tests/unit:test_default_parallel_see1413",
     "//tests/unit:test_doctor",
     "//tests/unit:test_final_review_r25",

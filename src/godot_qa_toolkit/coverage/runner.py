@@ -255,7 +255,7 @@ def _cov_probes_evidence(path, src, tests_glob, evidence_out, min_percent,
     无效 → 具名 run_error。返回 ((arms_ok, probes), None) 或 (None, err)。
     C3-R18（定案 22）：doc 装载走契约只读视图。"""
     _truth = __import__('importlib').import_module('godot_qa_toolkit.mutation.truth_select')  # see1819-bazel-adaptation
-    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.map_error_types import MapContractError
     _see1819_imported_15 = __import__('importlib').import_module('godot_qa_toolkit.attrmap.map_read')  # see1819-bazel-adaptation
     _mc_view = _see1819_imported_15.view
 

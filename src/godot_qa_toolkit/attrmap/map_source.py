@@ -19,7 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from godot_qa_toolkit.digest import sha256_file
-from godot_qa_toolkit.map_errors import (BaselineSourceError,
+from godot_qa_toolkit.map_error_types import (BaselineSourceError,
                           MapLockWaitTimeoutError)
 
 

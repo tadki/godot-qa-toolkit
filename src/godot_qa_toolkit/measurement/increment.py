@@ -1981,7 +1981,7 @@ def fallback_full_face(root: Path, target_files: list[str], recipe: dict,
     # L-A2：失败全量重建（坏脚本 / 超时分片等）→ 具名错误指向臂门原因，
     # 不再落成下游 `attribution map missing arms.gut_full` 的文案错位
     # （report ok=False 或产物缺有效臂 = 重建没成立，fail-loud、旧图不变）。
-    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.map_error_types import MapContractError
 
     cause = _full_face_failure_cause(report)
     if cause is not None:

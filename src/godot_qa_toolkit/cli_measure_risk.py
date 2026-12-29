@@ -28,7 +28,7 @@ def _risk_targets_outside_map_universe(project_root: str,
     （即建图/续新将纳入的生产面），不抢在既有 warm-up 具名链之前下判。
     范围规则不可读时返回空（同上）。"""
     from godot_qa_toolkit.measurement.classify import ScopeError, gd_universe
-    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.map_error_types import MapContractError
     from godot_qa_toolkit.attrmap.map_read import view as _map_view
     from godot_qa_toolkit.mutation.truth_select import outside_production_universe
 
@@ -351,7 +351,7 @@ def _risk_map_warmup(args: argparse.Namespace, paths: list) -> "int | None":
     本轮测量面不可用，具名中止（台账已留痕），不带病进入车道循环。"""
     if args.skip_measure:
         return None
-    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.map_error_types import MapContractError
     from godot_qa_toolkit.attrmap.map_source import (MutationSelectionError,
                                      SelectionError)
     from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError

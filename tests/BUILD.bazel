@@ -8,9 +8,7 @@ py_library(
     data = ["//tools/lint:see1819_cap_rule.py"],
     visibility = ["//:__subpackages__"],
     deps = [
-        "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
-        "//tests/bdd:plugin",
         "@pypi//pytest",
     ],
 )

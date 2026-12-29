@@ -17,7 +17,7 @@ import tempfile
 import time as _time
 from pathlib import Path
 
-from godot_qa_toolkit.map_errors import MapContractError
+from godot_qa_toolkit.map_error_types import MapContractError
 from godot_qa_toolkit.map_plan import RefreshPlan
 
 # 裁定 D：某臂全部在册身份都过期（R 或 M 命中、该臂无未过期记录）且
@@ -348,7 +348,7 @@ def _round_outcome(root: str, produced: dict, full_arms: dict, *,
 
 def _carry_mismatches(exc: Exception, state: dict) -> MapContractError:
     """异常转换时一并带上 .mismatches / .stale_records（不丢属性）。"""
-    from godot_qa_toolkit.map_errors import carry_failure_attrs
+    from godot_qa_toolkit.map_error_types import carry_failure_attrs
 
     if isinstance(exc, MapContractError):
         if getattr(exc, "mismatches", None) is None:

@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-from godot_qa_toolkit.map_errors import MapContractError
+from godot_qa_toolkit.map_error_types import MapContractError
 
 from godot_qa_toolkit.attrmap import map_source
 
@@ -179,7 +179,7 @@ def _ensure_map_locked(root, files, timeout_s, force,
                        renew_budget_source="", shard_width=6,
                        gherkin_shards=4):
     """ensure_map 主体（定案 20：项目唯一一份 map 在默认位置）。"""
-    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.map_error_types import MapContractError
 
     existing, rebuild_reason = (None, "forced_rebuild") if force else \
         map_source._default_map_reuse(map_source.map_path(root))

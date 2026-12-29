@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from godot_qa_toolkit.map_errors import BaselineSourceError, MapContractError
+from godot_qa_toolkit.map_error_types import BaselineSourceError, MapContractError
 
 
 def _assert_table_present(doc: dict) -> None:

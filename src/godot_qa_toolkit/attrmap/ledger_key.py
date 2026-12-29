@@ -15,7 +15,7 @@ from pathlib import Path
 
 from godot_qa_toolkit import digest
 from godot_qa_toolkit.digest import canonical_sha256
-from godot_qa_toolkit.map_errors import MapContractError
+from godot_qa_toolkit.map_error_types import MapContractError
 from godot_qa_toolkit.attrmap import ledger_store as ls
 from godot_qa_toolkit.attrmap.ledger_store import (ARM_GHERKIN, ARM_GUT, DECL_RESERVED_KEY,
                            LANE_SCRIPT, LANE_TEST, PROBE_SOURCE,

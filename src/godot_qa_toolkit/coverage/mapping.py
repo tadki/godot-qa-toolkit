@@ -106,7 +106,7 @@ def _mapping_doc(root: Path) -> tuple:
     防止 _projection_map_reject 的 AttributeError 被兜底 except 遮蔽成
     projection_failed，§SPEC-025/027 域命名）。返回 (map_path, doc)。"""
     # C3-R18（定案 22）：map 装载走契约只读视图（零裸读/零路径查找）。
-    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.map_error_types import MapContractError
     _see1819_imported_13 = __import__('importlib').import_module('godot_qa_toolkit.attrmap.map_read')  # see1819-bazel-adaptation
     _mc_view = _see1819_imported_13.view
 

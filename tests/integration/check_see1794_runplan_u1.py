@@ -19,7 +19,7 @@
    - `runplan.execute_run` 无参自动（`options=None`）：4 脚本小批自动合并为 1 批，业务 GUT 进程
      拉起次数 == 计划批数 == 1，`executed_scripts` 精确等于目标集。
    - `runplan.execute_run` 显式 `parallelism=2, num_batches=2`：业务 GUT 进程拉起次数 == 计划批数
-     == 2，实测并发峰值 ≤2（不超 cap），`plan_echo` 与执行一致，结果集与单批参考完全一致。
+     == 2，实测并发峰值 == 2（不超 cap 且精确达峰），`plan_echo` 与执行一致，结果集与单批参考完全一致。
 3. 静态 AST 门禁：`src/godot_qa_toolkit/runplan/*.py` 只 import 标准库 / `gutexec` / `runplan`
    （模块级与函数内延迟 import 都查），禁止调用 `run_measurement`（含别名解析）；`perf.PROFILES`
    既有 13 个画像键的单位名/价格/force_k1 与基线 `85a649bc` 完全一致，新增 `gherkin_shards` 画像
@@ -121,6 +121,10 @@ def _alias_map(tree: ast.AST) -> dict[str, str]:
         elif isinstance(n, ast.ImportFrom) and n.module and not n.level:
             for a in n.names:
                 aliases[a.asname or a.name] = f"{n.module}.{a.name}"
+        elif isinstance(n, ast.Assign) and len(n.targets) == 1 \
+                and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Name):
+            # 简单 Name = Name 别名赋值（如 `rm = run_measurement`）也入映射。
+            aliases[n.targets[0].id] = n.value.id
     return aliases
 
 
@@ -533,7 +537,7 @@ def run_live_probes(root: Path, timeout_s: int, godot_bin: str) -> dict:
                     and par_snap["peak_inflight"] == 2
                     and obs2.plan_echo["parallelism"] == 2
                     and plan2.effective == obs2.plan_echo
-                    and plan_lists == gtest_lists
+                    and sorted(map(tuple, plan_lists)) == sorted(map(tuple, gtest_lists))
                     and (obs2.verdict_summary.get("tests_ran") == res1.tests_ran
                          and obs2.verdict_summary.get("pass_count") == res1.pass_count))
         plan2_legs = plan_lists
@@ -616,14 +620,19 @@ def run_negative_controls(baseline_profiles: dict, good_targets: list[str],
     tmp_link_dir = Path(tempfile.mkdtemp(prefix="gqt-u1-seedlink-", dir="/tmp"))
     try:
         link = tmp_link_dir / "seedlink"
+        link_ok = True
         try:
             link.symlink_to(seed)
         except OSError:
-            link = None
+            # R5.3：软链建不出来必须显式计入失败，不能静默跳过。
+            seed_guard_negatives["symlink_creation"] = "FAILED_TO_CREATE"
+            link_ok = False
         for label, cand in (("seed_itself", str(seed)),
                             ("seed_subdir", str(seed / ".qa-cache")),
-                            ("symlink_to_seed", str(link) if link else None)):
+                            ("symlink_to_seed", str(link) if link_ok else None)):
             if cand is None:
+                if not link_ok:
+                    continue
                 continue
             try:
                 validate_project_root(cand)
@@ -641,13 +650,13 @@ def run_negative_controls(baseline_profiles: dict, good_targets: list[str],
         "gherkin_import": "from godot_qa_toolkit import gherkin\n",
         "mutation_import": "import godot_qa_toolkit.mutation.runner as mr\n",
         "map_errors_import": "from godot_qa_toolkit.attrmap.map_errors import MapContractError\n",
-        "run_measurement_direct": "from godot_qa_toolkit.measurement.orchestrator import run_measurement\ndef f(r):\n    return run_measurement(r)\n",
-        "run_measurement_alias_call": "from godot_qa_toolkit.measurement import orchestrator as orch\ndef f(r):\n    return orch.run_measurement(r)\n",
-        "run_measurement_name_alias": "from godot_qa_toolkit.measurement.orchestrator import run_measurement as rm\ndef f(r):\n    return rm(r)\n",
+        "run_measurement_direct": "def run_measurement(r):\n    return r\ndef f(r):\n    return run_measurement(r)\n",
+        "run_measurement_alias_call": "class orch:\n    @staticmethod\n    def run_measurement(r):\n        return r\ndef f(r):\n    return orch.run_measurement(r)\n",
+        "run_measurement_name_alias": "def run_measurement(r):\n    return r\nrm = run_measurement\ndef f(r):\n    return rm(r)\n",
         "from_pkg_business_import": "from godot_qa_toolkit import mutation\n",
         "importlib_business": "import importlib\nm = importlib.import_module('godot_qa_toolkit.mutation.runner')\n",
         "builtin_import_business": "m = __import__('godot_qa_toolkit.attrmap.map_contract')\n",
-        "getattr_run_measurement": "from godot_qa_toolkit.measurement import orchestrator as orch\ndef f():\n    return getattr(orch, 'run_measurement')\n",
+        "getattr_run_measurement": "class orch:\n    @staticmethod\n    def run_measurement(r):\n        return r\ndef f():\n    return getattr(orch, 'run_measurement')\n",
         "pool_attr_path": "import concurrent.futures\ndef f():\n    return concurrent.futures.ThreadPoolExecutor()\n",
         "pool_alias_import": "from concurrent.futures import ThreadPoolExecutor as TPE\ndef f():\n    return TPE()\n",
     }

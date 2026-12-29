@@ -181,6 +181,7 @@ class RunObservation:
     timing_meta: list[dict] = field(default_factory=list)
     leg_reports: list[dict] = field(default_factory=list)
     harvest_dir: str = ""
+    resident_session_reopens: int = 0
 
     def as_dict(self) -> dict:
         return asdict(self)

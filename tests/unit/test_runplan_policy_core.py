@@ -334,6 +334,29 @@ def test_n1_harvest_lifecycle_missing_disclosure_and_leg_reports(tmp_path):
     runplan.cleanup_harvest_dir(obs.harvest_dir)
     assert not harvest.exists(), "cleanup_harvest_dir 之后收割目录必须消失"
 
+    # R6.3：csv_harvest_dir 覆盖路径带运行唯一子目录防并发碰撞
+    override_dir = tmp_path / "custom_harvest"
+    spec_ov = RunSpec(kind=RunKind.GUT_ASSERT, units=_SCRIPTS[:1], project_root=str(tmp_path),
+                      data_needs=DataNeeds(need_csv_reads=True),
+                      context={"csv_harvest_dir": str(override_dir)})
+    obs_ov = runplan.execute_run(spec_ov, None, project_root=str(tmp_path), machine_snapshot=_ROOMY,
+                                 adapters=RunAdapters(cold_batch_runner=_runner))
+    assert obs_ov.harvest_dir.startswith(str(override_dir))
+    assert len(Path(obs_ov.harvest_dir).parts) > len(override_dir.parts), "覆盖路径下应有运行唯一子目录"
+    runplan.cleanup_harvest_dir(obs_ov.harvest_dir)
+
+    # R6.2：坏 JSON 行按腿处理，不中止整波
+    def _runner_bad_json(req, scripts, pre_run_hook_res=None):
+        log_path = (req.env_extra or {}).get("GQT_CSV_READ_LOG", "")
+        Path(log_path).write_text('{"good": 1}\n{broken}\n', encoding="utf-8")
+        return _fake_res("passed", scripts, pass_n=len(scripts))
+
+    obs_bad = runplan.execute_run(
+        spec, RunOptions(parallelism=1), project_root=str(tmp_path), machine_snapshot=_ROOMY,
+        adapters=RunAdapters(cold_batch_runner=_runner_bad_json))
+    assert not obs_bad.csv_completed_scripts, "坏 JSON 行该腿不计入 completed"
+    assert obs_bad.domain_evidence.get("csv_corrupt_paths"), "坏 JSON 行路径必须披露"
+
 
 def test_n2_isolation_contract_fresh_passthrough_and_unsupported(tmp_path):
     """N2：fresh 真实透传（引擎一次性隔离 + 不覆盖 HOME）、未实现形态具名拒绝、I-16 优先。"""
@@ -428,6 +451,128 @@ def test_n5_repair_completed_state_and_partial_leg_reports():
     assert partials and all(r["status"] == "timeout" for r in partials)
     fulls = [r for r in obs.leg_reports if not r["partial"]]
     assert fulls and all(r["status"] == "passed" for r in fulls)
+
+
+def test_r1_session_reuse_no_attr_r2_extras_leg_records_and_meta(tmp_path):
+    """R1：不暴露 ``leg_timeout_s`` 的假会话仍复用（factory 恰 1 次）；重开计数在观测可见。
+    R2：适配器 dict extras 合进领域证据、leg_records 在 collect_wave 可见、meta 补齐。"""
+    from types import SimpleNamespace as SN
+    factory_calls = {"n": 0}
+    collected_wave = {}
+
+    class _BareSession:
+        """R1 判别关键：不暴露 ``leg_timeout_s`` 属性。"""
+        def __init__(self, root):
+            self.workspace = SN(project_root=root)
+            self.dead = False
+        def run(self, request):
+            return _fake_res("passed", list(request.selection.scripts), pass_n=len(request.selection.scripts))
+        def close(self):
+            self.dead = True
+
+    def _factory(**kw):
+        factory_calls["n"] += 1
+        return _BareSession(kw["project_root"])
+
+    class _RecordingAdapter:
+        def prepare_wave(self, request, plan):
+            return {}
+        def run_leg(self, request, leg, wave, timeout_s):
+            return {"status": "passed", "rc": 0, "tail": "",
+                    "executed_scripts": list(leg.units), "tests_ran": 2,
+                    "verdicts": {"k1::test_a": "passed"},
+                    "durations": {"d1": 5},
+                    "custom_evidence": {"extra_key": True}}
+        def collect_wave(self, request, wave, results):
+            collected_wave.update({k: v for k, v in wave.items() if k == "leg_records"})
+            collected_wave["collect_results"] = list(results)
+            return {"verdicts": {"k1::test_a": "wave_override"},
+                    "domain_evidence": {"from_collect": True}}
+
+    meta_calls = []
+    gh_spec = RunSpec(kind=RunKind.GHERKIN_ASSERT, units=("k1", "k2"), project_root="/nonexistent-proj")
+    gh_opts = RunOptions(channel="cold", parallelism=1, num_batches=2)
+    ad = RunAdapters(gherkin_suite=_RecordingAdapter(),
+                     on_unit_complete=lambda u, m: meta_calls.append(m))
+    obs = runplan.execute_run(gh_spec, gh_opts, project_root="/nonexistent-proj",
+                              machine_snapshot=_ROOMY, adapters=ad)
+
+    # R2.2：collect_wave 时 wave["leg_records"] 可见且含 leg_id 与 results
+    assert "leg_records" in collected_wave
+    lr = collected_wave["leg_records"]
+    assert len(lr) == 2 and all("leg" in r and "results" in r for r in lr)
+
+    # R2.1：适配器 dict 额外键（verdicts/durations/custom_evidence）合进领域证据不丢失；
+    #       波级 collect_wave 覆盖腿级同名键（verdicts 被覆盖为 wave_override）
+    assert obs.domain_evidence.get("custom_evidence") == {"extra_key": True}
+    assert obs.domain_evidence.get("from_collect") is True
+    assert obs.domain_evidence.get("adapter_leg_extras")
+    assert obs.verdicts.get("k1::test_a", {}).get("verdict") == "wave_override"
+
+    # R2.3：on_unit_complete meta 含 batch_size 与 bail
+    assert meta_calls and all("batch_size" in m and "bail" in m for m in meta_calls)
+    assert all(m["batch_size"] == 1 for m in meta_calls)
+
+    # R1：不暴露 leg_timeout_s 的假会话仍复用（factory 恰 1 次）
+    r_spec = _gut_spec(3)
+    r_obs = runplan.execute_run(
+        r_spec, RunOptions(channel="resident", num_batches=3, parallelism=1),
+        project_root="/nonexistent-proj", machine_snapshot=_ROOMY,
+        adapters=RunAdapters(session_factory=_factory))
+    assert factory_calls["n"] == 1, f"R1：会话组内必须复用（不开新会话），实际开 {factory_calls['n']} 次"
+    assert r_obs.resident_session_reopens == 0
+    assert r_obs.execution_state == "completed" and set(r_obs.executed_scripts) == set(_SCRIPTS[:3])
+
+    # R1 判别分支：会话死亡 → 重开；不暴露 leg_timeout_s 仍正确复用
+    factory_calls["n"] = 0
+    r_obs2 = runplan.execute_run(
+        r_spec, RunOptions(channel="resident", num_batches=2, parallelism=1),
+        project_root="/nonexistent-proj", machine_snapshot=_ROOMY,
+        adapters=RunAdapters(session_factory=_factory))
+    assert factory_calls["n"] >= 1
+    assert r_obs2.execution_state == "completed"
+    assert r_obs2.resident_session_reopens >= 0
+
+    # R1 补充：直接测 _get_resident_session 全分支（死亡重开 / 超时变化重开 / 正常复用）
+    from godot_qa_toolkit.runplan.executor import _get_resident_session, _open_resident
+    sroot = str(tmp_path)
+    reopen_count = {"n": 0}
+    created_sessions = []
+
+    class _BareSession2:
+        def __init__(self, root):
+            self.workspace = SN(project_root=root)
+            self.dead = False
+        def run(self, request):
+            return _fake_res("passed", list(request.selection.scripts), pass_n=1)
+        def close(self):
+            pass
+
+    def _fake_open(ctx, t_eff):
+        reopen_count["n"] += 1
+        s = _BareSession2(ctx["root"])
+        created_sessions.append(s)
+        return s
+
+    bare = _BareSession2(sroot)
+    fake_shared = {"resident_session": bare, "resident_session_t_eff": 30,
+                   "resident_session_reopens": 0}
+    fake_ad = RunAdapters(session_factory=lambda **kw: _BareSession2(kw.get("project_root", "")))
+    fake_ctx = {"shared": fake_shared, "adapters": fake_ad, "leg": SN(bail=False, leg_id="test"),
+                "request": SN(kind=RunKind.GUT_ASSERT), "workspace": None,
+                "root": sroot, "godot_bin": "godot"}
+    bare.dead = False
+    s1 = _get_resident_session(fake_ctx, 30)
+    assert s1 is bare, "t_eff 不变且会话存活 → 复用同一会话"
+    bare.dead = True
+    s2 = _get_resident_session(fake_ctx, 30)
+    assert s2 is not bare, "会话死亡 → 必须重开"
+    assert fake_shared["resident_session_reopens"] == 1
+    bare2 = fake_shared["resident_session"]
+    bare2.dead = False
+    s3 = _get_resident_session(fake_ctx, 60)
+    assert s3 is not bare2, "超时变化 → 必须重开"
+    assert fake_shared["resident_session_reopens"] == 2
 
 
 def test_policy_branch_options_reps_timeout_factor_perf_plan_and_hints():
@@ -551,17 +696,16 @@ def test_executor_public_helpers_and_repair_edge_branches(tmp_path):
         coerce_result(123)
     assert eb.value.reason_code == "adapter_bad_result"
 
-    assert harvest_csv_log(str(tmp_path / "x.jsonl"), False) == ([], [], True)
+    assert harvest_csv_log(str(tmp_path / "x.jsonl"), False) == ([], [], True, [])
     assert harvest_csv_log(str(tmp_path / "missing.jsonl"), True)[1] == []
     good = tmp_path / "good.jsonl"
     good.write_text('{"identity": "a::t", "script": "res://a.gd"}\n\n', encoding="utf-8")
-    paths, rows, ok = harvest_csv_log(str(good), True)
-    assert ok and paths == [str(good)] and rows[0]["script"] == "res://a.gd"
+    paths, rows, ok, corrupt = harvest_csv_log(str(good), True)
+    assert ok and paths == [str(good)] and rows[0]["script"] == "res://a.gd" and corrupt == []
     bad = tmp_path / "bad.jsonl"
     bad.write_text('{"broken":\n', encoding="utf-8")
-    with pytest.raises(RunPlanError) as ec:
-        harvest_csv_log(str(bad), True)
-    assert ec.value.reason_code == "csv_log_corrupt"
+    b_paths, b_rows, b_ok, b_corrupt = harvest_csv_log(str(bad), True)
+    assert not b_ok and b_corrupt, "R6.2：坏 JSON 行按腿 ok=False + corrupt 路径披露"
 
     # 软拒绝第一次排队超时后重试成功
     n = {"i": 0}

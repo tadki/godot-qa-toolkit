@@ -341,6 +341,15 @@ def test_e2e_verifier_negative_controls_four_bad_inputs():
         ("pseudo_parallel_peak1", lambda: verify_concurrency_cap(1, 2, 2, min_peak=2)),
         ("overlapping_batches", lambda: verify_disjoint_batch_coverage(
             [["a.gd", "b.gd"], ["b.gd", "c.gd"]], ["a.gd", "b.gd", "c.gd", "d.gd"])),
+        ("batch_internal_dup", lambda: verify_disjoint_batch_coverage(
+            [["a.gd", "a.gd", "b.gd"]], ["a.gd", "b.gd"])),
+        ("union_missing_target", lambda: verify_disjoint_batch_coverage(
+            [["a.gd"], ["b.gd"]], ["a.gd", "b.gd", "c.gd"])),
+        ("union_extra_script", lambda: verify_disjoint_batch_coverage(
+            [["a.gd"], ["b.gd", "c.gd"]], ["a.gd", "b.gd"])),
+        ("total_len_mismatch", lambda: verify_disjoint_batch_coverage(
+            [["a.gd", "b.gd", "c.gd"]], ["a.gd", "b.gd"])),
+        ("empty_batch_list", lambda: verify_disjoint_batch_coverage([], ["a.gd"])),
         ("n_procs_pose_as_p_batches", lambda: verify_process_count(12, 3)),
         ("missing_result_item", lambda: verify_result_equivalence(
             {"executed_scripts": ["a"], "failed_pairs": [], "verdict_summary": {"pass_count": 1, "fail_count": 0}},

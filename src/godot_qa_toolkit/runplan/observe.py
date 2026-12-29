@@ -309,16 +309,27 @@ def _merge_record_domain(records: list[dict], domain_ev: dict) -> dict:
     return merged
 
 
-def _one_leg_report(leg, r, partial: bool) -> dict:
-    """N4：逐腿完整执行证据（含未截断 stdout），JSON 可序列化。"""
+def _one_leg_report(leg, r, partial: bool, attempt_units=None) -> dict:
+    """N4/R7.1：逐腿完整执行证据（含未截断 stdout），JSON 可序列化。
+
+    ``units`` 为本次尝试实际提交的单元（补跑分半后可能小于整腿清单）；
+    ``executed_scripts`` / ``failed_pairs`` 来自该次结果，调用方不必反解 stdout。
+    """
+    units = list(attempt_units if attempt_units is not None else (getattr(leg, "units", []) or []))
+    return _leg_report_row(leg, r, partial, units)
+
+
+def _leg_report_row(leg, r, partial: bool, units: list) -> dict:
     return {"leg_id": getattr(leg, "leg_id", ""), "channel": getattr(leg, "channel", ""),
-            "units": list(getattr(leg, "units", []) or []), "partial": partial,
+            "units": units, "partial": partial,
             "status": getattr(r, "status", ""), "rc": getattr(r, "rc", None),
             "stdout": getattr(r, "stdout", "") or "", "stderr": getattr(r, "stderr", "") or "",
             "elapsed_s": float(getattr(r, "elapsed_s", 0.0) or 0.0),
             "tests_ran": getattr(r, "tests_ran", None),
             "pass_count": getattr(r, "pass_count", None),
             "fail_count": getattr(r, "fail_count", None),
+            "executed_scripts": list(getattr(r, "executed_scripts", None) or ()),
+            "failed_pairs": [tuple(p) for p in (getattr(r, "failing_pairs", None) or ())],
             "timeout_s": int(getattr(leg, "timeout_s", 0) or 0)}
 
 
@@ -326,10 +337,14 @@ def _leg_report_rows(records: list[dict]) -> list[dict]:
     rows: list[dict] = []
     for rec in records:
         leg = rec.get("leg")
-        for r in rec.get("results", ()):
-            rows.append(_one_leg_report(leg, r, False))
-        for r in rec.get("partial_results", ()):
-            rows.append(_one_leg_report(leg, r, True))
+        attempt_units = rec.get("attempt_units") or []
+        for i, r in enumerate(rec.get("results", ())):
+            au = attempt_units[i] if i < len(attempt_units) else None
+            rows.append(_one_leg_report(leg, r, False, au))
+        p_offset = len(rec.get("results", ()))
+        for j, r in enumerate(rec.get("partial_results", ())):
+            au = attempt_units[p_offset + j] if p_offset + j < len(attempt_units) else None
+            rows.append(_one_leg_report(leg, r, True, au))
     return rows
 
 
@@ -364,7 +379,8 @@ def build_observation(request, plan, records: list[dict], perf_block: dict | Non
                       adapter_verdicts: dict | None = None,
                       probe_facts: dict | None = None,
                       probe_state: str | None = None,
-                      harvest_dir: str = "") -> RunObservation:
+                      harvest_dir: str = "",
+                      resident_session_reopens: int = 0) -> RunObservation:
     """纯组装 ``RunObservation``（records 内已含各腿结果、未跑清单与 CSV 收割核验标志）。"""
     domain_ev = _merge_record_domain(records, _as_dict(domain_evidence))
     not_run = _dedup_not_run(records)
@@ -379,8 +395,9 @@ def build_observation(request, plan, records: list[dict], perf_block: dict | Non
     vs.update({"tests_ran": counts["tests_ran"], "pass_count": counts["pass_count"],
                "fail_count": counts["fail_count"], "untested_requested": untested})
     csv_paths, csv_done = _collect_csv(records, conf_units)
-    merged_v = dict(adapter_verdicts or {})
-    merged_v.update(_as_dict(domain_ev.get("verdicts")))
+    # 合并优先级（N6/R2）：腿级 extras 先填，波级 collect_wave 返回值覆盖同名键。
+    merged_v = dict(_as_dict(domain_ev.get("verdicts")))
+    merged_v.update(adapter_verdicts or {})
     return RunObservation(
         execution_state=exec_state, verdict_summary=vs, probe_state=p_state,
         executed_scripts=exec_s, not_run=not_run, dropped_unloadable=drop,
@@ -393,7 +410,8 @@ def build_observation(request, plan, records: list[dict], perf_block: dict | Non
         domain_evidence=domain_ev, diagnostics=gut_diagnostics(out_blob, err_blob),
         perf=dict(perf_block or {}), plan_echo=dict(plan.effective),
         timing_meta=_timing_rows(plan, records, request.data_needs.probe_mode),
-        leg_reports=_leg_report_rows(records), harvest_dir=str(harvest_dir or ""))
+        leg_reports=_leg_report_rows(records), harvest_dir=str(harvest_dir or ""),
+        resident_session_reopens=int(resident_session_reopens))
 
 
 __all__ = [

@@ -219,6 +219,7 @@ def _repair_step(sub_units: list[str], timeout_s: int, state: dict) -> None:
         _mark_not_run(sub_units, "repair_attempt_cap", state)
         return
     state["attempts"] += 1
+    state["attempt_units"].append(list(sub_units))
     t_eff = max(1, min(int(timeout_s), left))
     res = coerce_result(state["runner"](list(sub_units), t_eff))
     if res.status in _REPAIRABLE:
@@ -240,11 +241,12 @@ def run_with_repair(units: list[str], timeout_s: int, runner, deadline: float,
         "notified": set(), "on_unit_complete": on_unit_complete,
         "leg_id": leg_id, "channel": channel, "parallelism": int(parallelism),
         "is_script_face": is_script_face, "batch_size": int(batch_size),
-        "bail": bool(bail),
+        "bail": bool(bail), "attempt_units": [],
     }
     _repair_step(list(units), int(timeout_s), state)
     return {"results": state["results"], "partial": state["partial"],
-            "not_run": state["not_run"], "confirmed_partial": sorted(state["confirmed_partial"])}
+            "not_run": state["not_run"], "confirmed_partial": sorted(state["confirmed_partial"]),
+            "attempt_units": state["attempt_units"]}
 
 
 def _parse_csv_line(text: str, csv_path: str, line_no: int):
@@ -254,29 +256,42 @@ def _parse_csv_line(text: str, csv_path: str, line_no: int):
         raise RunPlanError("csv_log_corrupt", f"{csv_path}:{line_no} invalid JSON") from exc
 
 
-def harvest_csv_log(csv_path: str, enabled: bool) -> tuple[list[str], list, bool]:
+def harvest_csv_log(csv_path: str, enabled: bool) -> tuple[list[str], list, bool, list[str]]:
     """收割腿 CSV 日志：文件缺失/不可读一律 ``ok=False``，绝不当作收割成功。
 
-    日志位于收割保留目录（``RunObservation.harvest_dir``），``execute_run``
-    返回后文件仍在磁盘上；清理归调用方经 ``runplan.cleanup_harvest_dir``。
+    R6.2：坏 JSON 行不再中止整波——该腿 ``ok=False``、坏行路径由调用方披露，
+    其它腿不受影响。返回 ``(paths, rows, ok, corrupt_paths)``。
     """
     if not enabled:
-        return [], [], True
+        return [], [], True, []
     if not os.path.isfile(csv_path):
-        return [], [], False
+        return [], [], False, []
+    return _read_csv_lines(csv_path)
+
+
+def _read_csv_lines(csv_path: str) -> tuple[list[str], list, bool, list[str]]:
     try:
         with open(csv_path, "r", encoding="utf-8") as fh:
             lines = [ln.strip() for ln in fh if ln.strip()]
-        rows = [_parse_csv_line(ln, csv_path, i + 1) for i, ln in enumerate(lines)]
     except OSError:
-        return [], [], False
-    return [csv_path], rows, True
+        return [], [], False, []
+    rows: list = []
+    corrupt: list[str] = []
+    for i, ln in enumerate(lines):
+        try:
+            rows.append(json.loads(ln))
+        except ValueError:
+            corrupt.append(f"{csv_path}:{i + 1}")
+    if corrupt:
+        return [csv_path], rows, False, corrupt
+    return [csv_path], rows, True, []
 
 
 def _harvest_dir_for(req_norm) -> str:
     override = (req_norm.context or {}).get("csv_harvest_dir")
     if override:
-        return str(override)
+        # R6.3：覆盖目录时文件名带运行唯一标识，防并发运行腿号碰撞互相覆盖。
+        return os.path.join(str(override), uuid4().hex[:12])
     return os.path.join(req_norm.project_root, ".qa-cache", "runplan-harvest",
                         uuid4().hex[:12])
 
@@ -356,11 +371,15 @@ def _open_resident(ctx: dict, t_eff: int):
 
 
 def _get_resident_session(ctx: dict, t_eff: int):
-    """会话组内跨腿复用：仅会话死亡或腿级超时预算变化时重开（披露 reopen 计数）。"""
+    """会话组内跨腿复用（R1）：仅会话死亡或本次腿级超时与开户时不同才重开。
+
+    判断不依赖会话对象暴露任何属性（内建 ``ResidentSession`` 不公开
+    ``leg_timeout_s``）——开户时的 ``t_eff`` 由 ``shared`` 自行跟踪。
+    """
     shared = ctx["shared"]
     sess = shared.get("resident_session")
-    if sess is not None and (getattr(sess, "dead", False)
-                             or getattr(sess, "leg_timeout_s", None) != int(t_eff)):
+    opened_t = shared.get("resident_session_t_eff")
+    if sess is not None and (getattr(sess, "dead", False) or opened_t != int(t_eff)):
         try:
             sess.close()
         except Exception:
@@ -371,6 +390,7 @@ def _get_resident_session(ctx: dict, t_eff: int):
     if sess is None:
         sess = _open_resident(ctx, t_eff)
         shared["resident_session"] = sess
+        shared["resident_session_t_eff"] = int(t_eff)
     return sess
 
 
@@ -428,30 +448,39 @@ def leg_confirmed_units(units: list[str], repaired: dict, is_script_face: bool) 
     return _script_confirmed(units, repaired, ok_units)
 
 
-def _exec_leg_record(leg, req_norm, repaired, leg_env, harvest_dir: str) -> dict:
+def _exec_leg_record(leg, req_norm, repaired, leg_env, harvest_dir: str,
+                     attempt_units: list[list[str]] | None = None) -> dict:
     is_script_face = req_norm.kind not in GHERKIN_KINDS and req_norm.kind != RunKind.CODE_MUTATION
     leg_confirmed = leg_confirmed_units(list(leg.units), repaired, is_script_face)
     need_csv = req_norm.data_needs.need_csv_reads
     csv_path = leg_env.get("GQT_CSV_READ_LOG", "")
-    csv_paths, csv_rows, csv_ok = harvest_csv_log(csv_path, need_csv)
+    csv_paths, csv_rows, csv_ok, corrupt_paths = harvest_csv_log(csv_path, need_csv)
     missing = bool(need_csv and not csv_paths)
     sink_ok = not any(n["reason"] == "timeout" for n in repaired["not_run"])
     csv_done = (_observe.select_csv_completed(leg.units, leg_confirmed, csv_ok, sink_ok)
                 if need_csv else [])
-    de: dict = {}
-    if need_csv:
-        de["csv_rows_by_leg"] = {leg.leg_id: csv_rows}
-        de["csv_paths_by_leg"] = {leg.leg_id: (csv_path if csv_paths else "")}
-        if missing:
-            de["csv_missing_paths"] = [csv_path]
+    de = _csv_evidence(need_csv, leg.leg_id, csv_path, csv_rows, csv_paths, missing, corrupt_paths)
     return {
         "leg": leg, "results": repaired["results"], "partial_results": repaired["partial"],
         "not_run": repaired["not_run"], "confirmed_partial": repaired["confirmed_partial"],
+        "attempt_units": attempt_units or [],
         "probe_mode": req_norm.data_needs.probe_mode, "csv_paths": csv_paths,
         "csv_completed": csv_done, "csv_read_ok": csv_ok, "csv_missing": missing,
-        "harvest_dir": harvest_dir,
-        "domain_evidence": de,
+        "harvest_dir": harvest_dir, "domain_evidence": de,
     }
+
+
+def _csv_evidence(need_csv: bool, leg_id: str, csv_path: str, csv_rows: list,
+                  csv_paths: list, missing: bool, corrupt_paths: list[str]) -> dict:
+    if not need_csv:
+        return {}
+    de = {"csv_rows_by_leg": {leg_id: csv_rows},
+          "csv_paths_by_leg": {leg_id: (csv_path if csv_paths else "")}}
+    if missing:
+        de["csv_missing_paths"] = [csv_path]
+    if corrupt_paths:
+        de["csv_corrupt_paths"] = corrupt_paths
+    return de
 
 
 def _exec_leg_in_wave(leg, shared: dict) -> dict:
@@ -467,7 +496,8 @@ def _exec_leg_in_wave(leg, shared: dict) -> dict:
     ctx = {"leg": leg, "plan": plan, "request": req_norm, "adapters": shared["adapters"],
            "wave": shared["wave"], "leg_env": leg_env, "root": req_norm.project_root,
            "godot_bin": shared["godot_bin"], "domain_adapter": shared["domain_adapter"],
-           "shared": shared, "workspace": shared.get("workspace"), "iso_fresh": shared["iso_fresh"]}
+           "shared": shared, "workspace": shared.get("workspace"), "iso_fresh": shared["iso_fresh"],
+           "adapter_extras": []}
     runner = _runner_for_ctx(ctx, shared["domain_adapter"])
     is_script_face = req_norm.kind not in GHERKIN_KINDS and req_norm.kind != RunKind.CODE_MUTATION
     repaired = run_with_repair(
@@ -475,7 +505,8 @@ def _exec_leg_in_wave(leg, shared: dict) -> dict:
         leg_id=leg.leg_id, channel=leg.channel, parallelism=shared["width"],
         is_script_face=is_script_face, batch_size=len(leg.units), bail=bool(leg.bail),
         on_unit_complete=shared["cb"])
-    rec = _exec_leg_record(leg, req_norm, repaired, leg_env, shared["harvest_dir"])
+    attempt_units = [list(r) for r in repaired.get("attempt_units", [])]
+    rec = _exec_leg_record(leg, req_norm, repaired, leg_env, shared["harvest_dir"], attempt_units)
     rec["adapter_extras"] = ctx.get("adapter_extras", [])
     rec["session_reopens"] = int(shared.get("resident_session_reopens", 0))
     return rec
@@ -509,26 +540,33 @@ def _merge_probe_facts(collected: dict) -> dict | None:
     return pf
 
 
-def _assemble(req_norm, plan, runs, perf_block, collected, harvest_dir: str) -> RunObservation:
-    leg_extras: dict = {}
-    extras_log: list[dict] = []
+def _collect_adapter_extras(runs: list[dict]) -> tuple[dict, list[dict]]:
+    """R6.4：腿级 extras 先合并（去掉 leg_id），逐腿原始 extras 存 log。"""
+    merged: dict = {}
+    log: list[dict] = []
     for rec in runs:
         for ex in rec.get("adapter_extras", ()):
-            leg_extras.update(ex)
-            extras_log.append(dict(ex))
+            log.append(dict(ex))
+            merged.update({k: v for k, v in ex.items() if k != "leg_id"})
+    return merged, log
+
+
+def _assemble(req_norm, plan, runs, perf_block, collected, harvest_dir: str,
+              resident_session_reopens: int = 0) -> RunObservation:
+    leg_extras, extras_log = _collect_adapter_extras(runs)
     # 合并优先级：腿级 adapter extras 先填，波级 collect_wave 返回值覆盖同名键。
     domain_ev = {**leg_extras, **_as_dict(collected.get("domain_evidence"))}
     if extras_log:
         domain_ev.setdefault("adapter_leg_extras", extras_log)
-    if collected.get("confirmed_units") is not None:
-        domain_ev["confirmed_units"] = list(collected["confirmed_units"])
-    if collected.get("unit_summary") is not None:
-        domain_ev["unit_summary"] = dict(collected["unit_summary"])
+    for k, conv in (("confirmed_units", list), ("unit_summary", dict)):
+        if collected.get(k) is not None:
+            domain_ev[k] = conv(collected[k])
     verdicts = dict(collected.get("verdicts") or collected.get("unit_verdicts") or {})
     return _observe.build_observation(
         req_norm, plan, runs, perf_block, domain_evidence=domain_ev,
         adapter_verdicts=verdicts, probe_facts=_merge_probe_facts(collected),
-        probe_state=collected.get("probe_state"), harvest_dir=harvest_dir)
+        probe_state=collected.get("probe_state"), harvest_dir=harvest_dir,
+        resident_session_reopens=resident_session_reopens)
 
 
 def _ensure_resident_workspace(req_norm, adapters, domain_adapter, plan, scratch: str):
@@ -547,8 +585,14 @@ def _run_wave(req_norm, plan, adapters, domain_adapter, deadline, clock,
               godot_bin, on_unit_complete, held_plan, h) -> RunObservation:
     scratch = tempfile.mkdtemp(prefix="gqt-runplan-")
     harvest_dir = _harvest_dir_for(req_norm)
-    if req_norm.data_needs.need_csv_reads:
-        os.makedirs(harvest_dir, exist_ok=True)
+    try:
+        # R6.1：harvest_dir 建目录在 try 内——失败转具名 RunPlanError 且 scratch 被清理。
+        if req_norm.data_needs.need_csv_reads:
+            os.makedirs(harvest_dir, exist_ok=True)
+    except OSError as exc:
+        shutil.rmtree(scratch, ignore_errors=True)
+        raise RunPlanError("harvest_dir_unwritable",
+                           f"cannot create harvest dir {harvest_dir}: {exc}") from exc
     wave = _call_prepare(domain_adapter, req_norm, plan)
     wave["leg_env"] = wave.get("leg_env") or {}
     width = int(plan.effective["parallelism"])
@@ -557,7 +601,8 @@ def _run_wave(req_norm, plan, adapters, domain_adapter, deadline, clock,
               "lock": threading.Lock(), "adapters": adapters, "godot_bin": godot_bin,
               "domain_adapter": domain_adapter, "width": width, "cb": on_unit_complete,
               "iso_fresh": plan.effective.get("isolation") == "fresh",
-              "workspace": None, "resident_session": None, "resident_session_reopens": 0}
+              "workspace": None, "resident_session": None,
+              "resident_session_reopens": 0, "resident_session_t_eff": None}
     try:
         shared["workspace"] = _ensure_resident_workspace(req_norm, adapters, domain_adapter, plan, scratch)
         runs = _budget.fanout(plan.legs, width, partial(_exec_leg_in_wave, shared=shared))
@@ -565,7 +610,8 @@ def _run_wave(req_norm, plan, adapters, domain_adapter, deadline, clock,
         wave["leg_records"] = runs
         collected = _call_collect(domain_adapter, req_norm, wave, runs)
         perf_block = _budget.disclosure_for(h, held_plan)
-        return _assemble(req_norm, plan, runs, perf_block, collected, harvest_dir)
+        reopens = int(shared.get("resident_session_reopens", 0))
+        return _assemble(req_norm, plan, runs, perf_block, collected, harvest_dir, reopens)
     finally:
         sess = shared.get("resident_session")
         if sess is not None:

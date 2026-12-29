@@ -242,15 +242,25 @@ def test_cap_env_cap_lower_only_tightens(cap_proj, tmp_path):
                                     godot_bin=godot, machine_snapshot=_ROOMY))
     assert set(ref_env["executed_scripts"]) == set(units)
     verify_result_equivalence(_obs_dict(o1), ref_env)
-    _mark_route("CAP-ENV-CAP-LOWER")
 
     # env 给更大值不能把显式 2 调大
     p2 = plan_run(spec, RunOptions(parallelism=2), machine_snapshot=_ROOMY, env={"GQT_MUTATION_JOBS_CAP": "16"})
     assert p2.effective["parallelism"] == 2
-    o2 = execute_run(spec, RunOptions(parallelism=2), project_root=str(root), godot_bin=godot,
-                     machine_snapshot=_ROOMY, env={"GQT_MUTATION_JOBS_CAP": "16"},
-                     adapters=RunAdapters(spawn=PeakSpawn()))
+    o2_tracker = PeakSpawn()
+    ledger_o2 = tmp_path / "g6_envcap_o2.jsonl"
+    snap_o2 = snapshot_gqt_env()
+    try:
+        set_gqt_env({"GQT_G6_LEDGER": str(ledger_o2)})
+        o2 = execute_run(spec, RunOptions(parallelism=2), project_root=str(root), godot_bin=godot,
+                         machine_snapshot=_ROOMY, env={"GQT_MUTATION_JOBS_CAP": "16"},
+                         adapters=RunAdapters(spawn=o2_tracker))
+    finally:
+        restore_gqt_env(snap_o2)
     assert o2.plan_echo["parallelism"] == 2 and set(o2.executed_scripts) == set(units)
+    assert o2.plan_echo == p2.effective, "R3：plan_run 输出必须与 execute_run 的 plan_echo 逐项相等"
+    verify_process_count(len(gut_argvs(o2_tracker.argvs)), p2.effective["num_batches"])
+    verify_result_equivalence(_obs_dict(o2), ref_env)
+    _mark_route("CAP-ENV-CAP-LOWER")
 
 
 def test_cap_mutex_autogen_rejected_before_any_spawn(cap_proj, tmp_path):
@@ -312,6 +322,13 @@ def test_cap_missing_adapter_fail_closed_zero_spawn(cap_proj, tmp_path):
             assert ei.value.reason_code == code
         assert read_g6_launches(ledger) == [], "缺适配器 fail-closed 不得拉起任何 Godot 进程"
 
+        # R4：同一 GQT_G6_LEDGER 文件上真引擎正控（0→≥1），证明 0 拉起不是空账假象
+        good = RunSpec(kind=RunKind.GUT_ASSERT, units=_units(root, 2))
+        go = execute_run(good, RunOptions(parallelism=1), project_root=str(root), godot_bin=godot,
+                         machine_snapshot=cap_snapshot(2))
+        assert go.execution_state == "completed"
+        assert len(read_g6_launches(ledger)) >= 1, "真引擎正控后 G6 拉起记录必须 > 0"
+
         # 注入最小协议适配器后同一请求可进入调度（验证拦截的确只是缺适配器，而非通用拒绝）
         class _StubProbe:
             def run_leg(self, request, leg, wave, timeout_s):
@@ -320,7 +337,6 @@ def test_cap_missing_adapter_fail_closed_zero_spawn(cap_proj, tmp_path):
         obs = execute_run(cases[0][0], RunOptions(parallelism=1), project_root=str(root), godot_bin=godot,
                           machine_snapshot=_ROOMY, adapters=RunAdapters(probe_sink=_StubProbe()))
         assert set(obs.executed_scripts) == set(cases[0][0].units)
-        assert read_g6_launches(ledger) == [], "注入假探针适配器走纯协议替身，不需拉真引擎"
         _mark_route("CAP-MISSING-ADAPTER")
     finally:
         restore_gqt_env(se)

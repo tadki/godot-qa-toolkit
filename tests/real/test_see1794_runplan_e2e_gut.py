@@ -327,7 +327,7 @@ def test_gut_serial_j1_single_and_multi_batch_serial(gut_proj, tmp_path):
         verify_concurrency_cap(tracker.peak, 1, plan.effective["parallelism"])
         verify_result_equivalence(_obs_dict(obs), ref)
         assert obs.failed_pairs == [( "res://tests/unit/test_beta.gd", "test_deliberate_red")]
-        _mark_route("GUT-SERIAL-J1")
+    _mark_route("GUT-SERIAL-J1")
 
 
 def test_gut_resident_opt_no_bail_real_engine(gut_proj, tmp_path):

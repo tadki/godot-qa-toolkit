@@ -6414,3 +6414,25 @@ pytest_test(
         "@pypi//pytest",
     ],
 )
+
+pytest_test(
+    name = "test_see1807_select_replay_core",
+    srcs = ["test_see1807_select_replay_core.py"],
+    deps = [
+        "//src/godot_qa_toolkit:map_error_types",
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests:conftest",
+        "//tests/support:ledger_seed",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1807_parallel_legs",
+    srcs = ["test_see1807_parallel_legs.py"],
+    deps = [
+        "//src/godot_qa_toolkit/measurement:increment_runner",
+        "//src/godot_qa_toolkit/measurement:ledger_legs",
+        "//tests:conftest",
+    ],
+)

@@ -17,6 +17,7 @@ py_library(
         "ledger_projection.py",
         "ledger_query.py",
         "ledger_renew.py",
+        "ledger_replay.py",
         "ledger_scope.py",
         "ledger_select.py",
         "ledger_store.py",

@@ -236,3 +236,10 @@ filegroup(
     ),
     visibility = ["//:__subpackages__"],
 )
+
+py_binary(
+    name = "check_see1794_select_replay",
+    srcs = ["check_see1794_select_replay.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/attrmap"],
+)

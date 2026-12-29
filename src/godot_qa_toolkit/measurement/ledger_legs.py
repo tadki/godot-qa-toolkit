@@ -356,40 +356,147 @@ def _gherkin_rels_map(disk: dict, keys: list) -> dict:
     return {_s(k): _s(v[0]) for k, v in _d(disk).items() if k in set(keys)}
 
 
+def _auto_gut_workers(project_root, script_count: int) -> int:
+    """自适应并发批数：小批（<8 脚本）单路；大批取 min(6, 槽池容量, 脚本数)。"""
+    if script_count < 8:
+        return 1
+    from godot_qa_toolkit.gutexec import exec_slot
+
+    pool = int(exec_slot.pool_size(_s(project_root)))
+    return max(1, min(6, pool, script_count))
+
+
+def _round_robin_chunks(items: list, k: int) -> list:
+    kk = max(1, int(k))
+    return [list(items[i::kk]) for i in range(kk) if items[i::kk]]
+
+
+def _absorb_rel_map(out: dict, by_rel: dict) -> None:
+    slot = out
+    for rel, vals in _d(by_rel).items():
+        prev = slot.get(_s(rel), ())
+        slot[_s(rel)] = sorted(set(prev) | {int(x) for x in _l(vals)})
+
+
+def _merge_by_rel_map(maps: list) -> dict:
+    out: dict = {}
+    for m in maps:
+        for ident, by_rel in _d(m).items():
+            _absorb_rel_map(out.setdefault(_s(ident), {}), by_rel)
+    return out
+
+
+def _merge_str_list_map(maps: list) -> dict:
+    out: dict = {}
+    for m in maps:
+        for k, v in _d(m).items():
+            out[_s(k)] = sorted(set(out.get(_s(k), ())) | {_s(x) for x in _l(v)})
+    return out
+
+
+def _ev_probes(e) -> int:
+    return int(_d(e).get("probes_fired") or 0)
+
+
+def _all_vacuous(evs: list) -> bool:
+    return all(bool(_d(e).get("vacuous")) for e in evs) if evs else False
+
+
+def _merge_leg_evidence(evs: list, bundles: int) -> dict:
+    return {"bundles": int(bundles),
+            "probes_fired": sum(_ev_probes(e) for e in evs),
+            "vacuous": _all_vacuous(evs)}
+
+
+def _exec_and_read_batch(root: Path, dirs: list, batch_names: list, timeout_s: int,
+                         templates: dict, run_uuid: str, env_extra) -> tuple:
+    results, xdg_homes = increment_runner.execute_rerun_scripts(
+        root, dirs, batch_names, timeout_s, templates, False, run_uuid, env_extra=env_extra)
+    arm_map = increment_runner.read_probe_facts(
+        root, run_uuid, templates, xdg_homes, arm="gut_full")
+    return results, arm_map
+
+
+def _split_pairs(pairs: list) -> tuple:
+    return [p[0] for p in pairs], [p[1] for p in pairs]
+
+
+def _fanout_batch(args: tuple) -> tuple:
+    root, dirs, ch, timeout_s, templates, batch_uuid, env_extra = args
+    return _exec_and_read_batch(root, dirs, ch, timeout_s, templates, batch_uuid, env_extra)
+
+
+def _run_gut_batches(root: Path, dirs: list, script_names: list, timeout_s: int,
+                     templates: dict, base_uuid: str, env_extra, workers: int) -> tuple:
+    chunks = _round_robin_chunks(script_names, workers)
+    if len(chunks) <= 1:
+        r, m = _exec_and_read_batch(root, dirs, list(script_names), timeout_s,
+                                    templates, base_uuid, env_extra)
+        return [r], [m]
+    from godot_qa_toolkit.gutexec import perf
+
+    tasks = [(root, dirs, ch, timeout_s, templates, f"{base_uuid}_p{i}", env_extra)
+             for i, ch in enumerate(chunks)]
+    pairs = perf.thread_fanout(_fanout_batch, tasks, len(chunks))
+    return _split_pairs(pairs)
+
+
+def _resolve_workers(workers, root: Path, script_count: int) -> int:
+    return int(workers) if workers else _auto_gut_workers(root, script_count)
+
+
+def _flatten_lists(lists: list) -> list:
+    out: list = []
+    for sub in lists:
+        out.extend(sub)
+    return out
+
+
+def _pluck(maps: list, key: str) -> list:
+    return [_d(m).get(key) for m in maps]
+
+
+def _assemble_gut_facts(results: list, t2l: dict, s2l: dict, pa: dict,
+                        templates: dict, maps: list, t0: float) -> dict:
+    verdicts, ran_idents = _build_gut_verdicts(
+        _candidate_method_idents(results, t2l), pa["accounts"])
+    return {
+        "probe_measured": True, "test_to_lines": t2l, "script_to_lines": s2l,
+        "test_to_functions": _merge_str_list_map(_pluck(maps, "test_to_functions")),
+        "script_to_functions": _merge_str_list_map(_pluck(maps, "script_to_functions")),
+        "verdicts": verdicts, "ran_idents": sorted(ran_idents),
+        "executed_scripts": _executed_script_paths(results, pa["accounts"]),
+        "not_run": pa["not_run"], "timed_out": pa["timed_out"],
+        "leg_evidence": _merge_leg_evidence(_pluck(maps, "leg_evidence"), len(templates)),
+        "arm_exec_s": round(time.monotonic() - t0, 3),
+    }
+
+
 class LedgerLegRunner:
     """默认真实执行原语实现（闭环测试可传入实现同名方法的假 `runner` 替换）。"""
 
     def measure_gut_instrumented(self, project_root, instrument_rels,
                                  script_names, timeout_s, *,
                                  gut_dirs=None, run_uuid=None, recipe=None,
-                                 env_extra=None):
+                                 env_extra=None, workers=None):
         """插桩 GUT 腿：透传 `env_extra`（如 `GQT_CSV_READ_LOG`）到子进程 env；
-        返回的 `xdg_homes` 由 `read_probe_facts`（内部 `_collect_probe_payload` 的
-        `finally`）统一回收一次，本方法不再外层重复 `force_rmtree`。"""
+        多批并发时各批用独立 `run_uuid` 在独立执行槽中运行（只读共享同一 `templates`），
+        各批 `xdg_homes` 由其 `read_probe_facts` 内部 `finally` 统一回收一次，随后合并行/函数/
+        执行账/`leg_evidence`。`workers` 显式并发批数；缺省小批（<8 脚本）单路、大批按槽池上限。"""
         root = Path(project_root).resolve()
         dirs = list(gut_dirs or ["res://tests/"])
+        names = list(script_names)
+        wk = _resolve_workers(workers, root, len(names))
         uuid_s = _run_uuid(run_uuid)
         t0 = time.monotonic()
         templates = _prepare_templates(root, instrument_rels, recipe, dirs)
-        results, xdg_homes = increment_runner.execute_rerun_scripts(
-            root, dirs, list(script_names), int(timeout_s),
-            templates, False, uuid_s, env_extra=env_extra)
-        arm_map = increment_runner.read_probe_facts(
-            root, uuid_s, templates, xdg_homes)
-        t2l, s2l = _lines_map(arm_map.get("test_to_lines")), _lines_map(arm_map.get("script_to_lines"))
-        pa = parse_gut_script_results(results)
-        verdicts, ran_idents = _build_gut_verdicts(
-            _candidate_method_idents(results, t2l), pa["accounts"])
-        return {
-            "probe_measured": True, "test_to_lines": t2l, "script_to_lines": s2l,
-            "test_to_functions": dict(_d(arm_map.get("test_to_functions"))),
-            "script_to_functions": dict(_d(arm_map.get("script_to_functions"))),
-            "verdicts": verdicts, "ran_idents": sorted(ran_idents),
-            "executed_scripts": _executed_script_paths(results, pa["accounts"]),
-            "not_run": pa["not_run"], "timed_out": pa["timed_out"],
-            "leg_evidence": dict(_d(arm_map.get("leg_evidence"))),
-            "arm_exec_s": round(time.monotonic() - t0, 3),
-        }
+        rlists, maps = _run_gut_batches(
+            root, dirs, names, int(timeout_s), templates, uuid_s, env_extra, wk)
+        results = _flatten_lists(rlists)
+        t2l = _merge_by_rel_map(_pluck(maps, "test_to_lines"))
+        s2l = _merge_by_rel_map(_pluck(maps, "script_to_lines"))
+        return _assemble_gut_facts(results, t2l, s2l, parse_gut_script_results(results),
+                                   templates, maps, t0)
 
     def measure_gut_uninstrumented(self, project_root, script_rels,
                                    timeout_s, *, csv_log_path=None,

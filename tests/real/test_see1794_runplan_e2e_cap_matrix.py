@@ -181,7 +181,6 @@ def test_cap_budget_clamp_p2_and_explicit_j1(cap_proj, tmp_path):
     verify_disjoint_batch_coverage(_gut_test_lists(tracker.argvs), list(units))
     assert sorted(map(tuple, (lg.units for lg in plan2.legs))) == \
         sorted(map(tuple, _gut_test_lists(tracker.argvs)))
-    _mark_route("CAP-BUDGET-CLAMP-P2")
 
     # CAP-EXPLICIT-J1：cap=4 机器预算下显式 parallelism=1（多批串行或单大批串行均并发 1）
     snap4 = cap_snapshot(4)
@@ -204,7 +203,7 @@ def test_cap_budget_clamp_p2_and_explicit_j1(cap_proj, tmp_path):
         verify_result_equivalence(_obs_dict(obj), ref)
         # T2：J1 结果集独立锚点。
         assert set(obj.executed_scripts) == set(units)
-    _mark_route("CAP-EXPLICIT-J1")
+    _mark_route("CAP-BUDGET-CLAMP-P2", "CAP-EXPLICIT-J1")
 
 
 def gut_argvs(argvs: list[list[str]]) -> list[list[str]]:
@@ -259,6 +258,8 @@ def test_cap_env_cap_lower_only_tightens(cap_proj, tmp_path):
     assert o2.plan_echo["parallelism"] == 2 and set(o2.executed_scripts) == set(units)
     assert o2.plan_echo == p2.effective, "R3：plan_run 输出必须与 execute_run 的 plan_echo 逐项相等"
     verify_process_count(len(gut_argvs(o2_tracker.argvs)), p2.effective["num_batches"])
+    # M7：o2 与 o1 同款双源互查——G6 账本实记拉起数 == 注入计数器 == 计划批数
+    assert len(read_g6_launches(ledger_o2)) == len(gut_argvs(o2_tracker.argvs)) == p2.effective["num_batches"]
     verify_result_equivalence(_obs_dict(o2), ref_env)
     _mark_route("CAP-ENV-CAP-LOWER")
 
@@ -328,6 +329,7 @@ def test_cap_missing_adapter_fail_closed_zero_spawn(cap_proj, tmp_path):
                          machine_snapshot=cap_snapshot(2))
         assert go.execution_state == "completed"
         assert len(read_g6_launches(ledger)) >= 1, "真引擎正控后 G6 拉起记录必须 > 0"
+        positive_launches = len(read_g6_launches(ledger))
 
         # 注入最小协议适配器后同一请求可进入调度（验证拦截的确只是缺适配器，而非通用拒绝）
         class _StubProbe:
@@ -337,6 +339,9 @@ def test_cap_missing_adapter_fail_closed_zero_spawn(cap_proj, tmp_path):
         obs = execute_run(cases[0][0], RunOptions(parallelism=1), project_root=str(root), godot_bin=godot,
                           machine_snapshot=_ROOMY, adapters=RunAdapters(probe_sink=_StubProbe()))
         assert set(obs.executed_scripts) == set(cases[0][0].units)
+        # 适配器腿不走内建冷路径：以「正控后计数不变」恢复零拉起判据（M4）
+        assert len(read_g6_launches(ledger)) == positive_launches, \
+            "适配器腿不得经内建冷路径拉起任何引擎进程"
         _mark_route("CAP-MISSING-ADAPTER")
     finally:
         restore_gqt_env(se)

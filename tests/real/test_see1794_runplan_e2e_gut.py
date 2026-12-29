@@ -379,6 +379,39 @@ def test_gut_resident_opt_no_bail_real_engine(gut_proj, tmp_path):
     _mark_route("GUT-RESIDENT-OPT")
 
 
+def test_gut_resident_multi_leg_single_host_zero_reopens(gut_proj, tmp_path):
+    """GUT-RESIDENT-OPT 多腿场景（M1）：≥2 条常驻腿共享同一常驻宿主——宿主只启动 1 次、
+    ``resident_session_reopens == 0``、结果与串行参考一致。
+
+    内建常驻此前没有任何真机调用方跑过多腿复用（单测假会话曾掩盖每腿重开缺陷），
+    故用真引擎钉死：G6 拉起账恰 1 条 worker host、无业务 gut_cmdln 冷宿主。
+    """
+    root, godot = gut_proj
+    units = ("res://tests/unit/test_alpha.gd", "res://tests/unit/test_gamma.gd",
+             "res://tests/unit/test_delta.gd", "res://tests/unit/test_epsilon.gd")
+    assert "GUT-RESIDENT-OPT" in COVERED_ROUTES
+    spec = RunSpec(kind=RunKind.GUT_ASSERT, units=units, project_root=str(root))
+    ref = _serial_ref(spec, root, godot)
+    opts = RunOptions(channel="resident", num_batches=2, parallelism=1)
+    plan = plan_run(spec, opts, machine_snapshot=cap_snapshot(6))
+    assert plan.effective["channel"] == "resident" and plan.effective["bail"] is False
+    assert plan.effective["num_batches"] == 2 and len(plan.legs) == 2, "场景前提：恰 2 条常驻腿"
+    with G6LedgerSession(tmp_path, "resident_multi") as ledger:
+        obs = execute_run(spec, opts, timeout_s=90, project_root=str(root), godot_bin=godot,
+                          machine_snapshot=cap_snapshot(6))
+        launches = read_g6_launches(ledger)
+        # 常驻宿主只启动 1 次：全部引擎拉起恰 1 条（worker host），且无业务 gut_cmdln 冷宿主
+        assert len(launches) == 1, f"2 条常驻腿必须共享 1 个宿主，实测拉起 {len(launches)} 次"
+        assert len(g6_business_gut_argvs(ledger)) == 0, "常驻多腿场景不得出现任何冷 gut_cmdln 拉起"
+    assert obs.resident_session_reopens == 0, f"跨腿复用下重开计数必须为 0，实测 {obs.resident_session_reopens}"
+    assert obs.execution_state == "completed" and set(obs.executed_scripts) == set(units)
+    verify_result_equivalence(_obs_dict(obs), ref)
+    # N2 同款：内建常驻走真实槽工作区——真实 project_root 不留宿主/会合文件。
+    assert not (root / ".gqt_worker_host.gd").exists(), "宿主脚本不得落进真实项目根"
+    assert not (root / ".gqt-worker").exists(), "会合目录不得落进真实项目根"
+    _mark_route("GUT-RESIDENT-OPT")
+
+
 def test_gut_mark_tm_hook_mount_and_identity(gut_proj, tmp_path):
     """GUT-MARK-TM：need_csv_reads=True 挂 test_mark 钩子（每腿至多一个），测试体内身份准确、CSV 收割防洗白。"""
     root, godot = gut_proj
@@ -448,7 +481,6 @@ def test_gut_recurse_exact_and_nonrecursive_cold_guard(gut_proj, tmp_path):
     assert set(obs.executed_scripts) == set(units) and not (set(obs.executed_scripts) & forbidden)
     verify_process_count(len(tracker.argvs), plan_exact.effective["num_batches"])
     verify_result_equivalence(_obs_dict(obs), ref)
-    _mark_route("GUT-RECURSE-EXACT")
 
     # I-11：recurse=False 显式目录语义在冷通道拒绝且 0 进程拉起
     rec_spec = RunSpec(kind=RunKind.GUT_ASSERT, units=units, gut_dirs=("res://tests/unit",),
@@ -459,6 +491,7 @@ def test_gut_recurse_exact_and_nonrecursive_cold_guard(gut_proj, tmp_path):
                         godot_bin=godot, machine_snapshot=cap_snapshot(4))
         assert ei.value.reason_code == "I-11"
         assert read_g6_launches(ledger2) == []
+    _mark_route("GUT-RECURSE-EXACT")
 
 
 def test_gut_timeout_repair_rerun_unconfirmed_only(gut_proj, tmp_path):

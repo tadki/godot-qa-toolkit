@@ -451,6 +451,13 @@ def test_n5_repair_completed_state_and_partial_leg_reports():
     assert partials and all(r["status"] == "timeout" for r in partials)
     fulls = [r for r in obs.leg_reports if not r["partial"]]
     assert fulls and all(r["status"] == "passed" for r in fulls)
+    # M2 判别：行序=尝试时间序（整腿超时 A → 两半批 H1/H2 交错），每行 units 必须等于
+    # 该次尝试实际提交的单元——旧对齐（results[i]↔attempt_units[i]）三行全错，此处逐行钉死。
+    assert [(r["partial"], r["units"]) for r in obs.leg_reports] == [
+        (True, list(units)),
+        (False, [units[0]]),
+        (False, [units[1]]),
+    ], f"leg_reports 尝试单元与实际提交错位: {[(r['partial'], r['units']) for r in obs.leg_reports]}"
 
 
 def test_r1_session_reuse_no_attr_r2_extras_leg_records_and_meta(tmp_path):
@@ -523,21 +530,31 @@ def test_r1_session_reuse_no_attr_r2_extras_leg_records_and_meta(tmp_path):
     assert r_obs.resident_session_reopens == 0
     assert r_obs.execution_state == "completed" and set(r_obs.executed_scripts) == set(_SCRIPTS[:3])
 
-    # R1 判别分支：会话死亡 → 重开；不暴露 leg_timeout_s 仍正确复用
+    # R1 判别分支：第一腿会话 run 后真死亡 → 第二腿必须重开恰 1 次并补齐执行
+    #（旧断言 factory>=1 / reopens>=0 恒真，无判别力——现在钉死精确值）。
     factory_calls["n"] = 0
+
+    class _DyingSession(_BareSession):
+        def run(self, request):
+            self.dead = True  # run 一次即死亡，逼出下一腿的死亡重开分支
+            return super().run(request)
+
+    def _dying_factory(**kw):
+        factory_calls["n"] += 1
+        return _DyingSession(kw["project_root"])
+
     r_obs2 = runplan.execute_run(
         r_spec, RunOptions(channel="resident", num_batches=2, parallelism=1),
         project_root="/nonexistent-proj", machine_snapshot=_ROOMY,
-        adapters=RunAdapters(session_factory=_factory))
-    assert factory_calls["n"] >= 1
+        adapters=RunAdapters(session_factory=_dying_factory))
+    assert factory_calls["n"] == 2, f"第一腿死亡后必须重开恰 1 次，实际开 {factory_calls['n']} 次"
+    assert r_obs2.resident_session_reopens == 1
     assert r_obs2.execution_state == "completed"
-    assert r_obs2.resident_session_reopens >= 0
+    assert set(r_obs2.executed_scripts) == set(_SCRIPTS[:3])
 
     # R1 补充：直接测 _get_resident_session 全分支（死亡重开 / 超时变化重开 / 正常复用）
-    from godot_qa_toolkit.runplan.executor import _get_resident_session, _open_resident
+    from godot_qa_toolkit.runplan.executor import _get_resident_session
     sroot = str(tmp_path)
-    reopen_count = {"n": 0}
-    created_sessions = []
 
     class _BareSession2:
         def __init__(self, root):
@@ -547,12 +564,6 @@ def test_r1_session_reuse_no_attr_r2_extras_leg_records_and_meta(tmp_path):
             return _fake_res("passed", list(request.selection.scripts), pass_n=1)
         def close(self):
             pass
-
-    def _fake_open(ctx, t_eff):
-        reopen_count["n"] += 1
-        s = _BareSession2(ctx["root"])
-        created_sessions.append(s)
-        return s
 
     bare = _BareSession2(sroot)
     fake_shared = {"resident_session": bare, "resident_session_t_eff": 30,

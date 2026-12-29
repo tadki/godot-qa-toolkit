@@ -223,8 +223,12 @@ def _repair_step(sub_units: list[str], timeout_s: int, state: dict) -> None:
     t_eff = max(1, min(int(timeout_s), left))
     res = coerce_result(state["runner"](list(sub_units), t_eff))
     if res.status in _REPAIRABLE:
+        # attempt_partial 与 attempt_units 同序：True=该次尝试进了 partial_results——
+        # results/partial 两个列表各自按时间排，交错序只有这里能还原（M2 对齐依据）。
+        state["attempt_partial"].append(True)
         _split_after_repair(res, list(sub_units), timeout_s, state)
         return
+    state["attempt_partial"].append(False)
     _record_completed(res, list(sub_units), state)
 
 
@@ -241,19 +245,12 @@ def run_with_repair(units: list[str], timeout_s: int, runner, deadline: float,
         "notified": set(), "on_unit_complete": on_unit_complete,
         "leg_id": leg_id, "channel": channel, "parallelism": int(parallelism),
         "is_script_face": is_script_face, "batch_size": int(batch_size),
-        "bail": bool(bail), "attempt_units": [],
+        "bail": bool(bail), "attempt_units": [], "attempt_partial": [],
     }
     _repair_step(list(units), int(timeout_s), state)
     return {"results": state["results"], "partial": state["partial"],
             "not_run": state["not_run"], "confirmed_partial": sorted(state["confirmed_partial"]),
-            "attempt_units": state["attempt_units"]}
-
-
-def _parse_csv_line(text: str, csv_path: str, line_no: int):
-    try:
-        return json.loads(text)
-    except ValueError as exc:
-        raise RunPlanError("csv_log_corrupt", f"{csv_path}:{line_no} invalid JSON") from exc
+            "attempt_units": state["attempt_units"], "attempt_partial": state["attempt_partial"]}
 
 
 def harvest_csv_log(csv_path: str, enabled: bool) -> tuple[list[str], list, bool, list[str]]:
@@ -449,7 +446,8 @@ def leg_confirmed_units(units: list[str], repaired: dict, is_script_face: bool) 
 
 
 def _exec_leg_record(leg, req_norm, repaired, leg_env, harvest_dir: str,
-                     attempt_units: list[list[str]] | None = None) -> dict:
+                     attempt_units: list[list[str]] | None = None,
+                     attempt_partial: list[bool] | None = None) -> dict:
     is_script_face = req_norm.kind not in GHERKIN_KINDS and req_norm.kind != RunKind.CODE_MUTATION
     leg_confirmed = leg_confirmed_units(list(leg.units), repaired, is_script_face)
     need_csv = req_norm.data_needs.need_csv_reads
@@ -464,6 +462,7 @@ def _exec_leg_record(leg, req_norm, repaired, leg_env, harvest_dir: str,
         "leg": leg, "results": repaired["results"], "partial_results": repaired["partial"],
         "not_run": repaired["not_run"], "confirmed_partial": repaired["confirmed_partial"],
         "attempt_units": attempt_units or [],
+        "attempt_partial": list(attempt_partial or []),
         "probe_mode": req_norm.data_needs.probe_mode, "csv_paths": csv_paths,
         "csv_completed": csv_done, "csv_read_ok": csv_ok, "csv_missing": missing,
         "harvest_dir": harvest_dir, "domain_evidence": de,
@@ -506,7 +505,9 @@ def _exec_leg_in_wave(leg, shared: dict) -> dict:
         is_script_face=is_script_face, batch_size=len(leg.units), bail=bool(leg.bail),
         on_unit_complete=shared["cb"])
     attempt_units = [list(r) for r in repaired.get("attempt_units", [])]
-    rec = _exec_leg_record(leg, req_norm, repaired, leg_env, shared["harvest_dir"], attempt_units)
+    attempt_partial = [bool(b) for b in repaired.get("attempt_partial", [])]
+    rec = _exec_leg_record(leg, req_norm, repaired, leg_env, shared["harvest_dir"],
+                           attempt_units, attempt_partial)
     rec["adapter_extras"] = ctx.get("adapter_extras", [])
     rec["session_reopens"] = int(shared.get("resident_session_reopens", 0))
     return rec

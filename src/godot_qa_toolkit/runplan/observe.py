@@ -333,18 +333,45 @@ def _leg_report_row(leg, r, partial: bool, units: list) -> dict:
             "timeout_s": int(getattr(leg, "timeout_s", 0) or 0)}
 
 
+def _fallback_leg_rows(leg, rec: dict) -> list[dict]:
+    # 外部手工构造的记录无尝试序列，无从还原交错序：units 回退整腿清单，不虚报对齐。
+    return ([_one_leg_report(leg, r, False, None) for r in rec.get("results", ())]
+            + [_one_leg_report(leg, r, True, None) for r in rec.get("partial_results", ())])
+
+
+def _chron_attempt_rows(leg, rec: dict, units_seq: list, partial_seq: list) -> list[dict]:
+    # 执行器保证每次尝试恰在 results/partial_results 之一追加一条且同序——
+    # 长度不一致在此处直接 IndexError（fail-loud），不做静默兜底。
+    results = list(rec.get("results", ()))
+    partials = list(rec.get("partial_results", ()))
+    rows: list[dict] = []
+    ri = pi = 0
+    for au, is_partial in zip(units_seq, partial_seq):
+        if is_partial:
+            rows.append(_one_leg_report(leg, partials[pi], True, au))
+            pi += 1
+        else:
+            rows.append(_one_leg_report(leg, results[ri], False, au))
+            ri += 1
+    return rows
+
+
 def _leg_report_rows(records: list[dict]) -> list[dict]:
+    """R7.1/M2：行序=尝试时间序，每行 ``units`` = 该次尝试实际提交的单元。
+
+    ``attempt_units``/``attempt_partial`` 由执行器同序追加（True=该次进了
+    ``partial_results``）；逐个尝试按类别从对应列表依序取回结果，整腿超时后
+    半批补跑的交错顺序因此一一对应。
+    """
     rows: list[dict] = []
     for rec in records:
         leg = rec.get("leg")
-        attempt_units = rec.get("attempt_units") or []
-        for i, r in enumerate(rec.get("results", ())):
-            au = attempt_units[i] if i < len(attempt_units) else None
-            rows.append(_one_leg_report(leg, r, False, au))
-        p_offset = len(rec.get("results", ()))
-        for j, r in enumerate(rec.get("partial_results", ())):
-            au = attempt_units[p_offset + j] if p_offset + j < len(attempt_units) else None
-            rows.append(_one_leg_report(leg, r, True, au))
+        units_seq = rec.get("attempt_units") or []
+        partial_seq = rec.get("attempt_partial") or []
+        if len(units_seq) != len(partial_seq):
+            rows.extend(_fallback_leg_rows(leg, rec))
+        else:
+            rows.extend(_chron_attempt_rows(leg, rec, units_seq, partial_seq))
     return rows
 
 

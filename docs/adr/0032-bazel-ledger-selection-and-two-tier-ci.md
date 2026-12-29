@@ -35,5 +35,5 @@ Owner 裁决（2026-12-26）：gqt 自测采用 **Bazel 账本选测 + 两层 CI
 - **收益**：本地日常与合并门禁同为 Bazel 选测；真机覆盖面回归在 PR 阶段按账本拦截而不必每次全跑真机；原生每天一次全量运行器 + 同源外原生对照把「账本漏记」与「缓存假命中」交给不同源路径兜底；KOL 私有树与凭据均有明确隔离边界。
 - **代价与约束**：
   - ruleset `25349180` 属于外部状态，代码合入与 ruleset 切换必须成对完成（先切 ruleset 再转 ready 实跑两检查全绿后合并，或用留档 JSON 回滚时同步恢复旧检查名）；Draft PR 跳过检查意味着看合并绿必须看非 Draft 运行结果。完整回滚除 `git revert -m 1` 合并提交恢复 `ci-pytest.yml` 外，还须同步恢复 ruleset 旧 `required_status_checks`（详见 [testing-ci-gate.md](../engineering/testing-ci-gate.md)）。
-  - `tests/` 目标普遍直挂 `//tests:conftest`，其传递闭包含 59 个 `src` `py_library`；改闭包内模块仍会引发大范围重跑（`map_errors.py` 实测 548 个 `py_test`），闭包瘦身本阶段评估结论为「不做」，作为已知边界留后续单独立项。
+  - `tests/` 目标普遍直挂 `//tests:conftest`，其传递闭包含根公共 `conftest` 的全部 `src` 依赖；经 2026-12-29 CF1 修复（PR #157），闭包内 `src` `py_library` 已从 59 个收窄为 **2** 个（`gutexec`、`digest`），改 `map_errors.py` 命中的 `py_test` `rdeps` 从 548 个降为 **66** 个（真机 2/27），并由 `tests/unit/test_conftest_dependency_lint.py` 静态 lint 防回归（根 `conftest` 静态 `src` 闭包文件数上限 10、实测 8），详见 [testing-bazel.md](../engineering/testing-bazel.md)。
   - Bazel 真机目标是每目标文件一个 pytest 进程，不替代正式全量验收的每用例一进程 `standalone` 运行器；`native-fast-pytest` 与 `ci-realmachine` 依赖私有仓 `KOL_CHECKOUT_TOKEN` 与 Godot 下载外部条件，其定时运行不在 PR ruleset 内。

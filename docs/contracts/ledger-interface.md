@@ -139,7 +139,7 @@
 |---|---|---|---|
 | `freshness_state` | `ledger_gate.records_state` + `ledger_gate.rerun_plan`（组装单源 `ledger_gate.ledger_status_dict`） | 薄委托 `ledger_gate.ledger_status_dict`（11 键，无 `view`） | B08 `map_status.status`/`map_contract.status` 薄委托本接口并附 `view` |
 | `line_to_features` | `ledger_query.line_to_features` | 薄委托（已删 `_legacy_fallback`，无 heads 纯账本空集 + `map_missing`） | B08 `map_read`/`map_contract`/`MapView` 统一收敛（现薄委托关系不变） |
-| `select_tests` | `ledger_select.select_tests_for_changes`（公开三键 `ledger_select.select_tests`） | `ledger_entry`/`ledger_query`/`map_read`/`map_contract` 全部薄委托 `ledger_select.select_tests` | B04 接 CSV 精确轨；B05 `rerun_plan` 切统一选测并接续新闭环 |
+| `select_tests` | `ledger_select.select_tests_for_changes`（公开三键 `ledger_select.select_tests`） | `ledger_entry`/`ledger_query`/`map_read`/`map_contract` 全部薄委托 `ledger_select.select_tests` | CSV D17 已接（B04）；B05 `rerun_plan` 切统一选测并接续新闭环 |
 | `file_probe_coverage` | `ledger_query.file_probe_coverage` | 薄委托 | B07 `coverage/mapping`、`risk/map_measure`、`prefilter` 等消费方接入 |
 | `verdict_facts` | `ledger_query.verdict_facts` | 薄委托 | B07/B08 消费方接入；B08 `MapView.executable_reds` 薄委托 |
 | `verdict_baseline_snapshots` | `ledger_query.verdict_baseline_snapshots` | 薄委托 | B08 `verdict_source.py` 精简壳单向薄委托本接口（P18） |
@@ -163,7 +163,7 @@
   - 完整逐变更轨公式、分类优先级、`compute_instrument_targets` 插桩差集与 `classify_change` 词表见 [ledger-selection.md](ledger-selection.md)。
   - 三键：`scripts`（`res://` 脚本或 `res://<feature_path>` 排序去重）、`expired_unfilled`（记录 `identity` 排序，I-A 恒成立）、`sources`（键集同 `scripts`、值非空 ⊆ `{record,declared,static}`）。声明只增不减并集；不设数量/比例阈值、不截断。
   - 单源：唯一实体 `ledger_select.select_tests_for_changes`；四个同名公开入口均薄委托 `ledger_select.select_tests`（`ledger_query` 旧选测实现体已删）。
-  - 语义/错误：`changed_files=None` 选当前失配记录；坏 `decl_deps.json` 抛 `MapContractError`（P5）；仓外绝对路径抛 `ValueError`。B04 接 CSV 精确轨，B05 接 `rerun_plan`/续新。
+  - 语义/错误：`changed_files=None` 选当前失配记录；坏 `decl_deps.json` 抛 `MapContractError`（P5）；仓外绝对路径抛 `ValueError`。CSV D17 已接（B04，见 [ledger-selection.md](ledger-selection.md) §8），B05 接 `rerun_plan`/续新。
 
 ### 11.3 探针覆盖、判定基线与文件/记录查询
 

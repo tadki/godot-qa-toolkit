@@ -7,6 +7,7 @@ py_library(
     srcs = [
         "__init__.py",
         "face_events.py",
+        "ledger_csv.py",
         "ledger_entry.py",
         "ledger_evidence.py",
         "ledger_gate.py",
@@ -34,6 +35,7 @@ py_library(
     deps = [
         "//src/godot_qa_toolkit:coverlink",
         "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:gdscan",
         "//src/godot_qa_toolkit:gdself",
         "//src/godot_qa_toolkit:grammar_override",
         "//src/godot_qa_toolkit:map_decision",

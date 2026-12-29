@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from godot_qa_toolkit.attrmap import ledger_csv as lcsv
 from godot_qa_toolkit.attrmap import ledger_key as lk
 from godot_qa_toolkit.attrmap import ledger_store as ls
 
@@ -68,7 +69,8 @@ def _script_of_rec(rec: dict) -> str:
 
 def _make_ctx(project_root, changed_files, *, include_declared=True,
               include_static=True, env_subkey_provider=None,
-              index=None, heads=None, records=None) -> dict:
+              index=None, heads=None, records=None, old_text_provider=None,
+              csv_reads=None) -> dict:
     root = str(Path(project_root).resolve())
     return {
         "root": root,
@@ -90,6 +92,9 @@ def _make_ctx(project_root, changed_files, *, include_declared=True,
         "rec_mm": None,
         "gut_scripts": None,
         "gh_items": None,
+        "csv_reads": csv_reads,
+        "old_text_provider": old_text_provider,
+        "old_texts": {},
     }
 
 
@@ -433,10 +438,106 @@ def _track_global_config(ctx: dict, rels: list, acc: dict) -> None:
                 _add(acc, _script_of_rec(rec), ls.SOURCE_RECORD)
 
 
-def _track_csv_interim(ctx: dict, rels: list, acc: dict) -> None:
-    # CSV D17 精确规则归 B04；B03 先保输入超集含该 CSV 的记录轨，不静默丢
+def _csv_reads_doc(ctx: dict) -> dict:
+    if ctx["csv_reads"] is None:
+        ctx["csv_reads"] = lcsv.load_csv_reads(ctx["root"])
+    return ctx["csv_reads"]
+
+
+def _old_text_for(ctx: dict, rel: str):
+    if ctx["old_text_provider"] is None:
+        return None
+    cache = ctx["old_texts"]
+    if rel not in cache:
+        cache[rel] = ctx["old_text_provider"](rel)
+    return cache[rel]
+
+
+def _csv_is_new(ctx: dict, rel: str) -> bool:
+    tables = _csv_reads_doc(ctx).get("tables") or {}
+    known = (rel in tables or rel in _input_keys(ctx)
+             or rel in _target_files_set(ctx)
+             or _old_text_for(ctx, rel) is not None)
+    return not known
+
+
+def _csv_new_text(ctx: dict, rel: str) -> str:
+    p = Path(ctx["root"]) / rel
+    return p.read_text(encoding="utf-8") if p.is_file() else ""
+
+
+def _csv_diff_for(ctx: dict, rel: str, new_text: str) -> dict:
+    ot = _old_text_for(ctx, rel)
+    if ot is not None:
+        return lcsv.diff_csv(ot, new_text)
+    snap = (_csv_reads_doc(ctx).get("tables") or {}).get(rel)
+    return lcsv.diff_snapshot(snap, new_text)
+
+
+def _add_code_hit_file(ctx: dict, acc: dict, rel_gd: str) -> None:
+    _add_line_cover_records(ctx, acc, rel_gd, ls.SOURCE_RECORD)
+    if ctx["include_static"]:
+        _add_gut_consumers(ctx, acc, rel_gd, _CHAIN_MAX_DEPTH, ls.SOURCE_STATIC)
+        if _is_gut_info(ctx, _as_res(rel_gd)):
+            _add(acc, _as_res(rel_gd), ls.SOURCE_STATIC)
+
+
+def _add_name_matched_code(ctx: dict, acc: dict, diff: dict) -> None:
+    terms = lcsv.search_terms_for_diff(diff)["terms"]
+    for g in lcsv.code_files_matching_terms(ctx["root"], terms):
+        _add_code_hit_file(ctx, acc, g)
+
+
+def _select_existing_csv(ctx: dict, rel: str, acc: dict) -> None:
+    diff = _csv_diff_for(ctx, rel, _csv_new_text(ctx, rel))
+    for s in lcsv.tests_reading_csv(ctx["root"], rel):
+        _add(acc, s, ls.SOURCE_RECORD)
+    _add_name_matched_code(ctx, acc, diff)
+    if ctx["include_static"]:
+        _add_gut_consumers(ctx, acc, rel, _CHAIN_MAX_DEPTH, ls.SOURCE_STATIC)
+
+
+def _has_new_code_consumer(ctx: dict, code_rels: set) -> bool:
+    for rc in sorted(code_rels):
+        if (Path(ctx["root"]) / rc).is_file() and _classify_gd(ctx, rc) == "prod_new":
+            return True
+    return False
+
+
+def _select_new_csv_by_old_code(ctx: dict, rel: str, code_rels: set, acc: dict) -> None:
+    for d_rel in sorted(code_rels):
+        _add_line_cover_records(ctx, acc, d_rel, ls.SOURCE_RECORD)
+        if ctx["include_static"]:
+            _add_gut_consumers(ctx, acc, d_rel, _CHAIN_MAX_DEPTH, ls.SOURCE_STATIC)
+    if ctx["include_static"]:
+        _add_gut_consumers(ctx, acc, rel, 1, ls.SOURCE_STATIC)
+
+
+def _csv_code_rels_depth1(ctx: dict, rel: str) -> set:
+    return {str(c).removeprefix("res://")
+            for c in _code_consumers_depth1(ctx, rel)}
+
+
+def _select_new_csv(ctx: dict, rel: str, acc: dict) -> None:
+    if not _consumers(ctx, rel, 1):
+        return
+    code_rels = _csv_code_rels_depth1(ctx, rel)
+    if _has_new_code_consumer(ctx, code_rels):
+        _add_all_tests(ctx, acc)
+        return
+    _select_new_csv_by_old_code(ctx, rel, code_rels, acc)
+
+
+def _select_one_csv(ctx: dict, rel: str, acc: dict) -> None:
+    if _csv_is_new(ctx, rel) and (Path(ctx["root"]) / rel).is_file():
+        _select_new_csv(ctx, rel, acc)
+    else:
+        _select_existing_csv(ctx, rel, acc)
+
+
+def _track_csv(ctx: dict, rels: list, acc: dict) -> None:
     for rel in rels:
-        _add_input_cover_records(ctx, acc, rel, ls.SOURCE_RECORD)
+        _select_one_csv(ctx, rel, acc)
 
 
 def _track_other_resource(ctx: dict, rels: list, acc: dict) -> None:
@@ -457,7 +558,7 @@ _TRACK_HANDLERS = {
     "feature": _track_feature,
     "gherkin_harness": _track_gherkin_harness,
     "global_config": _track_global_config,
-    "csv": _track_csv_interim,
+    "csv": _track_csv,
     "other": _track_other_resource,
 }
 
@@ -532,18 +633,19 @@ def _instrument_targets(ctx: dict, grouped: dict) -> list:
 
 def select_tests_for_changes(project_root, changed_files=None, *,
                              include_declared=True, include_static=True,
-                             env_subkey_provider=None) -> dict:
-    """选测集合唯一实体实现（非 CSV 各轨 + 声明并集，只增不减不截断）。
+                             env_subkey_provider=None, old_text_provider=None,
+                             csv_reads=None) -> dict:
+    """选测集合唯一实体实现（含 D17 CSV 各轨与声明并集，只增不减不截断）。
 
-    返回 `{scripts, expired_unfilled, sources, instrument_targets}`（三键与公开
-    `select_tests` 一致，`instrument_targets` 为插桩生产 `.gd` 仓相对路径差集，
-    由同一分类结果一次算出）。`changed_files=None` 保持 R5「不按变更集过滤、
-    选当前失配记录」语义；`changed_files=[]` 空列表表示无变更贡献（`expired_unfilled`
-    仅收本轮入选脚本相关的失配记录，I-A 恒成立）。"""
+    公开三键 `scripts`/`expired_unfilled`/`sources` 与 `instrument_targets`（插桩生产
+    `.gd` 仓相对路径差集）同源一次算出。`old_text_provider`/`csv_reads` 供续新与
+    回放脚本注入旧文本或读表快照；缺省从 `csv_reads.json` 与 `ledger_store` 读取。"""
     ctx = _make_ctx(project_root, changed_files,
                     include_declared=include_declared,
                     include_static=include_static,
-                    env_subkey_provider=env_subkey_provider)
+                    env_subkey_provider=env_subkey_provider,
+                    old_text_provider=old_text_provider,
+                    csv_reads=csv_reads)
     acc = {"scripts": set(), "sources": {}, "excluded": set()}
     grouped: dict = {}
     if ctx["changed_rels"] is None:

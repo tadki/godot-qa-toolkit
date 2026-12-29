@@ -6351,3 +6351,28 @@ pytest_test(
         "@pypi//pytest",
     ],
 )
+
+pytest_test(
+    name = "test_see1794_select_csv",
+    srcs = ["test_see1794_select_csv.py"],
+    deps = [
+        "//src/godot_qa_toolkit:map_facts",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests:conftest",
+        "//tests/support:ledger_seed",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1807_csv_diff_edges",
+    srcs = ["test_see1807_csv_diff_edges.py"],
+    deps = [
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests:conftest",
+        "//tests/support:ledger_seed",
+        "@pypi//pytest",
+    ],
+)

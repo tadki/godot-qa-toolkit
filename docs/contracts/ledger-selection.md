@@ -2,7 +2,7 @@
 
 > **CLI 入口**：无直接 CLI 子命令；统一经 Python 公开门面调用（B05 接入续新闭环后供账本续新消费）。
 >
-> **源码入口**：`attrmap/ledger_select.py`（唯一实体实现）；薄委托门面 `attrmap/ledger_entry.py`、`attrmap/map_read.py`、`attrmap/map_contract.py`、`attrmap/ledger_query.py`
+> **源码入口**：`attrmap/ledger_select.py`（选测与插桩差集唯一实体实现）、`attrmap/ledger_csv.py`（CSV 纯原语与读表存储）；薄委托门面 `attrmap/ledger_entry.py`、`attrmap/map_read.py`、`attrmap/map_contract.py`、`attrmap/ledger_query.py`
 >
 > 新鲜度判据单源与账本存储字段见 [ledger-interface.md](ledger-interface.md)；`line_to_features`/`measure-map` 投影键见 [measure-map.md](measure-map.md) 第 4 节；公共信封与退出码见 [envelope.md](envelope.md)；导航入口 [contract.md](../contract.md)。
 >
@@ -29,9 +29,9 @@
 | `expired_unfilled` | `list[str]` | 过期未补记录的记录 `identity`（`rec["identity"]` 原值，非脚本路径），排序去重；满足 I-A（每条记录的执行脚本均在 `scripts` 内，见第 4 节） |
 | `sources` | `dict[str, list[str]]` | `{script: sorted 来源列表}`；键集恒等于 `set(scripts)` 且每个列表非空；来源严格 ∈ `{"record", "declared", "static"}`（`record` 探针记录轨、`declared` 人填声明轨、`static` 静态发现/引用轨） |
 
-### 2.2 `ledger_select.select_tests_for_changes(project_root, changed_files=None, *, include_declared=True, include_static=True, env_subkey_provider=None) -> dict`
+### 2.2 `ledger_select.select_tests_for_changes(project_root, changed_files=None, *, include_declared=True, include_static=True, env_subkey_provider=None, old_text_provider=None, csv_reads=None) -> dict`
 
-返回四键：`scripts`、`expired_unfilled`、`sources`（与 `select_tests` 逐值相等）加 `instrument_targets`（`list[str]` 本轮插桩生产 `.gd` 差集，规则见第 5 节）。`select_tests` 只是该四键字典取前三键的薄封装。
+返回四键：`scripts`、`expired_unfilled`、`sources`（与 `select_tests` 逐值相等）加 `instrument_targets`（`list[str]` 本轮插桩生产 `.gd` 差集，规则见第 5 节）。`select_tests` 只是该四键字典取前三键的薄封装。后两个可选参数供 B05 续新与回放脚本直接注入旧 CSV 文本回调或预读的 `csv_reads` 字典（缺省 `None` 时分别回退 `csv_reads.json` 快照与 `ledger_store` 磁盘读取）；`old_text_provider` 在一次选测调用内对同一 CSV 至多调用一次（局部 `old_texts` 缓存）。公开 `select_tests`（四门面）签名不含这两参、保持原签名不变。
 
 ### 2.3 `ledger_select.compute_instrument_targets(project_root, changed_files=None, *, selection=None) -> list[str]`
 
@@ -76,7 +76,7 @@
 | `feature`（单 `.feature`） | 盘上存在 → `res://<rel>`（`record`）；盘上已删不贡献。**绝不通过 `query_consumers` 拉取 GUT 测试**（D6/范围 9） |
 | `gherkin_harness`（`addons/gqt_gherkin/` 非 `.feature`） | 当前 `arm="gherkin"` 记录的 `res://<feature_path>` 执行项（`record`），不选任何 GUT 脚本（范围 9） |
 | `global_config` | 当前 `record_mismatches` 非空记录的执行脚本（`record`）；无失配记录时空贡献 |
-| `csv`（B03 过渡） | D17 精确 CSV 规则在 B04（`ledger_csv`）落地；B03 暂并入 `input_files` 含该 CSV 的当前记录脚本（`record`）保底 |
+| `csv` | 按 D17 精确三轨（合法数值窄搜 / 全表搜）与 CSV 新增三情况执行，完整公式见第 8 节；CSV 永不进插桩差集 |
 | `other`（其它资源） | `input_files` 含 `rel` 的当前记录脚本（`record`）∪ 穿透 `gut_test` 消费者（`max_depth=32`，`static`） |
 
 - **声明轨并集（D7）**：在自动轨之后执行。当 `include_declared=True` 且 `changed_rels` 非空时，遍历 `load_decl_deps` 的 `deps`：`deps[key]` 列表任一项归一字符串出现在 `changed_rels` 集合内 → 将 `key` 解析为脚本路径（Gherkin/脚本取 `res://` 形式，`::` 后测试名截掉，非 `res://` 补前缀）以 `declared` 来源并入。声明并入在自动轨之后且不做后续删减（仅受 D6 已删测试脚本剔除保护），声明文件本身不进 `instrument_targets`。
@@ -98,16 +98,87 @@
 - `changed_files is None` → `[]`（未给显式变更集，插桩差集由续新侧另算）。
 - 否则取所有分类为 `prod_changed` 或 `prod_new` 的 `rel` 中**盘上仍存在文件**者，去重排序（仓相对 `rel`）。
 
-因此：改老 `.gd` 只插改动 `.gd`；新增 `.gd` 只插新增 `.gd`（多个新增返回全部新增生产 `.gd`）；删 `.gd` 不含已删文件；测试改/增/删、helper/mock、纯 `.tscn`（即使挂新脚本触发全量选测，纯场景参数本身不贡献 `.gd` 插桩目标；若同一调用 `changed_files` 同时含新脚本 `.gd` 则含该新 `.gd`）、`.feature`、声明文件均不贡献插桩目标。
+因此：改老 `.gd` 只插改动 `.gd`；新增 `.gd` 只插新增 `.gd`（多个新增返回全部新增生产 `.gd`）；删 `.gd` 不含已删文件；测试改/增/删、helper/mock、纯 `.tscn`（即使挂新脚本触发全量选测，纯场景参数本身不贡献 `.gd` 插桩目标；若同一调用 `changed_files` 同时含新脚本 `.gd` 则含该新 `.gd`）、`.feature`、CSV（无论合法数值改、全表搜或 CSV 新增触发全量选测）、声明文件均不贡献插桩目标。
 
 ## 6. 错误出口与写入边界
 
 - `decl_deps.json` 非法 JSON 或 schema 不符（`ledger_store.load_decl_deps` 校验）：任何 `select_tests` 入口抛 `MapContractError` fail-loud，不静默丢声明（P5）。
 - `changed_files` 含项目根之外绝对路径：抛 `ValueError`。
 - 账本 `object_missing` 等指针异常不由 `select_tests` 单独抛错（按 `current_records` 跳过缺对象，失配披露归 `records_state`）。
-- **写入边界**：`ledger_select` 全部公开函数**只读零写盘**（不写 `.qa-cache/ledger-v1/`，不写 `decl_deps.json`，不读写 `attribution-map.json`，不拉起引擎）。`gdself` 索引、`sha_cache`、`provider_cache`、`rec_mm` 缓存全部挂在单次调用的局部上下文 dict 上，模块级只有不可变常量与函数映射表（E2 零新增可变状态）。
+- **写入边界**：`ledger_select` 全部公开函数**只读零写盘**（不写 `.qa-cache/ledger-v1/`，不写 `decl_deps.json`/`csv_reads.json`，不读写 `attribution-map.json`，不拉起引擎）。`gdself` 索引、`sha_cache`、`provider_cache`、`rec_mm`/`old_texts` 缓存全部挂在单次调用的局部上下文 dict 上，模块级只有常量与函数映射表（E2 零新增可变状态）。
 
 ## 7. 依赖边界与后续批次切源点
 
-- `ledger_select` 模块级仅 import 标准库与同域 `ledger_key`、`ledger_store`；严禁 import `ledger_query`、`map_contract`、`map_read`、`map_status`、`map_fresh`、`map_decision`、`ledger_projection`、`verdict_source`（模块级与函数内同禁）。`gdself`、`toolchain_face`、`map_facts` 仅函数内延迟取公开入口。
-- 后续批次：B04 以 `ledger_csv` D17 规则替换 `_track_csv_interim` 的过渡 CSV 轨；B05 把 `ledger_gate.rerun_plan` 切到统一选测并接通 `ledger_renew` 账本原生闭环（写回记录、只插插桩差集文件、`records_state` 复检 fresh）。
+- `ledger_select` 模块级只 import 标准库 `pathlib` 与同域 `ledger_csv`、`ledger_key`、`ledger_store`（依赖单向 `ledger_select → ledger_csv → ledger_store`）；严禁 import `ledger_query`、`map_contract`、`map_read`、`map_status`、`map_fresh`、`map_decision`、`ledger_projection`、`verdict_source`（模块级与函数内同禁）。`gdself`、`toolchain_face`、`map_facts` 仅函数内延迟取公开入口。`ledger_csv` 模块级不 import `ledger_select` 或任何选测器，只提供 CSV 纯原语与读表存取。
+- 后续批次：B05 把 `ledger_gate.rerun_plan` 切到统一选测并接通 `ledger_renew` 账本原生闭环（含真实 JSONL 收割调 `merge_csv_reads`、CSV `input_files` 精确纳入替代 `_csv_content_rels` 窄口径、只插插桩差集文件、`records_state` 复检 fresh），并交付 §SPEC-010 `tests/integration/check_see1794_select_replay.py`；B06 交付 §SPEC-009 `tests/integration/check_see1794_perturbation_replay.py`（均直接复用 `ledger_csv` 公开纯函数与 `select_tests_for_changes`）。
+
+## 8. CSV D17 选测、`ledger_csv` 原语与 `csv_reads` 存储契约（B04）
+
+### 8.1 CSV 新增 vs 既有 CSV 判定与 diff 来源
+
+`classify_change` 将 `.csv` 统一标为 `"csv"`；进入 CSV 轨后在 `_select_one_csv` 细分：
+
+- **CSV 新增**（同时满足）：`rel` 盘上存在、不在 `csv_reads.tables` 快照键内、不在任何当前记录 `input_files` 键内、不在 `heads.target_files` 内、`old_text_provider(rel)` 不为非 `None` 值（注入旧文本说明非新增）。首次无账本且无 `csv_reads` 的新 CSV 满足此条件。
+- **既有 CSV 变更**（含删 CSV 与非新增但缺快照的修改）：diff 旧侧来源优先级为：`old_text_provider(rel)` 返回的字符串（调 `diff_csv(old_text, new_text)`）> `csv_reads.tables[rel]` 快照（调 `diff_snapshot(snapshot, new_text)`）> 两者皆无（传 `snapshot=None` → `diff_tables(None, ...)`，`no_old=True`、`mode="full"`）。`new_text` 为盘上现读文本（CSV 已删时为空串，触发全表结构分支搜旧表名字）。
+
+### 8.2 合法数值判定与 `mode` 取值（写死规则，不猜业务值域）
+
+- **变更格合法数值 `_is_legal_number(raw)`**：`s = str(raw).strip()` 须同时满足：
+  1. 非空且不含下划线 `"_"`（防 Python `float("1_0")` 误收 GDScript 非法字面量）；
+  2. 可被 `float(s)` 解析（`ValueError` 一律 False，如 `"-abc"`、`"abc"`、`"."`）；
+  3. `math.isfinite(v)` 为 True（排除 `"nan"`、`"inf"`、`"infinity"` 与 `"1e999"` 溢出为 inf）；
+  4. `v >= 0.0`（**负数如 `-5.0` 在本纯原语层判为「非确定业务合法」**：负数值是否允许取决于具体表业务域约束，拿不准时保守按全表搜分支处理，确保不会漏掉因负数约束产生的非预期红脚本——与真机扰动 6 `base_click_value` 1.0→-5.0 全表宽度 28/28 实测一致；搜全表是搜被改行的超集，绝不比窄搜漏选）。
+- **`diff_tables` 返回字典键**（JSON 可序列化）：
+  `mode`（`"value"` | `"full"`）、`is_legal_value_change`（bool，等于 `mode=="value"`）、`no_old`（bool，旧表是否为 `None`）、`header_changed`（新旧表头列表序列不等）、`row_count_changed`（数据行数不等）、`row_keys_changed`（首列行标识排序列表不等）、`structure_broken`（任一表头为空、或存在重复行标识、或任一数据行格数 ≠ 表头列数；无旧表时恒 `True`）、`added_keys`/`removed_keys`（排序的新增/移除行标识列表）、`old_row_keys`/`new_row_keys`（按行序行标识列表）、`changed_rows`（`[{"row_key", "index", "changed_cols", "new_cells"}]`，按新表行序记录匹配 `row_key` 下发生值变化的格）、`old_headers`/`new_headers`、`value_row_names`（变更行非首列中符合 `^[A-Za-z_][A-Za-z0-9_]{1,63}$` 且非数值的名称类格词，用于数字 ID 行的名称列补充搜索）、`all_name_terms`（新旧全表这类名称词并集）。
+- **`mode == "value"`（合法数值窄搜）当且仅当**：`old_table` 非 `None`、`structure_broken`/`header_changed`/`row_count_changed`/`row_keys_changed` 全为 `False`、`added_keys` 与 `removed_keys` 均为空、`changed_rows` 非空且其中所有 `new_cells` 格值全部通过 `_is_legal_number`。其余一切情况（含完全相同无格变化）均为 `"full"`（全表搜保守轨）。未发生变化的文本列（如 `note`）不进入 `new_cells`，不影响合法数值判定。
+
+### 8.3 搜索词构造与代码名字匹配
+
+- `search_terms_for_diff(diff) -> {"mode", "row_keys", "columns", "terms"}`（三个列表均去空白后排序）：
+  - `mode=="value"`：`row_keys` = 变更行 `row_key` ∪ `value_row_names`；`columns` = 变更列 `changed_cols` 的 `column_name_variants` 并集；`terms` = 两者并集（**不含无关行标识**）。
+  - `mode=="full"`：`row_keys` = 新旧 `row_keys` 并集（含被删旧行标识）∪ `all_name_terms`；`columns` = 新旧表头全部列名的 `column_name_variants` 并集（含旧列名，表头改名也能搜到引用旧列名代码）；`terms` = 并集。
+- `pascal_to_snake(name)`：`UnlockCost`→`unlock_cost`、`URLValue`→`url_value`、`DTUnlockCost`→`dt_unlock_cost`；`snake_to_pascal(name)`：`unlock_cost`→`UnlockCost`；`column_name_variants(name)`：非空原名 + `pascal_to_snake`（原名含 `_` 时再加 `snake_to_pascal`）排序去重。
+- `code_matches_terms(code_text, terms) -> bool` 与 `code_files_matching_terms(project_root, terms) -> list[str]`：
+  - 先用 `gdscan.strip_comments` 剥注释（字符串字面量本体保留）。
+  - 搜索词分两组用预编译联合正则按**前后 token 边界**匹配（非裸子串）：
+    - 标识符形词（`^[A-Za-z_][A-Za-z0-9_]*$`）：边界排除 `[A-Za-z0-9_]`，**不排除 `.`**（`r.UnlockCost` 属性访问可命中 `UnlockCost`/`unlock_cost`，而 `MyUnlockCost`/`UnlockCostExtra` 不命中）。
+    - 非标识符词（数字行标识如 `"1"`、连字符或中文 key 等）：边界排除 `[A-Za-z0-9_.]`（含 `.`），因此 `"1"` 不命中 `"10"`、`1.5`、`v1`，但命中字符串字面量 `"1"` 与独立数字 token。
+  - `code_files_matching_terms` 经 `gdscan.iter_project_sources` 扫描并跳过非 `.gd`、任一层点开头目录（含 `.qa-cache`/`.godot`）及 `addons/gut/`，返回排序仓相对 `rel` 列表；`terms` 为空返回空。
+
+### 8.4 CSV 选测三轨与新增三情况（聚合唯一在 `ledger_select`）
+
+`ledger_select` 的 CSV handler（`_track_csv`）把下述各轨并入公共 `scripts`/`sources` 累加器（来源词表仍只有 `record`/`declared`/`static`，随后声明轨照常只增不减并集，不截断）：
+
+- **既有 CSV `mode=="value"` 三轨**：
+  1. **读表记录轨**：`ledger_csv.tests_reading_csv(root, rel)`（`row_keys=None` 不过滤行，即读过该 CSV 的全部测试）返回的 `res://` 脚本，来源 `record`。
+  2. **搜被改行名字代码记录轨**：`G = code_files_matching_terms(root, search_terms_for_diff(diff)["terms"])`；对 `g ∈ G` 并入其 `lines` 非空覆盖记录的执行脚本（`record`），`include_static=True` 时再并入 `g` 的穿透 `gut_test` 消费者（`max_depth=32`，`static`）以及当 `g` 本身是 GUT 测试脚本时其自身（`static`）。
+  3. **直接写路径测试轨**：`include_static=True` 时对 `rel` 调穿透 `query_consumers` 取 `gut_test` 项（`static`，`max_depth=32`）——命中源码中直接写该 CSV `res://` 路径的测试（含穿透 helper）。
+  - **既有 CSV `mode=="full"`**：同三轨结构，只是第 2 轨搜索词换成第 8.3 节 `full` 全表名字集合（第一轨读表记录与第三轨路径测试不变）。
+  - **CSV 轨不并 `input_files` 含该 CSV 的过渡窄口径记录**（`_csv_content_rels` 会把所有生产 CSV 塞进每条 GUT 记录 `input_files`，混用会把窄搜退化成全表；该窄口径本身在 B05 移除）。因此没有 `csv_reads` 读表记录、没有代码名字命中、没有路径引用的测试不会因 `input_files` 含 CSV 而被 CSV 轨拉入。
+
+- **CSV 新增三情况（范围 8 / D17）**：
+  1. **无人引用**：第 1 跳 `query_consumers` 消费者列表为空（无文件含该 CSV 的 `res://` 路径字面量）→ **空贡献**（不选任何测试，`instrument_targets` 也不含 CSV；声明轨若另有声明仍按 D7 只增不减）。
+  2. **被新代码读**：第 1 跳非 `gut_test` `.gd` 代码消费者 `code_rels`（归一 rel）中存在分类为 `prod_new`（盘上存在的新增生产 `.gd`）者 → **按新增 `.gd` 规则处理**：并入 `prod_new` 全部测试（全部 GUT ∪ 全部 Gherkin `.feature`，`static`）；插桩差集仍只含本次 `changed_files` 里分类为 `prod_changed`/`prod_new` 且盘上存在的生产 `.gd`，绝不含 `.csv`。
+  3. **被已有代码读**（第 1 跳有消费者但 `code_rels` 中无 `prod_new` 代码）：对 `D_csv = code_rels` 各代码文件并入其 `lines` 覆盖记录脚本（`record`）与穿透 `gut_test` 消费者（`static`，`include_static=True` 时），再并入 `rel` 第 1 跳直引 `gut_test` 路径测试（`static`）——即「直接写路径代码的记录测试 ∪ 直接写路径测试」。
+
+### 8.5 `ledger_csv` 公开原语签名与 `csv_reads.json` 契约
+
+- 解析/快照/diff（全部纯函数、零文件 IO）：
+  - `parse_line(line: str) -> list[str]`：与 KOL `CsvParser.parse_line` 逐字符等价（双引号 `"` 切换 `in_quotes`、引号内 `""` 转义为单个 `"`、`in_quotes` 外的 `,` 切格、每格首尾 `strip()`；未闭合引号到行尾照常输出剩余字段；空串 `""` 返回 `[""]`）。
+  - `parse_csv_text(text: str) -> {"headers": [...], "rows": [[...]], "row_count": int}`：`\r\n` 归一为 `\n`，跳过全空白行，首非空行作表头；空文本 `headers=[]`、`rows=[]`。
+  - `csv_snapshot_of(table: dict) -> {"header", "row_keys", "row_count", "row_sigs", "rows", "sha256"}`：`header` 列表、`row_keys` 行序首列值列表、`row_count` 行数、`row_sigs`（`{row_key: [各格 sha256 hex]}`）、`rows`（无损格值列表供 diff）、`sha256`（`header`+`rows` 规范化 JSON 的 sha256）。
+  - `diff_tables(old_table, new_table)` / `diff_csv(old_text, new_text)` / `diff_snapshot(snapshot, new_text)`：三入口共用 `diff_tables` 同一 diff 实现，返回键见第 8.2 节。
+- 搜索与匹配：`pascal_to_snake`、`snake_to_pascal`、`column_name_variants`、`search_terms_for_diff`、`code_matches_terms`、`code_files_matching_terms` 签名与语义见第 8.3 节。
+- 存储入口（文件 `.qa-cache/ledger-v1/csv_reads.json`，锁文件 `csv_reads.json.lock`）：
+  - `csv_reads_path(project_root) -> Path`。
+  - `load_csv_reads(project_root) -> dict`：文件不存在返回 `{"schema_version": "gqt-ledger-csv-reads/1", "by_script": {}, "tables": {}}`；存在时解析 JSON 并校验 `schema_version == "gqt-ledger-csv-reads/1"` 且 `by_script`/`tables` 均为 dict——非法 JSON 或 schema 抛 **`MapContractError`**（不静默降级为空表）。
+  - 落盘 JSON 结构：
+    - `by_script`：`{script_rel: {csv_rel: {"rows": [排序去重物理行号 int], "row_keys": [排序去重行标识 str], "csv_sha256": "<盘上 CSV 文件 sha256，缺席为 ''>", "header": [...]}}}`（键为剥 `res://` 的脚本仓相对 `rel`；`csv_sha256`/`header` 取合并时盘上该 CSV 现值）。
+    - `tables`：`{csv_rel: <csv_snapshot_of 结构且 "sha256" 为盘上文件字节 sha256>}`，供下次 diff 的旧表快照。
+  - `merge_csv_reads(project_root, entries, sha_cache=None, *, tables=None, replace_scripts=None, timeout_s=30.0) -> dict`：
+    - `entries` 为 JSONL 字典序列，每条取 `script`（缺则取 `identity` 的 `::` 前段，剥 `res://`）与 `table`（剥 `res://`）；非 dict 或 `script`/`table` 任一为空串的条目直接跳过不写入；`line` 非 `None` 计入 `rows`，非空 `row_key` 计入 `row_keys`。
+    - `replace_scripts` 中的脚本（剥 `res://`）先从 `by_script` 移除；随后把本批 `agg` 中出现的脚本聚合项写入（覆盖该脚本旧读表集）；未点名的其它脚本项保留。
+    - `tables` 快照：先按本批涉及的 CSV 用当前盘上文件自动更新快照（锁外预读文件字节与解析），再把显式参数 `tables` 中的项覆盖写入（显式快照优先）。
+    - 并发与原子写：锁外聚合与文件快照计算，短锁（独立 `csv_reads.json.lock` 上 `fcntl.flock(LOCK_EX|LOCK_NB)` 轮询，间隔 `0.01s`）内重读 `csv_reads.json`、合并、`mkstemp` 同目录临时文件 + `fsync` + `os.replace` 原子替换。锁竞争 `EACCES`/`EAGAIN`/`EWOULDBLOCK` 到 `timeout_s` 超时抛 **`MapLockWaitTimeoutError`**（`MapContractError` 子类，带 `cap_s`/`source`）；非锁竞争 IO 错误**立即原样上抛**（不改抛锁超时）；`finally` 解锁与关闭句柄绝不掩盖主异常。返回落盘后的完整字典。`sha_cache` 为兼容保留参数（当前在锁外批量读盘，每 CSV 每轮最多读 1 次）。
+  - `tests_reading_csv(project_root, csv_rel, row_keys=None) -> set[str]`：返回读过 `csv_rel`（`csv_rel` 剥 `res://` 比较）的测试脚本 `res://` 路径集合；`row_keys=None` 不过滤行，`row_keys` 给定集合/列表（含空列表 → 交集为空返回空集）时要求该脚本 `row_keys` 与给定 `row_keys` 交集非空。
+  - **写入边界与 D7**：只有 `merge_csv_reads` 写 `.qa-cache/ledger-v1/csv_reads.json` 与其 `.lock`；其余 `ledger_csv` 函数零写盘。读表日志只供选测与 B05 CSV 输入超集，**绝不进入探针记录 `lines` 覆盖行集或 CRAP/变异覆盖分子**（D7 覆盖轨只认探针实测）。

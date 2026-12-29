@@ -224,9 +224,10 @@ def test_global_config_track_selects_env_drifted_records(tmp_path, monkeypatch):
     assert "record" in out["sources"]["res://tests/unit/test_a.gd"]
 
 
-def test_csv_interim_and_other_resource_input_record_tracks(tmp_path):
-    # 注意过渡期窄口径 `_csv_content_rels` 会把生产 CSV 放进所有 GUT 记录
-    # `input_files`（B05 移除该窄口径），CSV 轨用单记录项目精确断言
+def test_other_resource_track_kept_and_csv_interim_replaced_by_d17(tmp_path):
+    # B04 适配（B03 自有补充测试）：原断言 CSV 走 B03 过渡 `input_files` 保底，
+    # B04 按派单替换为 D17 读表记录/名字/路径三轨——验证过渡泄漏消失 + 读表轨正向命中。
+    from godot_qa_toolkit.attrmap import ledger_csv as lc
     p_csv = seed.make_project(tmp_path, "pcsv", files={
         "data_table.csv": "k,v\na,1\n",
         "tests/unit/test_csv_u.gd": seed.gut_src(["test_a"]),
@@ -237,6 +238,11 @@ def test_csv_interim_and_other_resource_input_record_tracks(tmp_path):
                           {"data_table.csv": [1]})
     seed.seed_ledger(p_csv, [r_csv])
     assert lsel.classify_change(rc, "data_table.csv") == "csv"
+    assert le.select_tests(rc, ["data_table.csv"])["scripts"] == []
+    lc.merge_csv_reads(rc, [{
+        "identity": "res://tests/unit/test_csv_u.gd::test_a",
+        "script": "res://tests/unit/test_csv_u.gd", "test": "test_a",
+        "table": "data_table.csv", "line": 2, "row_key": "a"}])
     assert le.select_tests(rc, ["data_table.csv"])["scripts"] == [
         "res://tests/unit/test_csv_u.gd"]
 
@@ -249,9 +255,6 @@ def test_csv_interim_and_other_resource_input_record_tracks(tmp_path):
     r_txt = seed.make_rec(rt, "res://tests/unit/test_res_u.gd::test_a",
                           "res://tests/unit/test_res_u.gd",
                           {"note_resource.txt": [1]})
-    r_oth = seed.make_rec(rt, "res://tests/unit/test_other_u.gd::test_a",
-                          "res://tests/unit/test_other_u.gd", {"note_resource.txt": [1]})
-    # r_oth 不含 note_resource.txt：覆盖另一独立文件，避免被 input 轨选中
     r_oth = seed.make_rec(rt, "res://tests/unit/test_other_u.gd::test_a",
                           "res://tests/unit/test_other_u.gd", {})
     seed.seed_ledger(p_txt, [r_txt, r_oth])

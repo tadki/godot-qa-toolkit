@@ -171,9 +171,10 @@ def _launch_failed(records: list[dict]) -> bool:
 
 
 def _exec_state(records: list[dict], not_run: list[dict], untested: int, has_evidence: bool) -> str:
+    """N5：timeout 态只看未恢复的超时单元——补跑全部确认后为 ``completed``，
+    历史超时尝试保留在 ``leg_reports``/诊断明细中（不再参与状态判定）。"""
     timeout_units = [n for n in not_run if n.get("reason") in ("timeout", "timed_out")]
-    timed_results = [1 for r in _all_results(records) if getattr(r, "status", "") == "timeout"]
-    return _state_from_facts(timeout_units or timed_results, _launch_failed(records),
+    return _state_from_facts(timeout_units, _launch_failed(records),
                              has_evidence, not_run, untested)
 
 
@@ -285,16 +286,51 @@ def _timing_rows(plan, records: list[dict], probe_mode: str) -> list[dict]:
 
 def _merge_record_domain(records: list[dict], domain_ev: dict) -> dict:
     merged = dict(domain_ev)
-    csv_by_leg = {}
+    csv_rows: dict = {}
+    csv_paths: dict = {}
+    missing: list[str] = []
     for rec in records:
         for k, v in (rec.get("domain_evidence") or {}).items():
             if k == "csv_rows_by_leg":
-                csv_by_leg.update(v)
+                csv_rows.update(v)
+            elif k == "csv_paths_by_leg":
+                # 按腿索引保留全部腿（缺失腿以 "" 呈现，缺失事实另见 csv_missing_paths）。
+                csv_paths.update(v)
+            elif k == "csv_missing_paths":
+                missing.extend(v)
             else:
                 merged[k] = v
-    if csv_by_leg:
-        merged["csv_rows_by_leg"] = csv_by_leg
+    if csv_rows:
+        merged["csv_rows_by_leg"] = csv_rows
+    if csv_paths:
+        merged["csv_paths_by_leg"] = csv_paths
+    if missing:
+        merged["csv_missing_paths"] = missing
     return merged
+
+
+def _one_leg_report(leg, r, partial: bool) -> dict:
+    """N4：逐腿完整执行证据（含未截断 stdout），JSON 可序列化。"""
+    return {"leg_id": getattr(leg, "leg_id", ""), "channel": getattr(leg, "channel", ""),
+            "units": list(getattr(leg, "units", []) or []), "partial": partial,
+            "status": getattr(r, "status", ""), "rc": getattr(r, "rc", None),
+            "stdout": getattr(r, "stdout", "") or "", "stderr": getattr(r, "stderr", "") or "",
+            "elapsed_s": float(getattr(r, "elapsed_s", 0.0) or 0.0),
+            "tests_ran": getattr(r, "tests_ran", None),
+            "pass_count": getattr(r, "pass_count", None),
+            "fail_count": getattr(r, "fail_count", None),
+            "timeout_s": int(getattr(leg, "timeout_s", 0) or 0)}
+
+
+def _leg_report_rows(records: list[dict]) -> list[dict]:
+    rows: list[dict] = []
+    for rec in records:
+        leg = rec.get("leg")
+        for r in rec.get("results", ()):
+            rows.append(_one_leg_report(leg, r, False))
+        for r in rec.get("partial_results", ()):
+            rows.append(_one_leg_report(leg, r, True))
+    return rows
 
 
 def _all_csv_values(records: list[dict], key: str) -> list:
@@ -327,7 +363,8 @@ def build_observation(request, plan, records: list[dict], perf_block: dict | Non
                       domain_evidence: dict | None = None,
                       adapter_verdicts: dict | None = None,
                       probe_facts: dict | None = None,
-                      probe_state: str | None = None) -> RunObservation:
+                      probe_state: str | None = None,
+                      harvest_dir: str = "") -> RunObservation:
     """纯组装 ``RunObservation``（records 内已含各腿结果、未跑清单与 CSV 收割核验标志）。"""
     domain_ev = _merge_record_domain(records, _as_dict(domain_evidence))
     not_run = _dedup_not_run(records)
@@ -355,7 +392,8 @@ def build_observation(request, plan, records: list[dict], perf_block: dict | Non
         probe_facts=merged_facts, csv_log_paths=csv_paths, csv_completed_scripts=csv_done,
         domain_evidence=domain_ev, diagnostics=gut_diagnostics(out_blob, err_blob),
         perf=dict(perf_block or {}), plan_echo=dict(plan.effective),
-        timing_meta=_timing_rows(plan, records, request.data_needs.probe_mode))
+        timing_meta=_timing_rows(plan, records, request.data_needs.probe_mode),
+        leg_reports=_leg_report_rows(records), harvest_dir=str(harvest_dir or ""))
 
 
 __all__ = [

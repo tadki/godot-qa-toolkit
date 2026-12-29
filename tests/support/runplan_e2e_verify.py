@@ -20,11 +20,36 @@ def verify_routes_covered(covered_routes, expected_routes) -> None:
         raise AssertionError(f"route coverage missing categories: {missing}")
 
 
-def verify_concurrency_cap(peak_inflight: int, cap: int, plan_parallelism: int) -> None:
+def verify_concurrency_cap(peak_inflight: int, cap: int, plan_parallelism: int,
+                           min_peak: int | None = None) -> None:
     if int(peak_inflight) < 1 or int(peak_inflight) > int(cap):
         raise AssertionError(f"observed process peak {peak_inflight} violates cap={cap}")
     if int(plan_parallelism) < 1 or int(plan_parallelism) > int(cap):
         raise AssertionError(f"plan effective parallelism {plan_parallelism} exceeds cap={cap}")
+    if min_peak is not None and int(peak_inflight) < int(min_peak):
+        raise AssertionError(
+            f"observed process peak {peak_inflight} < required actual concurrency {min_peak} "
+            "(fully serial execution posing as parallel is forbidden)")
+
+
+def verify_disjoint_batch_coverage(batch_script_lists, expected_units) -> None:
+    """T1：真实每进程 ``-gtest`` 列表两两不重叠，并集精确等于目标集（长度亦等）。"""
+    lists = [list(x) for x in batch_script_lists if x]
+    if not lists:
+        raise AssertionError("no per-process -gtest script lists captured")
+    seen: set[str] = set()
+    for lst in lists:
+        dup_across = set(lst) & seen
+        if dup_across:
+            raise AssertionError(f"batches overlap on scripts: {sorted(dup_across)}")
+        if len(set(lst)) != len(lst):
+            raise AssertionError(f"duplicates inside one batch: {sorted(lst)}")
+        seen.update(lst)
+    expected = list(expected_units)
+    if seen != set(expected) or sum(len(x) for x in lists) != len(expected):
+        raise AssertionError(
+            f"batch union != targets: extra={sorted(seen - set(expected))}, "
+            f"missing={sorted(set(expected) - seen)}, total_len={sum(len(x) for x in lists)} != {len(expected)}")
 
 
 def verify_process_count(gut_process_spawns: int, planned_batches: int,
@@ -103,6 +128,7 @@ def g6_non_gut_entry_argvs(ledger_path, script_res: str = BUSINESS_GUT_SCRIPT) -
 
 __all__ = [
     "BUSINESS_GUT_SCRIPT", "g6_business_gut_argvs", "g6_non_gut_entry_argvs",
-    "read_g6_launches", "verify_concurrency_cap", "verify_oracle_entry",
-    "verify_process_count", "verify_result_equivalence", "verify_routes_covered",
+    "read_g6_launches", "verify_concurrency_cap", "verify_disjoint_batch_coverage",
+    "verify_oracle_entry", "verify_process_count", "verify_result_equivalence",
+    "verify_routes_covered",
 ]

@@ -156,6 +156,17 @@ def _resolve_channel(request: RunSpec, options: RunOptions) -> tuple[str, str, l
     return "cold", exec_scheme, reasons
 
 
+def _resolve_channel_checked(request: RunSpec, options: RunOptions) -> tuple[str, str, list[dict]]:
+    """N2：常驻会话 env 在 spawn 定死，逐腿 CSV 日志路径必须走冷通道（自动改道并披露）。"""
+    channel, exec_scheme, reasons = _resolve_channel(request, options)
+    if channel == "resident" and request.data_needs.need_csv_reads:
+        reasons.append({"factor": "suitability", "code": "resident_csv_env_fixed",
+                        "detail": "resident session env is fixed at spawn; per-leg CSV log "
+                                  "paths require the cold channel"})
+        channel = "cold"
+    return channel, exec_scheme, reasons
+
+
 def _bail_for(request: RunSpec, options: RunOptions) -> bool:
     if request.kind not in MUTATION_KINDS:
         return False
@@ -432,8 +443,13 @@ def build_plan(request: RunSpec, options: RunOptions | None = None, *,
     units = _dedup_units(request, reasons)
     req_norm = replace(request, units=tuple(units))
     n = len(units)
-    channel, exec_scheme, ch_reasons = _resolve_channel(req_norm, opts)
+    channel, exec_scheme, ch_reasons = _resolve_channel_checked(req_norm, opts)
     reasons.extend(ch_reasons)
+    # N2：slot_env 仅在常驻通道（真实槽工作区）兑现；冷通道一律具名拒绝不虚报。
+    if opts.isolation == "slot_env" and channel != "resident":
+        raise RunPlanError("unsupported_isolation",
+                           "slot_env is only implemented for the resident channel "
+                           "(real slot workspace); cold legs use per-leg env isolation")
     hooks = _hooks_for(req_norm)
     bail = _bail_for(req_norm, opts)
     reps = _reps_for(req_norm, opts, reasons)
@@ -444,7 +460,9 @@ def build_plan(request: RunSpec, options: RunOptions | None = None, *,
     width = max(1, min(b_count, p_ceiling))
     if channel == "resident" and width != 1:
         reasons.append({"factor": "suitability", "code": "resident_single_session_serial",
-                        "detail": "U1 standard ResidentSession legs run sequentially with allow_bail=False"})
+                        "detail": "resident legs share one slot-workspace session and run "
+                                  "sequentially with allow_bail=False (session reopened only "
+                                  "on session death or per-leg timeout budget change)"})
         width = 1
     slices = split_balanced(units, b_count)
     base_timeout = _leg_base_timeout(req_norm, opts, bctx["timeout_req"])

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+
 from godot_qa_toolkit.runplan.model import (
     DataNeeds, ExecutionPlan, PlannedLeg, RunKind, RunObservation, RunOptions,
     RunPlanError, RunSpec,
@@ -39,9 +41,19 @@ def execute_run(request, options=None, *, timeout_s: int = 600,
         on_unit_complete=on_unit_complete)
 
 
+def cleanup_harvest_dir(harvest_dir: str) -> None:
+    """N1：清理 ``execute_run`` 返回的 ``RunObservation.harvest_dir``。
+
+    收割 CSV 日志在返回后仍保留在磁盘上（供调用方收割/对账）；调用完毕
+    后经本函数显式清理，目录（含全部腿日志）随之移除。
+    """
+    shutil.rmtree(harvest_dir, ignore_errors=True)
+
+
 __all__ = [
     "DataNeeds", "ExecutionPlan", "GherkinSuiteAdapter",
     "MutationProtocolAdapter", "PlannedLeg", "ProbeSinkAdapter", "RunAdapters",
     "RunKind", "RunObservation", "RunOptions", "RunPlanError", "RunSpec",
-    "auto_num_batches", "execute_run", "plan_run", "split_balanced",
+    "auto_num_batches", "cleanup_harvest_dir", "execute_run", "plan_run",
+    "split_balanced",
 ]

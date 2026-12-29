@@ -31,8 +31,16 @@ from tests.support.real_godot import (
 from tests.support.runplan_e2e_verify import (
     BUSINESS_GUT_SCRIPT, g6_business_gut_argvs, read_g6_launches,
     verify_concurrency_cap, verify_oracle_entry, verify_process_count,
-    verify_result_equivalence,
+    verify_result_equivalence, verify_routes_covered,
 )
+
+# T3：真机自证收集器——每个测试仅在自己全部断言通过后登记自己负责的 route；
+# 模块收尾测试断言登记集合覆盖 COVERED_ROUTES（缺任何一个类别立即失败）。
+_OBSERVED_ROUTES: set = set()
+
+
+def _mark_route(*ids: str) -> None:
+    _OBSERVED_ROUTES.update(ids)
 
 pytestmark = pytest.mark.real_godot
 
@@ -253,6 +261,7 @@ def test_gut_cold_1_auto_small_batch_and_mark_none(gut_proj, tmp_path):
     assert "-gdir=" in argvs[0] and ("-gtest=" + ",".join(units)) in argvs[0]
     assert not any(a.startswith("-gpre_run_script") for a in argvs[0]), "GUT-MARK-NONE 不得挂 pre-hook"
     assert argvs[0].count("-gexit") == 1
+    _mark_route("GUT-COLD-1", "GUT-MARK-NONE")
 
 
 def test_gut_cold_p_multi_batches_under_perf_cap(gut_proj, tmp_path):
@@ -283,9 +292,16 @@ def test_gut_cold_p_multi_batches_under_perf_cap(gut_proj, tmp_path):
                               adapters=RunAdapters(spawn=tracker))
             verify_process_count(len(g6_business_gut_argvs(ledger)), plan.effective["num_batches"])
             verify_process_count(len(tracker.argvs), plan.effective["num_batches"])
-        verify_concurrency_cap(tracker.peak, cap, plan.effective["parallelism"])
+        verify_concurrency_cap(tracker.peak, cap, plan.effective["parallelism"], min_peak=2)
         verify_result_equivalence(_obs_dict(obs), ref)
         assert set(obs.executed_scripts) == set(units)
+        # T1 同款判据：真实每进程 -gtest 列表与 plan.legs 两源互查（不重叠、并集精确）。
+        gtest_lists = [[x[len("-gtest="):] for x in a if x.startswith("-gtest=")] for a in tracker.argvs]
+        from tests.support.runplan_e2e_verify import verify_disjoint_batch_coverage
+        verify_disjoint_batch_coverage([l[0].split(",") for l in gtest_lists], list(units))
+        plan_leg_lists = [lg.units for lg in plan.legs]
+        assert sorted(map(tuple, plan_leg_lists)) == sorted(map(tuple, [l[0].split(",") for l in gtest_lists]))
+    _mark_route("GUT-COLD-P")
 
 
 def test_gut_serial_j1_single_and_multi_batch_serial(gut_proj, tmp_path):
@@ -311,6 +327,7 @@ def test_gut_serial_j1_single_and_multi_batch_serial(gut_proj, tmp_path):
         verify_concurrency_cap(tracker.peak, 1, plan.effective["parallelism"])
         verify_result_equivalence(_obs_dict(obs), ref)
         assert obs.failed_pairs == [( "res://tests/unit/test_beta.gd", "test_deliberate_red")]
+        _mark_route("GUT-SERIAL-J1")
 
 
 def test_gut_resident_opt_no_bail_real_engine(gut_proj, tmp_path):
@@ -336,6 +353,10 @@ def test_gut_resident_opt_no_bail_real_engine(gut_proj, tmp_path):
             legacy_executed = set(legacy_res.executed_scripts)
         finally:
             legacy.close()
+            # 旧 API 自身会把宿主/会合文件写进 root（这就是 N2 要修的行为）；
+            # 负对照结束后清掉，恢复 root 干净以供 runplan 内建路径的 N2 断言。
+            (root / ".gqt_worker_host.gd").unlink(missing_ok=True)
+            shutil.rmtree(root / ".gqt-worker", ignore_errors=True)
 
         ref = _serial_ref(spec, root, godot)
         opts = RunOptions(channel="resident", num_batches=1, parallelism=1)
@@ -352,6 +373,10 @@ def test_gut_resident_opt_no_bail_real_engine(gut_proj, tmp_path):
     assert len(legacy_executed) < len(units), f"负对照未复现 bail 截断：legacy_executed={legacy_executed}"
     assert set(obs.executed_scripts) == set(units), "allow_bail=False 常驻会话必须跑完红脚本之后的全部脚本"
     verify_result_equivalence(_obs_dict(obs), ref)
+    # N2：runplan 内建常驻走真实槽工作区——真实 project_root 不留宿主/会合文件。
+    assert not (root / ".gqt_worker_host.gd").exists(), "宿主脚本不得落进真实项目根"
+    assert not (root / ".gqt-worker").exists(), "会合目录不得落进真实项目根"
+    _mark_route("GUT-RESIDENT-OPT")
 
 
 def test_gut_mark_tm_hook_mount_and_identity(gut_proj, tmp_path):
@@ -377,7 +402,14 @@ def test_gut_mark_tm_hook_mount_and_identity(gut_proj, tmp_path):
     finally:
         restore_gqt_env(snap)
     assert obs.execution_state == "completed" and not obs.failed_pairs
+    # T2/N1：结果集锚点、串行参考对拍与 csv_log_paths 磁盘存在性。
+    assert set(obs.executed_scripts) == set(units)
+    ref_mark = _serial_ref(spec, root, godot)
+    verify_result_equivalence(_obs_dict(obs), ref_mark)
     assert len(obs.csv_log_paths) == plan.effective["num_batches"] == 1
+    assert all(Path(p).is_file() for p in obs.csv_log_paths), "返回后 CSV 日志必须仍在磁盘上"
+    assert obs.harvest_dir and obs.domain_evidence.get("csv_paths_by_leg")
+    assert not obs.domain_evidence.get("csv_missing_paths"), "本场景日志必须全部生成"
     csv_rows_by_leg = obs.domain_evidence.get("csv_rows_by_leg") or {}
     rows = [r for rs in csv_rows_by_leg.values() for r in rs]
     body_rows = [r for r in rows if r.get("test") == "test_body_read"]
@@ -391,6 +423,7 @@ def test_gut_mark_tm_hook_mount_and_identity(gut_proj, tmp_path):
     assert obs_lines and all(r["has_meta"] is True for r in obs_lines)
     in_body = [r for r in obs_lines if r["tag"] != "before_each"]
     assert in_body and all(r["slot"] > 0 and r["identity"].endswith("::" + r["tag"]) for r in in_body)
+    _mark_route("GUT-MARK-TM")
 
 
 def test_gut_recurse_exact_and_nonrecursive_cold_guard(gut_proj, tmp_path):
@@ -402,13 +435,20 @@ def test_gut_recurse_exact_and_nonrecursive_cold_guard(gut_proj, tmp_path):
     spec = RunSpec(kind=RunKind.GUT_ASSERT, units=units, project_root=str(root))
     ref = _serial_ref(spec, root, godot)
     tracker = SpawnTracker()
+    # T2：独立锚点——计划来自独立 plan_run 调用（非被测执行器自报），并核对 oracle。
+    plan_exact = plan_run(spec, RunOptions(channel="cold", batch_size=5, parallelism=1),
+                          machine_snapshot=cap_snapshot(4))
+    verify_oracle_entry(plan_exact.effective, {"channel": "cold", "num_batches": 1,
+                                               "parallelism": 1, "bail": False})
     with G6LedgerSession(tmp_path, "exact") as ledger:
         obs = execute_run(spec, RunOptions(channel="cold", batch_size=5, parallelism=1),
                           timeout_s=90, project_root=str(root), godot_bin=godot,
                           machine_snapshot=cap_snapshot(4), adapters=RunAdapters(spawn=tracker))
-        verify_process_count(len(g6_business_gut_argvs(ledger)), obs.plan_echo["num_batches"])
+        verify_process_count(len(g6_business_gut_argvs(ledger)), plan_exact.effective["num_batches"])
     assert set(obs.executed_scripts) == set(units) and not (set(obs.executed_scripts) & forbidden)
+    verify_process_count(len(tracker.argvs), plan_exact.effective["num_batches"])
     verify_result_equivalence(_obs_dict(obs), ref)
+    _mark_route("GUT-RECURSE-EXACT")
 
     # I-11：recurse=False 显式目录语义在冷通道拒绝且 0 进程拉起
     rec_spec = RunSpec(kind=RunKind.GUT_ASSERT, units=units, gut_dirs=("res://tests/unit",),
@@ -459,3 +499,9 @@ def test_gut_timeout_repair_rerun_unconfirmed_only(gut_proj, tmp_path):
     assert set(obs.executed_scripts) == {a, b, c}
     assert obs.execution_state == "timeout"
     verify_result_equivalence(_obs_dict(obs), ref, check_counts=False)
+    _mark_route("GUT-PROBE-REPAIR")
+
+
+def test_routes_self_certified():
+    """T3：路由完备自证——本文件实际验证通过的 route 集合必须覆盖 COVERED_ROUTES。"""
+    verify_routes_covered(_OBSERVED_ROUTES, COVERED_ROUTES)

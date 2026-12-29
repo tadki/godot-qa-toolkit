@@ -134,6 +134,24 @@ def _call_target_name(fn, aliases: dict[str, str]) -> str:
     return ""
 
 
+_POOL_NAMES = frozenset({"ThreadPoolExecutor", "ProcessPoolExecutor"})
+
+
+def _const_str(node) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _dynamic_import_target(node, aliases: dict[str, str]) -> str | None:
+    """``importlib.import_module(...)`` / ``__import__(...)`` 的字符串实参。"""
+    fn = node.func
+    name = fn.id if isinstance(fn, ast.Name) else (fn.attr if isinstance(fn, ast.Attribute) else "")
+    if name not in ("import_module", "__import__"):
+        return None
+    if node.args:
+        return _const_str(node.args[0])
+    return None
+
+
 def audit_runplan_source(source_text: str, filename: str = "sample.py",
                          pkg_dir_name: str = "runplan") -> dict:
     violations: list[str] = []
@@ -160,19 +178,60 @@ def audit_runplan_source(source_text: str, filename: str = "sample.py",
             target = _call_target_name(node.func, aliases)
             if target.split(".")[-1] == "run_measurement":
                 violations.append(f"forbidden_call:run_measurement line={node.lineno}")
-        elif isinstance(node, ast.Name) and node.id in ("ThreadPoolExecutor", "ProcessPoolExecutor"):
-            violations.append(f"forbidden_pool_name:{node.id} line={node.lineno}")
+            dyn = _dynamic_import_target(node, aliases)
+            if dyn:
+                root_name = dyn.split(".")[0]
+                parts = dyn.split(".")
+                bad = (root_name == "godot_qa_toolkit" and (len(parts) < 2 or parts[1] not in allowed_sub)) \
+                    or (root_name in {"mutation", "measurement", "gherkin", "attrmap", "coverage", "risk"})
+                if bad:
+                    violations.append(f"forbidden_dynamic_import:{dyn} line={node.lineno}")
+            if (isinstance(node.func, ast.Name) and aliases.get(node.func.id, node.func.id) == "getattr"
+                    and len(node.args) >= 2 and _const_str(node.args[1]) == "run_measurement"):
+                violations.append(f"forbidden_getattr:run_measurement line={node.lineno}")
+            fname = node.func.id if isinstance(node.func, ast.Name) else \
+                (node.func.attr if isinstance(node.func, ast.Attribute) else "")
+            resolved = aliases.get(fname, fname) if isinstance(node.func, ast.Name) else fname
+            if fname in _POOL_NAMES or resolved.rsplit(".", 1)[-1] in _POOL_NAMES:
+                violations.append(f"forbidden_pool_name:{fname} line={node.lineno}")
+        elif isinstance(node, ast.Attribute) and node.attr in _POOL_NAMES:
+            violations.append(f"forbidden_pool_attr:{node.attr} line={node.lineno}")
+        elif isinstance(node, ast.Name):
+            resolved_id = aliases.get(node.id, node.id)
+            if node.id in _POOL_NAMES or resolved_id.rsplit(".", 1)[-1] in _POOL_NAMES:
+                violations.append(f"forbidden_pool_name:{node.id} line={node.lineno}")
     return {"ok": not violations, "violations": sorted(set(violations))}
 
 
 def audit_runplan_tree(pkg_dir: Path) -> dict:
     details = {}
     ok = True
-    for py in sorted(pkg_dir.glob("*.py")):
-        r = audit_runplan_source(py.read_text(encoding="utf-8"), py.name)
-        details[py.name] = r
+    for py in sorted(pkg_dir.rglob("*.py")):
+        r = audit_runplan_source(py.read_text(encoding="utf-8"), str(py.relative_to(pkg_dir)))
+        details[str(py.relative_to(pkg_dir))] = r
         ok = ok and r["ok"]
+    if not details:
+        return {"ok": False, "files_checked": 0,
+                "details": {}, "violations": ["no_files_scanned"]}
     return {"ok": ok, "files_checked": len(details), "details": details}
+
+
+def audit_gutexec_no_run_measurement(paths: list[Path]) -> dict:
+    """T4：本批改动的 gutexec 文件零 ``run_measurement`` 调用扫描。"""
+    violations: list[str] = []
+    for p in paths:
+        try:
+            tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+        except SyntaxError as exc:
+            violations.append(f"syntax_error:{p.name}:{exc}")
+            continue
+        aliases = _alias_map(tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                target = _call_target_name(node.func, aliases)
+                if target.split(".")[-1] == "run_measurement":
+                    violations.append(f"forbidden_call:run_measurement {p.name}:{node.lineno}")
+    return {"ok": not violations, "files_checked": len(paths), "violations": sorted(set(violations))}
 
 
 def audit_perf_profiles(profiles: dict, baseline_profiles: dict) -> dict:
@@ -192,7 +251,7 @@ def audit_perf_profiles(profiles: dict, baseline_profiles: dict) -> dict:
     u_spec = units.get("gherkin_shard") or {}
     if int(u_spec.get("engine", 0)) != 1 or int(u_spec.get("mib", 0)) < 1:
         errs.append(f"{NEW_GHERKIN_PROFILE} gherkin_shard engine/mib pricing invalid: {u_spec}")
-    # 行为实证：纯 build_plan 下新画像 3 单位 roomy 可批 3，而旧 gherkin_run 仍恒 1。
+    # 行为实证：纯 build_plan 下新画像 3 单位 roomy 至少可批 2 路（无 force_k1），旧 gherkin_run 恒 1。
     try:
         p_new = perf.build_plan(
             {"entry": NEW_GHERKIN_PROFILE, "units": {"gherkin_shard": 3}, "requested_jobs": 3, "timeout_s": 60},
@@ -300,6 +359,16 @@ def _res_to_probe_dict(res, argv) -> dict:
             "argv": list(argv), "elapsed_s": res.elapsed_s}
 
 
+def _gut_test_lists(argvs: list[list[str]]) -> list[list[str]]:
+    """从拉起账 argv 提取每进程 ``-gtest`` 脚本列表（T1 两源互查用）。"""
+    out = []
+    for a in argvs:
+        g = [x[len("-gtest="):] for x in a if x.startswith("-gtest=")]
+        if g:
+            out.append(g[0].split(","))
+    return out
+
+
 def _gutconfig_prefix(root: Path) -> str:
     try:
         data = json.loads((root / ".gutconfig.json").read_text(encoding="utf-8"))
@@ -308,8 +377,12 @@ def _gutconfig_prefix(root: Path) -> str:
         return "test_"
 
 
-def find_prefix_collision_candidates(root: Path, want_pairs: int = 12) -> list[dict]:
-    """在 tests/unit 下找 (目标词干 是 非目标诱饵词干的子串) 对，确定性排序。"""
+def find_prefix_collision_candidates(root: Path, want_pairs: int = 5) -> list[dict]:
+    """在 tests/unit 下找 (目标词干 是 非目标诱饵词干的子串) 对，确定性排序。
+
+    T4：候选范围固定收窄到本次 3～5 个目标（``want_pairs=5``），预筛不再跑
+    最多 18 个额外候选脚本——候选跑批只验证这 3～5 个目标本身的精确性。
+    """
     unit_dir = root / "tests" / "unit"
     files = sorted(unit_dir.rglob("*.gd")) if unit_dir.is_dir() else sorted((root / "tests").rglob("*.gd"))
     prefix = _gutconfig_prefix(root)
@@ -373,8 +446,8 @@ def _run_primitive_batch(root: Path, scripts: list[str], timeout_s: int,
 
 def select_green_targets(root: Path, timeout_s: int, env_extra: dict,
                          counter: SpawnCounter, godot_bin: str) -> tuple[list[str], list[str], list[dict]]:
-    """从碰撞候选中用至多 3 个小批冷原语进程筛出 4 个（不足则 3 个）全绿目标。"""
-    candidates = find_prefix_collision_candidates(root, want_pairs=24)
+    """T4：候选固定收窄到 5 对（本次 3～5 个目标）；预筛选批只用这些目标脚本。"""
+    candidates = find_prefix_collision_candidates(root, want_pairs=5)
     pair_by_target = {p["target"]: p for p in candidates}
     ordered_targets: list[str] = []
     for p in candidates:
@@ -382,22 +455,16 @@ def select_green_targets(root: Path, timeout_s: int, env_extra: dict,
             ordered_targets.append(p["target"])
     green: list[str] = []
     probes_log: list[dict] = []
-    batch_idx = 0
-    for start in range(0, min(len(ordered_targets), 18), 6):
-        chunk = ordered_targets[start:start + 6]
-        res, info, _snap = _run_primitive_batch(root, chunk, timeout_s, env_extra, counter, godot_bin)
-        probes_log.append({"phase": "candidate_filter", "batch_index": batch_idx,
-                           "status": res.status, "executed_scripts": info["executed_scripts"],
-                           "failing_pairs": info["failing_pairs"], "tests_ran": res.tests_ran})
-        batch_idx += 1
-        failed_scripts = {s for s, _ in (res.failing_pairs or ())}
-        exec_set = set(res.executed_scripts or ())
-        if res.status in ("passed", "failed") and res.tests_ran:
-            for u in chunk:
-                if u in exec_set and u not in failed_scripts and u not in green:
-                    green.append(u)
-        if len(green) >= 4:
-            break
+    res, info, _snap = _run_primitive_batch(root, ordered_targets, timeout_s, env_extra, counter, godot_bin)
+    probes_log.append({"phase": "candidate_filter", "status": res.status,
+                       "executed_scripts": info["executed_scripts"],
+                       "failing_pairs": info["failing_pairs"], "tests_ran": res.tests_ran})
+    failed_scripts = {s for s, _ in (res.failing_pairs or ())}
+    exec_set = set(res.executed_scripts or ())
+    if res.status in ("passed", "failed") and res.tests_ran:
+        for u in ordered_targets:
+            if u in exec_set and u not in failed_scripts and u not in green:
+                green.append(u)
     target_k = 4 if len(green) >= 4 else (3 if len(green) >= 3 else 0)
     if target_k == 0:
         return [], [p["decoy"] for p in pair_by_target.values()], probes_log
@@ -436,7 +503,8 @@ def run_live_probes(root: Path, timeout_s: int, godot_bin: str) -> dict:
                         and auto_snap["gut_process_spawns"] == 1
                         and auto_snap["peak_inflight"] <= 1
                         and obs_auto.plan_echo["parallelism"] == 1)
-        # 3) runplan 显式 2 批 × 并发 2：进程数 == 计划批数 == 2，峰值 ≤ 2，结果与单批一致
+        # 3) runplan 显式 2 批 × 并发 2：两批不重叠、并集精确等于 targets（长度亦等），
+        #    进程数 == 2、实测并发峰值 == 2（这批 4 脚本实测已达 2），计数与单批一致。
         counter.reset()
         opts2 = RunOptions(parallelism=2, num_batches=2)
         plan2 = runplan.plan_run(spec, opts2, timeout_s=timeout_s)
@@ -444,15 +512,31 @@ def run_live_probes(root: Path, timeout_s: int, godot_bin: str) -> dict:
             spec, opts2, timeout_s=timeout_s, project_root=str(root), godot_bin=godot_bin,
             adapters=_adapters_with_env(counter, env_extra, godot_bin))
         par_snap = counter.snapshot()
-        ok2_exec = (set(obs2.executed_scripts) == set(targets)
-                    and obs2.failed_pairs == sorted((s, n) for s, n in obs2.failed_pairs)
+        gtest_lists = _gut_test_lists(par_snap["argvs"])
+        plan_lists = [list(lg.units) for lg in plan2.legs]
+        disjoint_ok = True
+        seen_set: set = set()
+        total_len = 0
+        for lst in gtest_lists:
+            dup = seen_set & set(lst)
+            if dup or len(set(lst)) != len(lst):
+                disjoint_ok = False
+            seen_set.update(lst)
+            total_len += len(lst)
+        disjoint_ok = disjoint_ok and seen_set == set(targets) and total_len == len(targets)
+        ok2_exec = (disjoint_ok
+                    and set(obs2.executed_scripts) == set(targets)
                     and sorted((s, n) for s, n in obs2.failed_pairs) == []
                     and obs2.execution_state == "completed")
         proc_ok2 = (obs2.plan_echo["num_batches"] == 2
                     and par_snap["gut_process_spawns"] == 2
-                    and 1 <= par_snap["peak_inflight"] <= 2
+                    and par_snap["peak_inflight"] == 2
                     and obs2.plan_echo["parallelism"] == 2
-                    and plan2.effective == obs2.plan_echo)
+                    and plan2.effective == obs2.plan_echo
+                    and plan_lists == gtest_lists
+                    and (obs2.verdict_summary.get("tests_ran") == res1.tests_ran
+                         and obs2.verdict_summary.get("pass_count") == res1.pass_count))
+        plan2_legs = plan_lists
         iso_used = os.path.isdir(env_extra["XDG_DATA_HOME"]) and bool(os.listdir(env_extra["XDG_DATA_HOME"]))
         all_ok = all((v1["ok"], proc_ok1, v_auto["ok"], auto_proc_ok, ok2_exec, proc_ok2,
                       iso_used, all(n == 1 for n in nlinks.values())))
@@ -485,6 +569,11 @@ def run_live_probes(root: Path, timeout_s: int, godot_bin: str) -> dict:
                 "ok": ok2_exec and proc_ok2, "plan_matches_echo": plan2.effective == obs2.plan_echo,
                 "effective": obs2.plan_echo, "executed_scripts": obs2.executed_scripts,
                 "failed_pairs": obs2.failed_pairs, "execution_state": obs2.execution_state,
+                "disjoint_batches_ok": disjoint_ok,
+                "plan_leg_units": plan2_legs,
+                "observed_gtest_lists": gtest_lists,
+                "tests_ran_matches_single_batch": obs2.verdict_summary.get("tests_ran") == res1.tests_ran,
+                "pass_count_matches_single_batch": obs2.verdict_summary.get("pass_count") == res1.pass_count,
                 "business_gut_process_spawns": par_snap["gut_process_spawns"],
                 "expected_processes": 2, "peak_inflight": par_snap["peak_inflight"],
                 "cap": 2,
@@ -521,7 +610,31 @@ def run_negative_controls(baseline_profiles: dict, good_targets: list[str],
     bad_argv = dict(base_info, argv=["-gdir=res://tests/", "-gselect=" + Path(good_targets[0]).stem, "-gexit"])
     neg_argv = verify_exact_batch(bad_argv, good_targets, decoys)
 
-    # 2) 违规 import / run_measurement 负控 + 合法样本不误伤对照
+    # 1b) T4：种子守卫负控——直接调守卫函数（绝不把真实 seed 交给引擎）
+    seed_guard_negatives = {}
+    seed = SEED_PATH
+    tmp_link_dir = Path(tempfile.mkdtemp(prefix="gqt-u1-seedlink-", dir="/tmp"))
+    try:
+        link = tmp_link_dir / "seedlink"
+        try:
+            link.symlink_to(seed)
+        except OSError:
+            link = None
+        for label, cand in (("seed_itself", str(seed)),
+                            ("seed_subdir", str(seed / ".qa-cache")),
+                            ("symlink_to_seed", str(link) if link else None)):
+            if cand is None:
+                continue
+            try:
+                validate_project_root(cand)
+                seed_guard_negatives[label] = "NOT_REJECTED"
+            except ValueError:
+                seed_guard_negatives[label] = "rejected"
+    finally:
+        shutil.rmtree(tmp_link_dir, ignore_errors=True)
+    all_seed_negatives_rejected = all(v == "rejected" for v in seed_guard_negatives.values())
+
+    # 2) 违规 import / run_measurement / 动态 import / getattr / 池负控 + 合法样本不误伤对照
     bad_sources = {
         "abs_business_import": "from godot_qa_toolkit.attrmap import ledger_entry\nx = 1\n",
         "lazy_func_business_import": "def f():\n    import godot_qa_toolkit.measurement.arms as a\n    return a\n",
@@ -532,6 +645,11 @@ def run_negative_controls(baseline_profiles: dict, good_targets: list[str],
         "run_measurement_alias_call": "from godot_qa_toolkit.measurement import orchestrator as orch\ndef f(r):\n    return orch.run_measurement(r)\n",
         "run_measurement_name_alias": "from godot_qa_toolkit.measurement.orchestrator import run_measurement as rm\ndef f(r):\n    return rm(r)\n",
         "from_pkg_business_import": "from godot_qa_toolkit import mutation\n",
+        "importlib_business": "import importlib\nm = importlib.import_module('godot_qa_toolkit.mutation.runner')\n",
+        "builtin_import_business": "m = __import__('godot_qa_toolkit.attrmap.map_contract')\n",
+        "getattr_run_measurement": "from godot_qa_toolkit.measurement import orchestrator as orch\ndef f():\n    return getattr(orch, 'run_measurement')\n",
+        "pool_attr_path": "import concurrent.futures\ndef f():\n    return concurrent.futures.ThreadPoolExecutor()\n",
+        "pool_alias_import": "from concurrent.futures import ThreadPoolExecutor as TPE\ndef f():\n    return TPE()\n",
     }
     neg_ast_results = {name: audit_runplan_source(src, f"{name}.py") for name, src in bad_sources.items()}
     all_bad_ast_caught = all(not r["ok"] for r in neg_ast_results.values())
@@ -557,6 +675,7 @@ def run_negative_controls(baseline_profiles: dict, good_targets: list[str],
         "exact_set_positive_ok": pos["ok"],
         "tampered_extra_decoy_caught": not neg_leak["ok"],
         "tampered_missing_target_caught": not neg_miss["ok"],
+        "seed_guard_negatives_all_rejected": all_seed_negatives_rejected,
         "gselect_substring_argv_caught": not neg_argv["ok"],
         "all_forbidden_ast_samples_caught": all_bad_ast_caught,
         "clean_sample_ast_not_false_positive": pos_ast["ok"],
@@ -570,6 +689,7 @@ def run_negative_controls(baseline_profiles: dict, good_targets: list[str],
             "negative_details": {
                 "forbidden_ast_sample_count": len(bad_sources),
                 "ast_violation_counts": {k: len(v["violations"]) for k, v in neg_ast_results.items()},
+                "seed_guard_negatives": seed_guard_negatives,
                 "leak_errors": neg_leak["errors"], "miss_errors": neg_miss["errors"],
                 "tampered_perf_errors": neg_perf_force["errors"] + neg_perf_price["errors"],
             }}
@@ -611,9 +731,14 @@ def main(argv=None) -> int:
     if not pkg_dir.is_dir():
         import godot_qa_toolkit.runplan as _rp
         pkg_dir = Path(_rp.__file__).resolve().parent
+    gutexec_dir = pkg_dir.parent / "gutexec"
+    gutexec_scan_files = [gutexec_dir / n for n in
+                          ("cold.py", "resident.py", "_resident_std.py", "host_gd.py",
+                           "types.py", "__init__.py") if (gutexec_dir / n).is_file()]
 
     base_profiles = _baseline_profiles()
     static_ast = audit_runplan_tree(pkg_dir)
+    static_gutexec = audit_gutexec_no_run_measurement(gutexec_scan_files)
     static_perf = audit_perf_profiles(copy.deepcopy(perf.PROFILES), base_profiles)
     t0 = time.monotonic()
     try:
@@ -621,12 +746,18 @@ def main(argv=None) -> int:
     except Exception as exc:  # 探针异常也落成 JSON 报告，保证 stdout 恒为合法 JSON
         import traceback
         live = {"ok": False, "errors": [f"{type(exc).__name__}: {exc}"], "traceback": traceback.format_exc()}
-    executed_sample = (live.get("cold_batch_primitive_one_process", {}).get("result", {}) or {}).get("executed_scripts") or live.get("target_scripts", [])
-    neg = run_negative_controls(
-        base_profiles, live.get("target_scripts", []),
-        executed_sample if executed_sample else ["res://tests/unit/test_dummy_a.gd", "res://tests/unit/test_dummy_b.gd"],
-        live.get("forbidden_prefix_decoys", []) or ["res://tests/unit/test_dummy_ab.gd"])
-    ok = bool(static_ast["ok"] and static_perf["ok"] and live.get("ok") and neg["ok"])
+    if live.get("ok"):
+        executed_sample = (live.get("cold_batch_primitive_one_process", {}).get("result", {}) or {}).get("executed_scripts") or live.get("target_scripts", [])
+        neg = run_negative_controls(
+            base_profiles, live.get("target_scripts", []),
+            executed_sample if executed_sample else ["res://tests/unit/test_dummy_a.gd", "res://tests/unit/test_dummy_b.gd"],
+            live.get("forbidden_prefix_decoys", []) or ["res://tests/unit/test_dummy_ab.gd"])
+    else:
+        # T4.3：早败路径（含负控目标为空的索引先判空）也输出合法单 JSON 报告并 rc!=0
+        neg = {"ok": False, "checks": {}, "skipped": "live probe failed; negative controls deferred",
+               "negative_details": {}}
+    all_static_ok = static_ast["ok"] and static_gutexec["ok"] and static_perf["ok"]
+    ok = bool(all_static_ok and live.get("ok") and neg.get("ok"))
     report = {
         "script_name": SCRIPT_NAME,
         "spec": "SPEC-029",
@@ -635,6 +766,7 @@ def main(argv=None) -> int:
         "godot_bin": godot_bin,
         "elapsed_s": round(time.monotonic() - t0, 3),
         "static_ast_runplan_boundary": static_ast,
+        "static_gutexec_no_run_measurement": static_gutexec,
         "static_perf_profiles": static_perf,
         "live_kol_probe": live,
         "negative_controls": neg,

@@ -142,7 +142,9 @@ def _assert_valid_script_path(p: str) -> None:
 
 
 def _validate_batch_scripts(scripts) -> list[str]:
-    paths = [str(s) for s in (scripts or ())]
+    # N7：None/空/非法输入在此具名拒绝（不裸抛 TypeError）；重复路径按
+    # 首次出现去重（与 -gtest 不重复执行同语义，单测钉住）。
+    paths = list(dict.fromkeys(str(s) for s in (scripts or ())))
     if not paths:
         raise ColdSelectionUnsupportedError(
             "script_batch requires at least one res:// .gd script path")
@@ -519,10 +521,13 @@ def run_script_batch(request: RunRequest, scripts,
     （不使用 ``raw_gut_args``、不跳过 ``_parse_account``）；投影固定为
     ``-gdir= -gtest=<完整 res:// 路径列表>``，至多一个 pre-hook 与一个 ``-gexit``。
     纯复制入参 ``RunRequest`` 后复用 ``run_once`` 主路径，不修改调用方对象。
+    ``scripts`` 为 None/空/非法路径时先具名拒绝（不裸抛 ``TypeError``）；
+    重复路径按首次出现去重（与 ``-gtest`` 不重复执行同语义）。
     """
     hook = (pre_run_hook_res if pre_run_hook_res is not None
             else request.pre_run_hook_res)
-    batch_req = replace(request, script_batch=tuple(scripts),
+    batch_scripts = _validate_batch_scripts(scripts)
+    batch_req = replace(request, script_batch=tuple(batch_scripts),
                         pre_run_hook_res=hook)
     _validate_batch_request(batch_req, batch_req.script_batch)
     return run_once(batch_req)

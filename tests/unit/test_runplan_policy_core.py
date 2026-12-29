@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -43,7 +44,8 @@ def _fake_res(status="passed", scripts=(), pass_n=2, fail_n=0, rc=0, stdout="", 
     targets = list(fail_scripts) if fail_scripts is not None else (list(scripts)[:1] if fail_n else [])
     pairs = [(s, "test_bad") for s in targets]
     n_fail = len(pairs) if fail_scripts is not None else fail_n
-    return RunResult(status=status, rc=(None if is_to else rc), tail="", stdout=stdout,
+    body = stdout or "".join(f"{s}\n* test_ok\n[Passed]\n" for s in (scripts or ()))
+    return RunResult(status=status, rc=(None if is_to else rc), tail="", stdout=body,
                      tests_ran=(None if is_to else pass_n + fail_n),
                      pass_count=(None if is_to else pass_n),
                      fail_count=(None if is_to else fail_n),
@@ -137,7 +139,9 @@ def test_hooks_bail_reps_per_unit_and_option_value_errors():
     assert p_iso.effective["channel"] == "cold" and p_iso.effective["num_batches"] == 5
     for bad in (RunOptions(parallelism=0), RunOptions(num_batches=0),
                 RunOptions(num_batches=2, batch_size=3), RunOptions(channel="teleport"),
-                RunOptions(timeout_factor=0), RunOptions(isolation="weird")):
+                RunOptions(timeout_factor=0), RunOptions(isolation="weird"),
+                RunOptions(timeout_factor="x"), RunOptions(timeout_factor=True),
+                RunOptions(isolation="hardlink_cow"), RunOptions(isolation="slot_env")):
         with pytest.raises(RunPlanError):
             plan_run(_gut_spec(4), bad, machine_snapshot=_ROOMY)
 
@@ -277,7 +281,7 @@ def test_domain_adapter_wave_prepare_once_collect_once_and_csv_guard():
                     "probe_facts": {"t2l": {}, "durations": {"1": 3}},
                     "probe_state": "ok"}
 
-    ad = RunAdapters(gherkin_suite=_FakeGherkinAdapter(), probe_sink=object())
+    ad = RunAdapters(gherkin_suite=_FakeGherkinAdapter())
     gh_spec = RunSpec(kind=RunKind.GHERKIN_ASSERT, units=("f1", "f2", "f3", "f4", "f5", "f6"),
                       project_root="/nonexistent-proj")
     p = plan_run(gh_spec, RunOptions(gherkin_num_batches=3), machine_snapshot=_ROOMY, adapters=ad)
@@ -292,6 +296,138 @@ def test_domain_adapter_wave_prepare_once_collect_once_and_csv_guard():
     assert select_csv_completed(["a.gd", "b.gd"], ["a.gd"], True, True) == ["a.gd"]
     assert select_csv_completed(["a.gd"], ["a.gd"], False, True) == []
     assert select_csv_completed(["a.gd"], ["a.gd"], True, False) == []
+
+
+def test_n1_harvest_lifecycle_missing_disclosure_and_leg_reports(tmp_path):
+    """N1+N4：收割目录返回后真实存在、缺失日志显式披露且不进 completed、
+    按腿路径映射可对上、``cleanup_harvest_dir`` 清理后消失；leg_reports 含完整 stdout。"""
+    units = ("res://tests/unit/test_n1_a.gd", "res://tests/unit/test_n1_b.gd")
+    spec = RunSpec(kind=RunKind.GUT_ASSERT, units=units, project_root="/nonexistent-proj",
+                   data_needs=DataNeeds(need_csv_reads=True))
+
+    def _runner(req, scripts, pre_run_hook_res=None):
+        log_path = (req.env_extra or {}).get("GQT_CSV_READ_LOG", "")
+        # 只有第一腿写日志（模拟日志未生成的腿）——按腿区分写入。
+        if "n1_a" in ",".join(scripts):
+            Path(log_path).write_text('{"identity": "x", "script": "s"}\n', encoding="utf-8")
+        return _fake_res("passed", scripts, pass_n=len(scripts))
+
+    ad = RunAdapters(cold_batch_runner=_runner)
+    opts = RunOptions(parallelism=1, num_batches=2)
+    obs = runplan.execute_run(
+        spec, opts, project_root=str(tmp_path), machine_snapshot=_ROOMY, adapters=ad,
+        env={"GQT_MUTATION_JOBS_CAP": "9"})
+    harvest = Path(obs.harvest_dir)
+    assert harvest.is_dir() and obs.harvest_dir.startswith(str(tmp_path))
+    assert len(obs.csv_log_paths) == 1, f"缺失日志不得进 csv_log_paths: {obs.csv_log_paths}"
+    assert obs.csv_log_paths[0].endswith("leg-0000.csv_reads.jsonl") and Path(obs.csv_log_paths[0]).is_file()
+    missing = obs.domain_evidence["csv_missing_paths"]
+    assert len(missing) == 1 and missing[0].endswith("leg-0001.csv_reads.jsonl")
+    paths_by_leg = obs.domain_evidence["csv_paths_by_leg"]
+    assert set(paths_by_leg) == {"leg-0000", "leg-0001"} and paths_by_leg["leg-0001"] == ""
+    assert obs.csv_completed_scripts == ["res://tests/unit/test_n1_a.gd"]
+    assert obs.leg_reports and len(obs.leg_reports) == 2
+    rep0 = obs.leg_reports[0]
+    assert rep0["leg_id"] == "leg-0000" and rep0["channel"] == "cold" and not rep0["partial"]
+    assert rep0["stdout"] != "" and rep0["status"] == "passed" and rep0["units"] == ["res://tests/unit/test_n1_a.gd"]
+    assert runplan.cleanup_harvest_dir and not runplan.cleanup_harvest_dir is None
+    runplan.cleanup_harvest_dir(obs.harvest_dir)
+    assert not harvest.exists(), "cleanup_harvest_dir 之后收割目录必须消失"
+
+
+def test_n2_isolation_contract_fresh_passthrough_and_unsupported(tmp_path):
+    """N2：fresh 真实透传（引擎一次性隔离 + 不覆盖 HOME）、未实现形态具名拒绝、I-16 优先。"""
+    spec = _gut_spec(2)
+    seen_isolation = []
+    seen_env_keys = []
+
+    def _runner(req, scripts, pre_run_hook_res=None):
+        seen_isolation.append(req.isolation)
+        seen_env_keys.append(set(req.env_extra or {}))
+        return _fake_res("passed", scripts, pass_n=len(scripts))
+
+    obs = runplan.execute_run(spec, RunOptions(channel="cold", parallelism=1, isolation="fresh"),
+                              project_root="/nonexistent-proj", machine_snapshot=_ROOMY,
+                              adapters=RunAdapters(cold_batch_runner=_runner))
+    assert seen_isolation == ["fresh"], "effective.isolation=fresh 必须真实透传引擎"
+    assert "HOME" not in seen_env_keys[0], "fresh 腿不得用 leg_env 覆盖引擎一次性 HOME/XDG"
+    assert obs.plan_echo["isolation"] == "fresh"
+
+    for iso in ("hardlink_cow", "slot_env"):
+        with pytest.raises(RunPlanError) as ei:
+            plan_run(_gut_spec(2), RunOptions(isolation=iso), machine_snapshot=_ROOMY)
+        assert ei.value.reason_code == "unsupported_isolation", iso
+    with pytest.raises(RunPlanError) as ei16:
+        plan_run(RunSpec(kind=RunKind.GUT_ASSERT, units=_SCRIPTS[:2], mutates_workspace_inplace=True),
+                 RunOptions(isolation="hardlink_cow"), machine_snapshot=_ROOMY)
+    assert ei16.value.reason_code == "I-16", "I-16 写场景必须优先于 unsupported_isolation"
+
+
+def test_n2_resident_session_reuse_csv_reroute_and_reps_passthrough(tmp_path):
+    """N2：常驻会话组内跨腿复用（factory 恰 1 次）、CSV 需求自动改道冷通道披露、
+    适配器腿按 ``leg.reps`` 透传。"""
+    calls = {"factory": 0}
+    sessions = []
+
+    def _factory(**kw):
+        calls["factory"] += 1
+        sess = SimpleNamespace(dead=False, leg_timeout_s=kw["leg_timeout_s"],
+                               workspace=SimpleNamespace(project_root=kw["project_root"]))
+        sess.run = lambda req: _fake_res("passed", list(req.selection.scripts), pass_n=len(req.selection.scripts))
+        sessions.append(sess)
+        return sess
+
+    spec = _gut_spec(3)
+    obs = runplan.execute_run(
+        spec, RunOptions(channel="resident", num_batches=3, parallelism=1),
+        project_root="/nonexistent-proj", machine_snapshot=_ROOMY,
+        adapters=RunAdapters(session_factory=_factory))
+    assert calls["factory"] == 1, f"会话组内必须复用会话，实际开 {calls['factory']} 次"
+    assert obs.execution_state == "completed" and set(obs.executed_scripts) == set(_SCRIPTS[:3])
+
+    p_csv = plan_run(_gut_spec(2, csv=True), RunOptions(channel="resident"), machine_snapshot=_ROOMY)
+    assert p_csv.effective["channel"] == "cold"
+    assert any(r.get("code") == "resident_csv_env_fixed" for r in p_csv.reasons)
+
+    reps_seen = []
+    gh_spec = RunSpec(kind=RunKind.GHERKIN_PROBE, units=("f1",), data_needs=DataNeeds(probe_mode="attr"))
+
+    def _run_leg_rec(request, leg, wave, timeout_s):
+        reps_seen.append(leg.reps)
+        return _fake_res("passed", [f"res://suite/{u}.gd" for u in leg.units],
+                         pass_n=len(leg.units))
+
+    ad = RunAdapters(gherkin_suite=SimpleNamespace(run_leg=_run_leg_rec))
+    p_r = plan_run(gh_spec, RunOptions(reps=3), machine_snapshot=_ROOMY, adapters=ad)
+    assert p_r.legs[0].reps == 3
+    runplan.execute_run(gh_spec, RunOptions(reps=3), project_root="/nonexistent-proj",
+                        machine_snapshot=_ROOMY, adapters=ad)
+    assert reps_seen == [3], "适配器腿必须收到 leg.reps 透传"
+
+
+def test_n5_repair_completed_state_and_partial_leg_reports():
+    """N5：首轮超时 → 补跑全过 ⇒ execution_state=completed、not_run=[]；
+    历史超时尝试保留在 leg_reports 的 partial 行。"""
+    units = ["res://tests/unit/test_n5_a.gd", "res://tests/unit/test_n5_b.gd"]
+    spec = _gut_spec(2)
+    spec.units = tuple(units)
+    calls = []
+
+    def _runner(req, scripts, pre_run_hook_res=None):
+        calls.append(tuple(scripts))
+        if len(calls) == 1:
+            return _fake_res("timeout", [], stdout=f"{units[0]}\n")
+        return _fake_res("passed", scripts, pass_n=len(scripts))
+
+    obs = runplan.execute_run(spec, None, machine_snapshot=_ROOMY,
+                              adapters=RunAdapters(cold_batch_runner=_runner),
+                              project_root="/nonexistent-proj")
+    assert obs.not_run == [] and obs.execution_state == "completed"
+    assert set(obs.executed_scripts) == set(units)
+    partials = [r for r in obs.leg_reports if r["partial"]]
+    assert partials and all(r["status"] == "timeout" for r in partials)
+    fulls = [r for r in obs.leg_reports if not r["partial"]]
+    assert fulls and all(r["status"] == "passed" for r in fulls)
 
 
 def test_policy_branch_options_reps_timeout_factor_perf_plan_and_hints():
@@ -389,10 +525,13 @@ def test_execute_run_budget_modes_and_missing_wave_hooks_di(tmp_path):
             return {"probe_facts": {"t2l": {"a": [1]}}, "durations": {"9": 12}}
 
     ghp = RunSpec(kind=RunKind.GHERKIN_PROBE, units=("k1",), project_root=str(tmp_path))
+    # N3：GHERKIN_PROBE 只要求 gherkin_suite（缺 probe_sink 不拦截、也从不调用它）。
     o5 = runplan.execute_run(ghp, None, machine_snapshot=_ROOMY,
-                             adapters=RunAdapters(gherkin_suite=_WithDurations(), probe_sink=object()),
+                             adapters=RunAdapters(gherkin_suite=_WithDurations()),
                              project_root=str(tmp_path))
     assert o5.probe_facts["durations"] == {"9": 12}
+    p_n3 = plan_run(ghp, None, machine_snapshot=_ROOMY, adapters=RunAdapters(gherkin_suite=object()))
+    assert p_n3.budget.get("entry") in ("gherkin_shards", "gherkin_run")
     with pytest.raises(RunPlanError) as e_missing:
         runplan.execute_run(RunSpec(kind=RunKind.GUT_ASSERT, units=_SCRIPTS[:2], project_root=""), project_root="", machine_snapshot=_ROOMY,
                             adapters=RunAdapters(cold_batch_runner=_fake_cold), env={"GQT_MUTATION_JOBS_CAP": "1"})

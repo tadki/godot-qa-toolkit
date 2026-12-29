@@ -231,6 +231,36 @@ def test_resident_session_allow_bail_false_chunk_timeout_maps_timeout(tmp_path):
     assert s_def.run(req).status == "not_run"
 
 
+def test_resident_rejects_batch_fields_and_batch_input_hardening(tmp_path):
+    """N5.1/N7：标准常驻会话具名拒绝 ``script_batch``/``pre_run_hook_res``；
+    冷批原语对 None 输入具名拒绝、重复脚本路径按首次出现去重。"""
+    from godot_qa_toolkit.gutexec.types import ResidentUnsupportedRequestError
+
+    s, _w = _make_session(tmp_path, allow_bail=False)
+    for req in (
+        RunRequest(project_root=s.workspace.project_root, timeout_s=45,
+                   script_batch=(_A, _AB), selection=Selection()),
+        RunRequest(project_root=s.workspace.project_root, timeout_s=45,
+                   pre_run_hook_res="res://hooks/h.gd", selection=Selection()),
+    ):
+        seen = []
+        req.spawn = _spy_spawn(seen)
+        with pytest.raises(ResidentUnsupportedRequestError):
+            s.run(req)
+        assert seen == [], "拒绝必须发生在任何引擎拉起之前"
+    # 默认 mutation WorkerSession.run_leg 不受影响：不带新字段的请求照常投影
+    s2, w2 = _make_session(tmp_path, allow_bail=True)
+    req2 = RunRequest(project_root=s2.workspace.project_root, timeout_s=45,
+                      selection=Selection(scripts=(_A,)))
+    res2 = s2.run(req2)
+    assert res2.transport == "resident" and "allow_bail" not in w2.calls[0]
+
+    with pytest.raises(ColdSelectionUnsupportedError):
+        cold_mod.run_script_batch(RunRequest(project_root=str(_project(tmp_path))), None)
+    argv_dup = cold_mod.script_batch_argv((_A, _AB, _A))
+    assert argv_dup == ["-gdir=", "-gtest=" + ",".join((_A, _AB))]
+
+
 def test_worker_leg_request_allow_bail_key_only_on_new_path(tmp_path):
     work = tmp_path / ".gqt-worker"
     work.mkdir()

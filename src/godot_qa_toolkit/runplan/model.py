@@ -149,6 +149,18 @@ class ExecutionPlan:
 
 @dataclass
 class RunObservation:
+    """执行后统一观测包。
+
+    - ``verdicts`` 是 ``failed_pairs`` 与适配器判定合并的映射（键
+      ``<script_res>::<test_name>``）；内建 GUT 腿不枚举绿项，绿项从
+      ``leg_reports[].stdout`` 或适配器判定获取。
+    - ``verdict_summary.passed/failed`` 为**单元（脚本）级**计数；测试级
+      计数以 ``test_counts``（与 ``leg_reports`` 计数）为准。
+    - ``leg_reports``：逐腿完整执行证据（含未截断 ``stdout``，JSON 可序列化）。
+    - ``harvest_dir``：CSV 收割保留目录（返回后日志仍在磁盘；调用方经
+      ``runplan.cleanup_harvest_dir`` 清理）。
+    """
+
     execution_state: str = "completed"
     verdict_summary: dict = field(default_factory=dict)
     probe_state: str = "not_requested"
@@ -167,6 +179,8 @@ class RunObservation:
     perf: dict = field(default_factory=dict)
     plan_echo: dict = field(default_factory=dict)
     timing_meta: list[dict] = field(default_factory=list)
+    leg_reports: list[dict] = field(default_factory=list)
+    harvest_dir: str = ""
 
     def as_dict(self) -> dict:
         return asdict(self)

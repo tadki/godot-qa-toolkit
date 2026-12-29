@@ -8,8 +8,8 @@
 from __future__ import annotations
 
 from godot_qa_toolkit.runplan.model import (
-    MUTATION_KINDS, PROBE_KINDS, RunKind, RunPlanError, VALID_CHANNELS,
-    VALID_ISOLATIONS,
+    GHERKIN_KINDS, MUTATION_KINDS, PROBE_KINDS, RunKind, RunPlanError,
+    VALID_CHANNELS, VALID_ISOLATIONS,
 )
 
 # ctx 预解析键：kind, probe_mode, hooks_requested, worker_channel_requested,
@@ -154,11 +154,21 @@ def _i16(request, options, ctx) -> str | None:
     return None
 
 
+def _unsupported_isolation(request, options, ctx) -> str | None:
+    # N2：runplan U1 不提供 hardlink COW 槽工作区——无论是否伴随写场景都具名拒绝
+    # （写场景已先被 I-16 命中，此处兜住其余组合，绝不在 effective.isolation 虚报）。
+    if options.isolation == "hardlink_cow":
+        return ("hardlink_cow slot workspaces are not provided by runplan U1; use the "
+                "default per-leg env isolation or inject a workspace-aware session")
+    return None
+
+
 _INVARIANT_CHECKS = (
     ("I-01", _i01), ("I-02", _i02), ("I-03", _i03), ("I-04", _i04),
     ("I-05", _i05), ("I-06", _i06), ("I-07", _i07), ("I-08", _i08),
     ("I-09", _i09), ("I-10", _i10), ("I-11", _i11), ("I-12", _i12),
     ("I-13", _i13), ("I-14", _i14), ("I-15", _i15), ("I-16", _i16),
+    ("unsupported_isolation", _unsupported_isolation),
 )
 
 
@@ -216,8 +226,10 @@ def _check_enum_options(options) -> None:
 def _check_pair_and_factor(options) -> None:
     if options.num_batches is not None and options.batch_size is not None:
         raise RunPlanError("ambiguous_batching", "specify either num_batches or batch_size, not both")
-    if options.timeout_factor is not None and options.timeout_factor <= 0:
-        raise RunPlanError("invalid_option", f"timeout_factor must be > 0, got {options.timeout_factor}")
+    tf = options.timeout_factor
+    # N7：非数值/bool 输入统一具名拒绝，不裸抛 TypeError、不蒙混为 1。
+    if tf is not None and (isinstance(tf, bool) or not isinstance(tf, (int, float)) or tf <= 0):
+        raise RunPlanError("invalid_option", f"timeout_factor must be a number > 0, got {tf!r}")
 
 
 def check_option_values(options) -> None:
@@ -227,9 +239,12 @@ def check_option_values(options) -> None:
 
 
 def _is_probe_need(request) -> bool:
-    pm = request.data_needs.probe_mode
-    kinds = (RunKind.GUT_PROBE, RunKind.GUT_FLAGS_PROBE, RunKind.GHERKIN_PROBE)
-    return pm in ("attr", "flags") or request.kind in kinds
+    # N3：GHERKIN_PROBE 的探针面由 GherkinSuiteAdapter 依 kind 自理（leg.hooks
+    # 恒 none，插桩经 adapter wave/pre_run_hook_res 注入），不要求 probe_sink；
+    # 显式 probe_mode=attr/flags 只对非 Gherkin kind 生效。
+    if request.kind in (RunKind.GUT_PROBE, RunKind.GUT_FLAGS_PROBE):
+        return True
+    return request.data_needs.probe_mode in ("attr", "flags") and request.kind not in GHERKIN_KINDS
 
 
 def _is_gherkin_need(request) -> bool:

@@ -102,6 +102,19 @@ class ResidentSession:
                 "are projected from Selection; verbatim args are the "
                 "cold-channel map-leg form) — route this leg to the cold "
                 "channel")
+        if request.script_batch:
+            # N5：B06c 新字段在常驻腿无投影语义——静默忽略会按缺省选面跑成
+            # 全量审计面；精确多脚本批走冷通道 run_script_batch。
+            raise ResidentUnsupportedRequestError(
+                "script_batch cannot apply to a resident leg (the host selects "
+                "via Selection/add_script; the exact multi-script batch is the "
+                "cold-channel form) — use gutexec cold.run_script_batch")
+        if request.pre_run_hook_res is not None:
+            raise ResidentUnsupportedRequestError(
+                "pre_run_hook_res cannot apply to a resident leg (per-leg "
+                "-gpre_run_script is a cold-channel form; resident hook wiring "
+                "is mark_current_test at request level) — route this leg to "
+                "the cold channel")
 
     def _reject_timeout_mismatch(self, request: RunRequest) -> None:
         """腿超时必须与会话 ``leg_timeout_s`` 一致（宿主目录面上限与之

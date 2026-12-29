@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-from contextlib import closing
 from dataclasses import replace
 from functools import partial
 import json
@@ -15,10 +14,12 @@ import shutil
 import tempfile
 import threading
 import time
+from uuid import uuid4
 
-from godot_qa_toolkit.gutexec import Workspace, open_session
+from godot_qa_toolkit.gutexec import Workspace, create_slot, open_session
 from godot_qa_toolkit.gutexec import cold as _gut_cold
 from godot_qa_toolkit.gutexec.types import RunRequest, RunResult, Selection
+from pathlib import Path
 from godot_qa_toolkit.runplan import budget as _budget
 from godot_qa_toolkit.runplan import observe as _observe
 from godot_qa_toolkit.runplan import policy as _policy
@@ -55,6 +56,18 @@ def coerce_result(res) -> RunResult:
     if isinstance(res, dict):
         return _result_from_dict(res)
     raise RunPlanError("adapter_bad_result", f"expected RunResult or dict, got {type(res).__name__}")
+
+
+def result_extra_keys(res) -> dict:
+    """领域适配器返回 dict 时的非 ``RunResult`` 字段（verdicts/durations/证据等）。
+
+    这些键不得静默丢失：由 ``_adapter_attempt`` 收集并合并进领域证据
+    （优先级：腿级 extras 先填、波级 ``collect_wave`` 返回值覆盖同名键）。
+    """
+    if not isinstance(res, dict):
+        return {}
+    fields = RunResult.__dataclass_fields__
+    return {k: v for k, v in res.items() if k not in fields}
 
 
 def _result_from_dict(d: dict) -> RunResult:
@@ -142,7 +155,8 @@ def _notify_completed(units_list: list[str], res: RunResult, state: dict) -> Non
         state["notified"].add(u)
         cb(u, {"leg_id": state["leg_id"], "channel": state["channel"],
                "elapsed_s": float(getattr(res, "elapsed_s", 0.0) or 0.0),
-               "parallelism": int(state["parallelism"])})
+               "parallelism": int(state["parallelism"]),
+               "batch_size": int(state["batch_size"]), "bail": bool(state["bail"])})
 
 
 def _record_completed(res: RunResult, units_list: list[str], state: dict) -> None:
@@ -216,6 +230,7 @@ def _repair_step(sub_units: list[str], timeout_s: int, state: dict) -> None:
 def run_with_repair(units: list[str], timeout_s: int, runner, deadline: float,
                     clock, *, leg_id: str = "", channel: str = "cold",
                     parallelism: int = 1, is_script_face: bool = True,
+                    batch_size: int = 0, bail: bool = False,
                     on_unit_complete=None) -> dict:
     """对单腿执行并按未确认子集分半补跑；返回 completed/partial 结果与 not_run 账。"""
     state = {
@@ -224,7 +239,8 @@ def run_with_repair(units: list[str], timeout_s: int, runner, deadline: float,
         "attempts": 0, "max_attempts": max(6, 4 * len(units)), "soft_left": 1,
         "notified": set(), "on_unit_complete": on_unit_complete,
         "leg_id": leg_id, "channel": channel, "parallelism": int(parallelism),
-        "is_script_face": is_script_face,
+        "is_script_face": is_script_face, "batch_size": int(batch_size),
+        "bail": bool(bail),
     }
     _repair_step(list(units), int(timeout_s), state)
     return {"results": state["results"], "partial": state["partial"],
@@ -239,29 +255,49 @@ def _parse_csv_line(text: str, csv_path: str, line_no: int):
 
 
 def harvest_csv_log(csv_path: str, enabled: bool) -> tuple[list[str], list, bool]:
+    """收割腿 CSV 日志：文件缺失/不可读一律 ``ok=False``，绝不当作收割成功。
+
+    日志位于收割保留目录（``RunObservation.harvest_dir``），``execute_run``
+    返回后文件仍在磁盘上；清理归调用方经 ``runplan.cleanup_harvest_dir``。
+    """
     if not enabled:
         return [], [], True
-    rows: list = []
-    if os.path.isfile(csv_path):
+    if not os.path.isfile(csv_path):
+        return [], [], False
+    try:
         with open(csv_path, "r", encoding="utf-8") as fh:
             lines = [ln.strip() for ln in fh if ln.strip()]
         rows = [_parse_csv_line(ln, csv_path, i + 1) for i, ln in enumerate(lines)]
+    except OSError:
+        return [], [], False
     return [csv_path], rows, True
 
 
-def _leg_env_and_dir(leg, request, scratch: str) -> dict:
-    leg_dir = os.path.join(scratch, leg.leg_id)
-    leg_env = {
-        "HOME": os.path.join(leg_dir, "home"),
-        "XDG_DATA_HOME": os.path.join(leg_dir, "xdg_data"),
-        "XDG_CONFIG_HOME": os.path.join(leg_dir, "xdg_config"),
-        "XDG_CACHE_HOME": os.path.join(leg_dir, "xdg_cache"),
-        "TMPDIR": os.path.join(leg_dir, "tmp"),
-    }
-    for path in leg_env.values():
-        os.makedirs(path, exist_ok=True)
+def _harvest_dir_for(req_norm) -> str:
+    override = (req_norm.context or {}).get("csv_harvest_dir")
+    if override:
+        return str(override)
+    return os.path.join(req_norm.project_root, ".qa-cache", "runplan-harvest",
+                        uuid4().hex[:12])
+
+
+def _leg_env_and_dir(leg, request, scratch: str, harvest_dir: str,
+                     iso_fresh: bool) -> dict:
+    leg_env: dict = {}
+    if not iso_fresh:
+        leg_dir = os.path.join(scratch, leg.leg_id)
+        leg_env = {
+            "HOME": os.path.join(leg_dir, "home"),
+            "XDG_DATA_HOME": os.path.join(leg_dir, "xdg_data"),
+            "XDG_CONFIG_HOME": os.path.join(leg_dir, "xdg_config"),
+            "XDG_CACHE_HOME": os.path.join(leg_dir, "xdg_cache"),
+            "TMPDIR": os.path.join(leg_dir, "tmp"),
+        }
+        for path in leg_env.values():
+            os.makedirs(path, exist_ok=True)
     if request.data_needs.need_csv_reads:
-        leg_env["GQT_CSV_READ_LOG"] = os.path.join(leg_dir, "csv_reads.jsonl")
+        # CSV 日志必须落在收割保留目录（返回后仍存在），绝不放进随 run 销毁的 scratch。
+        leg_env["GQT_CSV_READ_LOG"] = os.path.join(harvest_dir, f"{leg.leg_id}.csv_reads.jsonl")
     for k, v in leg.env_spec.items():
         if not str(v).startswith("planned://"):
             leg_env[k] = str(v)
@@ -293,6 +329,7 @@ def _cold_attempt(ctx: dict, units: list[str], t_eff: int) -> RunResult:
     hook_res = _pre_hook_for(leg, ctx["wave"])
     req = RunRequest(
         project_root=ctx["root"], timeout_s=int(t_eff),
+        isolation=("fresh" if ctx["iso_fresh"] else None),
         env_extra=dict(ctx["leg_env"]), pre_run_hook_res=hook_res,
         mark_current_test=(leg.hooks == "test_mark"), label=leg.leg_id,
         spawn=(ad.spawn if ad else None), command=_command_fn_for(ad, ctx["godot_bin"]),
@@ -301,33 +338,59 @@ def _cold_attempt(ctx: dict, units: list[str], t_eff: int) -> RunResult:
     return coerce_result(runner(req, list(units), pre_run_hook_res=hook_res))
 
 
-def _open_resident(ctx: dict, t_eff: int, leg_env: dict):
+def _open_resident(ctx: dict, t_eff: int):
     ad = ctx["adapters"]
     leg = ctx["leg"]
     is_mut = ctx["request"].kind == RunKind.CODE_MUTATION
     allow_bail = bool(leg.bail) if is_mut else False
+    ws = ctx["workspace"]
     if ad is not None and ad.session_factory is not None:
+        # 注入 session_factory：调用方自管工作区（slot_root 可为 None）。
         return ad.session_factory(
-            project_root=ctx["root"], slot_root=ctx["root"], leg_timeout_s=int(t_eff),
-            env_extra=dict(leg_env), allow_bail=allow_bail, godot_bin=ctx["godot_bin"])
-    ws = Workspace.slot(ctx["root"], ctx["root"])
-    return open_session(ws, leg_timeout_s=int(t_eff), env_extra=dict(leg_env) or None,
+            project_root=(ws.project_root if ws is not None else ctx["root"]),
+            slot_root=(ws.slot_root if ws is not None else None),
+            leg_timeout_s=int(t_eff), env_extra=None, allow_bail=allow_bail,
+            godot_bin=ctx["godot_bin"])
+    return open_session(ws, leg_timeout_s=int(t_eff), env_extra=None,
                         godot_bin=ctx["godot_bin"], allow_bail=allow_bail)
+
+
+def _get_resident_session(ctx: dict, t_eff: int):
+    """会话组内跨腿复用：仅会话死亡或腿级超时预算变化时重开（披露 reopen 计数）。"""
+    shared = ctx["shared"]
+    sess = shared.get("resident_session")
+    if sess is not None and (getattr(sess, "dead", False)
+                             or getattr(sess, "leg_timeout_s", None) != int(t_eff)):
+        try:
+            sess.close()
+        except Exception:
+            pass
+        shared["resident_session"] = None
+        shared["resident_session_reopens"] += 1
+        sess = None
+    if sess is None:
+        sess = _open_resident(ctx, t_eff)
+        shared["resident_session"] = sess
+    return sess
 
 
 def _resident_attempt(ctx: dict, units: list[str], t_eff: int) -> RunResult:
     leg = ctx["leg"]
-    with closing(_open_resident(ctx, t_eff, dict(ctx["leg_env"]))) as sess:
-        req = RunRequest(
-            project_root=ctx["root"], timeout_s=int(t_eff),
-            selection=Selection(tests_glob=None, scripts=tuple(units), recurse=ctx["request"].recurse),
-            mark_current_test=(leg.hooks == "test_mark"), label=leg.leg_id)
-        return coerce_result(sess.run(req))
+    sess = _get_resident_session(ctx, t_eff)
+    req = RunRequest(
+        project_root=ctx["root"], timeout_s=int(t_eff),
+        selection=Selection(tests_glob=None, scripts=tuple(units), recurse=ctx["request"].recurse),
+        mark_current_test=(leg.hooks == "test_mark"), label=leg.leg_id)
+    return coerce_result(sess.run(req))
 
 
 def _adapter_attempt(ctx: dict, units: list[str], t_eff: int) -> RunResult:
     sub_leg = replace(ctx["leg"], units=list(units), timeout_s=int(t_eff))
-    return coerce_result(ctx["domain_adapter"].run_leg(ctx["request"], sub_leg, ctx["wave"], int(t_eff)))
+    raw = ctx["domain_adapter"].run_leg(ctx["request"], sub_leg, ctx["wave"], int(t_eff))
+    extra = result_extra_keys(raw)
+    if extra:
+        ctx.setdefault("adapter_extras", []).append(dict(extra, leg_id=ctx["leg"].leg_id))
+    return coerce_result(raw)
 
 
 def _runner_for_ctx(ctx: dict, domain_adapter):
@@ -365,19 +428,29 @@ def leg_confirmed_units(units: list[str], repaired: dict, is_script_face: bool) 
     return _script_confirmed(units, repaired, ok_units)
 
 
-def _exec_leg_record(leg, req_norm, plan, repaired, leg_env) -> dict:
+def _exec_leg_record(leg, req_norm, repaired, leg_env, harvest_dir: str) -> dict:
     is_script_face = req_norm.kind not in GHERKIN_KINDS and req_norm.kind != RunKind.CODE_MUTATION
     leg_confirmed = leg_confirmed_units(list(leg.units), repaired, is_script_face)
     need_csv = req_norm.data_needs.need_csv_reads
-    csv_paths, csv_rows, csv_ok = harvest_csv_log(leg_env.get("GQT_CSV_READ_LOG", ""), need_csv)
+    csv_path = leg_env.get("GQT_CSV_READ_LOG", "")
+    csv_paths, csv_rows, csv_ok = harvest_csv_log(csv_path, need_csv)
+    missing = bool(need_csv and not csv_paths)
     sink_ok = not any(n["reason"] == "timeout" for n in repaired["not_run"])
-    csv_done = _observe.select_csv_completed(leg.units, leg_confirmed, csv_ok, sink_ok) if need_csv else []
+    csv_done = (_observe.select_csv_completed(leg.units, leg_confirmed, csv_ok, sink_ok)
+                if need_csv else [])
+    de: dict = {}
+    if need_csv:
+        de["csv_rows_by_leg"] = {leg.leg_id: csv_rows}
+        de["csv_paths_by_leg"] = {leg.leg_id: (csv_path if csv_paths else "")}
+        if missing:
+            de["csv_missing_paths"] = [csv_path]
     return {
         "leg": leg, "results": repaired["results"], "partial_results": repaired["partial"],
         "not_run": repaired["not_run"], "confirmed_partial": repaired["confirmed_partial"],
         "probe_mode": req_norm.data_needs.probe_mode, "csv_paths": csv_paths,
-        "csv_completed": csv_done, "csv_read_ok": csv_ok,
-        "domain_evidence": {"csv_rows_by_leg": {leg.leg_id: csv_rows}} if need_csv else {},
+        "csv_completed": csv_done, "csv_read_ok": csv_ok, "csv_missing": missing,
+        "harvest_dir": harvest_dir,
+        "domain_evidence": de,
     }
 
 
@@ -387,19 +460,25 @@ def _exec_leg_in_wave(leg, shared: dict) -> dict:
     if remaining < 1:
         raise RunPlanError("renew_budget_exhausted",
                            f"leg {leg.leg_id} budget exhausted before start")
-    leg_env = _leg_env_and_dir(leg, req_norm, shared["scratch"])
+    leg_env = _leg_env_and_dir(leg, req_norm, shared["scratch"], shared["harvest_dir"],
+                               shared["iso_fresh"])
     with shared["lock"]:
         shared["wave"].setdefault("leg_env", {})[leg.leg_id] = dict(leg_env)
     ctx = {"leg": leg, "plan": plan, "request": req_norm, "adapters": shared["adapters"],
            "wave": shared["wave"], "leg_env": leg_env, "root": req_norm.project_root,
-           "godot_bin": shared["godot_bin"], "domain_adapter": shared["domain_adapter"]}
+           "godot_bin": shared["godot_bin"], "domain_adapter": shared["domain_adapter"],
+           "shared": shared, "workspace": shared.get("workspace"), "iso_fresh": shared["iso_fresh"]}
     runner = _runner_for_ctx(ctx, shared["domain_adapter"])
     is_script_face = req_norm.kind not in GHERKIN_KINDS and req_norm.kind != RunKind.CODE_MUTATION
     repaired = run_with_repair(
         list(leg.units), min(int(leg.timeout_s), remaining), runner, deadline, clock,
         leg_id=leg.leg_id, channel=leg.channel, parallelism=shared["width"],
-        is_script_face=is_script_face, on_unit_complete=shared["cb"])
-    return _exec_leg_record(leg, req_norm, plan, repaired, leg_env)
+        is_script_face=is_script_face, batch_size=len(leg.units), bail=bool(leg.bail),
+        on_unit_complete=shared["cb"])
+    rec = _exec_leg_record(leg, req_norm, repaired, leg_env, shared["harvest_dir"])
+    rec["adapter_extras"] = ctx.get("adapter_extras", [])
+    rec["session_reopens"] = int(shared.get("resident_session_reopens", 0))
+    return rec
 
 
 def _call_prepare(domain_adapter, req_norm, plan) -> dict:
@@ -430,8 +509,17 @@ def _merge_probe_facts(collected: dict) -> dict | None:
     return pf
 
 
-def _assemble(req_norm, plan, runs, perf_block, collected) -> RunObservation:
-    domain_ev = dict(_as_dict(collected.get("domain_evidence")))
+def _assemble(req_norm, plan, runs, perf_block, collected, harvest_dir: str) -> RunObservation:
+    leg_extras: dict = {}
+    extras_log: list[dict] = []
+    for rec in runs:
+        for ex in rec.get("adapter_extras", ()):
+            leg_extras.update(ex)
+            extras_log.append(dict(ex))
+    # 合并优先级：腿级 adapter extras 先填，波级 collect_wave 返回值覆盖同名键。
+    domain_ev = {**leg_extras, **_as_dict(collected.get("domain_evidence"))}
+    if extras_log:
+        domain_ev.setdefault("adapter_leg_extras", extras_log)
     if collected.get("confirmed_units") is not None:
         domain_ev["confirmed_units"] = list(collected["confirmed_units"])
     if collected.get("unit_summary") is not None:
@@ -440,25 +528,51 @@ def _assemble(req_norm, plan, runs, perf_block, collected) -> RunObservation:
     return _observe.build_observation(
         req_norm, plan, runs, perf_block, domain_evidence=domain_ev,
         adapter_verdicts=verdicts, probe_facts=_merge_probe_facts(collected),
-        probe_state=collected.get("probe_state"))
+        probe_state=collected.get("probe_state"), harvest_dir=harvest_dir)
+
+
+def _ensure_resident_workspace(req_norm, adapters, domain_adapter, plan, scratch: str):
+    # 注入 session_factory 的调用方自管工作区；仅内建默认常驻路径由 runplan
+    # 经 gutexec.create_slot 在本次 scratch 内建真实槽（真实仓根零宿主/会合文件）。
+    if domain_adapter is not None or (adapters is not None and adapters.session_factory is not None):
+        return None
+    if not any(lg.channel == "resident" for lg in plan.legs):
+        return None
+    slot_dir, _stats = create_slot(req_norm.project_root, "linux",
+                                   slot_dir=Path(scratch) / "resident-slot")
+    return Workspace.slot(req_norm.project_root, str(slot_dir))
 
 
 def _run_wave(req_norm, plan, adapters, domain_adapter, deadline, clock,
               godot_bin, on_unit_complete, held_plan, h) -> RunObservation:
     scratch = tempfile.mkdtemp(prefix="gqt-runplan-")
+    harvest_dir = _harvest_dir_for(req_norm)
+    if req_norm.data_needs.need_csv_reads:
+        os.makedirs(harvest_dir, exist_ok=True)
     wave = _call_prepare(domain_adapter, req_norm, plan)
     wave["leg_env"] = wave.get("leg_env") or {}
     width = int(plan.effective["parallelism"])
     shared = {"req": req_norm, "plan": plan, "clock": clock, "deadline": deadline,
-              "scratch": scratch, "wave": wave, "lock": threading.Lock(),
-              "adapters": adapters, "godot_bin": godot_bin, "domain_adapter": domain_adapter,
-              "width": width, "cb": on_unit_complete}
+              "scratch": scratch, "harvest_dir": harvest_dir, "wave": wave,
+              "lock": threading.Lock(), "adapters": adapters, "godot_bin": godot_bin,
+              "domain_adapter": domain_adapter, "width": width, "cb": on_unit_complete,
+              "iso_fresh": plan.effective.get("isolation") == "fresh",
+              "workspace": None, "resident_session": None, "resident_session_reopens": 0}
     try:
+        shared["workspace"] = _ensure_resident_workspace(req_norm, adapters, domain_adapter, plan, scratch)
         runs = _budget.fanout(plan.legs, width, partial(_exec_leg_in_wave, shared=shared))
+        # N6.2：结构化腿记录先于 collect_wave 进 wave（适配器并发写共享 wave 自担同步）。
+        wave["leg_records"] = runs
         collected = _call_collect(domain_adapter, req_norm, wave, runs)
         perf_block = _budget.disclosure_for(h, held_plan)
-        return _assemble(req_norm, plan, runs, perf_block, collected)
+        return _assemble(req_norm, plan, runs, perf_block, collected, harvest_dir)
     finally:
+        sess = shared.get("resident_session")
+        if sess is not None:
+            try:
+                sess.close()
+            except Exception:
+                pass
         shutil.rmtree(scratch, ignore_errors=True)
 
 
@@ -504,5 +618,5 @@ def execute_run(request, options=None, *, timeout_s: int = 600,
 
 __all__ = [
     "coerce_result", "execute_run", "harvest_csv_log", "leg_confirmed_units",
-    "run_with_repair",
+    "result_extra_keys", "run_with_repair",
 ]

@@ -321,12 +321,13 @@ def test_observe_pure_states_verdict_entry_and_domain_summary():
 def test_e2e_verifier_negative_controls_four_bad_inputs():
     """裁定附件 §7.5：对 E2E 同一校验器函数注入四类坏输入，断言全部判红（非摆设）。"""
     from tests.support.runplan_e2e_verify import (
-        verify_concurrency_cap, verify_oracle_entry, verify_process_count,
-        verify_result_equivalence, verify_routes_covered,
+        verify_concurrency_cap, verify_disjoint_batch_coverage, verify_oracle_entry,
+        verify_process_count, verify_result_equivalence, verify_routes_covered,
     )
 
     # 正例（不误伤）
     verify_routes_covered({"GUT-COLD-1", "CAP-EXPLICIT-J1"}, {"GUT-COLD-1", "CAP-EXPLICIT-J1"})
+    verify_concurrency_cap(2, 2, 2, min_peak=2)
     verify_concurrency_cap(2, 2, 2)
     verify_process_count(3, 3)
     verify_oracle_entry({"channel": "cold", "num_batches": 3}, {"channel": "cold", "num_batches": 3})
@@ -337,6 +338,9 @@ def test_e2e_verifier_negative_controls_four_bad_inputs():
         ("missing_route", lambda: verify_routes_covered({"GUT-COLD-1"}, {"GUT-COLD-1", "GUT-COLD-P"})),
         ("peak_over_cap", lambda: verify_concurrency_cap(3, 2, 2)),
         ("plan_over_cap", lambda: verify_concurrency_cap(2, 2, 3)),
+        ("pseudo_parallel_peak1", lambda: verify_concurrency_cap(1, 2, 2, min_peak=2)),
+        ("overlapping_batches", lambda: verify_disjoint_batch_coverage(
+            [["a.gd", "b.gd"], ["b.gd", "c.gd"]], ["a.gd", "b.gd", "c.gd", "d.gd"])),
         ("n_procs_pose_as_p_batches", lambda: verify_process_count(12, 3)),
         ("missing_result_item", lambda: verify_result_equivalence(
             {"executed_scripts": ["a"], "failed_pairs": [], "verdict_summary": {"pass_count": 1, "fail_count": 0}},

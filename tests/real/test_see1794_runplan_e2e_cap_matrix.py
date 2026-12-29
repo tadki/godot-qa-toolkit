@@ -26,9 +26,17 @@ from tests.support.real_godot import (
     require_real_godot, restore_gqt_env, set_gqt_env, snapshot_gqt_env,
 )
 from tests.support.runplan_e2e_verify import (
-    read_g6_launches, verify_concurrency_cap, verify_oracle_entry,
-    verify_process_count, verify_result_equivalence,
+    g6_business_gut_argvs, read_g6_launches, verify_concurrency_cap,
+    verify_disjoint_batch_coverage, verify_oracle_entry, verify_process_count,
+    verify_result_equivalence, verify_routes_covered,
 )
+
+# T3：真机自证收集器——每个测试仅在自己全部断言通过后登记负责的 route。
+_OBSERVED_ROUTES: set = set()
+
+
+def _mark_route(*ids: str) -> None:
+    _OBSERVED_ROUTES.update(ids)
 
 pytestmark = pytest.mark.real_godot
 
@@ -122,6 +130,15 @@ def _units(root: Path, n: int = 10) -> tuple[str, ...]:
     return tuple(f"res://tests/unit/test_cap_{i:02d}.gd" for i in range(n))
 
 
+def _gut_test_lists(argvs: list[list[str]]) -> list[list[str]]:
+    out = []
+    for a in argvs:
+        g = [x[len("-gtest="):] for x in a if x.startswith("-gtest=")]
+        if g:
+            out.append(g[0].split(","))
+    return out
+
+
 def _obs_dict(obs) -> dict:
     return {"executed_scripts": obs.executed_scripts, "failed_pairs": obs.failed_pairs,
             "verdict_summary": obs.verdict_summary}
@@ -135,6 +152,8 @@ def test_cap_budget_clamp_p2_and_explicit_j1(cap_proj, tmp_path):
     ref_opts = RunOptions(channel="cold", parallelism=1)
     ref = _obs_dict(execute_run(spec, ref_opts, project_root=str(root), godot_bin=godot,
                                 machine_snapshot=cap_snapshot(6)))
+    # T2：参考锚点自证——串行参考必须真的跑完全部 units。
+    assert set(ref["executed_scripts"]) == set(units)
 
     # CAP-BUDGET-CLAMP-P2：cap=2、请求 parallelism=6
     snap2 = cap_snapshot(2)
@@ -152,9 +171,17 @@ def test_cap_budget_clamp_p2_and_explicit_j1(cap_proj, tmp_path):
     finally:
         restore_gqt_env(snap_env)
     assert "CAP-BUDGET-CLAMP-P2" in COVERED_ROUTES and "CAP-EXPLICIT-J1" in COVERED_ROUTES
+    verify_process_count(len(g6_business_gut_argvs(ledger)), plan2.effective["num_batches"])
     verify_process_count(len(tracker.argvs), plan2.effective["num_batches"])
-    verify_concurrency_cap(tracker.peak, 2, plan2.effective["parallelism"])
+    verify_concurrency_cap(tracker.peak, 2, plan2.effective["parallelism"], min_peak=2)
     verify_result_equivalence(_obs_dict(obs2), ref)
+    # T2：结果集独立锚点——自动模式必须真的跑完全部 units。
+    assert set(obs2.executed_scripts) == set(units)
+    # T1 同款两源互查：真实每进程 -gtest 列表与 plan2.legs 不重叠、并集精确。
+    verify_disjoint_batch_coverage(_gut_test_lists(tracker.argvs), list(units))
+    assert sorted(map(tuple, (lg.units for lg in plan2.legs))) == \
+        sorted(map(tuple, _gut_test_lists(tracker.argvs)))
+    _mark_route("CAP-BUDGET-CLAMP-P2")
 
     # CAP-EXPLICIT-J1：cap=4 机器预算下显式 parallelism=1（多批串行或单大批串行均并发 1）
     snap4 = cap_snapshot(4)
@@ -175,6 +202,9 @@ def test_cap_budget_clamp_p2_and_explicit_j1(cap_proj, tmp_path):
         assert tj.peak == 1
         verify_concurrency_cap(tj.peak, 1, pj.effective["parallelism"])
         verify_result_equivalence(_obs_dict(obj), ref)
+        # T2：J1 结果集独立锚点。
+        assert set(obj.executed_scripts) == set(units)
+    _mark_route("CAP-EXPLICIT-J1")
 
 
 def gut_argvs(argvs: list[list[str]]) -> list[list[str]]:
@@ -204,8 +234,15 @@ def test_cap_env_cap_lower_only_tightens(cap_proj, tmp_path):
         restore_gqt_env(se)
     assert len(read_g6_launches(ledger)) == len(gut_argvs(t1.argvs)) == o1.plan_echo["num_batches"] == 2
     assert t1.peak <= 2
-    verify_concurrency_cap(t1.peak, 2, o1.plan_echo["parallelism"])
+    verify_concurrency_cap(t1.peak, 2, o1.plan_echo["parallelism"], min_peak=2)
     verify_process_count(len(gut_argvs(t1.argvs)), o1.plan_echo["num_batches"])
+    # T2：o1 结果集独立锚点与参考对拍。
+    assert set(o1.executed_scripts) == set(units) and not o1.failed_pairs
+    ref_env = _obs_dict(execute_run(spec, RunOptions(parallelism=1), project_root=str(root),
+                                    godot_bin=godot, machine_snapshot=_ROOMY))
+    assert set(ref_env["executed_scripts"]) == set(units)
+    verify_result_equivalence(_obs_dict(o1), ref_env)
+    _mark_route("CAP-ENV-CAP-LOWER")
 
     # env 给更大值不能把显式 2 调大
     p2 = plan_run(spec, RunOptions(parallelism=2), machine_snapshot=_ROOMY, env={"GQT_MUTATION_JOBS_CAP": "16"})
@@ -244,11 +281,13 @@ def test_cap_mutex_autogen_rejected_before_any_spawn(cap_proj, tmp_path):
             assert ei_exec.value.reason_code == code
             assert len(read_g6_launches(ledger)) == before, f"{code} 拒绝前拉起了引擎进程！"
         assert read_g6_launches(ledger) == []
-        # 正控：同一 G6 账本下紧接着跑合法冷批，确实记录到真实拉起（证明 0 拉起不是空账假象）
+        # T3 真引擎正控：同一账本下跑一次真实普通 GUT 腿，G6 拉起记录 0 -> >0
+        #（证明 fail-open 真拉起不可能漏过 0 拉起断言）。
         good = RunSpec(kind=RunKind.GUT_ASSERT, units=units[:2])
         go = execute_run(good, RunOptions(parallelism=1), project_root=str(root), godot_bin=godot,
                          machine_snapshot=cap_snapshot(2))
         assert go.execution_state == "completed" and len(read_g6_launches(ledger)) >= 1
+        _mark_route("CAP-MUTEX-AUTOGEN")
     finally:
         restore_gqt_env(se)
 
@@ -282,5 +321,11 @@ def test_cap_missing_adapter_fail_closed_zero_spawn(cap_proj, tmp_path):
                           machine_snapshot=_ROOMY, adapters=RunAdapters(probe_sink=_StubProbe()))
         assert set(obs.executed_scripts) == set(cases[0][0].units)
         assert read_g6_launches(ledger) == [], "注入假探针适配器走纯协议替身，不需拉真引擎"
+        _mark_route("CAP-MISSING-ADAPTER")
     finally:
         restore_gqt_env(se)
+
+
+def test_routes_self_certified():
+    """T3：路由完备自证——本文件实际验证通过的 route 集合必须覆盖 COVERED_ROUTES。"""
+    verify_routes_covered(_OBSERVED_ROUTES, COVERED_ROUTES)

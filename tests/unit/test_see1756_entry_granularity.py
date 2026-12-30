@@ -315,17 +315,6 @@ class TestCrossConsistencyFourEntries:
 
 
 class TestCallSiteMatrix:
-    """逐调用点形态清单钉（R3 硬要求）。清单全文见
-    docs/architecture/mutation-pipeline.md §6.2。"""
-
-    def test_matrix_documented(self):
-        doc = (Path(__file__).parents[2]
-               / "docs" / "architecture" / "mutation-pipeline.md").read_text(
-                   encoding="utf-8")
-        assert "6.2 逐调用点形态清单" in doc
-        for entry in ("串行自规划", "并发父层", "卡尺寻址", "dry-run 预估"):
-            assert entry in doc
-
     def test_serial_entry_passes_site_data(self):
         import inspect
         src = inspect.getsource(P.plan_execution)

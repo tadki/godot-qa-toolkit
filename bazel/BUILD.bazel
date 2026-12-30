@@ -2,7 +2,6 @@ package(default_visibility = ["//visibility:public"])
 
 exports_files([
     "defs.bzl",
-    "src_adaptations_see1819.txt",
     "kol_targets_see1819.txt",
     "test_tables.bzl",
 ])

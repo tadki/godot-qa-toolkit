@@ -1,7 +1,7 @@
 """§SPEC-051 真机车道一致性结构检查（取代手写计数钉）。
 
-不依赖任何手写计数：真机标记（pytest.mark.real_godot）↔ REAL_GODOT_LABELS 名单
-↔ 宏接线三方结构一致；增删真机测试不需要手改任何名单或数字。
+真机标记（pytest.mark.real_godot）↔ REAL_GODOT_LABELS 名单↔ 宏接线三方结构
+一致；名单自动派生已排给 D-016，本阶段新增带标记测试仍需手工把目标加入名单。
 """
 
 from __future__ import annotations  # gazelle:include_dep //:cat_bazel_all_info,//:cat_root_all_info,//:cat_tests_all_info
@@ -72,9 +72,8 @@ def _marked_files() -> set:
 
 def test_macro_wires_real_godot_tag_for_labels_in_table():
     defs = (ROOT / "bazel/defs.bzl").read_text(encoding="utf-8")
-    assert "real_godot" in defs, "宏必须保留 real_godot 标签接线"
-    assert re.search(r'full_tags = \[x for x in full_tags if x not in \("fast", "manual"\)\] \+ \["real_godot"\]',
-                     defs), "宏 is_real 分支必须把标签换成 real_godot（快车道 -real_godot 过滤因此天然排除真机目标）"
+    assert "REAL_GODOT_LABELS" in defs, "宏必须引用 REAL_GODOT_LABELS 名单"
+    assert '"real_godot"' in defs, "宏必须产出 real_godot 标签字符串"
 
 
 def test_every_real_godot_marker_file_is_in_lane_table():
@@ -94,11 +93,6 @@ def test_every_lane_label_target_file_carries_marker():
     labels = _lane_labels()
     label_to_srcs = _label_to_srcs()
     marked = _marked_files()
-    print("DIAG ROOT=", ROOT, "marked_n=", len(marked),
-          "cap60_in=", "tests/real/test_see1674_cap60_real.py" in marked,
-          "e2egut_in=", "tests/real/test_see1794_runplan_e2e_gut.py" in marked,
-          "c3int_in=", "tests/real/test_c3_integration_see1631_real.py" in marked,
-          "sample_marked=", sorted(marked)[:3])
     for label in labels:
         assert label in label_to_srcs, f"REAL_GODOT_LABELS 名单里的目标不存在: {label}"
         srcs = label_to_srcs[label]

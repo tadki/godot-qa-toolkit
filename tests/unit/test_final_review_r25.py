@@ -670,14 +670,8 @@ def test_docs_and_negative_line_ids_aligned():
     assert _is_baseline_line_id(3) is True
     assert _is_baseline_line_id("12") is True
     assert _is_baseline_line_id("abc") is False
-    repo = Path(__file__).parents[2]
-    contract = (repo / "docs" / "contracts" / "measure-run.md").read_text(encoding="utf-8")
-    assert "gqt-canonical-backups-<uid>" in contract
-    assert "/tmp/gqt-canonical-backups/" not in contract
-    mod_src = (repo / "src" / "godot_qa_toolkit" / "measurement"
-               / "orchestrator.py").read_text(encoding="utf-8")
-    assert "gqt-canonical-backups-<uid>" in mod_src
-    assert "/tmp/gqt-canonical-backups/" not in mod_src
+    # §SPEC-050 处置：docs/contracts/measure-run.md 文档字面断言退役
+    # （只盯文档措辞；行为侧 backup 信任边界已有行为测试覆盖）
 
 
 # ------------------------- §SPEC-072 快照无关 no-write-through（真实序列）

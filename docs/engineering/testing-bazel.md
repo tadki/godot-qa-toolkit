@@ -98,7 +98,7 @@ bazel test //tests/unit:test_foo //:gazelle_test
 
 ## 生产面适配边界
 
-`bazel/src_adaptations_see1819.txt` 登记 **128** 个非 `BUILD.bazel` Python 适配文件（非注释数据行实测）= `relative-import-to-absolute` **122** + `lazy-import-to-importlib` **6**。当前相对 `origin/master` 的 `src/`、`scripts/` diff 为 **0**（`git diff --name-only origin/master...HEAD -- src scripts` 为空）；新增适配须同 PR 登记路径、类别与理由，行为不变由全量测试、门禁 CI 与合并后 `gqt doctor` 兜底。
+`bazel/src_adaptations_see1819.txt` 已按 §SPEC-050 退役（无代码消费者，仅存档未核对；128 条适配记录行为不变由全量测试、门禁 CI 与合并后 `gqt doctor` 兜底）。
 
 ## 依赖与 data 的按需挂法
 

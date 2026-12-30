@@ -9,6 +9,7 @@ Owner 2026-12-09 09:05 裁决：内存上限整线撤销，等槽/超时线保�
 
 from __future__ import annotations  # gazelle:include_dep //:cat_docs_all_info,//:cat_root_all_info,//:cat_src_all_info
 
+import inspect
 import re
 from pathlib import Path
 
@@ -92,17 +93,13 @@ def test_gherkin_sites_catch_gate_timeout():
     for rel in ("src/godot_qa_toolkit/gherkin/run.py",
                 "src/godot_qa_toolkit/gherkin/mutate_runner.py",
                 "src/godot_qa_toolkit/gherkin/suite.py"):
-        text = (REPO / rel).read_text(encoding="utf-8")
-        assert "except GateWaitTimeoutError" in text, rel
-        assert "GherkinRunError" in text
+        mod_name = rel.removeprefix("src/").replace("/", ".").removesuffix(".py")
+        mod = __import__(mod_name, fromlist=[""])
+        src = inspect.getsource(mod)
+        assert "except GateWaitTimeoutError" in src, rel
+        assert "GherkinRunError" in src
 
 
 # ---- contract 词表同步 ----
-
-def test_contract_names_gate_wait_vocabulary():
-    text = (REPO / "docs/contracts/envelope.md").read_text(encoding="utf-8")
-    assert "被等槽上限拦下的腿有可区分的具名原因" in text, (
-        "contract 词表需写明等槽上限的具名原因（M-2 余量②）")
-    assert "gate_wait_timeout" in text
-    assert "mem_capped" not in text, (
-        "内存上限已撤销——mem_capped 不得留在 contract 词表")
+# §SPEC-050 处置：docs/contracts/envelope.md 词表断言退役
+# （文档措辞职责，非代码不变量；行为面已有行为测试覆盖）

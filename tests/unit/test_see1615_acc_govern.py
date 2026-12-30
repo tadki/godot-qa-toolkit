@@ -39,8 +39,12 @@ def test_nine_failure_classes_dispatch(kwargs, expected):
 
 
 def test_failure_classes_exactly_nine():
-    assert len(ag.ACCEPTANCE_FAILURE_CLASSES) == 9
-    assert len(set(ag.ACCEPTANCE_FAILURE_CLASSES)) == 9
+    expected = {
+        "scenario_assert_failure", "parse_error", "scenario_timeout",
+        "replay_check", "snapshot_reconciliation", "not_converged",
+        "non_deterministic_replay", "unattributed", "no_evidence",
+    }
+    assert set(ag.ACCEPTANCE_FAILURE_CLASSES) == expected
 
 
 # ------------------------------------------------ 四象限红分类（replay）

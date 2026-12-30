@@ -85,8 +85,8 @@ def test_replace_only_confirmed_completed_scripts(tmp_path):
     (proj / "prod.gd").write_text(seed.node_src() + "# changed\n", encoding="utf-8")
 
     log_p = tmp_path / "batch0.jsonl"
-    log_p.write_text(json.dumps(_csv_row("tests/unit/test_a.gd", csv_rel, "new_a")) + "\n",
-                     encoding="utf-8")
+    log_p.write_text(json.dumps(_csv_row("tests/unit/test_a.gd", csv_rel, "new_a")) + "\n"
+                     + '{"heartbeat": "u", "pid": 1}\n', encoding="utf-8")
     facts = _base_facts(root, str(log_p))
     # 本轮确认跑完且日志已读的只有 test_a；test_b 虽 executed 但不在 completed（旧边保留）
     facts["csv_completed_scripts"] = ["res://tests/unit/test_a.gd"]
@@ -112,8 +112,9 @@ def test_reported_path_missing_before_harvest_named_error(tmp_path):
 
 
 def test_zero_read_leg_no_abort_no_replace_disclosed(tmp_path):
-    """Q2 判别（真实组装路径）：一腿有日志、一腿跑完但没生成日志（零读表）——
-    不中止、没日志腿的脚本不在 csv_completed 也不进 replace、缺失路径进 facts 披露。"""
+    """Q2 判别（真实组装路径，§SPEC-061/R8 加强改钉）：一腿日志带心跳
+    （零读表也清旧边）；一腿文件在但无心跳行（无心跳证据 → 旧边保留）。
+    同一条用例断言两臂：不中止、completed 只认心跳可证的腿。"""
     csv_rel = "data/c1.csv"
     proj, root = _seeded_root(tmp_path)
     lcsv.merge_csv_reads(root, [
@@ -126,12 +127,16 @@ def test_zero_read_leg_no_abort_no_replace_disclosed(tmp_path):
     def _exec(slot_root, units, timeout_s, leg_env, leg_id):
         legs.append({"units": [str(u) for u in units],
                      "planned": str((leg_env or {}).get("GQT_CSV_READ_LOG") or "")})
+        p = Path(legs[-1]["planned"])
+        p.parent.mkdir(parents=True, exist_ok=True)
         if any(str(u).endswith("test_a.gd") for u in units):
-            # test_a 腿读表 → 记录器建文件写行；test_b 腿零读表 → 记录器不建文件
-            p = Path(legs[-1]["planned"])
-            p.parent.mkdir(parents=True, exist_ok=True)
+            # test_a 腿：真实钩子先写心跳行（零读表也带心跳证据）
+            p.write_text(json.dumps({"heartbeat": "u_q2", "pid": 1}) + "\n",
+                         encoding="utf-8")
+        else:
+            # test_b 腿：文件在但只有读行、无心跳行（旧记录器/被截断形态）
             p.write_text(json.dumps(
-                _csv_row("tests/unit/test_a.gd", csv_rel, "new_a")) + "\n",
+                _csv_row("tests/unit/test_b.gd", csv_rel, "new_b")) + "\n",
                 encoding="utf-8")
         return RunResult(status="passed", rc=0, tail="",
                          stdout="".join(f"{u}\n- test_a\n[Passed]\n" for u in units),
@@ -148,23 +153,21 @@ def test_zero_read_leg_no_abort_no_replace_disclosed(tmp_path):
         env_extra={"GQT_CSV_READ_LOG": str(tmp_path / "c.jsonl")},
         shard_width=2, num_batches=2,
         slot_executor=_exec, machine_snapshot=_ROOMY)
-    # 真实链路贯通：facts 缺失披露含零读表腿的计划路径，且不中止
+    # 两腿日志都在场；completed 只收心跳可证的 test_a 腿
     assert len(legs) == 2
-    assert facts["csv_missing_paths"], "零读表腿计划路径必须进缺失披露"
-    assert facts["csv_log_paths"] and all(
-        Path(p) != Path(facts["csv_missing_paths"][0]) for p in facts["csv_log_paths"])
-    assert facts["csv_completed_scripts"] == ["res://tests/unit/test_a.gd"]
-    assert facts["csv_missing_paths"] == [
-        next(l["planned"] for l in legs
-             if any("test_b.gd" in str(u) for u in l["units"]))]
+    assert sorted(facts["csv_log_paths"]) == sorted(l["planned"] for l in legs)
+    assert facts["csv_completed_scripts"] == ["res://tests/unit/test_a.gd"], (
+        "只有带心跳行的腿进 completed（无心跳行文件不算收割成功）")
 
-    # 闭环：零读表腿不中止、test_b 旧边保留（不进 replace）
+    # 闭环：带心跳零读表的 test_a 旧边被清；无心跳行的 test_b 旧边保留
     out = lcyc.refresh_cycle(root, files=["prod.gd"], timeout_s=60,
                              runner=_FactsRunner(facts))
     assert out["fresh"] is True
     bs = lcsv.load_csv_reads(root)["by_script"]
-    assert bs["tests/unit/test_a.gd"][csv_rel]["row_keys"] == ["new_a"]
-    assert bs["tests/unit/test_b.gd"][csv_rel]["row_keys"] == ["old_b"]
+    assert not bs.get("tests/unit/test_a.gd", {}).get(csv_rel, {}).get("row_keys"), (
+        "心跳 + 零读表 → 旧读表边被清")
+    assert bs["tests/unit/test_b.gd"][csv_rel]["row_keys"] == ["old_b"], (
+        "文件在但无心跳行 → 旧读表边原样保留")
 
 
 def test_no_csv_collection_keeps_old_edges(tmp_path):

@@ -197,8 +197,8 @@ def test_harvest_csv_read_log_merges_replaces_and_rejects_bad_lines(env_stub, tm
     root = str(proj)
     logp = Path(root) / "run_reads.jsonl"
     # 本轮 test_a 读 r2（覆盖旧 r1），test_b 重跑但零读取（replace_scripts 清空其旧读表项）
-    logp.write_text(json.dumps(_csv_entry("tests/unit/test_a.gd", csv_rel, "r2", 3)) + "\n",
-                    encoding="utf-8")
+    logp.write_text(json.dumps(_csv_entry("tests/unit/test_a.gd", csv_rel, "r2", 3)) + "\n"
+                    + '{"heartbeat": "u", "pid": 1}\n', encoding="utf-8")
     lcsv.merge_csv_reads(root, [
         _csv_entry("tests/unit/test_a.gd", csv_rel, "r1", 2),
         _csv_entry("tests/unit/test_b.gd", csv_rel, "r1", 2)])
@@ -233,7 +233,8 @@ def test_ingest_probe_facts_csv_changed_refreshes_tables_and_input_files(env_stu
     # CSV 变更（去全表 CSV 后通过读表记录纳入 input_files）
     (proj / csv_rel).write_text("k,v\na,2\n", encoding="utf-8")
     logp = Path(root) / "reads2.jsonl"
-    logp.write_text(json.dumps(_csv_entry("tests/unit/test_a.gd", csv_rel)) + "\n", encoding="utf-8")
+    logp.write_text(json.dumps(_csv_entry("tests/unit/test_a.gd", csv_rel)) + "\n"
+                    + '{"heartbeat": "u", "pid": 1}\n', encoding="utf-8")
     lwb.ingest_probe_facts(
         root, {"gut": None, "gherkin": None},
         csv_log_path=str(logp),

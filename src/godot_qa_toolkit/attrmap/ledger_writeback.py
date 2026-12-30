@@ -171,12 +171,38 @@ def _read_one_jsonl(p: Path) -> list:
     return out
 
 
+def _file_has_heartbeat(p: Path) -> bool:
+    """R8/§SPEC-061：心跳证据 = 文件内至少一行合法 JSON 对象且含
+    "heartbeat" 键；扫描容错（坏行不算心跳也不在此报错——坏行语义随后续
+    严格解析保持不变）。"""
+    try:
+        with open(p, "r", encoding="utf-8") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and "heartbeat" in obj:
+                    return True
+    except OSError:
+        return False
+    return False
+
+
 def _read_jsonl_entries(csv_log_path) -> list:
-    """读取单路径（str/Path）或路径序列（并发批各自独立 JSONL）合并为 entries；任一文件坏行 fail-loud。"""
+    """读取单路径（str/Path）或路径序列（并发批各自独立 JSONL）合并为 entries；
+    任一文件坏行 fail-loud（R6 语义不因心跳改变）；文件在但零心跳行 →
+    该文件零行参与合并（§SPEC-061/R8：无心跳证据的日志不得洗白读表边）。"""
     out: list = []
     for p in _csv_log_files(csv_log_path):
-        if p.is_file():
-            out.extend(_read_one_jsonl(p))
+        if not p.is_file():
+            continue
+        entries = _read_one_jsonl(p)
+        if _file_has_heartbeat(p):
+            out.extend(entries)
     return out
 
 
@@ -203,9 +229,14 @@ def _all_csv_entries(entries, csv_log_path, *, feature_key_map=None) -> list:
     for x in raw:
         if isinstance(x, dict) and "heartbeat" in x:
             continue
-        if feature_key_map and "script" in x:
-            x["script"] = normalize_gherkin_script_key(str(x["script"]), feature_key_map)
-            x["identity"] = x["script"] + "::" + str(x.get("test", ""))
+        if "script" in x:
+            # R9：只要路径带 gherkin 生成前缀就走归一（与映射是否为空无关），
+            # 无法溯源具名报错；identity 只在键确实变更（gherkin→feature）时改写，
+            # 不动 GUT 条目的原 identity。
+            new_key = normalize_gherkin_script_key(str(x["script"]), feature_key_map or {})
+            if new_key != x["script"]:
+                x["script"] = new_key
+                x["identity"] = new_key + "::" + str(x.get("test", ""))
         out.append(x)
     return out
 

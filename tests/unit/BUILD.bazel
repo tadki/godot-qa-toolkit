@@ -6969,10 +6969,14 @@ pytest_test(
     name = "test_see1825_gherkin_csv_reads",
     srcs = ["test_see1825_gherkin_csv_reads.py"],
     deps = [
+        ":gherkin_fixtures",
         "//src/godot_qa_toolkit:map_errors",
-        "//src/godot_qa_toolkit:map_facts",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:ledger_gherkin_leg",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )

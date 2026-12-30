@@ -33,7 +33,9 @@ def _batch_pass(units: list, batch_idx: int, csv_paths: list) -> RunResult:
     if csv_paths and csv_paths[-1]:
         p = Path(csv_paths[-1])
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text('{"identity": "x", "script": "s"}\n', encoding="utf-8")
+        # 真实钩子先写心跳行（§SPEC-061/R8：无心跳行不算收割成功）
+        p.write_text('{"identity": "x", "script": "s"}\n'
+                     '{"heartbeat": "u", "pid": 1}\n', encoding="utf-8")
     return RunResult(status="passed", rc=0, tail="", stdout="".join(lines),
                      tests_ran=len(units), pass_count=len(units), fail_count=0,
                      executed_scripts=executed,

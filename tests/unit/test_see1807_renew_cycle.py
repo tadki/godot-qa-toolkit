@@ -74,7 +74,9 @@ class FakeRunner:
         wrote = False
         if log_p and self.csv_reads:
             Path(log_p).write_text(
-                "".join(json.dumps(r) + "\n" for r in self.csv_reads), encoding="utf-8")
+                json.dumps({"heartbeat": "u", "pid": 1}) + "\n"
+                + "".join(json.dumps(r) + "\n" for r in self.csv_reads),
+                encoding="utf-8")
             wrote = True
         all_res = toolchain_face.gut_test_scripts(project_root)
         wanted = {Path(s).name for s in script_names}
@@ -108,7 +110,8 @@ class FakeRunner:
             rows = [r for r in self.csv_reads if True]
             if rows:
                 Path(csv_log_path).write_text(
-                    "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+                    json.dumps({"heartbeat": "u", "pid": 1}) + "\n"
+                    + "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
                 wrote = True
         scripts_res = [s if s.startswith("res://") else "res://" + s
                        for s in script_rels]

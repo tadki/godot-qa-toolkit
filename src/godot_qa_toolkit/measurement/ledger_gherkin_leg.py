@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import tempfile
@@ -105,6 +106,7 @@ class GherkinFeatureLegAdapter:
         self._uuid = str(run_uuid)
         self._leg_executor = leg_executor
         self._templates: dict = {}
+        self.leg_sizes: dict = {}
 
     def prepare_wave(self, request, plan) -> dict:
         from godot_qa_toolkit.measurement import increment_runner as ir
@@ -119,10 +121,15 @@ class GherkinFeatureLegAdapter:
     def run_leg(self, request, leg, wave, timeout_s):
         key = str(leg.units[0])
         leg_id = _s(getattr(leg, "leg_id", ""))
+        self.leg_sizes[leg_id] = len(_l(getattr(leg, "units", ())))
         fresh, executions, comparison = self._executor(key, int(timeout_s), leg_id)
+        # R5：缝契约是每腿恰一个 feature——计划把多个 feature 切进同一腿时，
+        # 未执行单元如实进 not_run（零执行证据），绝不静默丢。
+        skipped = [str(u) for u in _l(getattr(leg, "units", ()))[1:]]
         wave.setdefault("gherkin_legs", {})[leg_id] = {
             "key": key, "fresh": _d(fresh), "executions": _l(executions),
-            "comparison": _d(comparison) if _d(comparison) else None}
+            "comparison": _d(comparison) if _d(comparison) else None,
+            "skipped_units": skipped}
         return _leg_result(key, _l(executions))
 
     def _executor(self, key: str, timeout_s: int, leg_id: str):
@@ -187,6 +194,10 @@ def _merge_one_leg(rec: dict, acc: dict) -> None:
     acc["feature_records"].append({"key": _s(_d(rec).get("key")),
                                    "scenarios": scenarios,
                                    "failing": failing, "launched": launched})
+    # R5：测试缝每腿只跑一个 feature，同腿其余计划单元零执行证据 → not_run
+    for sk in _l(_d(rec).get("skipped_units")):
+        acc["feature_records"].append({"key": _s(sk), "scenarios": [],
+                                       "failing": [], "launched": False})
     if _d(rec).get("comparison"):
         # 对照结果已按 feature key 键控，直接并入领域证据不再重包。
         acc["comparisons"].update(_d(_d(rec).get("comparison")))
@@ -251,6 +262,7 @@ class GherkinBatchSuiteAdapter:
         self._leg_rc: dict = {}
         self._leg_xdg: dict = {}
         self._leg_csv: dict = {}
+        self.csv_missing_paths: list = []
         self._csv_completed_features: set = set()
         self.csv_log_paths: list = []
         self.batch_source: str = ""
@@ -387,32 +399,38 @@ class GherkinBatchSuiteAdapter:
         keys = self._batch_keys(leg)
         lid = _s(getattr(leg, "leg_id", ""))
         self.leg_sizes[lid] = len(keys)
-        self.batch_source = getattr(request, "batch_source", "")
+        # R1：CSV 日志走执行计划按腿绑定的收割保留目录（wave leg_env），绝不
+        # 放进随腿销毁的 XDG 临时目录；续跑恢复的腿环境经 checkpoint 同路带上。
+        planned_csv = _s(_d(_d(wave).get("leg_env")).get(lid, {})
+                         .get("GQT_CSV_READ_LOG"))
         t0 = time.monotonic()
         try:
-            return self._run_batch_timed(keys, lid, timeout_s)
+            return self._run_batch_timed(keys, lid, timeout_s, planned_csv)
         finally:
             self.leg_walls[lid] = round(time.monotonic() - t0, 4)
 
-    def _run_batch_timed(self, keys: list, lid: str, timeout_s: float) -> dict:
+    def _run_batch_timed(self, keys: list, lid: str, timeout_s: float,
+                         planned_csv: str = "") -> dict:
         from godot_qa_toolkit.gutexec import cold as cold_mod
         from godot_qa_toolkit.gutexec.parse import _parse_failing_tests
 
         if not keys:
             return {"status": "passed", "rc": 0, "tail": "", "executed_scripts": [],
                     "failing_tests": []}
-        xdg, home, tmp, env, t_req, spawn = self._leg_env(lid, timeout_s)
+        xdg, home, tmp, env, t_req, spawn = self._leg_env(lid, timeout_s,
+                                                          planned_csv)
         try:
             r = self._run_one_batch(cold_mod, lid, keys, env, t_req, spawn)
             full_out = _s(r.stdout) + "\n" + _s(r.stderr)
-            self._record_batch(keys, r, full_out, _parse_failing_tests)
+            self._record_batch(keys, r, full_out, _parse_failing_tests,
+                               planned_csv)
             return {"status": r.status, "rc": r.rc, "tail": _s(r.tail),
                     "executed_scripts": [], "failing_tests": []}
         finally:
             shutil.rmtree(home, ignore_errors=True)
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def _leg_env(self, lid: str, timeout_s: float) -> tuple:
+    def _leg_env(self, lid: str, timeout_s: float, planned_csv: str = "") -> tuple:
         xdg = tempfile.mkdtemp(prefix=f"gqt-lgg-gh-{self._uuid[:8]}-")
         home = tempfile.mkdtemp(prefix=f"gqt-lgg-gh-home-{self._uuid[:8]}-")
         tmp = tempfile.mkdtemp(prefix=f"gqt-lgg-gh-tmp-{self._uuid[:8]}-")
@@ -420,10 +438,11 @@ class GherkinBatchSuiteAdapter:
         self._leg_xdg[lid] = [xdg]
         env = dict(os.environ)
         env.update({"XDG_DATA_HOME": xdg, "HOME": home, "TMPDIR": tmp})
-        csv_log = os.path.join(xdg, f"{lid}.csv_reads.jsonl")
-        self._leg_csv[lid] = csv_log
-        self.csv_log_paths.append(csv_log)
-        env["GQT_CSV_READ_LOG"] = csv_log
+        # R1：计划绑定的收割保留目录路径；未绑定（need_csv_reads 关）不注入
+        if planned_csv:
+            self._leg_csv[lid] = planned_csv
+            self.csv_log_paths.append(planned_csv)
+            env["GQT_CSV_READ_LOG"] = planned_csv
         if self._no_timeout:
             return xdg, home, tmp, env, int(self._stall_s), self._progress_spawn()
         return xdg, home, tmp, env, max(1, int(timeout_s)), None
@@ -442,18 +461,27 @@ class GherkinBatchSuiteAdapter:
                          pre_run_hook_res="res://" + ir._PRE_HOOK_RELPATH, label=lid)
         return cold_mod.run_script_batch(req, [self._key_script[k] for k in keys])
 
-    def _record_batch(self, keys: list, r, full_out: str, parse_fail) -> None:
+    def _record_batch(self, keys: list, r, full_out: str, parse_fail,
+                      planned_csv: str = "") -> None:
         from godot_qa_toolkit.gutexec.parse import executed_script_headers
 
         headers = {_s(h) for h in executed_script_headers(full_out)}
         by_script = _segment_by_script(full_out)
         for k in keys:
             self._record_one_key(k, headers, by_script, r, parse_fail)
-        # §SPEC-061③：确认跑完的 feature（有脚本头且 rc 非 None）
+        # §SPEC-061③+R8：确认跑完的 feature（有脚本头且 rc 非 None）且本批
+        # 日志带心跳行才进替换集；文件在但无心跳行 = 无心跳证据，旧边保留。
+        hb_ok = _log_has_heartbeat(planned_csv) if planned_csv else False
+        if planned_csv and not Path(planned_csv).is_file():
+            self.csv_missing_paths.append(planned_csv)
+        elif planned_csv and not hb_ok:
+            self.csv_missing_paths.append(planned_csv)
+        if not hb_ok:
+            return
+        rel_map = _feature_rels_of_keys(self._root, keys)
         for k in keys:
             if self._leg_ran.get(k):
-                rel = _feature_of(f"gherkin://feature/{k}::") or k
-                self._csv_completed_features.add(rel)
+                self._csv_completed_features.add(rel_map.get(k, k))
 
     def _record_one_key(self, k: str, headers: set, by_script: dict, r,
                         parse_fail) -> None:
@@ -548,6 +576,38 @@ class GherkinBatchSuiteAdapter:
         self._cm = None
 
 
+def _log_has_heartbeat(csv_path: str) -> bool:
+    """R8：心跳证据 = 日志里至少一行 ``{"heartbeat": ...}`` JSON 对象行；
+    文件在但零心跳行（空文件/无心跳证据）不算「确认跑完且日志可证」。"""
+    try:
+        with open(csv_path, "r", encoding="utf-8") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and "heartbeat" in obj:
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def _feature_rels_of_keys(root: str, keys: list) -> dict:
+    """feature key → `.feature` 仓相对路径（`by_script` 键同形）；盘上缺席
+    的 key 回退 key 本身（R3：对外暴露必须是 rel 形态）。"""
+    from godot_qa_toolkit.map_facts import features_disk_sha256
+
+    try:
+        disk = features_disk_sha256(Path(root))
+    except Exception:
+        disk = {}
+    return {k: _d(disk).get(k, (k, ""))[0] for k in keys}
+
+
 def read_gherkin_probe_facts(root: Path, run_uuid: str, templates: dict,
                              xdg_homes: list, rw) -> dict:
     """公开探针读回薄包装（测试可打桩的公开缝；内部委托 increment_runner 读回）。"""
@@ -631,12 +691,14 @@ def run_gherkin_legs(project_root, feature_keys, instrument_rels, timeout_s, *,
     uuid_s = _s(run_uuid) if run_uuid else f"lgh{time.time_ns():x}"
     probe_mode = "attr" if instrument_rels else "none"
     spec = RunSpec(kind=RunKind.GHERKIN_ASSERT, units=tuple(keys),
-                   data_needs=DataNeeds(probe_mode=probe_mode),
+                   data_needs=DataNeeds(probe_mode=probe_mode,
+                                        need_csv_reads=True),
                    project_root=root)
     opts, batch_source = gherkin_run_options(keys, shards, num_batches,
                                               renew_budget_s)
     adapter = _gherkin_adapter(root, instrument_rels, recipe, uuid_s, leg_executor,
                                no_timeout, stall_s, templates)
+    adapter.batch_source = batch_source
     t_eff = None if no_timeout else timeout_s
     t0 = time.monotonic()
     try:
@@ -650,9 +712,9 @@ def run_gherkin_legs(project_root, feature_keys, instrument_rels, timeout_s, *,
     facts["leg_walls"] = dict(getattr(adapter, "leg_walls", {}) or {})
     facts["leg_sizes"] = dict(getattr(adapter, "leg_sizes", {}) or {})
     facts["gherkin_batch_source"] = getattr(adapter, "batch_source", batch_source)
-    facts["gherkin_num_batches"] = len(getattr(adapter, "leg_sizes", {}) or {})
     facts["csv_log_paths"] = [_s(x) for x in getattr(adapter, "csv_log_paths", []) if _s(x)]
-    facts["csv_completed_features"] = sorted(getattr(adapter, "csv_completed_features", set()))
+    facts["csv_completed_features"] = sorted(getattr(adapter, "_csv_completed_features", set()))
+    facts["csv_missing_paths"] = [_s(x) for x in getattr(adapter, "csv_missing_paths", []) if _s(x)]
     return facts
 
 
@@ -677,6 +739,8 @@ def _gherkin_facts_from_obs(obs, keys: list, root: str, exec_s: float) -> dict:
         "feature_keys": keys,
         "feature_rels": _rels_map(root, keys),
         "parallelism": int(_d(getattr(obs, "plan_echo", {})).get("parallelism", 0) or 0),
+        "gherkin_num_batches": int(_d(getattr(obs, "plan_echo", {}))
+                                   .get("gherkin_num_batches", 0) or 0),
         "gh_exec_s": exec_s,
     }
     if _d(de.get("intolerant_comparison")):

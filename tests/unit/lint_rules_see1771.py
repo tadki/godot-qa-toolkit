@@ -72,7 +72,7 @@ _MAP_TRIGGER_HOLDER = "src/godot_qa_toolkit/attrmap/map_generate.py"
 # GherkinBatchSuiteAdapter 在 measurement 内复用 gherkin 域既有套件编译/
 # 创建/清理函数（gherkin 顶层 3 条）与预检/校验器函数（gherkin.addon 1 条），
 # 与 increment_runner 既有 gherkin 跨域依赖同性质。
-_CROSS_DOMAIN_BASELINE: dict = {
+_CROSS_DOMAIN_BASELINE: dict = {  # pin: process-ratchet: cross_domain_counts 重算跨域 import 白名单基线只读比对
     "src/godot_qa_toolkit/arch/collector.py|complexity.convert_errors": 1,
     "src/godot_qa_toolkit/attrmap/ledger_cycle.py|measurement": 2,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.recipe": 1,

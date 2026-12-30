@@ -285,7 +285,10 @@ def _read_csv_lines(csv_path: str) -> tuple[list[str], list, bool, list[str]]:
             corrupt.append(f"{csv_path}:{i + 1}")
     if corrupt:
         return [csv_path], rows, False, corrupt
-    return [csv_path], rows, True, []
+    # R8/§SPEC-061：心跳证据 = 至少一行 {"heartbeat": ...}；文件在但零心跳行
+    # （空文件）不算收割成功——确认集为空、旧读表边保留。
+    hb_ok = any(isinstance(r, dict) and "heartbeat" in r for r in rows)
+    return [csv_path], rows, hb_ok, []
 
 
 def _harvest_dir_for(req_norm) -> str:

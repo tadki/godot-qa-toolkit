@@ -317,8 +317,9 @@ def collect_record_inputs(root, identity, lane, lines, *,
     与 **csv_reads 中该测试读过的 CSV**（SEE-1807 D17 精确口径，取代
     SEE-1823 把全部生产 CSV 塞入每条 GUT 记录的过渡窄口径，经
     ``csv_read_rels`` 或 ``csv_reads.json`` 按脚本给出）。
-    Gherkin 记录不做 suite BFS、不加上述内容/CSV 超集，只取 feature 文件 +
-    声明 + 行覆盖。"""
+    Gherkin 记录不做 suite BFS，取 feature 文件 + 声明 + 行覆盖 + 该 feature
+    读过的 CSV（``csv_read_rels``，§SPEC-060④/D-008：调用方按合并 ``by_script``
+    给出，CSV 内容变 → 记录过期）。"""
     root = str(Path(root).resolve())
     rel = _record_script_rel(identity, script_rel, feature_path)
     # 定案 4.1「上次跑到的生产文件」= lines 非空命中键：lines 表给全部插桩

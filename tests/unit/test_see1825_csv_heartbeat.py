@@ -37,17 +37,24 @@ def _seeded(tmp_path):
     return proj, root
 
 
-def _run_legs(root, tmp_path, *, write_hb: bool):
+def _run_legs(root, tmp_path, *, write_hb: bool, log_mode: str = "auto"):
+    """假执行器照真实钩子行为：进程启动先写心跳行，读表才写读表行。
+
+    log_mode 覆盖行为：``none`` 不建文件（真零读表旧记录器形态）；
+    ``empty`` 建文件但零内容（无心跳证据）；其余先写心跳行。"""
     logs = []
 
     def _exec(slot_root, units, timeout_s, leg_env, leg_id):
         planned = str((leg_env or {}).get("GQT_CSV_READ_LOG") or "")
         logs.append(planned)
-        if write_hb:
+        if write_hb and log_mode != "none":
             Path(planned).parent.mkdir(parents=True, exist_ok=True)
-            Path(planned).write_text(
-                json.dumps({"heartbeat": "u_gh", "pid": 42}) + "\n",
-                encoding="utf-8")
+            if log_mode == "empty":
+                Path(planned).write_text("", encoding="utf-8")
+            else:
+                Path(planned).write_text(
+                    json.dumps({"heartbeat": "u_gh", "pid": 42}) + "\n",
+                    encoding="utf-8")
         return RunResult(status="passed", rc=0, tail="",
                          stdout="".join(f"{u}\n- test_a\n[Passed]\n" for u in units),
                          tests_ran=len(units), pass_count=len(units), fail_count=0,
@@ -94,3 +101,20 @@ def test_no_heartbeat_batch_keeps_old_edges(tmp_path):
     bs = lcsv.load_csv_reads(root)["by_script"]
     assert bs["tests/unit/test_a.gd"][CSV_REL]["row_keys"] == ["old"], (
         "无心跳 → 旧读表边原样保留")
+
+
+def test_log_file_without_heartbeat_keeps_old_edges(tmp_path):
+    """§SPEC-061 R8 判别：文件在但没有心跳行（空文件/无心跳证据）不算
+    「确认跑完且日志可证」——脚本不进 completed、旧读表边保留。"""
+    proj, root = _seeded(tmp_path)
+    facts, _ = _run_legs(root, tmp_path, write_hb=True, log_mode="empty")
+    assert facts["csv_log_paths"], "计划路径已报告（文件在场）"
+    assert not facts["csv_completed_scripts"], (
+        "文件在但无心跳行 → 不进 completed（空文件不得清旧边）")
+    lcyc.refresh_cycle(root, files=["prod.gd"], timeout_s=60,
+                       runner=type("R", (), {"measure_gut_instrumented": lambda s, *a, **k: facts,
+                                              "measure_gherkin": lambda s, *a, **k: None,
+                                              "measure_gut_uninstrumented": lambda s, *a, **k: None})())
+    bs = lcsv.load_csv_reads(root)["by_script"]
+    assert bs["tests/unit/test_a.gd"][CSV_REL]["row_keys"] == ["old"], (
+        "无心跳行 → 旧读表边原样保留")

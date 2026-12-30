@@ -307,9 +307,12 @@ def test_n1_harvest_lifecycle_missing_disclosure_and_leg_reports(tmp_path):
 
     def _runner(req, scripts, pre_run_hook_res=None):
         log_path = (req.env_extra or {}).get("GQT_CSV_READ_LOG", "")
-        # 只有第一腿写日志（模拟日志未生成的腿）——按腿区分写入。
+        # 只有第一腿写日志（模拟日志未生成的腿）；真实钩子先写心跳行——
+        # §SPEC-061/R8：无心跳行的日志不算收割成功。
         if "n1_a" in ",".join(scripts):
-            Path(log_path).write_text('{"identity": "x", "script": "s"}\n', encoding="utf-8")
+            Path(log_path).write_text(
+                '{"identity": "x", "script": "s"}\n'
+                '{"heartbeat": "u", "pid": 1}\n', encoding="utf-8")
         return _fake_res("passed", scripts, pass_n=len(scripts))
 
     ad = RunAdapters(cold_batch_runner=_runner)
@@ -706,9 +709,17 @@ def test_executor_public_helpers_and_repair_edge_branches(tmp_path):
     assert harvest_csv_log(str(tmp_path / "x.jsonl"), False) == ([], [], True, [])
     assert harvest_csv_log(str(tmp_path / "missing.jsonl"), True)[1] == []
     good = tmp_path / "good.jsonl"
-    good.write_text('{"identity": "a::t", "script": "res://a.gd"}\n\n', encoding="utf-8")
+    good.write_text('{"identity": "a::t", "script": "res://a.gd"}\n'
+                    '{"heartbeat": "u", "pid": 1}\n\n', encoding="utf-8")
     paths, rows, ok, corrupt = harvest_csv_log(str(good), True)
     assert ok and paths == [str(good)] and rows[0]["script"] == "res://a.gd" and corrupt == []
+    # R8/§SPEC-061：文件在但零心跳行（空文件/无心跳证据）→ ok=False
+    nohb = tmp_path / "no_hb.jsonl"
+    nohb.write_text('{"identity": "a::t", "script": "res://a.gd"}\n', encoding="utf-8")
+    assert not harvest_csv_log(str(nohb), True)[2], "无心跳行不算收割成功"
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text("", encoding="utf-8")
+    assert not harvest_csv_log(str(empty), True)[2], "空文件零心跳行 → ok=False"
     bad = tmp_path / "bad.jsonl"
     bad.write_text('{"broken":\n', encoding="utf-8")
     b_paths, b_rows, b_ok, b_corrupt = harvest_csv_log(str(bad), True)

@@ -48,6 +48,12 @@ def present_method_idents(fg: dict) -> set[str]:
     return {k for k in keys if "::" in k and not k.startswith("gherkin://")}
 
 
+def _in_confirmed(ident: str, confirmed: set) -> bool:
+    if "::" not in ident or ident.startswith("gherkin://"):
+        return False
+    return _norm_rel(ident.partition("::")[0]) in confirmed
+
+
 def stale_method_identities(*, base: dict, fg: dict) -> list[str]:
     """在册旧身份中属于确认跑完脚本但本轮已不存在者（排序去重）。"""
     if not isinstance(fg, dict):
@@ -56,13 +62,7 @@ def stale_method_identities(*, base: dict, fg: dict) -> list[str]:
     if not confirmed:
         return []
     present = present_method_idents(fg)
-    out = []
-    for ident in base:
-        s = _s(ident)
-        if "::" not in s or s.startswith("gherkin://"):
-            continue
-        if _norm_rel(s.partition("::")[0]) in confirmed and s not in present:
-            out.append(s)
+    out = [s for s in base if _in_confirmed(s, confirmed) and s not in present]
     return sorted(set(out))
 
 

@@ -26,14 +26,14 @@
       "class": "implementation-behavior",
       "watch": "const",
       "value": 60,
-      "reason": "BDD 收集器超时策略值（SCENARIO_TIMEOUT_S=60）"
+      "reason": "BDD 收集器超时策略值（SCENARIO_TIMEOUT_S=60） [tests/bdd/collection.py::SCENARIO_TIMEOUT_S]"
     },
     {
       "id": "tests/bdd/test_migration_contract.py::<dict:total/passed>",
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 3,
-      "reason": "BDD 迁移契约（场景/步骤已推导化，§SPEC-050）"
+      "reason": "BDD 迁移契约（场景/步骤已推导化，§SPEC-050） [tests/bdd/test_migration_contract.py::<dict:total/passed>]"
     },
     {
       "id": "tests/bdd/test_migration_contract.py::<migration-ledger-derived>",
@@ -46,14 +46,14 @@
       "class": "implementation-behavior",
       "watch": "const",
       "value": 16,
-      "reason": "SIMULATED_CPU_COUNT=16（合成快照）"
+      "reason": "SIMULATED_CPU_COUNT=16（合成快照） [tests/bdd/test_see1413_default_parallel.py::SIMULATED_CPU_COUNT]"
     },
     {
       "id": "tests/integration/build_see1794_d013_base.py::REFRESH_TIMEOUT_S",
       "class": "implementation-behavior",
       "watch": "const",
       "value": 14400,
-      "reason": "§SPEC-041 全量续新预算 REFRESH_TIMEOUT_S=14400"
+      "reason": "§SPEC-041 全量续新预算 REFRESH_TIMEOUT_S=14400 [tests/integration/build_see1794_d013_base.py::REFRESH_TIMEOUT_S]"
     },
     {
       "id": "tests/integration/check_see1794_runplan_u1.py::<dict:mem_mib/u_mib>",
@@ -67,84 +67,84 @@
       "class": "implementation-behavior",
       "watch": "const",
       "value": 12,
-      "reason": "MIN_AB_FILES 选测最小 A/B 文件数"
+      "reason": "MIN_AB_FILES 选测最小 A/B 文件数 [tests/integration/check_see1794_select_cache.py::MIN_AB_FILES]"
     },
     {
       "id": "tests/integration/check_see1825_midsize_batching.py::MID_FEATURE_N",
       "class": "implementation-behavior",
       "watch": "const",
       "value": 16,
-      "reason": "中等夹具规模 MID_GUT_N=48/MID_FEATURE_N=16"
+      "reason": "中等夹具规模 MID_GUT_N=48/MID_FEATURE_N=16 [tests/integration/check_see1825_midsize_batching.py::MID_FEATURE_N]"
     },
     {
       "id": "tests/integration/check_see1825_midsize_batching.py::MID_GUT_N",
       "class": "implementation-behavior",
       "watch": "const",
       "value": 48,
-      "reason": "中等夹具规模 MID_GUT_N=48/MID_FEATURE_N=16"
+      "reason": "中等夹具规模 MID_GUT_N=48/MID_FEATURE_N=16 [tests/integration/check_see1825_midsize_batching.py::MID_GUT_N]"
     },
     {
       "id": "tests/integration/check_see1825_renew_preflight.py::<dict:gut_parallelism/gherkin_parallelism>",
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 4,
-      "reason": "§SPEC-042 预检夹具规模/预算"
+      "reason": "§SPEC-042 预检夹具规模/预算 [tests/integration/check_see1825_renew_preflight.py::<dict:gut_parallelism/gherkin_parallelism>]"
     },
     {
       "id": "tests/integration/check_see1825_renew_preflight.py::BUILD_TIMEOUT_S",
       "class": "implementation-behavior",
       "watch": "const",
       "value": 300,
-      "reason": "§SPEC-042 预检夹具规模/预算"
+      "reason": "§SPEC-042 预检夹具规模/预算 [tests/integration/check_see1825_renew_preflight.py::BUILD_TIMEOUT_S]"
     },
     {
       "id": "tests/integration/check_see1825_renew_preflight.py::GUT_SCRIPT_N",
       "class": "implementation-behavior",
       "watch": "const",
       "value": 8,
-      "reason": "§SPEC-042 预检夹具规模/预算"
+      "reason": "§SPEC-042 预检夹具规模/预算 [tests/integration/check_see1825_renew_preflight.py::GUT_SCRIPT_N]"
     },
     {
       "id": "tests/integration/check_see1825_renew_preflight.py::WALL_BUDGET_S",
       "class": "implementation-behavior",
       "watch": "const",
       "value": 60,
-      "reason": "§SPEC-042 预检夹具规模/预算"
+      "reason": "§SPEC-042 预检夹具规模/预算 [tests/integration/check_see1825_renew_preflight.py::WALL_BUDGET_S]"
     },
     {
       "id": "tests/real/test_see1794_runplan_e2e_cap_matrix.py::<dict:mem_total_mib/mem_available_mib>",
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 3,
-      "reason": "cap matrix 合成快照（固定输入）"
+      "reason": "cap matrix 合成快照（固定输入） [tests/real/test_see1794_runplan_e2e_cap_matrix.py::<dict:mem_total_mib/mem_available_mib>]"
     },
     {
       "id": "tests/real/test_see1794_runplan_e2e_gut.py::<dict:mem_total_mib/mem_available_mib>",
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 3,
-      "reason": "GUT 合成快照（固定输入）"
+      "reason": "GUT 合成快照（固定输入） [tests/real/test_see1794_runplan_e2e_gut.py::<dict:mem_total_mib/mem_available_mib>]"
     },
     {
       "id": "tests/support/kol_snapshot.py::<dict:systems/effect/effect_definition_factory.gd/scenes/ui/sane/sane_effect_formatter.gd>",
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 7,
-      "reason": "KOL 冻结快照 SHA+重算许可模式（SEVEN_TOTAL_FUNCTIONS 等）"
+      "reason": "KOL 冻结快照 SHA+重算许可模式（SEVEN_TOTAL_FUNCTIONS 等） [tests/support/kol_snapshot.py::<dict:systems/effect/effect_definition_factory.gd/scenes/ui/sane/sane_effect_formatter.gd>]"
     },
     {
       "id": "tests/support/kol_snapshot.py::SEVEN_PARITY_MATCH",
       "class": "implementation-behavior",
       "watch": "const",
       "value": 183,
-      "reason": "KOL 冻结快照 SHA+重算许可模式（SEVEN_TOTAL_FUNCTIONS 等）"
+      "reason": "KOL 冻结快照 SHA+重算许可模式（SEVEN_TOTAL_FUNCTIONS 等） [tests/support/kol_snapshot.py::SEVEN_PARITY_MATCH]"
     },
     {
       "id": "tests/support/kol_snapshot.py::SEVEN_TOTAL_FUNCTIONS",
       "class": "implementation-behavior",
       "watch": "const",
       "value": 186,
-      "reason": "KOL 冻结快照 SHA+重算许可模式（SEVEN_TOTAL_FUNCTIONS 等）"
+      "reason": "KOL 冻结快照 SHA+重算许可模式（SEVEN_TOTAL_FUNCTIONS 等） [tests/support/kol_snapshot.py::SEVEN_TOTAL_FUNCTIONS]"
     },
     {
       "id": "tests/test_count_baseline_see1819.txt::<baseline-file>",
@@ -158,7 +158,7 @@
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 83,
-      "reason": "跨域 import 白名单棘轮（新增/变多/消失即红+陈旧自检；D3 值域 1–3）"
+      "reason": "跨域 import 白名单棘轮（新增/变多/消失即红+陈旧自检；D3 值域 1–3） [tests/unit/lint_rules_see1771.py::<dict:src/godot_qa_toolkit/arch/collector.py|complexity.convert_errors/src/godot_qa_toolkit/attrmap/ledger_cycle.py|measurement>]"
     },
     {
       "id": "tests/unit/lint_rules_see1771.py::_CROSS_DOMAIN_BASELINE",
@@ -171,14 +171,14 @@
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 22,
-      "reason": "≥800 行存量棘轮（只降不升+陈旧自检）与 800 行门限（Owner §SPEC-005）"
+      "reason": "≥800 行存量棘轮（只降不升+陈旧自检）与 800 行门限（Owner §SPEC-005） [tests/unit/lint_rules_see1772.py::<dict:src/godot_qa_toolkit/measurement/increment.py/tests/unit/test_canonical_report_see1546.py>]"
     },
     {
       "id": "tests/unit/lint_rules_see1772.py::FILE_LINE_LIMIT",
       "class": "implementation-behavior",
       "watch": "const",
       "value": 800,
-      "reason": "≥800 行存量棘轮（只降不升+陈旧自检）与 800 行门限（Owner §SPEC-005）"
+      "reason": "≥800 行存量棘轮（只降不升+陈旧自检）与 800 行门限（Owner §SPEC-005） [tests/unit/lint_rules_see1772.py::FILE_LINE_LIMIT]"
     },
     {
       "id": "tests/unit/lint_rules_see1772.py::_FILE_LENGTH_BASELINE",
@@ -219,28 +219,28 @@
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 3,
-      "reason": "KOL 语料复制体 scope 计数（冻结输入期望值）"
+      "reason": "KOL 语料复制体 scope 计数（冻结输入期望值） [tests/unit/test_c2r4_qa_d7_d11_see1631.py::<dict:measurement/full>]"
     },
     {
       "id": "tests/unit/test_c2r4_qa_d7_d11_see1631.py::<dict:production/non_production>",
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 4,
-      "reason": "KOL 语料复制体 scope 计数（冻结输入期望值）"
+      "reason": "KOL 语料复制体 scope 计数（冻结输入期望值） [tests/unit/test_c2r4_qa_d7_d11_see1631.py::<dict:production/non_production>]"
     },
     {
       "id": "tests/unit/test_c2r4_qa_d7_d11_see1631.py::<len-assert>",
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 182,
-      "reason": "KOL 语料复制体 scope 计数（冻结输入期望值）"
+      "reason": "KOL 语料复制体 scope 计数（冻结输入期望值） [tests/unit/test_c2r4_qa_d7_d11_see1631.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_c3r24_identity_lanes_see1651.py::<len-assert>",
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 4000,
-      "reason": "tmp 工程构造的项目计数（固定输入期望值）"
+      "reason": "tmp 工程构造的项目计数（固定输入期望值） [tests/unit/test_c3r24_identity_lanes_see1651.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_c3r33a_contract_semantics_see1656.py::<dict:pairs/tests>",
@@ -261,7 +261,7 @@
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 64,
-      "reason": "sha256 hex len==64（算法输出宽度）"
+      "reason": "sha256 hex len==64（算法输出宽度） [tests/unit/test_canonical_union_see1546.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_conftest_dependency_lint.py::MAX_SRC_CLOSURE_FILES",
@@ -296,28 +296,28 @@
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 3,
-      "reason": "选择矩阵构造计数（固定输入期望值）"
+      "reason": "选择矩阵构造计数（固定输入期望值） [tests/unit/test_gutexec_selection_contract_see1679.py::<dict:tests_ran/pass_count>]"
     },
     {
       "id": "tests/unit/test_gutexec_selection_contract_see1679.py::<len-assert>",
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 27,
-      "reason": "选择矩阵构造计数（固定输入期望值）"
+      "reason": "选择矩阵构造计数（固定输入期望值） [tests/unit/test_gutexec_selection_contract_see1679.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_gutexec_workspace_see1679.py::<len-assert>",
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 12,
-      "reason": "工作区名宽 body_hash len==12（实现行为）"
+      "reason": "工作区名宽 body_hash len==12（实现行为） [tests/unit/test_gutexec_workspace_see1679.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_hardener_see1420.py::<len-assert>",
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 24,
-      "reason": "变异位点构造计数（固定输入期望值）"
+      "reason": "变异位点构造计数（固定输入期望值） [tests/unit/test_hardener_see1420.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_intrafile_pool_1321.py::<dict:killed/survived>",
@@ -331,21 +331,21 @@
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 1024,
-      "reason": "payload 边界字面（有规格出处）"
+      "reason": "payload 边界字面（有规格出处） [tests/unit/test_mutate_fixround_see1426.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_mutation_eta_dynamic.py::<dict:n12/p50>",
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 3,
-      "reason": "ETA 动态合成快照（固定输入）"
+      "reason": "ETA 动态合成快照（固定输入） [tests/unit/test_mutation_eta_dynamic.py::<dict:n12/p50>]"
     },
     {
       "id": "tests/unit/test_registry_see1546.py::<len-assert>",
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 12,
-      "reason": "registry body_hash len==12（实现行为）"
+      "reason": "registry body_hash len==12（实现行为） [tests/unit/test_registry_see1546.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_risk_hardener_see1546.py::<dict:tidy/harti_safety_net>",
@@ -380,28 +380,28 @@
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 30,
-      "reason": "ID 分配构造计数（固定输入期望值）"
+      "reason": "ID 分配构造计数（固定输入期望值） [tests/unit/test_see1550_identity.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_see1576_r7_selection.py::WEAK_DIR_FILES",
       "class": "implementation-behavior",
       "watch": "const",
       "value": 12,
-      "reason": "WEAK_DIR_FILES=12（弱目录构造）"
+      "reason": "WEAK_DIR_FILES=12（弱目录构造） [tests/unit/test_see1576_r7_selection.py::WEAK_DIR_FILES]"
     },
     {
       "id": "tests/unit/test_see1581_hardener_strengthen.py::<dict:tests/scripts>",
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 5,
-      "reason": "sha256 hex len==64（算法输出宽度）"
+      "reason": "sha256 hex len==64（算法输出宽度） [tests/unit/test_see1581_hardener_strengthen.py::<dict:tests/scripts>]"
     },
     {
       "id": "tests/unit/test_see1581_hardener_strengthen.py::<len-assert>",
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 64,
-      "reason": "sha256 hex len==64（算法输出宽度）"
+      "reason": "sha256 hex len==64（算法输出宽度） [tests/unit/test_see1581_hardener_strengthen.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_see1589_hardener_strengthen.py::<dict:killed/survived>",
@@ -415,7 +415,7 @@
       "class": "implementation-behavior",
       "watch": "const",
       "value": 600,
-      "reason": "DEFAULT_TIMEOUT_S=600（显式时限测试）"
+      "reason": "DEFAULT_TIMEOUT_S=600（显式时限测试） [tests/unit/test_see1606_timeout_default.py::DEFAULT_TIMEOUT_S]"
     },
     {
       "id": "tests/unit/test_see1610_impl_test_filter.py::<dict:killed/survived>",
@@ -436,35 +436,35 @@
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 3,
-      "reason": "挂死守卫窗口合成快照（固定输入）"
+      "reason": "挂死守卫窗口合成快照（固定输入） [tests/unit/test_see1615_hang_guard.py::<dict:waited_ms/scripts_run>]"
     },
     {
       "id": "tests/unit/test_see1615_perf_equivalent.py::<len-assert>",
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 20,
-      "reason": "payload 边界字面（有规格出处）"
+      "reason": "payload 边界字面（有规格出处） [tests/unit/test_see1615_perf_equivalent.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_see1615_plan_phase2.py::<len-assert>",
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 40,
-      "reason": "sha1 hex len==40（算法输出宽度）"
+      "reason": "sha1 hex len==40（算法输出宽度） [tests/unit/test_see1615_plan_phase2.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_see1623_h3_elif_line_facts.py::_ELSE_LINE",
       "class": "implementation-behavior",
       "watch": "const",
       "value": 8,
-      "reason": "_ELSE_LINE=8（行事实合成断言）"
+      "reason": "_ELSE_LINE=8（行事实合成断言） [tests/unit/test_see1623_h3_elif_line_facts.py::_ELSE_LINE]"
     },
     {
       "id": "tests/unit/test_see1654_mutation_hardening_pin.py::<len-assert>",
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 4000,
-      "reason": "payload 边界字面（有规格出处）"
+      "reason": "payload 边界字面（有规格出处） [tests/unit/test_see1654_mutation_hardening_pin.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_see1666_hardener_pins.py::<dict:func_entries/lambda_entries>",
@@ -520,7 +520,7 @@
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 800,
-      "reason": "小披露边界字面（有规格出处）"
+      "reason": "小披露边界字面（有规格出处） [tests/unit/test_see1717_small_disclosures.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_see1726_test_order.py::<dict:res://b.gd/res://d.gd>",
@@ -541,7 +541,7 @@
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 400,
-      "reason": "披露边界 400/800 字面（有规格出处）"
+      "reason": "披露边界 400/800 字面（有规格出处） [tests/unit/test_see1728_c2_gherkin_cap.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_see1728_g_landings.py::<dict:mutants/killed>",
@@ -562,14 +562,14 @@
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 400,
-      "reason": "披露边界字面（有规格出处）"
+      "reason": "披露边界字面（有规格出处） [tests/unit/test_see1738_cr_repair.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_see1738_hang_and_samples.py::<len-assert>",
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 40,
-      "reason": "变异位点构造计数（固定输入期望值）"
+      "reason": "变异位点构造计数（固定输入期望值） [tests/unit/test_see1738_hang_and_samples.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_see1738_wait_samples.py::<len-assert>",
@@ -597,28 +597,28 @@
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 20,
-      "reason": "披露边界字面（有规格出处）"
+      "reason": "披露边界字面（有规格出处） [tests/unit/test_see1794_env_disclosure.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_see1794_ledger_concurrency.py::PER_CHILD",
       "class": "implementation-behavior",
       "watch": "const",
       "value": 25,
-      "reason": "PROCS=8/PER_CHILD=25（并发压力测试参数）"
+      "reason": "PROCS=8/PER_CHILD=25（并发压力测试参数） [tests/unit/test_see1794_ledger_concurrency.py::PER_CHILD]"
     },
     {
       "id": "tests/unit/test_see1794_ledger_concurrency.py::PROCS",
       "class": "implementation-behavior",
       "watch": "const",
       "value": 8,
-      "reason": "PROCS=8/PER_CHILD=25（并发压力测试参数）"
+      "reason": "PROCS=8/PER_CHILD=25（并发压力测试参数） [tests/unit/test_see1794_ledger_concurrency.py::PROCS]"
     },
     {
       "id": "tests/unit/test_see1794_select_no_truncation.py::<len-assert>",
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 520,
-      "reason": "选测不截断构造计数（固定输入期望值）"
+      "reason": "选测不截断构造计数（固定输入期望值） [tests/unit/test_see1794_select_no_truncation.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_see1796_dynamic_budget.py::<len-assert>",
@@ -660,7 +660,7 @@
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 64,
-      "reason": "sha256 hex len==64（算法输出宽度）"
+      "reason": "sha256 hex len==64（算法输出宽度） [tests/unit/test_see1806_env_subkey.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_see1806_test_marker_part01.py::<dict:_on_start_script/_on_start_test>",
@@ -709,7 +709,7 @@
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 4,
-      "reason": "§SPEC-057 分批判别测试（自身无钉）"
+      "reason": "§SPEC-057 分批判别测试（自身无钉） [tests/unit/test_see1825_batch_overhead_bound.py::<dict:a/b>]"
     },
     {
       "id": "tests/unit/test_spec052_test_lane_see1656.py::<dict:pairs/tests>",
@@ -723,7 +723,7 @@
       "class": "implementation-behavior",
       "watch": "len-assert",
       "value": 40,
-      "reason": "sha1 hex len==40（算法输出宽度）"
+      "reason": "sha1 hex len==40（算法输出宽度） [tests/unit/test_timing_l1.py::<len-assert>]"
     },
     {
       "id": "tests/unit/test_wp1b_hardener_see1546.py::<dict:func_entries/lambda_entries>",
@@ -737,7 +737,7 @@
       "class": "implementation-behavior",
       "watch": "dict",
       "value": 3,
-      "reason": "§SPEC-052 根级门实现（自身无钉）"
+      "reason": "§SPEC-052 根级门实现（自身无钉） [tools/lint/scan_decl_root_gate.py::<dict:category_input/external>]"
     },
     {
       "id": "tools/lint/see1819_cap_rule.py::CAP",
@@ -751,7 +751,7 @@
       "class": "implementation-behavior",
       "watch": "const",
       "value": 8,
-      "reason": "§SPEC-050 审计器自身（MIN_INT 枚举阈值 = 自举）"
+      "reason": "§SPEC-050 审计器自身（MIN_INT 枚举阈值 = 自举） [tools/lint/see1825_pin_audit.py::MIN_INT]"
     }
   ]
 }

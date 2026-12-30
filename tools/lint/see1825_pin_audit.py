@@ -255,15 +255,11 @@ def selftest():
             not r4["ok"] and bool(r4["violations"]["enum_code_watch"]))
 
         _setup([
-            {"id": "tests/test_probe.py::PIN_A",
-             "class": "implementation-behavior", "watch": "shared_1",
-             "reason": "完全相同的模板理由用于测试共用检测机制是否生效"},
-            {"id": "tests/test_probe.py::PIN_B",
-             "class": "implementation-behavior", "watch": "shared_2",
-             "reason": "完全相同的模板理由用于测试共用检测机制是否生效"},
-            {"id": "tests/test_probe.py::PIN_C",
-             "class": "implementation-behavior", "watch": "shared_3",
-             "reason": "完全相同的模板理由用于测试共用检测机制是否生效"},
+            {"id": f"tests/test_probe.py::PIN_{i:02d}",
+             "class": "implementation-behavior",
+             "watch": f"shared_{i}",
+             "reason": "完全相同的模板理由用于测试共用检测机制是否生效"}
+            for i in range(10)
         ])
         r5 = audit(root)
         cases["NT5_shared_reason_red"] = (

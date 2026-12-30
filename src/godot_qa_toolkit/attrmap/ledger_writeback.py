@@ -442,7 +442,7 @@ def _feature_rel_of_key(root: str, key: str) -> str:
     return ""
 
 
-def _gherkin_csv_rels(extra, feature_rel):
+def gherkin_csv_rels(extra, feature_rel):
     """§SPEC-060④：Gherkin 记录 csv_read_rels 取合并 by_script 中该 feature
     rel 的键集（不再硬编码空）。"""
     csv_bs = extra.get("csv_by_script", {})
@@ -458,7 +458,7 @@ def _gherkin_opt(ident: str, old: dict, lines: dict, fns: list, v_entry: dict,
         "verdict": _s(_first(v_sel.get("verdict"), old.get("verdict"), "green")),
         "classification": v_sel.get("classification"), "verdict_script": v_entry.get("script"),
         "duration_s": _d(extra["durations"]).get(ident),
-        "feature_key": fk, "feature_path": fpath, "csv_read_rels": sorted(_gherkin_csv_rels(extra, fpath)),
+        "feature_key": fk, "feature_path": fpath, "csv_read_rels": sorted(gherkin_csv_rels(extra, fpath)),
     }
 
 

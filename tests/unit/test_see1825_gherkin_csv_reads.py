@@ -109,7 +109,7 @@ def test_record_csv_reads_in_gherkin_opt(tmp_path):
     csv_rels = sorted({"data/t.csv", "data/u.csv"})
     extra = {"csv_by_script": {"features/demo.feature": {
         csv_rels[0]: {"row_keys": ["r1"]}, csv_rels[1]: {"row_keys": ["r2"]}}}}
-    rels = lwb._gherkin_csv_rels(extra, "features/demo.feature")
+    rels = lwb.gherkin_csv_rels(extra, "features/demo.feature")
     assert rels == csv_rels
 
 

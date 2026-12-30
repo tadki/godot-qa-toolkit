@@ -87,6 +87,17 @@ func run():
 \troot.add_child(node)
 \troot.move_child(node, 0)
 \tEngine.set_meta("gqt_cov_ctx_registry", _gqt_ctx)
+\tvar _hb_log := OS.get_environment("GQT_CSV_READ_LOG")
+\tif not _hb_log.is_empty():
+\t\tvar _hb_f := FileAccess.open(_hb_log, FileAccess.READ_WRITE)
+\t\tif _hb_f == null:
+\t\t\t_hb_f = FileAccess.open(_hb_log, FileAccess.WRITE)
+\t\telse:
+\t\t\t_hb_f.seek_end()
+\t\tif _hb_f != null:
+\t\t\t_hb_f.store_line(JSON.stringify(
+\t\t\t\t{"heartbeat": "__GQT_RUN_UUID__", "pid": OS.get_process_id()}))
+\t\t\t_hb_f.close()
 \tEngine.set_meta("gqt_cov_attr_registry_sink",
 \t\t\t"qa-cov-attr-tests-__GQT_RUN_UUID__-" + str(OS.get_process_id()) + ".txt")
 \tEngine.set_meta("gqt_cov_attr_dur", _gqt_dur)

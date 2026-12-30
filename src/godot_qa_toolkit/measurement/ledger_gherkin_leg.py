@@ -250,6 +250,10 @@ class GherkinBatchSuiteAdapter:
         self._leg_failures: dict = {}
         self._leg_rc: dict = {}
         self._leg_xdg: dict = {}
+        self._leg_csv: dict = {}
+        self._csv_completed_features: set = set()
+        self.csv_log_paths: list = []
+        self.batch_source: str = ""
         self._xdg: list[str] = []
         self.leg_walls: dict = {}
         self.leg_sizes: dict = {}
@@ -383,6 +387,7 @@ class GherkinBatchSuiteAdapter:
         keys = self._batch_keys(leg)
         lid = _s(getattr(leg, "leg_id", ""))
         self.leg_sizes[lid] = len(keys)
+        self.batch_source = getattr(request, "batch_source", "")
         t0 = time.monotonic()
         try:
             return self._run_batch_timed(keys, lid, timeout_s)
@@ -415,6 +420,10 @@ class GherkinBatchSuiteAdapter:
         self._leg_xdg[lid] = [xdg]
         env = dict(os.environ)
         env.update({"XDG_DATA_HOME": xdg, "HOME": home, "TMPDIR": tmp})
+        csv_log = os.path.join(xdg, f"{lid}.csv_reads.jsonl")
+        self._leg_csv[lid] = csv_log
+        self.csv_log_paths.append(csv_log)
+        env["GQT_CSV_READ_LOG"] = csv_log
         if self._no_timeout:
             return xdg, home, tmp, env, int(self._stall_s), self._progress_spawn()
         return xdg, home, tmp, env, max(1, int(timeout_s)), None
@@ -440,6 +449,11 @@ class GherkinBatchSuiteAdapter:
         by_script = _segment_by_script(full_out)
         for k in keys:
             self._record_one_key(k, headers, by_script, r, parse_fail)
+        # §SPEC-061③：确认跑完的 feature（有脚本头且 rc 非 None）
+        for k in keys:
+            if self._leg_ran.get(k):
+                rel = _feature_of(f"gherkin://feature/{k}::") or k
+                self._csv_completed_features.add(rel)
 
     def _record_one_key(self, k: str, headers: set, by_script: dict, r,
                         parse_fail) -> None:
@@ -559,12 +573,29 @@ def _segment_by_script(full_out: str) -> dict:
     return by_script
 
 
-def _gherkin_run_options(keys: list, shards, num_batches, renew_budget_s) -> RunOptions:
-    nb = int(num_batches) if num_batches else len(keys)
-    return RunOptions(channel="cold", gherkin_num_batches=nb,
+def _gherkin_run_options(keys: list, shards, num_batches,
+                         renew_budget_s) -> "tuple[RunOptions, str]":
+    """§SPEC-063：批数同源——不再固定为每个 feature 一个进程。
+
+    - 实测计划批数（`num_batches`）优先（§SPEC-044/057 路径，不重做）；
+    - 显式宽度（`shards`）→ 批数 = min(宽度, 键数)（一批可含多 feature）；
+    - 都没有时不再写死 `len(keys)`，交由统一计划按生效宽度自动分组
+      （与 GUT 腿同源），`gherkin_num_batches=None` 让策略按 `perf_cap`
+      推导批数——共享一次套件编译、一次插桩与槽准备和一个冷进程。
+    返回 ``(RunOptions, batch_source)``；source ∈ {"measured_plan",
+    "explicit_width", "auto_width"}。"""
+    n = len(keys)
+    if num_batches is not None:
+        nb, src = int(num_batches), "measured_plan"
+    elif shards:
+        nb, src = max(1, min(int(shards), n)), "explicit_width"
+    else:
+        nb, src = None, "auto_width"
+    opts = RunOptions(channel="cold", gherkin_num_batches=nb,
                       num_batches=(int(num_batches) if num_batches else None),
                       parallelism=(max(1, int(shards)) if shards else None),
                       renew_budget_s=(int(renew_budget_s) if renew_budget_s else None))
+    return opts, src
 
 
 def _gherkin_adapter(root: str, instrument_rels, recipe, uuid_s: str,
@@ -602,7 +633,8 @@ def run_gherkin_legs(project_root, feature_keys, instrument_rels, timeout_s, *,
     spec = RunSpec(kind=RunKind.GHERKIN_ASSERT, units=tuple(keys),
                    data_needs=DataNeeds(probe_mode=probe_mode),
                    project_root=root)
-    opts = _gherkin_run_options(keys, shards, num_batches, renew_budget_s)
+    opts, batch_source = _gherkin_run_options(keys, shards, num_batches,
+                                              renew_budget_s)
     adapter = _gherkin_adapter(root, instrument_rels, recipe, uuid_s, leg_executor,
                                no_timeout, stall_s, templates)
     t_eff = None if no_timeout else timeout_s
@@ -617,6 +649,10 @@ def run_gherkin_legs(project_root, feature_keys, instrument_rels, timeout_s, *,
     facts["prep_s"] = float(getattr(adapter, "prep_s", 0.0))
     facts["leg_walls"] = dict(getattr(adapter, "leg_walls", {}) or {})
     facts["leg_sizes"] = dict(getattr(adapter, "leg_sizes", {}) or {})
+    facts["gherkin_batch_source"] = getattr(adapter, "batch_source", batch_source)
+    facts["gherkin_num_batches"] = len(getattr(adapter, "leg_sizes", {}) or {})
+    facts["csv_log_paths"] = [_s(x) for x in getattr(adapter, "csv_log_paths", []) if _s(x)]
+    facts["csv_completed_features"] = sorted(getattr(adapter, "csv_completed_features", set()))
     return facts
 
 

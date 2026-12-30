@@ -75,7 +75,6 @@ _MAP_TRIGGER_HOLDER = "src/godot_qa_toolkit/attrmap/map_generate.py"
 _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/arch/collector.py|complexity.convert_errors": 1,
     "src/godot_qa_toolkit/attrmap/ledger_cycle.py|measurement": 2,
-    "src/godot_qa_toolkit/attrmap/ledger_writeback.py|gherkin.addon": 1,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.recipe": 1,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.toolchain": 1,
     "src/godot_qa_toolkit/complexity/parity.py|registry.functions": 1,

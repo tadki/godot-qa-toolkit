@@ -245,12 +245,10 @@ def harvest_csv_read_log(project_root, csv_log_path=None, *, entries=None,
     立即抛 `MapContractError`（消息含文件名与物理行号），绝不跳过坏行。"""
     root = _s(Path(project_root).resolve())
     from godot_qa_toolkit.map_facts import features_disk_sha256
-    from godot_qa_toolkit.gherkin.addon import normalize_feature_key
     fk_map = {}
     for fk, (frel, _sha) in features_disk_sha256(Path(root)).items():
-        from pathlib import Path as _P
         if (Path(root) / frel).is_file():
-            fk_map[normalize_feature_key(_P(frel).stem)] = frel
+            fk_map[fk] = frel
     all_entries = _all_csv_entries(entries, csv_log_path, feature_key_map=fk_map)
     reps = _clean_script_list(replace_scripts)
     rem_csv = _clean_script_list(remove_csv_rels)

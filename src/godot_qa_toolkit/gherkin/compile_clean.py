@@ -100,6 +100,40 @@ def _gd_is_orphan(p: Path, gen_dir: Path, ir_dir: Path) -> bool:
     return True
 
 
+def _plan_ir_dir(ir_dir: Path, plan: dict) -> None:
+    """IR 目录顶层分类（§SPEC-031：源在盘的 IR 保留并存）。"""
+    if not ir_dir.is_dir():
+        return
+    for p in sorted(ir_dir.iterdir()):
+        if p.is_file() and _gqt_ir_json_file(p) and _source_gone(p):
+            plan["remove"].append(p)
+        elif p.is_file() and _gqt_ir_json_file(p):
+            pass  # 源 .feature 仍在盘：存活 feature 的 IR 保留并存
+        else:
+            plan["kept_unowned"].append(p)
+
+
+def _plan_gen_entry(p: Path, root: Path, gen_dir: Path, ir_dir: Path,
+                    plan: dict) -> None:
+    """生成目录单条目分类（目录/生成头 gd/manifest/未知）。"""
+    if p.is_dir():
+        from godot_qa_toolkit.gherkin.addon import is_owned_suite_dir
+        if is_owned_suite_dir(p, root):
+            plan["kept_owned_suites"].append(p)
+        else:
+            plan["kept_unowned"].append(p)
+    elif _gqt_generated_gd_file(p):
+        if _gd_is_orphan(p, gen_dir, ir_dir):
+            plan["remove"].append(p)
+        # 有源溯源且源在盘的 test_*.gd 保留并存
+    elif _gqt_manifest_file(p) and not _source_gone(p):
+        pass  # 源 .feature 仍在盘：存活 feature 的 manifest 保留并存
+    elif _gqt_manifest_file(p):
+        plan["remove"].append(p)
+    else:
+        plan["kept_unowned"].append(p)
+
+
 def plan_orphan_only_clean(ir_dir: Path, gen_dir: Path,
                            project_root: "str | Path") -> dict:
     """§SPEC-031 默认 clean 计划：只列孤儿与无源溯源残片。
@@ -111,30 +145,8 @@ def plan_orphan_only_clean(ir_dir: Path, gen_dir: Path,
     root = Path(project_root)
     plan: dict = {"remove": [], "kept_unowned": [],
                   "kept_owned_suites": []}
-    if ir_dir.is_dir():
-        for p in sorted(ir_dir.iterdir()):
-            if p.is_file() and _gqt_ir_json_file(p) and _source_gone(p):
-                plan["remove"].append(p)
-            elif p.is_file() and _gqt_ir_json_file(p):
-                pass  # 源 .feature 仍在盘：存活 feature 的 IR 保留并存
-            else:
-                plan["kept_unowned"].append(p)
+    _plan_ir_dir(ir_dir, plan)
     if gen_dir.is_dir():
         for p in sorted(gen_dir.iterdir()):
-            if p.is_dir():
-                from godot_qa_toolkit.gherkin.addon import is_owned_suite_dir
-                if is_owned_suite_dir(p, root):
-                    plan["kept_owned_suites"].append(p)
-                else:
-                    plan["kept_unowned"].append(p)
-            elif _gqt_generated_gd_file(p):
-                if _gd_is_orphan(p, gen_dir, ir_dir):
-                    plan["remove"].append(p)
-                # 有源溯源且源在盘的 test_*.gd 保留并存
-            elif _gqt_manifest_file(p) and not _source_gone(p):
-                pass  # 源 .feature 仍在盘：存活 feature 的 manifest 保留并存
-            elif _gqt_manifest_file(p):
-                plan["remove"].append(p)
-            else:
-                plan["kept_unowned"].append(p)
+            _plan_gen_entry(p, root, gen_dir, ir_dir, plan)
     return plan

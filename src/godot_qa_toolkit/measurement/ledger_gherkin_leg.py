@@ -461,6 +461,14 @@ class GherkinBatchSuiteAdapter:
                          pre_run_hook_res="res://" + ir._PRE_HOOK_RELPATH, label=lid)
         return cold_mod.run_script_batch(req, [self._key_script[k] for k in keys])
 
+    def _gate_batch_csv(self, planned_csv: str) -> bool:
+        """§SPEC-061③+R8：本批日志心跳门——文件在但无心跳行（或无文件）
+        = 无心跳证据 → 披露缺失、旧边保留，返回 False。"""
+        hb_ok = _log_has_heartbeat(planned_csv) if planned_csv else False
+        if planned_csv and (not Path(planned_csv).is_file() or not hb_ok):
+            self.csv_missing_paths.append(planned_csv)
+        return hb_ok
+
     def _record_batch(self, keys: list, r, full_out: str, parse_fail,
                       planned_csv: str = "") -> None:
         from godot_qa_toolkit.gutexec.parse import executed_script_headers
@@ -469,14 +477,7 @@ class GherkinBatchSuiteAdapter:
         by_script = _segment_by_script(full_out)
         for k in keys:
             self._record_one_key(k, headers, by_script, r, parse_fail)
-        # §SPEC-061③+R8：确认跑完的 feature（有脚本头且 rc 非 None）且本批
-        # 日志带心跳行才进替换集；文件在但无心跳行 = 无心跳证据，旧边保留。
-        hb_ok = _log_has_heartbeat(planned_csv) if planned_csv else False
-        if planned_csv and not Path(planned_csv).is_file():
-            self.csv_missing_paths.append(planned_csv)
-        elif planned_csv and not hb_ok:
-            self.csv_missing_paths.append(planned_csv)
-        if not hb_ok:
+        if not self._gate_batch_csv(planned_csv):
             return
         rel_map = _feature_rels_of_keys(self._root, keys)
         for k in keys:
@@ -678,6 +679,29 @@ def _run_gherkin_exec(spec, opts, adapter, timeout_s, project_root, snapshot,
                        leg_checkpoint=leg_checkpoint)
 
 
+def _gherkin_run_and_collect(spec, opts, adapter, batch_source, timeout_s, root,
+                             machine_snapshot, renew_budget_s, leg_checkpoint,
+                             keys: list) -> dict:
+    """执行 + 波次收尾（批适配器 teardown）+ facts 组装（含 CSV 披露）。"""
+    t_eff = timeout_s
+    t0 = time.monotonic()
+    try:
+        obs = _run_gherkin_exec(spec, opts, adapter, t_eff, root, machine_snapshot,
+                                renew_budget_s, leg_checkpoint)
+    finally:
+        if isinstance(adapter, GherkinBatchSuiteAdapter):
+            adapter.teardown()
+    facts = _gherkin_facts_from_obs(obs, keys, root, round(time.monotonic() - t0, 3))
+    facts["prep_s"] = float(getattr(adapter, "prep_s", 0.0))
+    facts["leg_walls"] = dict(getattr(adapter, "leg_walls", {}) or {})
+    facts["leg_sizes"] = dict(getattr(adapter, "leg_sizes", {}) or {})
+    facts["gherkin_batch_source"] = getattr(adapter, "batch_source", batch_source)
+    facts["csv_log_paths"] = [_s(x) for x in getattr(adapter, "csv_log_paths", []) if _s(x)]
+    facts["csv_completed_features"] = sorted(getattr(adapter, "_csv_completed_features", set()))
+    facts["csv_missing_paths"] = [_s(x) for x in getattr(adapter, "csv_missing_paths", []) if _s(x)]
+    return facts
+
+
 def run_gherkin_legs(project_root, feature_keys, instrument_rels, timeout_s, *,
                      run_uuid=None, recipe=None, shards=None, leg_executor=None,
                      machine_snapshot=None, renew_budget_s=None,
@@ -699,23 +723,10 @@ def run_gherkin_legs(project_root, feature_keys, instrument_rels, timeout_s, *,
     adapter = _gherkin_adapter(root, instrument_rels, recipe, uuid_s, leg_executor,
                                no_timeout, stall_s, templates)
     adapter.batch_source = batch_source
-    t_eff = None if no_timeout else timeout_s
-    t0 = time.monotonic()
-    try:
-        obs = _run_gherkin_exec(spec, opts, adapter, t_eff, root, machine_snapshot,
-                                renew_budget_s, leg_checkpoint)
-    finally:
-        if isinstance(adapter, GherkinBatchSuiteAdapter):
-            adapter.teardown()
-    facts = _gherkin_facts_from_obs(obs, keys, root, round(time.monotonic() - t0, 3))
-    facts["prep_s"] = float(getattr(adapter, "prep_s", 0.0))
-    facts["leg_walls"] = dict(getattr(adapter, "leg_walls", {}) or {})
-    facts["leg_sizes"] = dict(getattr(adapter, "leg_sizes", {}) or {})
-    facts["gherkin_batch_source"] = getattr(adapter, "batch_source", batch_source)
-    facts["csv_log_paths"] = [_s(x) for x in getattr(adapter, "csv_log_paths", []) if _s(x)]
-    facts["csv_completed_features"] = sorted(getattr(adapter, "_csv_completed_features", set()))
-    facts["csv_missing_paths"] = [_s(x) for x in getattr(adapter, "csv_missing_paths", []) if _s(x)]
-    return facts
+    return _gherkin_run_and_collect(spec, opts, adapter, batch_source,
+                                    None if no_timeout else timeout_s, root,
+                                    machine_snapshot, renew_budget_s,
+                                    leg_checkpoint, keys)
 
 
 def _empty_gherkin_facts() -> dict:

@@ -241,6 +241,30 @@ def _all_csv_entries(entries, csv_log_path, *, feature_key_map=None) -> list:
     return out
 
 
+def _stem_single_segment(parts: list):
+    """主目录形态：`test_<stem>.gd` 单段 → stem；否则 None。"""
+    if len(parts) == 1 and parts[0].startswith("test_") and parts[0].endswith(".gd"):
+        return parts[0][5:-3]
+    return None
+
+
+def _stem_private_suite(parts: list):
+    """私套形态：`.gqt-run-*/generated/test_<stem>.gd` 三段 → stem；否则 None。"""
+    if (len(parts) == 3 and parts[0].startswith(".gqt-run-")
+            and parts[1] == "generated" and parts[2].startswith("test_")
+            and parts[2].endswith(".gd")):
+        return parts[2][5:-3]
+    return None
+
+
+def _gherkin_generated_stem(script: str):
+    """`res://gherkin/generated/` 下两形态（主目录单段 / `.gqt-run-*` 三段）
+    的 `test_<stem>.gd` → stem；不认识返回 None。"""
+    gen_prefix = "res://gherkin/generated/"
+    parts = script[len(gen_prefix):].split("/")
+    return _stem_single_segment(parts) or _stem_private_suite(parts)
+
+
 def normalize_gherkin_script_key(script: str, feature_key_map: dict) -> str:
     """§SPEC-060① 公开纯函数：Gherkin 生成脚本路径归一为源 .feature 仓相对
     路径。非 Gherkin 生成脚本原样返回。无法溯源的 gherkin/generated/ 路径
@@ -249,15 +273,7 @@ def normalize_gherkin_script_key(script: str, feature_key_map: dict) -> str:
     gen_prefix = "res://gherkin/generated/"
     if not script.startswith(gen_prefix):
         return script.removeprefix("res://")
-    rel = script[len(gen_prefix):]
-    parts = rel.split("/")
-    stem = None
-    if len(parts) == 1 and parts[0].startswith("test_") and parts[0].endswith(".gd"):
-        stem = parts[0][5:-3]
-    elif (len(parts) == 3 and parts[0].startswith(".gqt-run-")
-          and parts[1] == "generated" and parts[2].startswith("test_")
-          and parts[2].endswith(".gd")):
-        stem = parts[2][5:-3]
+    stem = _gherkin_generated_stem(script)
     if stem is None:
         raise MapContractError(f"gherkin generated path not recognised: {script}")
     feature_rel = feature_key_map.get(stem)

@@ -217,7 +217,7 @@ def normalize_gherkin_script_key(script: str, feature_key_map: dict) -> str:
     from godot_qa_toolkit.map_errors import MapContractError
     gen_prefix = "res://gherkin/generated/"
     if not script.startswith(gen_prefix):
-        return script
+        return script.removeprefix("res://")
     rel = script[len(gen_prefix):]
     parts = rel.split("/")
     stem = None
@@ -444,11 +444,11 @@ def _feature_rel_of_key(root: str, key: str) -> str:
     return ""
 
 
-def _gherkin_csv_rels(extra, fk):
+def _gherkin_csv_rels(extra, feature_rel):
     """§SPEC-060④：Gherkin 记录 csv_read_rels 取合并 by_script 中该 feature
     rel 的键集（不再硬编码空）。"""
     csv_bs = extra.get("csv_by_script", {})
-    return sorted(csv_bs.get(fk, {}).keys())
+    return sorted(csv_bs.get(feature_rel, {}).keys())
 
 
 def _gherkin_opt(ident: str, old: dict, lines: dict, fns: list, v_entry: dict,
@@ -460,7 +460,7 @@ def _gherkin_opt(ident: str, old: dict, lines: dict, fns: list, v_entry: dict,
         "verdict": _s(_first(v_sel.get("verdict"), old.get("verdict"), "green")),
         "classification": v_sel.get("classification"), "verdict_script": v_entry.get("script"),
         "duration_s": _d(extra["durations"]).get(ident),
-        "feature_key": fk, "feature_path": fpath, "csv_read_rels": sorted(_gherkin_csv_rels(extra, fk)),
+        "feature_key": fk, "feature_path": fpath, "csv_read_rels": sorted(_gherkin_csv_rels(extra, fpath)),
     }
 
 

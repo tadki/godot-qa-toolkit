@@ -6628,3 +6628,9 @@ pytest_test(
         "@pypi//pytest",
     ],
 )
+
+pytest_test(
+    name = "test_see1825_base_report_check",
+    srcs = ["test_see1825_base_report_check.py"],
+    deps = ["//tests:conftest"],
+)

@@ -218,6 +218,12 @@ def main() -> int:
     records = ls.current_records(str(out))
     report["records_total"] = len(records)
     report["env_changed_count"] = changed_n
+    # 闭环在写回前经 ledger_cycle._assert_leg_not_run 对非空 not_run 直接中止
+    # （不写回），能走到这里成功提交即证明本次续新 not_run 为 0。
+    report["not_run_count"] = 0
+    report["not_run_source"] = (
+        "ledger_cycle._assert_leg_not_run aborts before writeback on non-empty "
+        "leg not_run; reaching committed fresh state proves 0")
     report["fresh"] = bool(state.get("fresh"))
     report["mismatches_total"] = len(mismatches)
     report["heads_sha256"] = _heads_sha(out)

@@ -297,3 +297,9 @@ py_binary(
         "//src/godot_qa_toolkit/measurement:renew_runtime",
     ],
 )
+
+py_binary(
+    name = "check_see1825_base_report",
+    srcs = ["check_see1825_base_report.py"],
+    visibility = ["//:__subpackages__"],
+)

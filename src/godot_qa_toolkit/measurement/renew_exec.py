@@ -173,6 +173,24 @@ def make_checkpoint(path: Path, payload: dict, *, run_seed: str):
                            run_uuid=str(run_seed), enabled=True)
 
 
+def compute_stall_s(machine: dict, prior_costs: dict, templates_wall_s: float = 0.0):
+    """无进展挂死容忍窗口：由实测墙钟推导（不硬编码秒数上限）。
+    取四项实测值的加权上界：20×实测引擎裸启墙钟、2×上次实测 GUT 单脚本单位耗时、
+    4×本次实测插桩模板准备墙钟；倍率均为「允许正常冷启动/准备波动的安全倍数」
+    （政策倍率，非墙钟预算上限）。仅当注入假 runner 时以上实测全为 0，退回
+    1.0s 并在来源串显式披露退化来源。返回 ``(stall_s, source_str)``。"""
+    boot_wall = float((machine or {}).get("rss_measure_wall_s") or 0.0)
+    unit_gut = float((prior_costs or {}).get("gut_unit_s") or 0.0)
+    tpl_s = float(templates_wall_s or 0.0)
+    vals = [20.0 * boot_wall, 2.0 * unit_gut, 4.0 * tpl_s]
+    top = max(vals)
+    if top <= 0:
+        return 1.0, "fallback 1.0s (all measured inputs zero; injected mock runner only)"
+    return round(top, 2), (
+        f"max(20x boot_wall={boot_wall:.3f}s, 2x prior_gut_unit={unit_gut:.3f}s, "
+        f"4x templates_wall={tpl_s:.3f}s) = {top:.2f}s (all from measured walls)")
+
+
 def limits_block(timeout_s, renew_budget_s, has_b: bool, no_to: bool,
                  stall_s: float) -> dict:
     if has_b:

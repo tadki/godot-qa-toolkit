@@ -610,18 +610,15 @@ def _measured_concurrency(root: str, shard_width, gherkin_shards, runner,
     默认真实执行路径由实测机器容量与实测单位成本算出两臂并发与批数。"""
     from godot_qa_toolkit.runplan.budget import optimal_renew_plan
 
-    prior_costs = renew_exec.prior_unit_costs(root)
+    prior_costs = renew_exec.prior_unit_costs(Path(root) / ls.LEDGER_DIR_REL)
     has_explicit = renew_exec.has_explicit_width(shard_width, gherkin_shards)
     auto_path = (not has_explicit) and (runner is None)
-    machine = renew_exec.measured_machine_for_plan(root, prior_costs) if auto_path else {}
-    plan = optimal_renew_plan(
-        machine=machine, unit_costs=prior_costs, n_gut=n_gut, n_gh=n_gh)
     if not auto_path:
         return _map_contract_concurrency(shard_width, gherkin_shards)
-    rss_wall = renew_exec.plan_info_num(machine, "rss_measure_wall_s")
+    machine = renew_exec.measured_machine_for_plan(root, prior_costs)
+    plan = optimal_renew_plan(
+        machine=machine, unit_costs=prior_costs, n_gut=n_gut, n_gh=n_gh)
     plan["mode"] = "measured_budget"
-    plan["stall_s"] = round(max(15.0, 20.0 * rss_wall), 1)
-    plan["stall_s_source"] = "max(15s, 20x measured godot boot wall)"
     plan["machine"] = machine
     plan["prior_unit_costs"] = prior_costs
     return plan["gut_parallelism"], plan["gherkin_parallelism"], plan
@@ -640,13 +637,16 @@ def _cycle_run_and_commit(root, sel_full, files, *, timeout_s, renew_budget_s,
     gut_workers, gh_shards, plan_info = _measured_concurrency(
         root, shard_width, gherkin_shards, runner, len(split["gut_scripts"]), len(gh_keys))
     no_to = timeout_s is None
-    stall_s = float(plan_info["stall_s"]) if plan_info.get("stall_s") else 60.0
     ckpt = _make_checkpoint(root, env_p=env_p, sel_full=sel_full, split=split,
                             inst_targets=inst_targets, files=files, plan_info=plan_info)
     t_tpl = time.monotonic()
     templates = (renew_exec.shared_templates_once(root, inst_targets, recipe)
                  if runner is None else None)
     tpl_s = round(time.monotonic() - t_tpl, 3) if runner is None else 0.0
+    stall_s, stall_src = renew_exec.compute_stall_s(
+        plan_info.get("machine"), plan_info.get("prior_unit_costs"), tpl_s)
+    plan_info["stall_s"] = stall_s
+    plan_info["stall_s_source"] = stall_src
     budget = _CycleBudget(renew_budget_s)
     gut_tmp = tempfile.mkdtemp(prefix="gqt-ledger-cycle-")
     try:
@@ -695,12 +695,14 @@ def _run_cycle(root: str, sel_full: dict, files, *, timeout_s, renew_budget_s,
     total_wall = round(time.monotonic() - t_start, 3)
     at = c["arm_times"]
     stages_s = {"selection": round(selection_s, 3), "templates": c["tpl_s"],
-                "instrument_and_slot_prep": round(at.get("gut_prep_s", 0.0) + at.get("gh_prep_s", 0.0), 3),
-                "gut_arm": at.get("gut_arm_s", 0.0), "gherkin_arm": at.get("gh_arm_s", 0.0),
+                "instrument_and_slot_prep": round(max(at.get("gut_prep_s", 0.0), at.get("gh_prep_s", 0.0)), 3),
+                "gut_arm": round(max(0.0, at.get("gut_arm_s", 0.0) - at.get("gut_prep_s", 0.0)), 3),
+                "gherkin_arm": round(max(0.0, at.get("gh_arm_s", 0.0) - at.get("gh_prep_s", 0.0)), 3),
                 "harvest_writeback": c["writeback_s"], "freshness_recheck": c["recheck_s"]}
     ckpt = c["ckpt"]
     extra_ex = {
         "stages_s": stages_s, "total_wall_s": total_wall,
+        "stages_s_source": "prep=max(concurrent gut/gh prep_s); arms=arm wall minus own prep (arms run concurrently and overlap); selection/writeback/recheck sequential wall",
         "limits": renew_exec.limits_block(c["timeout_s"], c["renew_budget_s"],
                                c["budget"]._deadline is not None, c["no_to"], c["stall_s"]),
         "resume": {"checkpoint_path": str(ckpt.path),

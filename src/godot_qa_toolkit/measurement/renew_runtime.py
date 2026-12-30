@@ -192,13 +192,15 @@ def measure_machine_snapshot(*, godot_bin: str | None = None,
         rss_wall_s = m["wall_s"]
         rss_src = (f"per-child ru_maxrss of `{Path(godot_bin).name} --headless --quit` "
                    f"child (wall {rss_wall_s}s)")
-    return {"cpu_count": int(snap.get("cores") or os.cpu_count() or 1),
+    return {"cpu_count": int(os.cpu_count() or snap.get("cores") or 1),
+            "cpu_effective_cores": int(snap.get("cores") or 1),
             "load1": round(float(snap.get("load1") or 0.0), 3),
             "mem_available_mib": round(float(snap.get("mem_available_mib") or 0.0), 1),
             "engine_rss_mib": rss_mib,
             "rss_measure_wall_s": rss_wall_s,
             "sources": {
-                "cpu_count": "perf.sample_snapshot cores (affinity/quota aware)",
+                "cpu_count": "os.cpu_count() host logical CPUs (matches system-wide load1 basis)",
+                "cpu_effective_cores": "perf.sample_snapshot cores (affinity/quota effective)",
                 "load1": "perf.sample_snapshot load1 (1min avg)",
                 "mem_available_mib": "perf.sample_snapshot mem_available_mib",
                 "engine_rss_mib": rss_src,

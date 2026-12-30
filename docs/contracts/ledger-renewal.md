@@ -121,7 +121,7 @@
 
 - `refresh_ledger`/`refresh_cycle` 的 `timeout_s` 默认 `None`、`renew_budget_s` 默认 `None`：不传时 runplan `plan.effective["no_timeout"]=True`、`timeout_enabled=False`、`renew_budget_enabled=False`，腿无墙钟超时、闭环无总预算截止。
 - 显式传 `timeout_s` 或 `renew_budget_s`（非 None）才启用对应上限（显式 `timeout_s` 仍按 runplan 既有派生预算规则生效，除非另传 `renew_budget_s`）。结果 `executor.limits` 如实汇报 `timeout_enabled`/`timeout_s`/`budget_enabled`/`renew_budget_s`/`hang_stall_guard_s`/`source`。
-- **挂死按有无进展判定**（`renew_runtime.progress_spawn(stall_s)`）：子进程在运行期间只要有 stdout/stderr 字节到达**或** `/proc/<pid>/stat` CPU 时间片增长就算有进展、继续跑；连续 `stall_s` 秒两者都零变化判挂死，杀进程并抛 `HangStallError`（非 `TimeoutExpired` 子类、不进 runplan `_REPAIRABLE` 状态表——**不静默重试**，原样具名退出且不写回账本）。`stall_s` 公式：`max(15s, 20 × 实测 godot 裸启动墙钟)`，来源写进 `parallelism.budget_plan.stall_s_source`。
+- **挂死按有无进展判定**（`renew_runtime.progress_spawn(stall_s)`）：子进程在运行期间只要有 stdout/stderr 字节到达**或** `/proc/<pid>/stat` CPU 时间片增长就算有进展、继续跑；连续 `stall_s` 秒两者都零变化判挂死，杀进程并抛 `HangStallError`（非 `TimeoutExpired` 子类、不进 runplan `_REPAIRABLE` 状态表——**不静默重试**，原样具名退出且不写回账本）。`stall_s` 由实测墙钟算出（`renew_exec.compute_stall_s`）：`max(20×实测 godot 裸启动墙钟, 2×上次实测 GUT 单位耗时, 4×本次实测插桩模板准备墙钟)`（倍率为波动安全倍率政策值，无硬编码秒数上限；仅注入 mock runner 使实测全 0 时退 1.0s 并披露），来源写进 `parallelism.budget_plan.stall_s_source` 与 `executor.limits.hang_stall_guard_s`。
 - **预算时钟起点**：闭环 `renew_budget_s` 时钟在插桩模板与并发规划完成后、腿扇出前起算（总预算耗尽仍在写回前具名退出，不写回）。
 
 ### 6.3 批次断点续跑（`renew_runtime.RenewCheckpoint` + runplan `leg_checkpoint`）
@@ -136,11 +136,11 @@
 ### 6.4 实测预算规划与两臂并行（§SPEC-044）
 
 - 规划纯函数：`runplan.budget.optimal_renew_plan`。
-  - **机器实测输入**：`cpu_count`（`os.cpu_count()`）、`load1`（`os.getloadavg()[0]` 1 分钟负载）、`MemAvailable`（`/proc/meminfo`）、引擎峰值 RSS MiB（优先取上一轮真实续跑 `resource.getrusage(RUSAGE_CHILDREN).ru_maxrss` 峰值 KiB/1024 存入 `renew-unit-costs.json`；首轮无记录时用本次实测 `godot --headless --quit` 子进程 `/proc/<pid>/status` VmHWM 并在来源注明为裸启动下界）。
+  - **机器实测输入**（负载/内存/配额核数单源复用 `gutexec.perf.sample_snapshot()`，本域不直接读 `/proc`）：`cpu_count`（`os.cpu_count()` 主机逻辑核，与全机 `load1` 同基准；另披露 `cpu_effective_cores` 配额核数）、`load1`（`sample_snapshot.load1` 1 分钟负载）、可用内存（`sample_snapshot.mem_available_mib`）、引擎峰值 RSS MiB（优先取上一轮真实续跑 `RUSAGE_CHILDREN.ru_maxrss` 峰值存入 `renew-unit-costs.json`；首轮无记录时用本次实测 `godot --headless --quit` 子进程 `os.wait4` per-child `ru_maxrss` 并在来源注明为裸启动值）。
   - **容量槽位**（D-012 公式，常数出处为 Owner D-012 裁决）：CPU 槽位 = `int((cpu_count*0.75 - load1)/2)`（25% 余量、每路权重 2、1min 负载）；内存槽位 = `int((MemAvailable*0.88 - 1920)/rss_mib)`（12% 余量、1920 MiB 基础额）。`capacity = max(1, min(cpu_slots, mem_slots))`（RSS/Mem 未实测时退 `cpu_slots` 并在来源注明）。
   - **两臂并发分配**：两臂都有活时，每个有活臂各保底 `min(n_arm, 2)` 个请求并行位（不因瞬时负载把某臂压成单分片/串行；只有 1 个脚本/特征时自然为 1），保底之上的剩余容量槽位按实测单位成本工作量比 `n*u` 分配；单臂有活独占容量。跨进程同时拉起总数由 runplan `budget_session` 机器预算租约实批与全局引擎闸封顶（请求宽与 facts 实批宽都在 `parallelism` 中汇报：`gut_requested_workers`/`gherkin_requested_shards` 与 `gut_parallelism`/`gherkin_parallelism`）。
   - **批数与每批大小**：并发下最小波数原则——`batches = min(n, w)`、`batch_size = ceil(n/batches)`（最少启动次数占满全部实测槽位）；实测 `unit_s`/`startup_s` 一并写进来源披露；规划值在默认真实执行路径（未显式给 `shard_width`/`gherkin_shards`/对应 env 且未注入外部 `runner`）生效并传进 `RunOptions.num_batches`/`gherkin_num_batches` 与腿 `workers`/`shards`；显式参数/env/注入 `runner` 保持 `map_contract` 解析（参数 > env > 默认 6/4）。每个值来源写进 `parallelism.budget_plan.sources`。
   - **单位成本实测落盘**：每轮续新成功后将两臂实测 `(arm_wall - prep_s) / 执行单元数` 写入 `<root>/.qa-cache/ledger-v1/renew-unit-costs.json` 供下轮 workshare 分配读取，来源字段随文件保存。
-- **两臂并行执行**：闭环内 GUT 臂与 feature 臂并发两路（都有活时 `ThreadPoolExecutor(2)` 并发），预算耗尽或异常在写回前抛出，不写半账。
+- **两臂并行执行**：闭环内 GUT 臂与 feature 臂并发两路（都有活时走 `runplan.budget.fanout` 单源扇出，池在 `gutexec/_perf_run` 允许文件），预算耗尽或异常在写回前抛出，不写半账。
 - **插桩与槽准备不随波/逐腿重做**：插桩模板一次准备两臂共享；GUT `prepare_wave` 幂等；feature 默认真实路径用 `GherkinBatchSuiteAdapter`（槽内一次套件编译、一次插桩写入、一次 validator Godot 预检、纯 Python 重锚 `replay_check` 逐 key 保留，按 runplan 批次跑冷进程多脚本 `-gtest` 批，判定走 `build_gherkin_leg_verdicts` 单源，teardown 统一清理槽与套件）。`run_gherkin_legs` 注入 `leg_executor` 时保留原 `GherkinFeatureLegAdapter` 一腿一 feature 路径供既有单测使用。`increment_runner` 非账本调用方（`run_gherkin_increment_leg` 等）行为不变。
-- **分阶段耗时与资源**：`executor.stages_s` 汇报 `selection`/`templates`/`instrument_and_slot_prep`（两臂 prep 之和）/`gut_arm`/`gherkin_arm`（各自墙钟，并行重叠不重复计总墙钟）/`harvest_writeback`/`freshness_recheck`，`executor.total_wall_s` 闭环墙钟，`executor.peak_rss_mib` 子进程峰值 RSS（`ru_maxrss`）。
+- **分阶段耗时与资源**：`executor.stages_s` 汇报 `selection`/`templates`/`instrument_and_slot_prep`（并发两臂 `prep_s` 取 `max` 不翻倍相加）/`gut_arm`/`gherkin_arm`（各自墙钟减去自身 prep；两臂并发重叠，不可相加当总墙钟，口径见 `executor.stages_s_source`）/`harvest_writeback`/`freshness_recheck`，`executor.total_wall_s` 闭环墙钟，`executor.peak_rss_mib` 子进程峰值 RSS（`ru_maxrss`）。

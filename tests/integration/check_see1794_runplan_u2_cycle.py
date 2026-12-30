@@ -147,6 +147,7 @@ def main() -> int:
     report["negative_controls"] = "ok"
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+    from godot_qa_toolkit.attrmap import ledger_cycle as lcyc
     from godot_qa_toolkit.attrmap import ledger_entry as le
     from godot_qa_toolkit.attrmap import ledger_select as lsel
 
@@ -171,7 +172,8 @@ def main() -> int:
         encoding="utf-8")
     ran_cap = _ran_capturing_runner(le)
     try:
-        out = le.select_and_renew(root, [gut_rel], timeout_s=600, runner=ran_cap)
+        # 公开缝 select_and_renew_cycle 原生支持 runner 注入（薄委托 le.select_and_renew 不透传）
+        out = lcyc.select_and_renew_cycle(root, [gut_rel], timeout_s=600, runner=ran_cap)
     except Exception as e:  # noqa: BLE001 — 探针如实上报
         return _fail(report, "gut_renew", f"{type(e).__name__}: {e}")
     wall = round(time.monotonic() - t0, 1)
@@ -289,27 +291,43 @@ def _ran_capturing_runner(le):
 
     return _Cap()
 
-def _pick_gut_target(root: str, lsel, max_tries: int = 5):
-    """C5.1/C5.3：从账本记录按覆盖数从高到低挑候选，逐个做一次选测核对
-    （最多 `max_tries` 次），取第一个选测集只含 GUT 脚本的；都不行才失败。"""
+def _pick_gut_target(root: str, lsel, max_tries: int = 60):
+    """C5.1/C5.3：挑「改动后选测集只含 GUT 脚本」且覆盖较多的生产文件。
+
+    先从 `gherkin://` 记录的行表预筛出被 feature 执行链覆盖过的生产文件（这些
+    文件一改就会把 feature 拉进选测集，KOL 上高覆盖候选几乎全是 autoload/系统
+    层），再对剩余候选按覆盖数从高到低逐个做一次真实选测核对，取第一个选测集
+    只含 GUT 脚本的；全部不行才失败。"""
     from godot_qa_toolkit.attrmap import ledger_store as ls
 
-    cover: dict = {}
+    feature_cover: set = set()
+    gut_cover: dict = {}
     for rec in ls.current_records(root):
         ident = str(rec.get("identity") or "")
         rel = str(rec.get("script") or "").removeprefix("res://")
-        if not rel.endswith(".gd") or ident.startswith("gherkin://"):
-            continue
         lines = rec.get("lines") or {}
+        if ident.startswith("gherkin://"):
+            for prod_rel, hits in lines.items():
+                if hits:
+                    feature_cover.add(str(prod_rel))
+            continue
+        if not rel.endswith(".gd"):
+            continue
         for prod_rel, hits in lines.items():
             if hits:
-                cover.setdefault(str(prod_rel), set()).add(rel)
-    candidates = sorted(cover, key=lambda k: -len(cover[k]))
-    for rel in candidates[:max_tries]:
+                gut_cover.setdefault(str(prod_rel), set()).add(rel)
+    candidates = sorted(
+        (k for k in gut_cover if k not in feature_cover),
+        key=lambda k: -len(gut_cover[k]))
+    tried = 0
+    for rel in candidates:
         sel = lsel.select_tests_for_changes(root, changed_files=[rel])
         items = {_as_res(s) for s in (sel.get("scripts") or [])}
+        tried += 1
         if items and not any(str(s).endswith(".feature") for s in items):
             return rel, sorted(items)
+        if tried >= max(1, max_tries) and max_tries > 0:
+            break
     return "", []
 
 

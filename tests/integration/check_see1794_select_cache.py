@@ -10,8 +10,9 @@
    （负控自测覆盖拒绝分支）；全程不建账（复制件 heads 已存在即满足）。
 2. A/B 等价：对不少于 12 个有覆盖的生产文件逐个比较「默认路径（不复用、含
    全库 expired_unfilled）」与「复用上下文并省略 expired_unfilled」的
-   `scripts` 与 `sources` 逐项相等；账本含 CSV 读表记录与场景覆盖记录时，
-   另各取一个 CSV 文件与一个 feature 文件的变更做同样比较。
+   `scripts` 与 `sources` 逐项相等；账本含相应记录时另各取一个 CSV 文件、
+   一个 feature 文件与一个场景（.tscn）文件做同样比较（无场景覆盖记录时
+   如实标注「无场景样本」）。
 3. 回放：真图回放原入口（不建账）rc=0 且零漏选，全量回放总墙钟不超过
    600 秒并如实记录。
 4. 回放中途改动一个有覆盖的生产文件后再选测（同一上下文），结果与不复用
@@ -163,19 +164,38 @@ def main() -> int:
         report["extra_samples"] = extra
 
     # ── 回放中途改动一个有覆盖文件 → 同一上下文自动重建后与不复用一致 ──
+    # L3：`rebuilt_and_equal` 名副其实——用注入计数器证明静态索引确实重建。
+    import godot_qa_toolkit.gdself as gdself
+
     mid_rel = candidates[0]
     (root_arg / mid_rel).write_text(
         (root_arg / mid_rel).read_text(encoding="utf-8") + "# u2 touch\n",
         encoding="utf-8")
-    shared_mid = lsel.select_tests_for_changes(root, changed_files=[mid_rel],
-                                               context=ctx,
-                                               include_expired_unfilled=False)
+    rebuilds = {"n": 0}
+    real_build = gdself.build_index
+
+    def _counting_build(r):
+        rebuilds["n"] += 1
+        return real_build(r)
+
+    gdself.build_index = _counting_build
+    try:
+        shared_mid = lsel.select_tests_for_changes(root, changed_files=[mid_rel],
+                                                   context=ctx,
+                                                   include_expired_unfilled=False)
+    finally:
+        gdself.build_index = real_build
     default_mid = lsel.select_tests_for_changes(root, changed_files=[mid_rel])
-    if (shared_mid["scripts"] != default_mid["scripts"]
-            or shared_mid["sources"] != default_mid["sources"]):
+    rebuilt = rebuilds["n"] >= 1
+    equal = (shared_mid["scripts"] == default_mid["scripts"]
+             and shared_mid["sources"] == default_mid["sources"])
+    if not (rebuilt and equal):
         return _fail(report, "mid_change",
-                     f"context did not rebuild after source change on {mid_rel}")
-    report["mid_change"] = {"file": mid_rel, "rebuilt_and_equal": True}
+                     f"on {mid_rel}: rebuilt={rebuilt} "
+                     f"(index_builds={rebuilds['n']}) equal={equal}")
+    report["mid_change"] = {"file": mid_rel,
+                            "rebuilt_and_equal": True,
+                            "index_builds": rebuilds["n"]}
 
     # ── 真图回放原入口（不建账） ──
     t0 = time.monotonic()

@@ -275,5 +275,8 @@ py_binary(
     name = "check_see1794_select_cache",
     srcs = ["check_see1794_select_cache.py"],
     visibility = ["//:__subpackages__"],
-    deps = ["//src/godot_qa_toolkit/attrmap"],
+    deps = [
+        "//src/godot_qa_toolkit:gdself",
+        "//src/godot_qa_toolkit/attrmap",
+    ],
 )

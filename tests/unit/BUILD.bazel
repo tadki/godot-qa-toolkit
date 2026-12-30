@@ -6577,6 +6577,7 @@ pytest_test(
     name = "test_see1794_sha_cache",
     srcs = ["test_see1794_sha_cache.py"],
     deps = [
+        "//src/godot_qa_toolkit:digest",
         "//src/godot_qa_toolkit/attrmap",
         "//tests:conftest",
         "//tests/support:ledger_seed",

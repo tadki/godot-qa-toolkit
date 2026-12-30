@@ -2,6 +2,7 @@
 
 「同大小改内容必失效」的负控把 `mtime_ns` 设在同一秒内只差纳秒——只按大小或
 按整秒时间戳判有效的实现必红。经复用缓存的记录失配与新鲜度判定同不复用时一致。
+L2/K5：读内容到登记之间被改写时不得把旧摘要钉在新状态上（读收进缓存）。
 全部公开入口（`ledger_cache.ShaCache` + `collect_input_digests`/`record_mismatches`
 /`freshness_state` 既有 `sha_cache=` 参数），零真机零私引。
 """
@@ -28,14 +29,29 @@ def _proj(tmp_path):
     return proj, root
 
 
-def _write_same_size_same_second(root: str, rel: str, v1: str, v2: str) -> None:
-    """写 v1 → v2（同大小），并把 v2 的 mtime_ns 设为与 v1 同一秒内只差
-    纳秒——只按整秒时间戳判有效的实现检测不到。"""
-    p = Path(root) / rel
-    p.write_text(v1, encoding="utf-8")
-    st1 = p.stat()
-    p.write_text(v2, encoding="utf-8")
-    os.utime(p, ns=(st1.st_atime_ns, st1.st_mtime_ns + 1))
+def test_write_during_read_window_not_pinned(tmp_path, monkeypatch):
+    """L2/K5 判别：读内容到登记摘要之间文件被改写——读收进缓存（读前/读后
+    各取一次状态，不一致不登记）后，旧摘要不得钉在新状态上被后续复用。"""
+    from godot_qa_toolkit import digest as digest_mod
+
+    proj, root = _proj(tmp_path)
+    real_sha = digest_mod.sha256_file
+
+    def _sha_then_rewrite(path):
+        val = real_sha(path)
+        path.write_text(path.read_text(encoding="utf-8") + "# late write\n",
+                        encoding="utf-8")
+        return val
+
+    monkeypatch.setattr(digest_mod, "sha256_file", _sha_then_rewrite)
+    cache = lc.ShaCache(root)
+    v1 = lk.collect_input_digests(root, ["prod.gd"], sha_cache=cache)
+    assert v1["prod.gd"] != lk.MISSING
+    v2 = lk.collect_input_digests(root, ["prod.gd"], sha_cache=cache)
+    assert v2["prod.gd"] != v1["prod.gd"], \
+        "读窗口内被改写不得把旧摘要钉在新状态上复用（登记必须被拒绝并重算）"
+    v3 = lk.collect_input_digests(root, ["prod.gd"], sha_cache=cache)
+    assert v3["prod.gd"] != v2["prod.gd"], "未登记的摘要每次读取都必须重算"
 
 
 def test_reuse_unchanged_file_no_rehash(tmp_path, monkeypatch):

@@ -148,12 +148,18 @@ def _default_selection_fn(root, files):
 
 def _shared_context_selection_fn(context):
     """B06d-2：共用一个选测只读上下文并省略全库 `expired_unfilled` 的批量
-    回放选测函数（`scripts`/`sources` 与默认路径逐项一致）。"""
+    回放选测函数（`scripts`/`sources` 与默认路径逐项一致）。上下文经可更新
+    持有者复用（L6）：失效重建出的新上下文回填持有者，后续调用继续复用——
+    否则一次失效之后每次调用都整建重建。"""
+    from godot_qa_toolkit.attrmap import ledger_cache as lc
     from godot_qa_toolkit.attrmap import ledger_select as lsel
 
+    holder = {"ctx": context}
+
     def _select(root, files):
+        holder["ctx"] = lc.ensure_select_context(root, holder["ctx"])
         return lsel.select_tests_for_changes(
-            root, files, context=context, include_expired_unfilled=False)
+            root, files, context=holder["ctx"], include_expired_unfilled=False)
 
     return _select
 

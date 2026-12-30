@@ -83,13 +83,20 @@ def collect_input_digests(root: str, rels, sha_cache: "dict | None" = None
     ``missing`` 结果）一次求值内只查盘一次、只算一次 sha256（S1）。
     B06d-2：``sha_cache`` 也可以是 ``ledger_cache.ShaCache``（duck-type，
     按 ``mtime_ns`` 与大小判跨调用有效——文件未变复用、变化重算；同批
-    内仍是单次查盘）。plain-dict 缓存行为不变（一次求值内 memoize）。"""
+    内仍是单次查盘）。B06d-2 窄修二（K5/L2）：``ShaCache`` 的读经
+    ``digest()`` 收进缓存——读前、读后各取一次状态，不一致不登记，
+    「读内容后被改写仍把旧摘要钉在新状态上」的窗口关闭。plain-dict
+    缓存行为不变（一次求值内 memoize）。"""
     cache = {} if sha_cache is None else sha_cache
+    getter = getattr(cache, "digest", None)
     out: dict = {}
     for raw in rels:
         rel = str(raw)
         if rel in cache:
             out[rel] = cache[rel]
+            continue
+        if getter is not None:
+            out[rel] = getter(rel)
             continue
         p = Path(root) / rel
         val = digest.sha256_file(p) if p.is_file() else MISSING

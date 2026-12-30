@@ -287,3 +287,10 @@ py_binary(
     visibility = ["//:__subpackages__"],
     deps = ["//src/godot_qa_toolkit/attrmap"],
 )
+
+py_binary(
+    name = "check_see1825_renew_preflight",
+    srcs = ["check_see1825_renew_preflight.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/attrmap"],
+)

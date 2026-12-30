@@ -318,6 +318,16 @@ def _gherkin_run_names():
     return GherkinRunError, replay_check
 
 
+def suite_dir_token(run_uuid: str) -> str:
+    """私有 gherkin 套件目录 token（§SPEC-043，D-013 返工第①步）：对**完整**
+    腿级 run_uuid 取 sha256 前 16 位十六进制——并发 feature 分片的
+    ``f"{uuid}_{leg_id}"`` 形态 token 不再被截断成同名前缀（旧 ``run_uuid[:12]``
+    把每条腿的后缀截掉，同轮并发分片同名相撞 `File exists`）；对同一条腿
+    稳定（确定性），跨腿互不相同，且满足 ``create_suite_dir`` 的字符集与
+    长度校验（≤64，路径安全字符）。"""
+    return hashlib.sha256(str(run_uuid).encode("utf-8")).hexdigest()[:16]
+
+
 def _gherkin_leg_compile_suite(root: Path, keys: list[str], run_uuid: str
                                ) -> "tuple[Path, dict, str, object, dict]":
     """编译 rerun keys 进私有 suite 并做 validator 预检恰好一次
@@ -343,7 +353,7 @@ def _gherkin_leg_compile_suite(root: Path, keys: list[str], run_uuid: str
     # 缺标记 → 清理恒判「调用方持有」→ 失败路径目录全部泄漏。
     # 本函数自回收：预检/编译/重放/validator 任一步失败零 `.gqt-run-*`
     # 残留（决策 25 零残留要求；失败路径早于调用方 try/finally）。
-    suite_dir = create_suite_dir(root, run_uuid=run_uuid[:12])
+    suite_dir = create_suite_dir(root, run_uuid=suite_dir_token(run_uuid))
     try:
         out = compile_keys_to_suite(root, keys, suite_dir)
         identities = {k: (out["manifests"].get(k) or {}).get("attribution")

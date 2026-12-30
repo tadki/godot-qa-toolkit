@@ -6584,3 +6584,14 @@ pytest_test(
         "//tests/support:ledger_seed",
     ],
 )
+
+pytest_test(
+    name = "test_see1825_gherkin_suite_dir_isolation",
+    srcs = ["test_see1825_gherkin_suite_dir_isolation.py"],
+    deps = [
+        "//src/godot_qa_toolkit/coverage:evidence",
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/measurement:increment_runner",
+        "//tests:conftest",
+    ],
+)

@@ -51,12 +51,13 @@ def test_key_normalisation_source_missing_named_error():
 
 
 def test_harvest_heartbeat_lines_skipped(tmp_path):
-    """§SPEC-061②：心跳行被跳过不进读表合并；坏行判定不受心跳影响
-    （心跳行在场时坏行仍具名报错）。"""
+    """§SPEC-061②：心跳行被跳过不进读表合并（心跳行即使携带脚本/表字段也
+    不得成为读表边）；坏行判定不受心跳影响（心跳行在场时坏行仍具名报错）。"""
     root = str(tmp_path)
     log = tmp_path / "batch.jsonl"
     lines = [
-        json.dumps({"heartbeat": "u1", "pid": 42}),
+        json.dumps({"heartbeat": "u1", "pid": 42, "script": "tests/unit/hb_x.gd",
+                    "table": "d/hb.csv", "line": 2, "row_key": "hb_row"}),
         json.dumps({"script": "tests/unit/test_a.gd", "table": "d/c.csv",
                     "line": 2, "row_key": "r1"}),
     ]
@@ -64,6 +65,8 @@ def test_harvest_heartbeat_lines_skipped(tmp_path):
     doc = lwb.harvest_csv_read_log(root, csv_log_path=str(log))
     entry = doc["by_script"].get("tests/unit/test_a.gd", {}).get("d/c.csv")
     assert entry and entry.get("row_keys") == ["r1"], "读表行照常合并"
+    assert "tests/unit/hb_x.gd" not in doc["by_script"], (
+        "心跳行不得成为读表边（跳过必须真发生）")
     assert "heartbeat" not in json.dumps(doc), "心跳行不得进合并文档"
     bad = tmp_path / "bad.jsonl"
     bad.write_text(json.dumps({"heartbeat": "u1"}) + "\n" + "{not json\n",

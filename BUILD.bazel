@@ -1,6 +1,6 @@
 load("@bazel_gazelle//:def.bzl", "gazelle", "gazelle_binary", "gazelle_test")
 load("@pypi//:requirements.bzl", "all_whl_requirements")
-load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("@rules_python_gazelle_plugin//manifest:defs.bzl", "gazelle_python_manifest")
 load("@rules_python_gazelle_plugin//modules_mapping:def.bzl", "modules_mapping")
 load("//bazel:repo_filegroups.bzl", "repo_category_targets")
@@ -91,6 +91,7 @@ py_test(
     data = [
         "requirements.in",
         "requirements_lock.txt",
+        ":cat_root_all_info",
         "//tools/lint:requirements_lock_check.py",
     ],
     env = {
@@ -108,8 +109,8 @@ py_test(
     name = "ruff_f821_test",
     srcs = ["see1819_gate_ruff_f821.py"],
     data = [
-        ":cat_src_all_files",
-        ":cat_tests_all_files",
+        ":cat_src_all_info",
+        ":cat_tests_all_info",
         "//tools/lint:ruff_f821_gate.py",
         "@pypi//ruff",
     ],
@@ -127,7 +128,7 @@ py_test(
     name = "import_gate_test",
     srcs = ["see1819_gate_import_gate.py"],
     data = [
-        ":cat_src_all_files",
+        ":cat_src_all_info",
         "//:gqt_gate_fixtures",
         "//tools/gates:gqt_cli",
         "//tools/gates:import_gate.py",
@@ -146,6 +147,7 @@ py_test(
     name = "complexity_gate_test",
     srcs = ["see1819_gate_complexity_gate.py"],
     data = [
+        ":cat_tests_all_info",
         "//:gqt_gate_fixtures",
         "//tools/gates:complexity_gate.py",
         "//tools/gates:gqt_cli",
@@ -164,6 +166,7 @@ py_test(
     name = "kol_targets_manifest_test",
     srcs = ["see1819_gate_kol_targets_manifest.py"],
     data = [
+        ":cat_bazel_all_info",
         "//bazel:defs.bzl",
         "//bazel:kol_targets_see1819.txt",
         "//tools/lint:kol_targets_manifest_check.py",
@@ -175,6 +178,28 @@ py_test(
     main = "see1819_gate_kol_targets_manifest.py",
     tags = ["fast"],
     deps = ["@rules_python//python/runfiles"],
+)
+
+# keep
+py_test(
+    name = "scan_inputs_declared_test",
+    srcs = ["see1825_gate_scan_inputs.py"],
+    data = [
+        "see1825_gate_scan_inputs.py",
+        ":cat_.githooks_all_info",
+        ":cat_.github_all_info",
+        ":cat_all_info",
+        ":cat_docs_all_info",
+        ":cat_evidence_all_info",
+        ":cat_features_all_info",
+        ":cat_scripts_all_info",
+    ],
+    env = {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+    },
+    main = "see1825_gate_scan_inputs.py",
+    tags = ["fast"],
 )
 
 # keep
@@ -301,5 +326,11 @@ filegroup(
             "third_party/**",
         ],
     ),
+    visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "see1825_gate_scan_inputs",
+    srcs = ["see1825_gate_scan_inputs.py"],
     visibility = ["//:__subpackages__"],
 )

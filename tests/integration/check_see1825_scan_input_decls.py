@@ -115,6 +115,8 @@ def _apply_ops(root: Path, ops: list[dict]) -> None:
         elif kind == "new":
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(op["text"], encoding="utf-8")
+        elif kind == "delete":
+            p.unlink()
 
 
 def _restore_snap(root: Path, snap: dict) -> bool:
@@ -223,9 +225,11 @@ def _run_one_probe(root: Path, testlogs: Path, row: tuple, idx: int, cases) -> d
           "reasons": ["probe_not_completed"], "line": None}
     rc, wall = -1, 0.0
     try:
-        _apply_ops(root, ops)
         flabels = {_file_label(root, r) for r in rels}
-        src_inputs = bazel_query(root, f'kind("source file", deps({label}))')
+        src_pre = bazel_query(root, f'kind("source file", deps({label}))')
+        _apply_ops(root, ops)
+        src_post = bazel_query(root, f'kind("source file", deps({label}))')
+        src_inputs = src_pre | src_post
         graph_ok = flabels <= src_inputs
         if label.startswith("//tests/"):
             # 全闭包 deps() 包含规则自身 data 与经 py_library data 传递的类别载体
@@ -309,6 +313,17 @@ def run_full(root: Path) -> dict:
               f"cached={entry['is_cached_line']} wall={entry['wall_total_s']}s", file=sys.stderr, flush=True)
 
     failed_items = [r for r in results if not r["item_ok"]]
+    audit_end = load_audit().audit_declarations(root)
+    probed_set = {r["label"] for r in results}
+    non_real_expected = {e["target"] for e in audit_end["checked"] if not e["real_godot"]}
+    real_expected = [e["target"] for e in audit_end["checked"] if e["real_godot"]]
+    report["probe_coverage"] = {
+        "non_real_machine_readers_count": len(non_real_expected),
+        "probed_labels_count": len(probed_set),
+        "non_real_readers_missing_from_probes": sorted(non_real_expected - probed_set),
+        "probe_labels_beyond_machine_readers": sorted(probed_set - non_real_expected),
+        "real_godot_readers_declared_category_labels": sorted(real_expected),
+    }
     c = report["closure_and_tags"]
     top_checks = {
         "pure_negative_selftest": pnc["ok"],
@@ -321,6 +336,7 @@ def run_full(root: Path) -> dict:
         "static_audit_ok": report["static_guards"]["audit_ok"],
         "generator_fresh_ok": report["static_guards"]["gen_stale_ok"],
         "no_hardlinked_py": report["static_guards"]["hardlinked_py_files"] == 0,
+        "machine_non_real_reader_coverage_complete": not report["probe_coverage"]["non_real_readers_missing_from_probes"],
         "all_target_probes_ok": not failed_items,
     }
     report.update({

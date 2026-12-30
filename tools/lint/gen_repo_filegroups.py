@@ -106,26 +106,13 @@ def find_packages(root: Path) -> list[str]:
     return sorted(set(out))
 
 
-def _root_file_labels(root: Path) -> list[str]:
-    out = []
-    for fn in sorted(os.listdir(root)):
-        p = root / fn
-        if not p.is_file() or fn.endswith(".pyc") or fn in (".coverage",) or fn.startswith(".coverage"):
-            continue
-        if fn.startswith(".git"):
-            continue
-        out.append(f"//:{fn}")
-    return sorted(out)
-
-
 def expected_cat_specs(root: Path) -> dict:
     root = Path(root).resolve()
     nonroot = [p for p in find_packages(root) if p]
-    top_dirs: set[str] = {".github"}
-    for entry in os.listdir(root):
-        p = root / entry
-        if p.is_dir() and entry not in SKIP_DIRS and not entry.startswith("bazel") and entry != "third_party":
-            top_dirs.add(entry)
+    non_pkg_tops = {t for t in (".github", ".githooks", "docs", "evidence", "features", "scripts")
+                    if (root / t).is_dir()}
+    # 只由含 BUILD.bazel 的包顶层与固定非包源目录决定，避免工作树临时目录（如 build/）污染类别
+    top_dirs: set[str] = {pkg.split("/")[0] for pkg in nonroot} | non_pkg_tops
     specs: dict[str, dict] = {}
     for t in sorted(top_dirs):
         labs = sorted({f"//{pkg}:pkg_files" for pkg in nonroot if pkg.split("/")[0] == t})
@@ -133,7 +120,7 @@ def expected_cat_specs(root: Path) -> dict:
             specs[f"{t}_all"] = {"labels": labs}
         else:
             specs[f"{t}_all"] = {"globs": [f"{t}/**"]}
-    specs["root_all"] = {"labels": _root_file_labels(root)}
+    specs["root_all"] = {"globs": ["*"]}
     all_labs = sorted({f"//{pkg}:pkg_files" for pkg in nonroot} | {":pkg_files"})
     specs["all"] = {"labels": all_labs}
     return {k: specs[k] for k in sorted(specs)}

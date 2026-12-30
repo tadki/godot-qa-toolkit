@@ -117,6 +117,19 @@ PROBE_ROWS = [
      "tests/integration/check_see1825_base_report.py", "pr > 0", "pr >= 0"),
     ("//tests/bdd:test_migration_contract", "replace", "tests/bdd/test_see1405_gdself.py",
      "scenarios(", "scenarios_renamed_probe("),
+    ('//tests/unit:test_cli', 'append', 'tests/fixtures/complex.gd', 'GD_BAD_SYN', ''),
+    ('//tests/unit:test_cli_hierarchy_see1583', 'append', 'tests/fixtures/complex.gd', 'GD_BAD_SYN', ''),
+    ('//tests/unit:test_complexity', 'append', 'tests/fixtures/complex.gd', 'GD_BAD_SYN', ''),
+    ('//tests/unit:test_see1550_channel_router', 'delete', 'tests/fixtures/see1550_forms/project.godot', '', ''),
+    ('//tests/unit:test_see1550_worker_channel', 'delete', 'tests/fixtures/see1550_forms/project.godot', '', ''),
+    ('//tests/unit:test_see1594_crap_parity', 'append', 'src/godot_qa_toolkit/fsprobe.py', 'CRAP_DEF_MARK', ''),
+    ('//tests/unit:test_see1825_tree_sentinel_guard', 'append', 'tests/support/lint_tree_guard.py', 'RAISE_TOP', ''),
+    ('//tests/unit:test_see1825_scan_decl_guard', 'append', 'bazel/test_tables.bzl', 'SCAN_LIST_ADD', ''),
+    ('//tests/unit:test_see1825_no_hand_input_registry', 'append', 'bazel/test_tables.bzl', 'SCAN_LIST_ADD', ''),
+    ('//:scan_inputs_declared_test', 'append', 'tests/unit/test_complexity.py', 'AUDIT_VIOLATE', ''),
+    ('//tests/unit:test_see1728_g_r7r8r9', 'append', 'tests/unit/test_btidy_char_run_measurement.py', 'SYNTAX', ''),
+    ('//tests/unit:test_see1773_ledger_scopes', 'append', 'tests/unit/test_btidy_char_run_measurement.py', 'SYNTAX', ''),
+    ('//tests/unit:test_see1811_spec23_perf', 'append', 'tests/unit/test_btidy_char_run_measurement.py', 'SYNTAX', ''),
 ]
 
 
@@ -137,6 +150,8 @@ def probe_ops(row: tuple, tok: str) -> list[dict]:
              "text": "from godot_qa_toolkit.measurement.zz_d014_cyc_b import B\nA = 1\n"},
             {"op": "new", "rel": "src/godot_qa_toolkit/measurement/zz_d014_cyc_b.py",
              "text": "from godot_qa_toolkit.mutation.zz_d014_cyc_a import A\nB = 2\n"}]
+    if mode == "delete":
+        return [{"op": "delete", "rel": rel, "text": ""}]
     special = {
         "NEW_PKG": f"\nzz-d014-pkg-{tok}==0.0.1\n",
         "F821": f"\nzz_ruff_{tok} = zz_undefined_f821_{tok}\n",
@@ -151,6 +166,10 @@ def probe_ops(row: tuple, tok: str) -> list[dict]:
         "RAISE": f"\nraise RuntimeError('probe_{tok}')\n",
         "RAISE_TOP": f"raise RuntimeError('top {tok}')\n",
         "GD_BAD_SYN": "\nfunc zz_d014_bad_syn(x:\n",
+        "CRAP_DEF_MARK": "\n# def crap_line_score( probe\n",
+        "SCAN_LIST_ADD": '\nSCAN_TEST_LABELS = ["//tests/unit:test_x"]\n',
+        "AUDIT_VIOLATE": "\nfrom pathlib import Path\n_zz_extra_src_scan = list(Path('src').rglob('*.py'))\n",
+        "gd_min_script": "extends RefCounted\n",
         "REUSE_FLAG": f"\n# {'--reuse' + '-coverage'} {tok}\n",
         "CACHE_FN": f"\n# {'load_reusable' + '_coverage'} {tok}\n",
         "LOW_TOK": f"\n# {'_target' + '_identities'} {tok}\n",

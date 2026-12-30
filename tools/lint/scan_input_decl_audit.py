@@ -1,21 +1,19 @@
-"""§SPEC-047 目录类别统一声明机器审计与纯对照判定（纯静态/纯函数，沙箱可跑）。
+#!/usr/bin/env python3
+"""§SPEC-047/052/053/054 读仓测试类别声明机器审计与「必要且等价」台账核验（纯静态，沙箱可跑）。
 
-类别约定（Owner 2026-12-30 最新指令：范围按目录类别，由结构自动决定）：
-- 类别键为顶级目录类别 ``src_all``（src 目录这一类）、``tests_all``（tests 目录这一类）、
-  ``docs_all``、``tools_all`` 等，加 ``root_all``（根包直属文件）、``all``（整仓，仅跨类都读才挂）；
-- 读仓测试在自身 ``.py`` 顶部声明 ``# gazelle:include_dep //:cat_<类别>_info``；
-  Gazelle 自动生成目标 ``deps``。
-- 本模块提供：
-  1. ``required_categories_for_source``：从 AST 字面路径/扫描目录 + 1 层被加载的
-     ``tests/integration`` 检查脚本扫描根推导所需目录类别集（目录类别语义）；
-  2. ``audit_declarations``：核对 ``.py`` 声明不遗漏 AST 所需类别、不过度挂 ``all``、
-     类别键合法、且 BUILD ``deps`` 已由 Gazelle 同步；
-  3. ``synthetic_audit_selftest`` 多态合成负控、``eval_red_probe`` 纯判定及其负控。
+类别约定（Owner 2026-12-30 指令：范围按目录类别，由结构自动决定）：
+- 类别键为 ``src_all``（src 目录这一类）、``tests_all``（tests 目录这一类）、
+  ``docs_all``、``tools_all``、``bazel_all`` 等目录类别，加 ``root_all``（根包直属文件）
+  与 ``all``（整仓，仅静态扫描根遍历才允许）；
+- 读仓测试在 ``.py`` 真实单行 import 行尾写注释 ``# gazelle:include_dep //:cat_<类别>_info``，
+  Gazelle 自动写目标 ``deps``；禁改文件或手写根门可在自身规则 ``# keep`` ``data`` 挂 ``cat_*_info``；
+- 每个机器识别的读仓测试必须二选一：声明类别输入（规则 ``deps``/``data`` 含 ``//:cat_``）或带 ``external`` 标签。
 """
 
 from __future__ import annotations
 
 import ast
+import json
 import os
 from pathlib import Path
 import re
@@ -24,6 +22,7 @@ import tempfile
 _MARKER_RE = re.compile(r"#\s*gazelle:include_dep\s+([^\s#]+)")
 KNOWN_ROOT_TOPS = ("src", "tests", "docs", "tools", "scripts", "features",
                    "benchmarks", "bazel", "evidence", ".github")
+_DEFAULT_DATA = {"//:gqt_pyproject"}
 
 
 def cat_dep_label(cat: str) -> str:
@@ -64,7 +63,7 @@ def _valid_cats(root: Path) -> set[str]:
 
 
 def _cat_key_for_top(top: str, valid: set[str]) -> str:
-    if top in ("", ".") or top.startswith(".") and top != ".github":
+    if top in ("", ".") or (top.startswith(".") and top != ".github"):
         return "root_all"
     k = f"{top}_all"
     if valid:
@@ -215,12 +214,9 @@ class RepoReadVisitor(ast.NodeVisitor):
     def visit_Call(self, node):  # noqa: N802
         nm = _attr_or_func_name(node.func)
         if not node.args:
-            if nm in ("src_files", "iter_src_py", "src_module_set"):
+            if nm in ("src_files", "iter_src_py", "src_module_set", "py_line_counts"):
                 self.scans.add("src")
-            elif nm == "py_line_counts":
-                self.scans.add("src")
-                self.scans.add("tests")
-            elif nm in ("tests_files", "_iter_test_py", "iter_test_py"):
+            if nm in ("tests_files", "_iter_test_py", "iter_test_py", "py_line_counts"):
                 self.scans.add("tests")
         base = self._val(node.func.value) if isinstance(node.func, ast.Attribute) else None
         if nm in ("rglob", "glob") and base:
@@ -244,14 +240,14 @@ class RepoReadVisitor(ast.NodeVisitor):
                     self.read_dirs.add(dv[1])
         if nm == "spec_from_file_location":
             self.uses_spec_from = True
+            if len(node.args) >= 2:
+                av = self._val(node.args[1])
+                if av and av[1]:
+                    self.files.add(av[1])
         if nm == "walk" and node.args:
             av = self._val(node.args[0])
             if av and av[0] == "dir":
                 self.scans.add(av[1])
-        if nm == "spec_from_file_location" and len(node.args) >= 2:
-            av = self._val(node.args[1])
-            if av and av[1]:
-                self.files.add(av[1])
         if nm in ("run", "Popen", "check_output") and node.args and isinstance(node.args[0], ast.List):
             for elt in node.args[0].elts:
                 av = self._val(elt)
@@ -264,7 +260,6 @@ class RepoReadVisitor(ast.NodeVisitor):
                     sr = s.rstrip("/")
                     if sr and sr.split("/")[0] in KNOWN_ROOT_TOPS:
                         self.scans.add(sr)
-                # cwd 只是子进程工作目录，不是被扫描目录，不据 cwd 推导整仓 all
         self.generic_visit(node)
 
 
@@ -279,7 +274,6 @@ def required_categories_for_source(text: str, file_rel: str,
     v.visit(tree)
     files = sorted(f for f in v.files if f and not f.startswith("/") and f != file_rel)
     scans = sorted(s for s in v.scans if s is not None and not s.startswith("/"))
-    # 1 层展开测试按路径调起的 integration checker 脚本的内部扫描目录
     scripts = [f for f in files if f.startswith("tests/integration/") and f.endswith(".py")
                and not os.path.basename(f).startswith("test_")]
     if repo_root is not None:
@@ -289,9 +283,7 @@ def required_categories_for_source(text: str, file_rel: str,
                 try:
                     sv = RepoReadVisitor(srel)
                     sv.visit(ast.parse(sp.read_text(encoding="utf-8")))
-                    for sd in sv.scans:
-                        if not sd.startswith("/"):
-                            scans.append(sd)
+                    scans.extend(sd for sd in sv.scans if not sd.startswith("/"))
                 except (SyntaxError, OSError):
                     pass
     scans = sorted(set(scans))
@@ -306,13 +298,21 @@ def required_categories_for_source(text: str, file_rel: str,
         else:
             cats.add(_cat_key_for_top(rd.split("/")[0], valid))
     if v.uses_spec_from:
-        # spec_from_file_location 动态加载的仓内模块自身常 import godot_qa_toolkit.*，需 src 类别 runfiles
         cats.add(category_for_scan("src", valid))
     return cats, files[:12], scans[:12]
 
 
-def _build_deps_map(root: Path) -> dict[str, set[str]]:
-    deps: dict[str, set[str]] = {}
+def _norm_label(val: str, pkg: str) -> str:
+    if val.startswith("//") or val.startswith("@"):
+        return val
+    if val.startswith(":"):
+        return f"//{pkg}:{val[1:]}" if pkg else f"//:{val[1:]}"
+    return f"//{pkg}:{val}" if pkg else f"//:{val}"
+
+
+def _build_rule_map(root: Path) -> dict[str, dict]:
+    """静态读取全部 BUILD 文件里的 py_test/pytest_test 规则（deps/data/tags/srcs，零 bazel 子进程）。"""
+    out: dict[str, dict] = {}
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = sorted(d for d in dirnames
                              if d != "__pycache__" and not d.startswith(".") and not d.startswith("bazel-"))
@@ -328,8 +328,7 @@ def _build_deps_map(root: Path) -> dict[str, set[str]]:
             if not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)):
                 continue
             call = node.value
-            fname = call.func.id if isinstance(call.func, ast.Name) else (
-                call.func.attr if isinstance(call.func, ast.Attribute) else "")
+            fname = _attr_or_func_name(call.func)
             if fname not in ("py_test", "pytest_test"):
                 continue
             kws = {kw.arg: kw.value for kw in call.keywords if kw.arg}
@@ -337,67 +336,154 @@ def _build_deps_map(root: Path) -> dict[str, set[str]]:
             if not (isinstance(nm, ast.Constant) and isinstance(nm.value, str)):
                 continue
             label = f"//{pkg}:{nm.value}" if pkg else f"//:{nm.value}"
-            vals: set[str] = set()
-            dn = kws.get("deps")
-            if isinstance(dn, ast.List):
-                for e in dn.elts:
-                    if isinstance(e, ast.Constant) and isinstance(e.value, str):
-                        v = e.value
-                        vals.add(v if v.startswith("//") else (f"//{pkg}:{v[1:]}" if v.startswith(":") and pkg else v))
-            deps[label] = vals
-    return deps
+            info = {"deps": set(), "data": set(), "tags": set(), "srcs": [], "file": None, "pkg": pkg}
+            for attr in ("deps", "data"):
+                n = kws.get(attr)
+                if isinstance(n, ast.List):
+                    for e in n.elts:
+                        if isinstance(e, ast.Constant) and isinstance(e.value, str):
+                            info[attr].add(_norm_label(e.value, pkg))
+            tn = kws.get("tags")
+            if isinstance(tn, ast.List):
+                info["tags"] = {e.value for e in tn.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}
+            sn = kws.get("srcs")
+            if isinstance(sn, ast.List):
+                info["srcs"] = [e.value for e in sn.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+                if info["srcs"] and info["srcs"][0].endswith(".py"):
+                    s0 = info["srcs"][0]
+                    info["file"] = f"{pkg}/{s0}" if pkg and not s0.startswith("/") else s0.lstrip("/")
+            out[label] = info
+    return out
 
 
-def _test_files(root: Path) -> list[str]:
-    out = []
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = sorted(d for d in dirnames
-                             if d != "__pycache__" and not d.startswith(".") and not d.startswith("bazel-"))
-        for fn in filenames:
-            if fn.startswith("test_") and fn.endswith(".py"):
-                out.append(os.path.relpath(os.path.join(dirpath, fn), str(root)).replace("\\", "/"))
-    return sorted(out)
+def _cat_labels_in_rule(rule: dict) -> set[str]:
+    return {x for x in (rule["deps"] | rule["data"])
+            if x.startswith("//:cat_") and (x.endswith("_info") or x.endswith("_files"))}
+
+
+def _real_godot_labels(root: Path) -> set[str]:
+    p = Path(root) / "bazel" / "test_tables.bzl"
+    if not p.is_file():
+        return set()
+    try:
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError):
+        return set()
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "REAL_GODOT_LABELS":
+            try:
+                return set(ast.literal_eval(node.value))
+            except (ValueError, SyntaxError):
+                return set()
+    return set()
 
 
 def audit_declarations(repo_root, project_root=None) -> dict:
     root = Path(project_root or repo_root).resolve()
-    deps_map = _build_deps_map(root)
+    rules = _build_rule_map(root)
     cat_keys = _valid_cats(root)
-    targets = set(deps_map)
+    real_labels = _real_godot_labels(root)
     checked, violations = [], []
-    for rel in _test_files(root):
-        pkg_dir = os.path.dirname(rel).replace("\\", "/")
-        label = f"//{pkg_dir}:{Path(rel).stem}"
-        if label not in targets:
+    for label, rule in sorted(rules.items()):
+        rel = rule["file"]
+        is_macro_pytest = "py_test" not in rule["srcs"] and rule["srcs"] == []
+        text = ""
+        if rel and (root / rel).is_file():
+            try:
+                text = (root / rel).read_text(encoding="utf-8")
+            except OSError:
+                text = ""
+        req, sample_f, sample_s = required_categories_for_source(text, rel or "", cat_keys, root) if text else (set(), [], [])
+        declared = declared_cats(text) if text else set()
+        rule_cats = _cat_labels_in_rule(rule)
+        extra_data = {d for d in rule["data"] if d not in _DEFAULT_DATA and not d.startswith("//:cat_")}
+        is_external = "external" in rule["tags"]
+        is_reader = bool(req or declared or rule_cats or extra_data)
+        if not is_reader:
             continue
-        try:
-            text = (root / rel).read_text(encoding="utf-8")
-        except OSError:
-            continue
-        req, sample_f, sample_s = required_categories_for_source(text, rel, cat_keys, root)
-        declared = declared_cats(text)
+        build_deps = rule["deps"]
         dep_labels = {cat_dep_label(c) for c in declared}
-        build_deps = deps_map.get(label, set())
         reasons = []
-        missing = req - declared
-        if missing:
-            reasons.append(f"under_declared_categories={sorted(missing)}")
+        if not is_external:
+            missing = req - declared if Path(rel or "").name.startswith("test_") else set()
+            if missing:
+                reasons.append(f"under_declared_categories={sorted(missing)}")
+            if not rule_cats:
+                reasons.append("neither_category_input_nor_external_tag (§SPEC-052 二选一不满足)")
+            if not (dep_labels <= build_deps):
+                reasons.append("declared_cat_deps_missing_in_BUILD_deps (run bazel run //:gazelle)")
         if "all" in declared and "all" not in req:
             reasons.append("unjustified_whole_repo_all_category (no root-wide scan detected)")
         bad_keys = sorted(c for c in declared if cat_keys and c not in cat_keys)
         if bad_keys:
             reasons.append(f"unknown_category_keys={bad_keys}")
-        if not (dep_labels <= build_deps):
-            reasons.append("declared_cat_deps_missing_in_BUILD_deps (run bazel run //:gazelle)")
-        entry = {"target": label, "file": rel, "required_cats": sorted(req),
-                 "declared_cats": sorted(declared),
+        is_real_godot = (label in real_labels) or ("real_godot" in rule["tags"])
+        entry = {"target": label, "file": rel or "BUILD.bazel",
+                 "required_cats": sorted(req), "declared_cats": sorted(declared),
+                 "build_cat_labels": sorted(rule_cats), "real_godot": is_real_godot,
+                 "route": "external" if is_external else ("category_input" if rule_cats else "explicit_data"),
                  "sample_reads": (sample_f + sample_s)[:8], "reasons": reasons}
-        if req or declared:
-            checked.append(entry)
+        checked.append(entry)
         if reasons:
             violations.append(entry)
     return {"ok": not violations, "checked_count": len(checked),
             "violations": violations, "checked": checked}
+
+
+def _ledger_diff(rows: dict[str, list[str]], expected: set[str]) -> dict:
+    seen = set(rows)
+    not_in = sorted(expected - seen)
+    extra = sorted(seen - expected)
+    incomplete = sorted(lbl for lbl, cells in rows.items() if len(cells) < 5 or any(not c for c in cells[1:5]))
+    return {"not_in_ledger": not_in, "in_ledger_but_not_actual": extra, "incomplete_rows": incomplete}
+
+
+def _parse_markdown_ledger(text: str) -> dict[str, list[str]]:
+    rows: dict[str, list[str]] = {}
+    for ln in text.splitlines():
+        s = ln.strip()
+        if not s.startswith("|"):
+            continue
+        cells = [c.strip().strip("`").strip() for c in s.strip("|").split("|")]
+        if cells and cells[0].startswith("//"):
+            rows[cells[0]] = cells
+    return rows
+
+
+def ledger_negative_selftest() -> dict:
+    expected = {"//tests/unit:test_a", "//tests/unit:test_b"}
+    base = {lbl: [lbl, "防什么", "必要", "无等价", "src_all"] for lbl in expected}
+    c1 = _ledger_diff({k: v for k, v in base.items() if k.endswith("test_a")}, expected)
+    c2 = dict(base)
+    c2["//tests/unit:test_ghost"] = ["//tests/unit:test_ghost", "防什么", "必要", "无等价", "src_all"]
+    d2 = _ledger_diff(c2, expected)
+    d3 = _ledger_diff(base, expected)
+    c4 = dict(base)
+    c4["//tests/unit:test_a"] = ["//tests/unit:test_a", "", "必要", "无等价", "src_all"]
+    d4 = _ledger_diff(c4, expected)
+    return {"missing_detected": c1["not_in_ledger"] == ["//tests/unit:test_b"],
+            "phantom_detected": d2["in_ledger_but_not_actual"] == ["//tests/unit:test_ghost"],
+            "incomplete_detected": d4["incomplete_rows"] == ["//tests/unit:test_a"],
+            "exact_clean": not (d3["not_in_ledger"] or d3["in_ledger_but_not_actual"] or d3["incomplete_rows"]),
+            "ok": bool(c1["not_in_ledger"] and d2["in_ledger_but_not_actual"] and d4["incomplete_rows"]
+                       and not (d3["not_in_ledger"] or d3["in_ledger_but_not_actual"] or d3["incomplete_rows"]))}
+
+
+def verify_ledger(repo_root, ledger_path) -> dict:
+    root = Path(repo_root).resolve()
+    text = Path(ledger_path).read_text(encoding="utf-8")
+    rows = _parse_markdown_ledger(text)
+    audit = audit_declarations(root)
+    expected = {e["target"] for e in audit["checked"]}
+    diff = _ledger_diff(rows, expected)
+    lnc = ledger_negative_selftest()
+    anc = synthetic_audit_selftest()
+    nc_ok = bool(lnc["ok"] and anc["ok"])
+    ok = (not diff["not_in_ledger"] and not diff["in_ledger_but_not_actual"]
+          and not diff["incomplete_rows"] and nc_ok and audit["ok"])
+    return {"ok": ok, "expected_count": len(expected), "ledger_count": len(rows),
+            **diff, "audit_ok": audit["ok"], "audit_violations_count": len(audit["violations"]),
+            "negative_controls": {"ledger": lnc, "audit": anc, "ok": nc_ok}}
 
 
 def eval_red_probe(bazel_rc: int, out_text: str, out_label: str,
@@ -470,3 +556,23 @@ def synthetic_audit_selftest() -> dict:
         ok = (not r1["ok"]) and (not r2["ok"]) and r3["ok"] and (not r4["ok"])
         return {"unmarked_red": not r1["ok"], "unsynced_deps_red": not r2["ok"],
                 "exact_category_green": r3["ok"], "overbroad_all_red": not r4["ok"], "ok": ok}
+
+
+def main(argv=None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(description="Repo-reading category declaration audit and ledger check")
+    ap.add_argument("--project-root", default=None)
+    ap.add_argument("--ledger", default=None, help="必要且等价台账 Markdown 路径")
+    args = ap.parse_args(argv)
+    root = Path(args.project_root or Path(__file__).resolve().parents[2]).resolve()
+    if args.ledger:
+        res = verify_ledger(root, args.ledger)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res["ok"] else 1
+    res = audit_declarations(root)
+    print(json.dumps({k: v for k, v in res.items() if k != "checked"}, ensure_ascii=False, indent=2))
+    return 0 if res["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

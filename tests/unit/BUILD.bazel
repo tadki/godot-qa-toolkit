@@ -6813,8 +6813,22 @@ pytest_test(
     name = "test_see1825_scan_decl_guard",
     srcs = ["test_see1825_scan_decl_guard.py"],
     deps = [
+        "//:cat_bazel_all_info",
         "//:cat_src_all_info",
         "//:cat_tests_all_info",
+        "//:cat_tools_all_info",
+        "//tests:conftest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1825_no_hand_input_registry",
+    srcs = ["test_see1825_no_hand_input_registry.py"],
+    deps = [
+        "//:cat_bazel_all_info",
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
+        "//:cat_tools_all_info",
         "//tests:conftest",
     ],
 )

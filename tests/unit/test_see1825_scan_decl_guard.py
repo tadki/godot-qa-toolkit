@@ -1,11 +1,11 @@
 """§SPEC-047 机器护栏单测：生成器新鲜度、读仓类别声明审计、负控自测与退役表检查。
 
 全部纯 Python 在沙箱内完成（零 bazel 子进程、零跨测试车道脚本加载）。只加载
-``tools/lint/`` 下的共享模块，模块与 BUILD 输入经本测试 `.py` 顶部类别声明自动进入
+``tools/lint/`` 下的共享模块，模块与 BUILD 输入经本测试 `.py` import 行尾类别注释声明自动进入
 runfiles 与 Bazel 输入（自举验证类别声明机制本身）。
 """
 
-from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info,//:cat_tests_all_info
+from __future__ import annotations  # gazelle:include_dep //:cat_bazel_all_info,//:cat_src_all_info,//:cat_tests_all_info,//:cat_tools_all_info
 
 import ast
 import importlib.util
@@ -24,6 +24,7 @@ def _load_tool(rel: str, mod_name: str):
 GEN = _load_tool("tools/lint/gen_repo_filegroups.py", "gen_repo_filegroups_mod")
 AUDIT = _load_tool("tools/lint/scan_input_decl_audit.py", "scan_input_decl_audit_mod")
 CASES = _load_tool("tools/lint/scan_probe_cases.py", "scan_probe_cases_mod")
+LEDGER_GEN = _load_tool("tools/lint/gen_necessity_ledger.py", "gen_necessity_ledger_mod")
 
 
 def test_generator_outputs_are_fresh():
@@ -74,3 +75,17 @@ def test_retired_hand_label_tables_absent():
     defs_txt = (ROOT / "bazel/defs.bzl").read_text(encoding="utf-8")
     assert "SCAN_TEST_LABELS" not in defs_txt and "EXTRA_DATA_BY_LABEL" not in defs_txt
     assert "EXTRA_DEPS_BY_LABEL" in defs_txt and "CLI_SUBPROC_TEST_LABELS" in defs_txt
+
+
+def test_necessity_ledger_roundtrip_and_missing_row_red(tmp_path):
+    md = LEDGER_GEN.build_markdown(ROOT)
+    lp = tmp_path / "ledger.md"
+    lp.write_text(md, encoding="utf-8")
+    ok_res = AUDIT.verify_ledger(ROOT, lp)
+    assert ok_res["ok"] is True and ok_res["expected_count"] == ok_res["ledger_count"], ok_res
+    rows = [ln for ln in md.splitlines() if ln.startswith("| `//")]
+    bad_md = md.replace(rows[1], "", 1)
+    bad_lp = tmp_path / "ledger_bad.md"
+    bad_lp.write_text(bad_md, encoding="utf-8")
+    bad_res = AUDIT.verify_ledger(ROOT, bad_lp)
+    assert bad_res["ok"] is False and len(bad_res["not_in_ledger"]) == 1

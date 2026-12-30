@@ -125,6 +125,8 @@ bazel test //tests/unit:test_foo //:gazelle_test
 
 `cat_<类别>_files` 只含本类别目录的文件：改 `docs/` 只触发声明了 `docs_all`（或 `all`）的读仓测试重跑，不再让所有扫描目标一起重跑。
 
+- 机器门常设化：根级门 `//:scan_inputs_declared_test` 逐目标核对「类别输入声明与 `external` 永不缓存二选一、扫描入口哨兵护栏、未登记读仓目标机器判红、生成器新鲜且声明零手抄整数」；`//tests/unit:test_see1825_no_hand_input_registry` 核对集中手抄输入表已不存在、约定内新增读仓测试与新包不改名单即被生成器覆盖、非读仓测试不挂类别包。「必要且等价」台账由 `python3 tools/lint/gen_necessity_ledger.py --out <路径>` 从机器读仓集合生成，由 `PYTHONPATH="$PWD/src" python3 tools/lint/scan_input_decl_audit.py --ledger <路径>` 校验一一对应（含负控自测）。
+
 ## KOL 输入与双车道语义
 
 ### 两棵 tar 与制取

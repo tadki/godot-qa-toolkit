@@ -164,7 +164,27 @@ def _excluded(rel: str) -> bool:
     parts = rel.split("/")
     if any(p in _EXCLUDED_PARTS for p in parts):
         return True
+    # D-013 返工第②步（槽生命周期）：一次性私有套件目录 .gqt-run-* 是各轮
+    # 独立临时产物，绝不能随主根同步进持久槽（并发腿同步时把别人在建的
+    # 套件目录拷进槽内，主根清理后槽内残留堆积）。增量同步不跟踪也不清理
+    # 非本槽自生的它们（下方 _clean_transient_suite_dirs 只清槽内已存的）。
+    if any(p.startswith(".gqt-run-") for p in parts):
+        return True
     return rel in _EXCLUDED_RELS or rel == SLOT_MARK
+
+
+def _clean_transient_suite_dirs(slot: Path) -> None:
+    """清理槽内 `gherkin/generated/` 下残留的 `.gqt-run-*` 目录（槽由调用方
+    独占租约持有期间调用；一次性私有套件目录的生命周期归槽管，不归引擎
+    自生缓存）。"""
+    import shutil
+
+    gen = slot / "gherkin" / "generated"
+    if not gen.is_dir():
+        return
+    for entry in sorted(gen.iterdir()):
+        if entry.name.startswith(".gqt-run-") and entry.is_dir():
+            shutil.rmtree(entry, ignore_errors=True)
 
 
 def _copy_regular(src: Path, dst: Path) -> None:
@@ -292,6 +312,7 @@ def sync_slot_tree(source_root, slot_root, manifest_path=None) -> dict:
     mpath = Path(manifest_path) if manifest_path is not None \
         else default_manifest_path(slot)
     manifest: dict = _load_manifest(mpath)
+    _clean_transient_suite_dirs(slot)
     if not source.is_dir():
         _write_manifest(mpath, manifest)
         return d

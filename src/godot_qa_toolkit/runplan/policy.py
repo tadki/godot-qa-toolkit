@@ -74,19 +74,43 @@ def _is_gherkin(kind) -> bool:
     return kind in GHERKIN_KINDS
 
 
-def _budget_ctx(options: RunOptions, timeout_s: int, renew_budget_s: int | None,
-                clock) -> dict:
-    clk = clock if clock is not None else time.monotonic
-    req_timeout = options.timeout_s if options.timeout_s is not None else int(timeout_s)
-    if req_timeout < 1:
-        raise RunPlanError("invalid_option", f"timeout_s must be >= 1, got {req_timeout}")
+_NO_TIMEOUT_SENTINEL_S = 10 ** 9
+
+
+def _resolve_timeout_budget(options: RunOptions, timeout_s, renew_budget_s) -> tuple:
+    no_timeout = timeout_s is None and options.timeout_s is None
+    if no_timeout:
+        req_timeout = _NO_TIMEOUT_SENTINEL_S
+    else:
+        req_timeout = (int(options.timeout_s) if options.timeout_s is not None
+                       else int(timeout_s))
     explicit_budget = (options.renew_budget_s if options.renew_budget_s is not None
                        else renew_budget_s)
-    resolved_budget = (int(explicit_budget) if explicit_budget is not None
-                       else max(60, 4 * req_timeout))
+    if explicit_budget is not None:
+        resolved = int(explicit_budget)
+        source = "explicit"
+    elif no_timeout:
+        resolved = _NO_TIMEOUT_SENTINEL_S
+        source = "none (explicit only)"
+    else:
+        resolved = max(60, 4 * req_timeout)
+        source = "derived"
+    budget_enabled = (explicit_budget is not None) or (not no_timeout)
+    return no_timeout, req_timeout, resolved, budget_enabled, source
+
+
+def _budget_ctx(options: RunOptions, timeout_s: int, renew_budget_s: int | None,
+                clock) -> dict:
+    """预算上下文：`timeout_s=None` 时不施加默认墙钟超时与总预算（显式才生效）。"""
+    clk = clock if clock is not None else time.monotonic
+    no_timeout, req_timeout, resolved_budget, budget_enabled, source = (
+        _resolve_timeout_budget(options, timeout_s, renew_budget_s))
+    if req_timeout < 1:
+        raise RunPlanError("invalid_option", f"timeout_s must be >= 1, got {req_timeout}")
     t0 = float(clk())
     return {"timeout_req": req_timeout, "renew_budget_s": resolved_budget,
-            "source": "explicit" if explicit_budget is not None else "derived",
+            "source": source, "no_timeout": no_timeout,
+            "timeout_enabled": not no_timeout, "budget_enabled": budget_enabled,
             "deadline": t0 + resolved_budget, "t0": t0, "clock": clk}
 
 
@@ -383,6 +407,9 @@ def _effective_block(request: RunSpec, channel: str, exec_scheme: str, hooks: st
         "bail": bool(b0), "reps": int(reps), "hooks": hooks,
         "isolation": _effective_isolation(options, channel),
         "timeout_s": int(eff_timeout), "renew_budget_s": int(bctx["renew_budget_s"]),
+        "timeout_enabled": bool(bctx.get("timeout_enabled", True)),
+        "renew_budget_enabled": bool(bctx.get("budget_enabled", True)),
+        "no_timeout": bool(bctx.get("no_timeout", False)),
         "arms_parallel": bool(options.arms_parallel), "hooks_per_leg_max": 1,
     }
     if _is_gherkin(request.kind):

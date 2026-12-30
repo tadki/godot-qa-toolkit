@@ -64,8 +64,20 @@ def _guard_reject(report: dict, code: str, detail: str) -> int:
     return 2
 
 
-def _full_concurrency_verified(width: int, shards: int) -> bool:
-    """满并发判定（负控失败路径用）：两条臂生效分片都被降为 1 即不通过。"""
+def _full_concurrency_verified(*args) -> bool:
+    """满并发判定：支持两种调用形态——(width, shards) 整数，或 (build_par, renew_par)
+    outcome `parallelism` 字典：既看解析参数，也看 outcome 汇报的两臂实际生效
+    `gut_parallelism`/`gherkin_parallelism` 都 >1（第②步按复核意见收紧）。"""
+    if len(args) == 2 and isinstance(args[0], dict):
+        for par in (args[0], args[1]):
+            d = par if isinstance(par, dict) else {}
+            for k in ("gut_parallelism", "gherkin_parallelism",
+                      "gut_requested_workers", "gherkin_requested_shards",
+                      "shard_width", "gherkin_shards"):
+                if k in d and (not isinstance(d[k], (int, float)) or d[k] <= 1):
+                    return False
+        return True
+    width, shards = (int(args[0]), int(args[1])) if len(args) == 2 else (1, 1)
     return width > 1 and shards > 1
 
 
@@ -115,6 +127,10 @@ def _feature_src(name: str) -> str:
 # check_expectations 恒 ""、query_state 恒定值——unchanged 比对恒等。
 _HARNESS_GD = """extends RefCounted
 
+# 夹具 feature 真实执行一个生产文件（prod_a.gd），使增量改 prod_a 时双臂
+# 记录都因真实命中失配、双段都走选择性续新。
+const PROD_A = preload("res://scripts/prod_a.gd")
+
 var _slots := {}
 
 func smoke_check() -> bool:
@@ -124,6 +140,10 @@ func reset() -> void:
 \t_slots = {}
 
 func init_case(_case: Dictionary) -> String:
+\tvar node = PROD_A.new()
+\tif node != null and node.has_method("value"):
+\t\tvar _v = node.value()
+\t\tnode.free()
 \treturn ""
 
 func query_state(slot: String) -> String:
@@ -215,10 +235,40 @@ def _record_health(root: str) -> tuple:
     return len(covered), missing
 
 
+def _run_drill_child(root_str: str, kill_after: int) -> int:
+    """子进程模式（`--drill-child`）：正常跑公开续新，仅在第 `kill_after`
+    个批次写入断点时用 SIGKILL 杀掉本进程组（含在飞 Godot）——确定性
+    「部分批次已入断点、其余未跑」的真中断，无时钟竞态。"""
+    import signal
+    from godot_qa_toolkit.measurement import renew_runtime as rr
+
+    real_cls = rr.RenewCheckpoint
+
+    class _SelfKillCheckpoint(real_cls):
+        _seen = 0
+
+        def mark_done(self, leg_id, entry):
+            super().mark_done(leg_id, entry)
+            _SelfKillCheckpoint._seen += 1
+            if _SelfKillCheckpoint._seen == int(kill_after):
+                os.killpg(os.getpgrp(), signal.SIGKILL)
+
+    rr.RenewCheckpoint = _SelfKillCheckpoint
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+
+    le.refresh_ledger(root_str, files=["scripts/prod_a.gd"])
+    return 0  # 正常不应到这里（第 1 批写断点时已被 SIGKILL）
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--project-root", required=True)
+    ap.add_argument("--drill-child", action="store_true")
+    ap.add_argument("--kill-after", type=int, default=1)
     args = ap.parse_args()
+    if args.drill_child:
+        return _run_drill_child(str(Path(args.project_root).resolve()),
+                                args.kill_after)
     godot = os.environ.get("GQT_GODOT_BIN", "")
     gut_src = os.environ.get("GQT_FORMS_GUT_DIR", "")
     gherkin_src = os.environ.get("GQT_GHERKIN_ADDON_DIR", "")
@@ -232,8 +282,14 @@ def main() -> int:
     if reason:
         return _guard_reject(report, reason, "path guard rejected")
     report["guards"] = "ok"
-    # 负控自测：满并发判定在降为 1 时必须不通过
-    if _full_concurrency_verified(1, 4) or _full_concurrency_verified(6, 1):
+    # 负控自测：满并发判定在参数降 1 或 outcome 实际生效并发降 1 时必须不通过
+    _nc_par = {"gut_parallelism": 2, "gherkin_parallelism": 2,
+               "shard_width": 6, "gherkin_shards": 4}
+    _nc_bad1 = dict(_nc_par, gut_parallelism=1)
+    _nc_bad2 = dict(_nc_par, gherkin_parallelism=1)
+    if (_full_concurrency_verified(1, 4) or _full_concurrency_verified(6, 1)
+            or _full_concurrency_verified(_nc_bad1, _nc_par)
+            or _full_concurrency_verified(_nc_par, _nc_bad2)):
         return _fail(report, "negative_controls",
                      "full-concurrency check passed on degraded values")
     report["negative_controls"] = "ok"
@@ -250,61 +306,88 @@ def main() -> int:
         report["fixture_reused"] = True
     width, width_src = resolve_map_shard_width()
     shards, shards_src = resolve_map_gherkin_shards()
-    report["effective_concurrency"] = {"shard_width": width,
-                                       "shard_width_source": width_src,
-                                       "gherkin_shards": shards,
-                                       "gherkin_shards_source": shards_src}
-    if not _full_concurrency_verified(width, shards):
-        return _fail(report, "concurrency",
-                     f"并发被降级为 1（width={width} shards={shards}）——"
-                     f"未按满并发验证")
+    report["map_contract_width"] = {"shard_width": width, "source": width_src,
+                                    "gherkin_shards": shards,
+                                    "gherkin_shards_source": shards_src}
     root_str = str(root)
+    # 计时前重置夹具账本（保留导入缓存与项目文件）——确保「首次建账」真是
+    # 无 heads 首建而不是在既有全 fresh 账本上撞 already_fresh=noop 短路。
+    import shutil as _sh
+    ledger_dir = root / ".qa-cache" / "ledger-v1"
+    if ledger_dir.exists():
+        _sh.rmtree(ledger_dir)
+    report["ledger_reset_for_first_build"] = True
 
     t0 = time.monotonic()
-    # ① 首次建账（默认并发参数；双臂并发）
+    # ① 首次建账：不传 timeout_s（默认 None 无默认上限），默认自动预算并发
     try:
-        build = le.refresh_ledger(root_str, files=None,
-                                  timeout_s=BUILD_TIMEOUT_S)
+        build = le.refresh_ledger(root_str, files=None)
     except Exception as exc:  # noqa: BLE001 — 具名上报 rc=1
         return _fail(report, "first_build", f"{type(exc).__name__}: {exc}")
     if not build.get("fresh"):
-        return _fail(report, "first_build",
-                     f"first build not fresh: {build}")
-    # ② 中断重启演练：触碰生产文件后以 timeout_s=1 启动增量续新令其
-    # 具名中断（真账本变更才有真工作可中断——fresh 账本的 files=None
-    # 续新会短路 noop），重启后由正常续新愈合
+        return _fail(report, "first_build", f"first build not fresh: {build}")
+    if (build.get("executor", {}).get("limits") or {}).get("timeout_enabled") is not False:
+        return _fail(report, "limits",
+                     f"默认未传 timeout_s 却启用了超时: {build.get('executor')}")
+    # ② 中断重启演练：触碰生产文件后起一个**独立进程组**子进程跑选择性续新，
+    # 子进程在第 1 个批次写入断点时对整个进程组 SIGKILL（部分批次已入断点、
+    # 其余未跑）。父进程随后走同 files 公开入口重启续跑：必须恢复并跳过已
+    # 完成批次（completed_legs_restored ≥ 1）且写回全 fresh。
     (root / "scripts" / "prod_a.gd").write_text(
         _prod_src() + "\n\nfunc touched() -> int:\n\treturn 2\n",
         encoding="utf-8")
-    interrupted = False
-    try:
-        drill = le.refresh_ledger(root_str, files=["scripts/prod_a.gd"],
-                                  timeout_s=DRILL_TIMEOUT_S)
-        interrupted = not drill.get("fresh")
-        if not interrupted:
-            report["drill_outcome"] = drill
-    except Exception as exc:  # noqa: BLE001 — 具名中断即演练预期形态
-        interrupted = True
-        report["drill_interrupt_error"] = f"{type(exc).__name__}: {exc}"
+    import subprocess as _sp
+    child = _sp.run(
+        [sys.executable, str(Path(__file__).resolve()), "--drill-child",
+         "--project-root", root_str, "--kill-after", "1"],
+        capture_output=True, text=True, env=dict(os.environ),
+        start_new_session=True, timeout=180)
+    ckpt_file = root / ".qa-cache" / "ledger-v1" / "renew-progress.json"
+    ckpt_done = 0
+    if ckpt_file.is_file():
+        ckpt_done = len(json.loads(ckpt_file.read_text(encoding="utf-8")).get("done") or {})
+    report["drill_child_returncode"] = child.returncode
+    report["drill_checkpoint_done"] = ckpt_done
+    interrupted = (child.returncode != 0 and ckpt_done >= 1)
     if not interrupted:
-        return _fail(report, "drill", "timeout_s=1 未触发具名中断，演练无效")
-    # ③ 增量续新入口（重启续跑；中断造成的半写状态由本轮写回复检愈合）。
-    # 注意：经实测，记录输入超集包含近全量生产文件（KOL 种子中位数 271 键/
-    # ~230 个 .gd，见汇报），任何生产文件变化会使全部记录失效——选择性
-    # 续新暂不可收敛；本预检走续新公开入口的 files=None 全集形态，
-    # 输入面宽度已登记为第②步实测优化与待裁决项。
+        return _fail(report, "drill",
+                     f"子进程中断演练未留下已完成批次: rc={child.returncode} "
+                     f"done={ckpt_done} err={(child.stderr or '')[-300:]}")
+    # ③ 重启续跑 + 真选择性续新（files=[变更文件]，默认无时限）：必须收敛到全 fresh
     try:
-        renew = le.refresh_ledger(root_str, files=None,
-                                  timeout_s=BUILD_TIMEOUT_S)
+        restart = le.refresh_ledger(root_str, files=["scripts/prod_a.gd"])
+    except Exception as exc:  # noqa: BLE001
+        return _fail(report, "restart_selective",
+                     f"{type(exc).__name__}: {exc}")
+    if not restart.get("fresh"):
+        return _fail(report, "restart_selective",
+                     f"重启选择性续新未收敛 fresh: {restart}")
+    # ④ 独立再做一次干净的选择性续新（再次改 prod_a——双臂都真实命中的文件）
+    # 作为正式「增量续新」样本，同时检验选择性入口下两臂都并行
+    (root / "scripts" / "prod_a.gd").write_text(
+        _prod_src() + "\n\nfunc touched2() -> int:\n\treturn 4\n",
+        encoding="utf-8")
+    try:
+        renew = le.refresh_ledger(root_str, files=["scripts/prod_a.gd"])
     except Exception as exc:  # noqa: BLE001
         return _fail(report, "renewal", f"{type(exc).__name__}: {exc}")
     if not renew.get("fresh"):
-        return _fail(report, "renewal", f"renewal not fresh: {renew}")
-    report["renewal_mode"] = "files=None（全集续新入口；输入面宽度缺陷见汇报）"
+        return _fail(report, "renewal",
+                     f"选择性续新未收敛 fresh: {renew}")
     wall = round(time.monotonic() - t0, 1)
     report["run_wall_s"] = wall
+    report["build_wall_s"] = build.get("executor", {}).get("total_wall_s")
+    report["renew_wall_s"] = renew.get("executor", {}).get("total_wall_s")
+    report["stages_s_build"] = build.get("executor", {}).get("stages_s")
+    report["stages_s_renew"] = renew.get("executor", {}).get("stages_s")
+    report["limits_build"] = build.get("executor", {}).get("limits")
+    report["renewal_mode"] = "selective: files=['scripts/prod_*.gd']（含中断重启续跑与独立增量样本）"
+    report["build_selected_count"] = len(build.get("selected_scripts") or [])
+    report["renew_selected_count"] = len(renew.get("selected_scripts") or [])
+    report["renew_selected_scripts"] = renew.get("selected_scripts")
     report["build_parallelism"] = build.get("parallelism")
     report["renew_parallelism"] = renew.get("parallelism")
+    report["restart_resume_info"] = restart.get("executor", {}).get("resume")
 
     # ── 判据核验 ──
     from godot_qa_toolkit.attrmap import ledger_entry as le2
@@ -329,14 +412,18 @@ def main() -> int:
     if covered < GUT_SCRIPT_N:
         return _fail(report, "criteria",
                      f"有记录的 GUT 脚本 {covered} < {GUT_SCRIPT_N}")
-    # 零套件目录冲突 = 全程无 SuiteError（建账/演练/续新都完成）+ 记录面
-    # 齐全；槽位副本内的套件目录残留是另一件事（决策 25 零残留）——
-    # 槽生命周期在 gutexec/exec_slot.py（本批范围外），只登记不上门：
-    report["suite_dir_residue_registered"] = {
-        "count": len(residues),
-        "where": ".qa-cache/gqt-exec-slots/**（成功路径未回收，决策 25 零残留）",
-        "disposition": "登记为第②步槽生命周期/清理优化对象；本步零冲突已证",
-    }
+    if residues:
+        return _fail(report, "criteria",
+                     f"套件目录残留（含槽内）不为零: {residues[:8]}")
+    if not _full_concurrency_verified(build.get("parallelism") or {},
+                                      renew.get("parallelism") or {}):
+        return _fail(report, "concurrency",
+                     f"outcome 实际生效并发未满足两臂 >1: "
+                     f"build={build.get('parallelism')} renew={renew.get('parallelism')}")
+    if report["renew_selected_count"] >= report["build_selected_count"]:
+        return _fail(report, "selectivity",
+                     f"选择性续新选测数 {report['renew_selected_count']} 未小于首建 "
+                     f"{report['build_selected_count']}，不像选择性")
     if wall > WALL_BUDGET_S:
         report["wall_budget_exceeded"] = True
         return _fail(report, "wall_clock",

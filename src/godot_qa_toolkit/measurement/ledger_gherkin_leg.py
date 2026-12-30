@@ -10,6 +10,9 @@
 
 from __future__ import annotations
 
+import os
+import shutil
+import tempfile
 import time
 from pathlib import Path
 
@@ -20,6 +23,7 @@ from godot_qa_toolkit.runplan import (
 
 __all__ = [
     "GherkinFeatureLegAdapter",
+    "GherkinBatchSuiteAdapter",
     "build_gherkin_leg_verdicts",
     "run_gherkin_legs",
 ]
@@ -210,28 +214,396 @@ def _leg_result(key: str, executions: list) -> dict:
             "gherkin_key": key}
 
 
+class GherkinBatchSuiteAdapter:
+    """默认真实 Gherkin 腿：一次套件编译、一次插桩与槽准备（不逐 feature 重做）。
+
+    全部选中 feature 一次编译进槽内私有套件目录，槽内一次性写插桩文本与 ATTR
+    钩子、跑一次 validator 预检（Godot 一次）与纯 Python 重锚 `replay_check`；
+    之后按 runplan 批次并发跑 `-gdir` 套件或 `-gtest` 精确脚本批（每批一个冷进程、
+    槽内文件只读不改），判定统一走 `build_gherkin_leg_verdicts` 单源。套件目录
+    位于槽内并在 teardown 回收——主根不产生、不残留 `.gqt-run-*`。
+    """
+
+    def __init__(self, root, instrument_rels, recipe, run_uuid, *,
+                 no_timeout: bool = False, stall_s: float = 60.0,
+                 templates: dict | None = None):
+        self._root = str(Path(root).resolve())
+        self._rels = [str(x) for x in (instrument_rels or [])]
+        self._recipe = recipe if recipe else _default_recipe()
+        self._uuid = str(run_uuid)
+        self._no_timeout = bool(no_timeout)
+        self._stall_s = float(stall_s)
+        self._shared_templates = templates
+        self._templates: dict = {}
+        self._prepared = False
+        self.prep_s = 0.0
+        self._cm = None
+        self._slot_root = ""
+        self._backup = None
+        self._slot_started: dict = {}
+        self._hook_relpaths: tuple = ()
+        self._suite_dir: Path | None = None
+        self._key_script: dict = {}
+        self._key_scenarios: dict = {}
+        self._scenario_of_test: dict = {}
+        self._leg_ran: dict = {}
+        self._leg_failures: dict = {}
+        self._leg_rc: dict = {}
+        self._leg_xdg: dict = {}
+        self._xdg: list[str] = []
+
+    def _templates_once(self) -> dict:
+        from godot_qa_toolkit.measurement import increment_runner as ir
+
+        if self._shared_templates is not None:
+            return self._shared_templates
+        abs_targets = [str(Path(self._root) / r.removeprefix("res://")) for r in self._rels]
+        return ir.prepare_attr_templates(self._root, abs_targets, self._recipe, False)
+
+    def prepare_wave(self, request, plan) -> dict:
+        if self._prepared:
+            return {}
+        t0 = time.monotonic()
+        from godot_qa_toolkit.gutexec import exec_slot
+        from godot_qa_toolkit.gherkin import addon as gh_addon
+        from godot_qa_toolkit.measurement import increment_runner as ir
+        from godot_qa_toolkit.measurement.backup import require_clean_stage_face
+
+        keys = sorted({str(u) for u in _l(getattr(request, "units", ()))})
+        self._keys = keys
+        gh_addon.compile_preflight(self._root)
+        self._templates = self._templates_once()
+        started, inst, hook_files = ir._gherkin_leg_texts(self._templates, self._uuid, False)
+        self._hook_relpaths = tuple(rel for rel, _t in hook_files)
+        self._check_clean_face(started, require_clean_stage_face)
+        self._cm = exec_slot.acquire_exec_slot(str(self._root),
+                                               group="ledger-u2-gherkin")
+        try:
+            self._setup_slot(ir, started, inst, hook_files)
+            self._prepare_suite(keys)
+        except BaseException:
+            self.teardown()
+            raise
+        self._prepared = True
+        self.prep_s = round(time.monotonic() - t0, 3)
+        return {}
+
+    def _check_clean_face(self, started: dict, checker) -> None:
+        from godot_qa_toolkit.measurement.backup import _recover_stale_backups
+
+        recovered = _recover_stale_backups(Path(self._root))
+        checker(Path(self._root), recovered=recovered, rewrite_face=started.keys(),
+                hook_relpaths=self._hook_relpaths)
+
+    def _setup_slot(self, ir, started: dict, inst: dict, hook_files: list) -> None:
+        from godot_qa_toolkit.gutexec import exec_slot
+        from godot_qa_toolkit.measurement.backup import _recover_stale_backups
+        from godot_qa_toolkit.measurement.ledger_gut_leg import (
+            _put_texts, _slot_stage_maps)
+
+        slot = self._cm.__enter__()
+        self._slot_root = str(Path(slot.root).resolve())
+        exec_slot.sync_slot_tree(str(self._root), self._slot_root)
+        _recover_stale_backups(Path(self._slot_root))  # 槽内回收上次 SIGKILL 遗留的陈旧备份
+        s_started, s_inst = _slot_stage_maps(Path(self._slot_root), self._root,
+                                             started, inst)
+        self._slot_started = s_started
+        self._backup = ir._increment_backup_stage(
+            Path(self._slot_root), s_started, hook_files, self._uuid)
+        _put_texts(s_inst)
+        for rel, text in hook_files:
+            hp = Path(self._slot_root) / rel
+            hp.parent.mkdir(parents=True, exist_ok=True)
+            hp.write_text(text, encoding="utf-8")
+
+    def _prepare_suite(self, keys: list) -> None:
+        from godot_qa_toolkit.gherkin import suite as ghs
+        from godot_qa_toolkit.gherkin.addon import run_validator_preflight
+        from godot_qa_toolkit.measurement import attribution as attr
+        from godot_qa_toolkit.measurement import increment_runner as ir
+
+        root_p = Path(self._slot_root)
+        suite_dir = ghs.create_suite_dir(
+            root_p, run_uuid=ir.suite_dir_token(self._uuid))
+        self._suite_dir = suite_dir
+        out = ghs.compile_keys_to_suite(root_p, keys, suite_dir)
+        _gh_err, replay_check = ir._gherkin_run_names()
+        for k in keys:
+            replay_check(root_p, k, suite_dir=suite_dir)
+        v_to = int(self._stall_s) if self._no_timeout else 60
+        run_validator_preflight(root_p, timeout_s=max(1, v_to))
+        manifests = _d(out.get("manifests"))
+        identities = {k: (_d(manifests.get(k)).get("attribution") or [])
+                      for k in keys}
+        self._rw = attr._gherkin_identity_rewrite(
+            root_p, [{"suite_dir": str(suite_dir), "keys": keys}], identities)
+        self._scenario_of_test = ir._scenario_map_from_manifests(out, keys)
+        gen_res = ("res://" + suite_dir.relative_to(root_p).as_posix() + "/generated")
+        self._map_keys(keys, gen_res)
+
+    def _map_keys(self, keys: list, gen_res: str) -> None:
+        scen_by_canon = _d(_d(self._rw).get("scenarios"))
+        for k in keys:
+            self._key_script[k] = f"{gen_res}/test_{k}.gd"
+            self._key_scenarios[k] = sorted(
+                c for c, meta in scen_by_canon.items()
+                if _s(_d(meta).get("feature_key")) == k)
+
+    def _batch_keys(self, leg) -> list:
+        return [str(u) for u in _l(getattr(leg, "units", ()))]
+
+    def dump_leg_state(self, leg) -> dict:
+        lid = _s(getattr(leg, "leg_id", ""))
+        recs = {}
+        for k in self._batch_keys(leg):
+            if k in self._leg_ran or k in self._leg_failures:
+                recs[k] = {"ran": bool(self._leg_ran.get(k)),
+                           "failing": sorted(self._leg_failures.get(k, ())),
+                           "rc": self._leg_rc.get(k)}
+        return {"xdg": _l(self._leg_xdg.get(lid)), "leg_records": recs}
+
+    def load_leg_state(self, leg, state: dict) -> None:
+        self._load_leg_xdgs(_d(state))
+        for k, rec in _d(_d(state).get("leg_records")).items():
+            self._merge_one_leg_state(str(k), _d(rec))
+
+    def _load_leg_xdgs(self, st: dict) -> None:
+        for x in [str(v) for v in _l(st.get("xdg")) if v]:
+            if x not in self._xdg:
+                self._xdg.append(x)
+
+    def _merge_one_leg_state(self, k: str, rec: dict) -> None:
+        self._leg_ran[k] = bool(rec.get("ran"))
+        self._leg_failures[k] = set(_l(rec.get("failing")))
+        self._leg_rc[k] = rec.get("rc")
+
+    def run_leg(self, request, leg, wave, timeout_s):
+        from godot_qa_toolkit.gutexec import cold as cold_mod
+        from godot_qa_toolkit.gutexec.parse import _parse_failing_tests
+
+        keys = self._batch_keys(leg)
+        lid = _s(getattr(leg, "leg_id", ""))
+        if not keys:
+            return {"status": "passed", "rc": 0, "tail": "", "executed_scripts": [],
+                    "failing_tests": []}
+        xdg, home, tmp, env, t_req, spawn = self._leg_env(lid, timeout_s)
+        try:
+            r = self._run_one_batch(cold_mod, lid, keys, env, t_req, spawn)
+            full_out = _s(r.stdout) + "\n" + _s(r.stderr)
+            self._record_batch(keys, r, full_out, _parse_failing_tests)
+            return {"status": r.status, "rc": r.rc, "tail": _s(r.tail),
+                    "executed_scripts": [], "failing_tests": []}
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def _leg_env(self, lid: str, timeout_s: float) -> tuple:
+        xdg = tempfile.mkdtemp(prefix=f"gqt-lgg-gh-{self._uuid[:8]}-")
+        home = tempfile.mkdtemp(prefix=f"gqt-lgg-gh-home-{self._uuid[:8]}-")
+        tmp = tempfile.mkdtemp(prefix=f"gqt-lgg-gh-tmp-{self._uuid[:8]}-")
+        self._xdg.append(xdg)
+        self._leg_xdg[lid] = [xdg]
+        env = dict(os.environ)
+        env.update({"XDG_DATA_HOME": xdg, "HOME": home, "TMPDIR": tmp})
+        if self._no_timeout:
+            return xdg, home, tmp, env, int(self._stall_s), self._progress_spawn()
+        return xdg, home, tmp, env, max(1, int(timeout_s)), None
+
+    def _progress_spawn(self):
+        from godot_qa_toolkit.measurement.renew_runtime import progress_spawn
+
+        return progress_spawn(self._stall_s)
+
+    def _run_one_batch(self, cold_mod, lid: str, keys: list, env: dict,
+                       t_req: int, spawn):
+        from godot_qa_toolkit.gutexec.types import RunRequest
+        from godot_qa_toolkit.measurement import increment_runner as ir
+
+        req = RunRequest(project_root=self._slot_root, timeout_s=t_req, env_extra=env,
+                         spawn=spawn,
+                         pre_run_hook_res="res://" + ir._PRE_HOOK_RELPATH, label=lid)
+        return cold_mod.run_script_batch(req, [self._key_script[k] for k in keys])
+
+    def _record_batch(self, keys: list, r, full_out: str, parse_fail) -> None:
+        from godot_qa_toolkit.gutexec.parse import executed_script_headers
+
+        headers = {_s(h) for h in executed_script_headers(full_out)}
+        by_script = _segment_by_script(full_out)
+        for k in keys:
+            self._record_one_key(k, headers, by_script, r, parse_fail)
+
+    def _record_one_key(self, k: str, headers: set, by_script: dict, r,
+                        parse_fail) -> None:
+        sp = self._key_script[k]
+        if sp not in headers or r.rc is None:
+            self._leg_ran[k] = False
+            self._leg_failures[k] = set()
+            self._leg_rc[k] = r.rc
+            return
+        seg_text = "\n".join(by_script.get(sp, []))
+        # 段内零 [Failed] 即该 feature 绿——绝不回退取进程全局失败名连坐其它 feature
+        self._leg_ran[k] = True
+        self._leg_failures[k] = set(parse_fail(seg_text)) if seg_text.strip() else set()
+        self._leg_rc[k] = (0 if not self._leg_failures[k] else max(1, int(r.rc or 1)))
+
+    def _feature_record(self, k: str, t2l: dict) -> dict:
+        prefix = f"gherkin://feature/{k}::"
+        scen = sorted({i for i in t2l if i.startswith(prefix)}
+                      | set(self._key_scenarios.get(k, ())))
+        return {"key": k, "scenarios": scen,
+                "failing": sorted(self._leg_failures.get(k, ())),
+                "launched": bool(self._leg_ran.get(k))}
+
+    def collect_wave(self, request, wave, results) -> dict:
+        fresh = read_gherkin_probe_facts(
+            Path(self._root), self._uuid, self._templates,
+            [Path(x) for x in self._xdg], self._rw)
+        self._xdg = []
+        t2l = _d(fresh.get("test_to_lines"))
+        frecs = [self._feature_record(k, t2l)
+                 for k in _l(getattr(self, "_keys", []))]
+        verdicts, not_run = build_gherkin_leg_verdicts(frecs)
+        ev = _d(fresh.get("leg_evidence"))
+        de = {
+            "test_to_lines": t2l,
+            "test_to_functions": _d(fresh.get("test_to_functions")),
+            "durations": _d(fresh.get("durations")),
+            "not_run": not_run,
+            "leg_evidence": {"probes_fired": int(ev.get("probes_fired") or 0),
+                             "vacuous": bool(ev.get("vacuous")),
+                             "bundles": len(frecs)},
+        }
+        return {"domain_evidence": de, "verdicts": verdicts}
+
+    def _restore_slot_orig(self) -> None:
+        for spath, src in list(self._slot_started.items()):
+            try:
+                Path(spath).write_text(src, encoding="utf-8")
+            except OSError:
+                pass
+
+    def _clean_slot_files(self) -> None:
+        from godot_qa_toolkit.measurement.shadowio import force_rmtree
+
+        self._restore_slot_orig()
+        for rel in self._hook_relpaths:
+            try:
+                (Path(self._slot_root) / rel).unlink(missing_ok=True)
+            except OSError:
+                pass
+        if self._backup is not None and self._slot_root:
+            force_rmtree(Path(self._backup), "ledger u2 gherkin backup")
+        self._slot_started = {}
+        self._backup = None
+
+    def teardown(self) -> None:
+        self._clean_slot_files()
+        self._cleanup_suite_dir()
+        self._exit_slot_cm()
+
+    def _cleanup_suite_dir(self) -> None:
+        if self._suite_dir is None:
+            return
+        from godot_qa_toolkit.gherkin import suite as ghs
+
+        try:
+            ghs.cleanup_suite_dir(self._suite_dir, self._slot_root)
+        except OSError:
+            pass
+        self._suite_dir = None
+
+    def _exit_slot_cm(self) -> None:
+        if self._cm is None:
+            return
+        try:
+            self._cm.__exit__(None, None, None)
+        except BaseException:
+            pass
+        self._cm = None
+
+
+def read_gherkin_probe_facts(root: Path, run_uuid: str, templates: dict,
+                             xdg_homes: list, rw) -> dict:
+    """公开探针读回薄包装（测试可打桩的公开缝；内部委托 increment_runner 读回）。"""
+    from godot_qa_toolkit.measurement import increment_runner as ir
+
+    return ir._gherkin_leg_readback(root, run_uuid, templates, xdg_homes, rw)
+
+
+def _segment_by_script(full_out: str) -> dict:
+    """按 GUT 脚本头切分运行流为 ``script_res -> [行文本...]``（剥 ANSI）。"""
+    from godot_qa_toolkit.gutexec.parse import strip_ansi
+
+    by_script: dict = {}
+    cur = ""
+    for raw in full_out.splitlines():
+        line = strip_ansi(raw).replace("\r", "").strip()
+        if line.startswith("res://") and ".gd" in line:
+            cur = line
+            by_script.setdefault(cur, [])
+            continue
+        if cur:
+            by_script[cur].append(line)
+    return by_script
+
+
+def _gherkin_run_options(keys: list, shards, num_batches, renew_budget_s) -> RunOptions:
+    nb = int(num_batches) if num_batches else len(keys)
+    return RunOptions(channel="cold", gherkin_num_batches=nb,
+                      num_batches=(int(num_batches) if num_batches else None),
+                      parallelism=(max(1, int(shards)) if shards else None),
+                      renew_budget_s=(int(renew_budget_s) if renew_budget_s else None))
+
+
+def _gherkin_adapter(root: str, instrument_rels, recipe, uuid_s: str,
+                     leg_executor, no_timeout: bool, stall_s: float, templates):
+    if leg_executor is not None:
+        return GherkinFeatureLegAdapter(root, instrument_rels, recipe, uuid_s,
+                                        leg_executor=leg_executor)
+    return GherkinBatchSuiteAdapter(root, instrument_rels, recipe, uuid_s,
+                                    no_timeout=no_timeout, stall_s=stall_s,
+                                    templates=templates)
+
+
+def _run_gherkin_exec(spec, opts, adapter, timeout_s, project_root, snapshot,
+                      renew_budget_s, leg_checkpoint):
+    to_arg = None if timeout_s is None else int(timeout_s)
+    return execute_run(spec, opts, timeout_s=to_arg,
+                       project_root=project_root, machine_snapshot=snapshot,
+                       renew_budget_s=renew_budget_s,
+                       adapters=RunAdapters(gherkin_suite=adapter),
+                       leg_checkpoint=leg_checkpoint)
+
+
 def run_gherkin_legs(project_root, feature_keys, instrument_rels, timeout_s, *,
                      run_uuid=None, recipe=None, shards=None, leg_executor=None,
-                     machine_snapshot=None, renew_budget_s=None) -> dict:
-    """Gherkin 腿：runplan 按并发宽编排单 feature 腿（一进程一 feature 批）。"""
+                     machine_snapshot=None, renew_budget_s=None,
+                     no_timeout=False, stall_s=60.0, templates=None,
+                     num_batches=None, leg_checkpoint=None) -> dict:
+    """Gherkin 腿：默认共享套件批执行，注入 `leg_executor` 时按原单 feature 腿。"""
     root = str(Path(project_root).resolve())
     keys = sorted({_s(k) for k in _l(feature_keys)})
     if not keys:
         return _empty_gherkin_facts()
-    uuid_s = str(run_uuid or f"lgh{time.time_ns():x}")
+    uuid_s = _s(run_uuid) if run_uuid else f"lgh{time.time_ns():x}"
+    probe_mode = "attr" if instrument_rels else "none"
     spec = RunSpec(kind=RunKind.GHERKIN_ASSERT, units=tuple(keys),
-                   data_needs=DataNeeds(probe_mode="attr" if instrument_rels else "none"),
+                   data_needs=DataNeeds(probe_mode=probe_mode),
                    project_root=root)
-    opts = RunOptions(channel="cold", gherkin_num_batches=len(keys),
-                      parallelism=(max(1, int(shards)) if shards else None),
-                      renew_budget_s=(int(renew_budget_s) if renew_budget_s else None))
-    adapter = GherkinFeatureLegAdapter(root, instrument_rels, recipe, uuid_s,
-                                       leg_executor=leg_executor)
+    opts = _gherkin_run_options(keys, shards, num_batches, renew_budget_s)
+    adapter = _gherkin_adapter(root, instrument_rels, recipe, uuid_s, leg_executor,
+                               no_timeout, stall_s, templates)
+    t_eff = None if no_timeout else timeout_s
     t0 = time.monotonic()
-    obs = execute_run(spec, opts, timeout_s=int(timeout_s), project_root=root,
-                      machine_snapshot=machine_snapshot,
-                      adapters=RunAdapters(gherkin_suite=adapter))
-    return _gherkin_facts_from_obs(obs, keys, root, round(time.monotonic() - t0, 3))
+    try:
+        obs = _run_gherkin_exec(spec, opts, adapter, t_eff, root, machine_snapshot,
+                                renew_budget_s, leg_checkpoint)
+    finally:
+        if isinstance(adapter, GherkinBatchSuiteAdapter):
+            adapter.teardown()
+    facts = _gherkin_facts_from_obs(obs, keys, root, round(time.monotonic() - t0, 3))
+    facts["prep_s"] = float(getattr(adapter, "prep_s", 0.0))
+    return facts
 
 
 def _empty_gherkin_facts() -> dict:

@@ -194,3 +194,121 @@ __all__ = [
     "budget_session", "disclosure_for", "fanout", "make_perf_request",
     "memory_bucket_label", "profile_and_unit", "static_budget",
 ]
+
+
+# D-012（Owner 2026-12-29 裁决）预算常量的出处：CPU 留 25% 余量、每路引擎权重 2、
+# 取 1 分钟平均负载；内存保留 12%、基础额 1920 MiB、静态单价。容量上限由实测机器
+# 容量（cpu_count、load1、MemAvailable、引擎实测峰值 RSS）代入算出，不写死并发数。
+_CPU_RESERVE_RATIO = 0.25
+_CPU_WEIGHT_PER_ENGINE = 2.0
+_MEM_RESERVE_RATIO = 0.12
+_MEM_BASE_RESERVE_MIB = 1920.0
+
+
+def _best_batches(n: int, width: int, unit_costs: dict | None, label: str) -> tuple:
+    """按实测并发宽与单位成本定批数：并发执行下最小墙钟波数 = ceil(n/w)，
+    批数 = min(n, w)（满占全部实测槽位、启动次数最少），每批 ceil(n/批数)。
+    单位成本（实测或既有轮实测）随来源一并披露用于核对单位批时长。"""
+    if n <= 0:
+        return 0, 0, "empty work"
+    b = min(n, max(1, width))
+    extra = ""
+    if unit_costs and unit_costs.get(f"{label}_unit_s") is not None:
+        extra = (f"; measured {label}_unit_s={unit_costs[f'{label}_unit_s']}"
+                 + (f" startup_s={unit_costs.get(f'{label}_startup_s')}"
+                    if unit_costs.get(f"{label}_startup_s") is not None else ""))
+    return b, -(-n // b), f"min waves over measured width w={width} -> batches={b}, batch_size=ceil({n}/{b}){-(-n // b)}" + extra
+
+
+def _num(v, default=0.0) -> float:
+    return float(default if v is None else v)
+
+
+def _capacity_slots(machine: dict) -> tuple:
+    cpu_count = max(1, int(_num(machine.get("cpu_count"), 1)))
+    load1 = _num(machine.get("load1"), 0.0)
+    cpu_slots = max(1, int((cpu_count * (1 - _CPU_RESERVE_RATIO) - load1)
+                           / _CPU_WEIGHT_PER_ENGINE))
+    rss = _num(machine.get("engine_rss_mib"), 0.0)
+    avail = _num(machine.get("mem_available_mib"), 0.0)
+    has_mem = rss > 0 and avail > 0
+    mem_slots = (max(1, int((avail * (1 - _MEM_RESERVE_RATIO)
+                             - _MEM_BASE_RESERVE_MIB) / rss)) if has_mem else cpu_slots)
+    cap_note = ("min(cpu_slots, mem_slots)" if has_mem
+                else "cpu_slots (engine RSS/mem not measured)")
+    src_cpu = f"int((cpu_count={cpu_count}*(1-0.25)-load1={load1})/2) = {cpu_slots} (D-012 formula)"
+    src_mem = (f"int((avail={avail}*(1-0.12)-1920)/rss={rss}) = {mem_slots}"
+               if has_mem else cap_note)
+    return cpu_slots, mem_slots, src_cpu, src_mem, cap_note
+
+
+def _split_arm_slots(capacity: int, n_gut: int, n_gh: int, unit_costs) -> tuple:
+    if n_gut <= 0 and n_gh <= 0:
+        return 0, 0, "no work"
+    if n_gut <= 0:
+        return 0, min(n_gh, capacity), "gherkin-only work, full capacity"
+    if n_gh <= 0:
+        return min(n_gut, capacity), 0, "GUT-only work, full capacity"
+    uc = unit_costs or {}
+    u_g, u_h = _num(uc.get("gut_unit_s"), 1.0), _num(uc.get("gh_unit_s"), 1.0)
+    # 防串行请求保底：每个有活臂各保底 min(n_arm, 2) 个请求并行位（不因瞬时负载
+    # 把某臂压成单分片/串行）；跨进程同时拉起总数由机器预算租约（budget_session
+    # perf lease 实批）与全局引擎闸封顶。
+    g_floor, h_floor = min(n_gut, 2), min(n_gh, 2)
+    rem = max(0, capacity - g_floor - h_floor)
+    denom = max(1e-9, n_gut * u_g + n_gh * u_h)
+    extra_g = int(round(rem * (n_gut * u_g) / denom))
+    gut_slots = max(g_floor, min(n_gut, g_floor + extra_g))
+    gh_slots = min(n_gh, h_floor + max(0, rem - extra_g))
+    src = (f"anti-serial request floor min(n,2) per active arm (floors={g_floor}/{h_floor}) + "
+           f"measured workshare (gut {u_g}s vs gh {u_h}s) over remaining {rem} above floors "
+           f"(machine capacity ref {capacity}); actual cross-process concurrency capped "
+           f"by machine budget lease (facts parallelism) and global engine gate")
+    return gut_slots, gh_slots, src
+
+
+def _apply_explicit_slots(gut_slots: int, gh_slots: int, sw, gh) -> tuple:
+    sources = {}
+    if sw is not None:
+        gut_slots = max(1, int(sw))
+        sources["gut_parallelism"] = f"explicit shard_width={gut_slots} (explicit override)"
+    else:
+        sources["gut_parallelism"] = f"measured capacity split -> {gut_slots}"
+    if gh is not None:
+        gh_slots = max(1, int(gh))
+        sources["gherkin_parallelism"] = f"explicit gherkin_shards={gh_slots} (explicit override)"
+    else:
+        sources["gherkin_parallelism"] = f"measured capacity split -> {gh_slots}"
+    return gut_slots, gh_slots, sources
+
+
+def optimal_renew_plan(*, machine: dict, unit_costs: dict | None,
+                       n_gut: int, n_gh: int,
+                       explicit_shard_width=None, explicit_gh_shards=None) -> dict:
+    """按实测机器容量与各阶段单位成本算两臂并行预算与批数（纯函数）。
+
+    - CPU 槽位 = int((cpu_count*(1−0.25) − load1)/2)（D-012，实测 cpu_count/load1）；
+    - 内存槽位 = int((MemAvailable*(1−0.12) − 1920) / 实测引擎 RSS MiB)（D-012）；
+    - 两槽位取小得机器容量；两臂都有活时按工作量比切分同一槽位总额（**两臂并
+      行**且合计不超机器预算），单臂有活时独占可用预算；
+    - 显式 `shard_width`/`gherkin_shards` 参数或环境变量覆盖自动值（来源如实写）。
+    """
+    cpu_slots, mem_slots, src_cpu, src_mem, cap_note = _capacity_slots(machine)
+    capacity = max(1, min(cpu_slots, mem_slots))
+    gut_slots, gh_slots, split_src = _split_arm_slots(capacity, n_gut, n_gh, unit_costs)
+    gut_slots, gh_slots, sources = _apply_explicit_slots(
+        gut_slots, gh_slots, explicit_shard_width, explicit_gh_shards)
+    sources.update({"cpu_slots": src_cpu, "mem_slots": src_mem,
+                    "total_slots": f"{cap_note} -> capacity={capacity}; {split_src}"})
+    g_b, g_bs, g_src = _best_batches(n_gut, gut_slots or 1, unit_costs, "gut")
+    h_b, h_bs, h_src = _best_batches(n_gh, gh_slots or 1, unit_costs, "gh")
+    sources["gut_batches"], sources["gherkin_batches"] = g_src, h_src
+    return {
+        "total_slots": capacity,
+        "gut_parallelism": gut_slots, "gherkin_parallelism": gh_slots,
+        "gut_batches": g_b, "gherkin_batches": h_b,
+        "gut_batch_size": g_bs, "gherkin_batch_size": h_bs,
+        "capacity": {"cpu_slots": cpu_slots, "mem_slots": mem_slots,
+                     "formula": cap_note},
+        "sources": sources,
+    }

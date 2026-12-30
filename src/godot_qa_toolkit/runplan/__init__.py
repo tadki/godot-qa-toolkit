@@ -27,18 +27,18 @@ def plan_run(request, options=None, *, timeout_s: int = 600,
         adapters=adapters, env=env, clock=clock)
 
 
-def execute_run(request, options=None, *, timeout_s: int = 600,
+def execute_run(request, options=None, *, timeout_s: int | None = 600,
                 renew_budget_s: int | None = None, project_root: str | None = None,
                 adapters=None, godot_bin: str | None = None,
                 machine_snapshot: dict | None = None,
                 perf_plan: dict | None = None, env: dict | None = None,
-                on_unit_complete=None) -> RunObservation:
+                on_unit_complete=None, leg_checkpoint=None) -> RunObservation:
     """一站式执行入口：预算申请持有 → plan_run → 按 effective 调度与补跑 → 观测归一。"""
     return _execute_impl(
         request, options, timeout_s=timeout_s, renew_budget_s=renew_budget_s,
         project_root=project_root, adapters=adapters, godot_bin=godot_bin,
         machine_snapshot=machine_snapshot, perf_plan=perf_plan, env=env,
-        on_unit_complete=on_unit_complete)
+        on_unit_complete=on_unit_complete, leg_checkpoint=leg_checkpoint)
 
 
 def cleanup_harvest_dir(harvest_dir: str) -> None:

@@ -311,8 +311,8 @@ def collect_record_inputs(root, identity, lane, lines, *,
     """R1 收紧超集 → {rel: sha}（+ ``\\u0000decl_deps`` 保留键）。
 
     五类来源（定案 4.1 精确定义）：测试脚本本身、helper/mock BFS
-    （非生产、非 GUT 可执行、深度 ≤2、生产不收集不穿透）、上次跑到的
-    生产文件（``lines`` 键）、声明依赖文件、测试与第 1 层 helper 的
+    （非生产、非 GUT 可执行、深度 ≤2、生产不收集不穿透）、上次真实跑
+    到的生产文件（``lines`` **非空命中**键，空列表 ``[]`` 未命中不计入）、声明依赖文件、测试与第 1 层 helper 的
     静态资源引用；另含生产代码 preload/load 的一层内容资源（如 ``data.tres``）
     与 **csv_reads 中该测试读过的 CSV**（SEE-1807 D17 精确口径，取代
     SEE-1823 把全部生产 CSV 塞入每条 GUT 记录的过渡窄口径，经
@@ -321,14 +321,18 @@ def collect_record_inputs(root, identity, lane, lines, *,
     声明 + 行覆盖。"""
     root = str(Path(root).resolve())
     rel = _record_script_rel(identity, script_rel, feature_path)
+    # 定案 4.1「上次跑到的生产文件」= lines 非空命中键：lines 表给全部插桩
+    # 文件建键、未命中的值为 []（空列表零命中）；空键若进输入会让改任一
+    # 生产文件同时失效全部记录、选择性续新无法收敛。
+    hit_lines = {str(k): v for k, v in (lines or {}).items() if v}
     helpers, assets = set(), set()
     prod_fold = {norm_rel(p).casefold() for p in (production_rels or ())}
     if not str(identity).startswith("gherkin://"):
         helpers, assets = _bfs_helpers_assets(root, rel, prod_fold, gd_index)
-        assets |= _gut_extra_assets(root, rel, lines, prod_fold, gd_index,
+        assets |= _gut_extra_assets(root, rel, hit_lines, prod_fold, gd_index,
                                     sha_cache, csv_read_rels)
     declared_rels = _declared_rels_of(identity, rel, decl_deps)
-    all_rels = ({rel} | helpers | {str(k) for k in (lines or {})}
+    all_rels = ({rel} | helpers | set(hit_lines)
                 | set(declared_rels) | assets)
     inputs = collect_input_digests(root, sorted(all_rels),
                                    sha_cache=sha_cache)

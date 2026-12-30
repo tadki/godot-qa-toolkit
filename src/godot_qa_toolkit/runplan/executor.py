@@ -42,6 +42,9 @@ _KIND_ADAPTER_ATTR = {
 }
 
 
+_NO_TIMEOUT_DEADLINE_S = 10 ** 9
+
+
 def _as_dict(v) -> dict:
     return dict(v) if isinstance(v, dict) else {}
 
@@ -100,7 +103,8 @@ def _budget_probe_req(request, options, timeout_s):
     entry, unit = _budget.profile_and_unit(request.kind, opts)
     units_n = max(1, len(request.units))
     req_p = opts.parallelism if opts.parallelism is not None else min(units_n, 32)
-    t_req = opts.timeout_s if opts.timeout_s is not None else int(timeout_s)
+    t_req = (opts.timeout_s if opts.timeout_s is not None
+             else (int(timeout_s) if timeout_s is not None else (10 ** 6)))
     hint = min(units_n, max(1, int(req_p)))
     est_bs = max(1, (units_n + hint - 1) // hint)
     ch = opts.channel if opts.channel not in (None, "auto") else "cold"
@@ -482,7 +486,104 @@ def _csv_evidence(need_csv: bool, leg_id: str, csv_path: str, csv_rows: list,
     return de
 
 
+def _lst(v) -> list:
+    return list(v) if v else []
+
+
+def _serialize_results(items) -> list:
+    fields = RunResult.__dataclass_fields__
+    out = []
+    for r in _lst(items):
+        rr = coerce_result(r)
+        out.append({k: getattr(rr, k, None) for k in fields})
+    return out
+
+
+def _entry_to_repaired(entry: dict) -> dict:
+    rep = _as_dict(entry.get("repaired"))
+    return {
+        "results": [_result_from_dict(d) for d in _lst(rep.get("results"))],
+        "partial": [_result_from_dict(d) for d in _lst(rep.get("partial"))],
+        "not_run": [dict(x) for x in _lst(rep.get("not_run"))],
+        "confirmed_partial": _lst(rep.get("confirmed_partial")),
+        "attempt_units": [list(x) for x in _lst(entry.get("attempt_units"))],
+        "attempt_partial": [bool(x) for x in _lst(entry.get("attempt_partial"))],
+    }
+
+
+def _leg_ck_key(leg) -> str:
+    """断点 leg 键 = 腿内 unit 集合的稳定哈希（与 leg_id 编号、并发宽无关；
+    批次划分变化则自然重跑该组）。"""
+    import hashlib
+
+    units = sorted(str(u) for u in _lst(getattr(leg, "units", ())))
+    h = hashlib.sha256("\n".join(units).encode("utf-8")).hexdigest()[:20]
+    return f"{leg.leg_id[:4]}:{h}"
+
+
+def _apply_cached_state(entry: dict, leg, shared: dict) -> None:
+    domain_adapter = shared.get("domain_adapter")
+    if domain_adapter is not None and hasattr(domain_adapter, "load_leg_state"):
+        domain_adapter.load_leg_state(leg, _as_dict(entry.get("adapter_state")))
+    if entry.get("wave_extra") is not None:
+        gh_map = shared["wave"].setdefault("gherkin_legs", {})
+        gh_map[leg.leg_id] = entry["wave_extra"]
+
+
+def _try_cached_leg(leg, shared: dict, req_norm) -> dict | None:
+    """已完成批次断点命中：不起进程，直接恢复腿记录与领域状态。"""
+    chk = shared.get("leg_checkpoint")
+    entry = chk.get_done(_leg_ck_key(leg)) if chk is not None else None
+    if not entry or _as_dict(entry.get("repaired")).get("not_run"):
+        return None
+    _apply_cached_state(entry, leg, shared)
+    rep = _entry_to_repaired(entry)
+    rec = _exec_leg_record(
+        leg, req_norm, rep, _as_dict(entry.get("leg_env")),
+        str(entry.get("harvest_dir") or shared["harvest_dir"]),
+        rep["attempt_units"], rep["attempt_partial"])
+    rec["resumed_from_checkpoint"] = True
+    return rec
+
+
+def _dump_adapter_state(domain_adapter, leg) -> dict:
+    if domain_adapter is not None and hasattr(domain_adapter, "dump_leg_state"):
+        return dict(domain_adapter.dump_leg_state(leg) or {})
+    return {}
+
+
+def _ck_rec_complete(rec: dict) -> bool:
+    return not rec.get("not_run") and bool(rec.get("results"))
+
+
+def _store_leg_checkpoint(leg, rec: dict, shared: dict, wave: dict,
+                          domain_adapter) -> None:
+    chk = shared.get("leg_checkpoint")
+    if chk is None or not _ck_rec_complete(rec):
+        return
+    gh_map = wave.get("gherkin_legs") if isinstance(wave, dict) else {}
+    extra = gh_map.get(leg.leg_id) if isinstance(gh_map, dict) else None
+    entry = {
+        "leg_env": _as_dict(rec.get("_leg_env_for_ckpt")),
+        "harvest_dir": str(rec.get("harvest_dir") or ""),
+        "repaired": {
+            "results": _serialize_results(rec.get("results")),
+            "partial": _serialize_results(rec.get("partial_results")),
+            "not_run": _lst(rec.get("not_run")),
+            "confirmed_partial": _lst(rec.get("confirmed_partial")),
+        },
+        "attempt_units": _lst(rec.get("attempt_units")),
+        "attempt_partial": _lst(rec.get("attempt_partial")),
+        "adapter_state": _dump_adapter_state(domain_adapter, leg),
+        "wave_extra": dict(extra) if isinstance(extra, dict) else None,
+    }
+    chk.mark_done(_leg_ck_key(leg), entry)
+
+
 def _exec_leg_in_wave(leg, shared: dict) -> dict:
+    cached = _try_cached_leg(leg, shared, shared["req"])
+    if cached is not None:
+        return cached
     req_norm, plan, clock, deadline = shared["req"], shared["plan"], shared["clock"], shared["deadline"]
     remaining = _remaining_s(deadline, clock)
     if remaining < 1:
@@ -510,6 +611,8 @@ def _exec_leg_in_wave(leg, shared: dict) -> dict:
                            attempt_units, attempt_partial)
     rec["adapter_extras"] = ctx.get("adapter_extras", [])
     rec["session_reopens"] = int(shared.get("resident_session_reopens", 0))
+    _store_leg_checkpoint(leg, dict(rec, _leg_env_for_ckpt=leg_env), shared,
+                          shared["wave"], shared["domain_adapter"])
     return rec
 
 
@@ -583,7 +686,7 @@ def _ensure_resident_workspace(req_norm, adapters, domain_adapter, plan, scratch
 
 
 def _run_wave(req_norm, plan, adapters, domain_adapter, deadline, clock,
-              godot_bin, on_unit_complete, held_plan, h) -> RunObservation:
+              godot_bin, on_unit_complete, held_plan, h, leg_checkpoint=None) -> RunObservation:
     scratch = tempfile.mkdtemp(prefix="gqt-runplan-")
     harvest_dir = _harvest_dir_for(req_norm)
     try:
@@ -603,7 +706,8 @@ def _run_wave(req_norm, plan, adapters, domain_adapter, deadline, clock,
               "domain_adapter": domain_adapter, "width": width, "cb": on_unit_complete,
               "iso_fresh": plan.effective.get("isolation") == "fresh",
               "workspace": None, "resident_session": None,
-              "resident_session_reopens": 0, "resident_session_t_eff": None}
+              "resident_session_reopens": 0, "resident_session_t_eff": None,
+              "leg_checkpoint": leg_checkpoint}
     try:
         shared["workspace"] = _ensure_resident_workspace(req_norm, adapters, domain_adapter, plan, scratch)
         runs = _budget.fanout(plan.legs, width, partial(_exec_leg_in_wave, shared=shared))
@@ -637,12 +741,18 @@ def _resolve_eff_budget(plan, options, renew_budget_s) -> int:
     return int(plan.effective["renew_budget_s"])
 
 
-def execute_run(request, options=None, *, timeout_s: int = 600,
+def _exec_deadline(plan, clock, options, renew_budget_s) -> float:
+    if plan.effective.get("no_timeout"):
+        return clock() + _NO_TIMEOUT_DEADLINE_S
+    return float(clock()) + _resolve_eff_budget(plan, options, renew_budget_s)
+
+
+def execute_run(request, options=None, *, timeout_s: int | None = 600,
                 renew_budget_s: int | None = None, project_root: str | None = None,
                 adapters=None, godot_bin: str | None = None,
                 machine_snapshot: dict | None = None,
                 perf_plan: dict | None = None, env: dict | None = None,
-                on_unit_complete=None) -> RunObservation:
+                on_unit_complete=None, leg_checkpoint=None) -> RunObservation:
     """一站式执行实现（``godot_qa_toolkit.runplan.execute_run`` 薄包装委托）。"""
     root = project_root or (request.project_root or "")
     if not root:
@@ -658,9 +768,9 @@ def execute_run(request, options=None, *, timeout_s: int = 600,
             req_norm, options, timeout_s=timeout_s, renew_budget_s=renew_budget_s,
             machine_snapshot=machine_snapshot, perf_plan=held_plan, adapters=adapters,
             env=env_map, clock=clock)
-        deadline = float(clock()) + _resolve_eff_budget(plan, options, renew_budget_s)
-        return _run_wave(req_norm, plan, adapters, domain_adapter, deadline,
-                         clock, godot_bin, cb, held_plan, h)
+        return _run_wave(req_norm, plan, adapters, domain_adapter,
+                         _exec_deadline(plan, clock, options, renew_budget_s),
+                         clock, godot_bin, cb, held_plan, h, leg_checkpoint)
 
 
 __all__ = [

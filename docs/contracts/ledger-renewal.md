@@ -10,8 +10,8 @@
 
 ## 1. `ledger_entry.refresh_ledger` 与 `select_and_renew` 薄委托契约
 
-- **`refresh_ledger(project_root, files=None, timeout_s=600, renew_budget_s=None, *, shard_width=None, gherkin_shards=None) -> dict`**：
-  - 签名与 B01 一致（参数名/默认值/`shard_width` 与 `gherkin_shards` keyword-only 均不变）；函数体只做运行时属性薄委托 `ledger_cycle.refresh_cycle(project_root, files, timeout_s, renew_budget_s=renew_budget_s, shard_width=shard_width, gherkin_shards=gherkin_shards)`，原样传参（`None` 参数由 `ledger_cycle` 内默认解析为 `6`/`4`），不持有缓存、不直接 IO。
+- **`refresh_ledger(project_root, files=None, timeout_s=None, renew_budget_s=None, *, shard_width=None, gherkin_shards=None) -> dict`**：
+  - 参数名/keyword-only 均不变；`timeout_s` 默认自 B05a 的 `600` 改为 `None`（D-013 返工 §SPEC-045，Owner 2026-12-30「不设默认超时上限」指令）：不传时不施加默认腿墙钟超时与总预算上限（挂死按进展判定具名退出，见 §6），显式传入才生效。函数体只做薄委托 `ledger_cycle.refresh_cycle(project_root, files, timeout_s, renew_budget_s=renew_budget_s, shard_width=shard_width, gherkin_shards=gherkin_shards)`，原样传参（`shard_width`/`gherkin_shards` 显式值透传，缺省走 §6 自动实测规划），不持有缓存、不直接 IO。
 - **`select_and_renew(project_root, changed_files, *, timeout_s=600, renew_budget_s=None) -> dict`**：
   - 薄委托 `ledger_cycle.select_and_renew_cycle(project_root, changed_files, timeout_s=timeout_s, renew_budget_s=renew_budget_s)`。
   - 返回顶层两键 `{"selection": ..., "refresh": ...}`：`selection` 为 `{scripts: list[str], expired_unfilled: list[str], sources: dict[str, list[str]]}`（公开三键形，来源值 ⊆ `{record, declared, static}`），与 `refresh` 内实际执行选测来自**同一次** `ledger_select.select_tests_for_changes` 结果（不二次独立选测、不门面内先 `select_tests` 再 `refresh`）；无 heads 首次建账时 `selection` 即闭环实际执行的全集建账选测结果。
@@ -36,7 +36,7 @@
 
 ## 3. `ledger_cycle` 公开闭环与分流接口
 
-- **`refresh_cycle(project_root, files=None, timeout_s=600, renew_budget_s=None, *, shard_width=None, gherkin_shards=None, selection=None, runner=None, env_subkey_provider=None) -> dict`**：
+- **`refresh_cycle(project_root, files=None, timeout_s=None, renew_budget_s=None, *, shard_width=None, gherkin_shards=None, selection=None, runner=None, env_subkey_provider=None) -> dict`**：
   - `files=None`：非 fresh 自动从 `records_state` 失配 `file`、`missing.file`、`targets`（`added`/`removed`/`recheck`）与 stale 记录自身脚本/feature rel 汇总变更 rel 调一次 `select_tests_for_changes`。`files` 显式列表（含 `[]`）：按 `list(files)` 选测。`selection` 显式传入时复用该选测结果（缺 `instrument_targets` 键时经 `compute_instrument_targets` 补齐）。
   - 无 heads（首次建账）：无论 `files` 是否给定，自动按生产 `.gd` 宇宙全集调 `select_tests_for_changes`（全部 `prod_new` → 全部 GUT ∪ 全部非排除 `.feature`）并插桩生产宇宙。
   - `runner`：`None` 时新建 `LedgerLegRunner()` 实例；显式传入时须实现三个方法（见第 5 节），供测试/回放注入无引擎假执行。
@@ -107,3 +107,40 @@
 | `tests/support/no_legacy_map_io.py` 全量运行期拦截（§SPEC-021） | B05a 由新单测的公开函数/文件打开桩验证新闭环零旧图 IO；全仓插件未上线（守护 `test_see1807_renew_cycle.py` 的拦截测试） | B09 计划接线 `tests/conftest.py` 并按 §SPEC-021 原命令跑全仓 | B09 §SPEC-021 上线且本批单测内联拦截可精简时删除本条 |
 
 - 测试 seam 说明：闭环测试通过公开参数 `runner`（以及公开模块属性 `ledger_cycle.refresh_cycle`、`ledger_cycle.select_and_renew_cycle`、`ledger_cycle.plan_brief`、`ledger_gate.ledger_status_dict`、`ledger_select.select_tests_for_changes`）注入假执行或桩；**无仅测试消费的公开符号、无新增退役别名、本窄修无私有名引用新增**（合并 master 带来的 `seam_baseline_see1773.json` 变化为上游既有基线合并，见三表台账说明）。
+
+## 6. D-013 返工第②步契约增量（2026-12-30）
+
+本节细化/取代第 1、3、5 节对应的默认值与默认腿实现描述；`outcome` 顶层 6 键不变，新增汇报键全部挂在 `executor` 与 `parallelism` 子字典内。`ledger-interface.md` 因 40,000 字节上限已满（39,997 字节）不在本批改字，本节为唯一契约增量落点。
+
+### 6.1 记录输入面口径（定案 4.1 未收窄，修实现空键缺陷）
+
+- 定案 4.1 原文「输入取超集：测试脚本本身、它引用的 helper 和 mock、上次跑到的生产文件、声明依赖涉及的文件、读到的资源」**一字不改**。
+- 实现口径修正（`ledger_key.collect_record_inputs`）：`lines` 表给全部插桩文件建键、未命中的值为 `[]`（空列表 = 上次**没跑到**）；「上次跑到的生产文件」只取 `lines` 中**非空命中**（`lines[k]` 非空列表）的键，未命中空键及其一层内容 preload 不进输入摘要。选择续新失配判据与输入摘要同口径后，改一个生产文件只让真跑过它的记录失配、被选择重跑，收敛到全 fresh。
+
+### 6.2 无默认时限与进展感知挂死守卫（§SPEC-045）
+
+- `refresh_ledger`/`refresh_cycle` 的 `timeout_s` 默认 `None`、`renew_budget_s` 默认 `None`：不传时 runplan `plan.effective["no_timeout"]=True`、`timeout_enabled=False`、`renew_budget_enabled=False`，腿无墙钟超时、闭环无总预算截止。
+- 显式传 `timeout_s` 或 `renew_budget_s`（非 None）才启用对应上限（显式 `timeout_s` 仍按 runplan 既有派生预算规则生效，除非另传 `renew_budget_s`）。结果 `executor.limits` 如实汇报 `timeout_enabled`/`timeout_s`/`budget_enabled`/`renew_budget_s`/`hang_stall_guard_s`/`source`。
+- **挂死按有无进展判定**（`renew_runtime.progress_spawn(stall_s)`）：子进程在运行期间只要有 stdout/stderr 字节到达**或** `/proc/<pid>/stat` CPU 时间片增长就算有进展、继续跑；连续 `stall_s` 秒两者都零变化判挂死，杀进程并抛 `HangStallError`（非 `TimeoutExpired` 子类、不进 runplan `_REPAIRABLE` 状态表——**不静默重试**，原样具名退出且不写回账本）。`stall_s` 公式：`max(15s, 20 × 实测 godot 裸启动墙钟)`，来源写进 `parallelism.budget_plan.stall_s_source`。
+- **预算时钟起点**：闭环 `renew_budget_s` 时钟在插桩模板与并发规划完成后、腿扇出前起算（总预算耗尽仍在写回前具名退出，不写回）。
+
+### 6.3 批次断点续跑（`renew_runtime.RenewCheckpoint` + runplan `leg_checkpoint`）
+
+- 存档：`<root>/.qa-cache/ledger-v1/renew-progress.json`，原子写（同目录唯一 tmp + `os.replace`，线程锁保护）。
+- **断点键**：每腿键 = 腿内排序后 unit 集合的 sha256 前 20 位（配腿号前缀区分臂/批，并与臂命名空间 `gut:`/`gh:` 叠加隔离）。批次划分变了自然重跑该组；并发宽/负载波动不影响已完成批次命中。
+- **续跑指纹**：`canonical_sha256({env: 本轮实际要跑臂的环境子键快照, scripts, features, inst, files, source_digest: 插桩目标文件内容 sha256 摘要})`（不含并发数值与预算参数）。指纹一致才沿用旧断点（`reused=True`）并沿用断点内保存的 `run_uuid` 使旧探针 sink 可被读回；指纹不一致直接丢弃旧进度另起存档。
+- **只认「上轮已完成」快照**：`get_done` 只读实例加载时的 `prior_done` 快照，本轮运行中刚 `mark_done` 的条目对本轮 `get_done` 不可见（防跨线程/自跳过）。只持久化 `results` 非空且 `not_run` 为空的批次；恢复时也拒绝 `repaired.not_run` 非空的条目。
+- **完成判定与清理**：成功续跑最终 `records_state` 全 fresh 后删除断点文件（`clear()`）。续跑跳过批次时恢复其缓存 `repaired` 结果与适配器状态（含旧 xdg 路径），与本轮新跑批次合并做一次探针读回与一次写回，最终全 fresh 复检。
+- **SIGKILL 后槽清理**：槽租约获取并 `sync_slot_tree` 后先对槽根执行 `_recover_stale_backups` 回收上进程遗留的陈旧备份；`sync_slot_tree` 不同步主根 `.gqt-run-*` 一次性套件目录，并在同步前清理槽内 `gherkin/generated/` 下已存的 `.gqt-run-*` 目录。`GherkinBatchSuiteAdapter` 的私有套件目录直接建在槽内并在 teardown 回收，主根零套件目录污染。
+
+### 6.4 实测预算规划与两臂并行（§SPEC-044）
+
+- 规划纯函数：`runplan.budget.optimal_renew_plan`。
+  - **机器实测输入**：`cpu_count`（`os.cpu_count()`）、`load1`（`os.getloadavg()[0]` 1 分钟负载）、`MemAvailable`（`/proc/meminfo`）、引擎峰值 RSS MiB（优先取上一轮真实续跑 `resource.getrusage(RUSAGE_CHILDREN).ru_maxrss` 峰值 KiB/1024 存入 `renew-unit-costs.json`；首轮无记录时用本次实测 `godot --headless --quit` 子进程 `/proc/<pid>/status` VmHWM 并在来源注明为裸启动下界）。
+  - **容量槽位**（D-012 公式，常数出处为 Owner D-012 裁决）：CPU 槽位 = `int((cpu_count*0.75 - load1)/2)`（25% 余量、每路权重 2、1min 负载）；内存槽位 = `int((MemAvailable*0.88 - 1920)/rss_mib)`（12% 余量、1920 MiB 基础额）。`capacity = max(1, min(cpu_slots, mem_slots))`（RSS/Mem 未实测时退 `cpu_slots` 并在来源注明）。
+  - **两臂并发分配**：两臂都有活时，每个有活臂各保底 `min(n_arm, 2)` 个请求并行位（不因瞬时负载把某臂压成单分片/串行；只有 1 个脚本/特征时自然为 1），保底之上的剩余容量槽位按实测单位成本工作量比 `n*u` 分配；单臂有活独占容量。跨进程同时拉起总数由 runplan `budget_session` 机器预算租约实批与全局引擎闸封顶（请求宽与 facts 实批宽都在 `parallelism` 中汇报：`gut_requested_workers`/`gherkin_requested_shards` 与 `gut_parallelism`/`gherkin_parallelism`）。
+  - **批数与每批大小**：并发下最小波数原则——`batches = min(n, w)`、`batch_size = ceil(n/batches)`（最少启动次数占满全部实测槽位）；实测 `unit_s`/`startup_s` 一并写进来源披露；规划值在默认真实执行路径（未显式给 `shard_width`/`gherkin_shards`/对应 env 且未注入外部 `runner`）生效并传进 `RunOptions.num_batches`/`gherkin_num_batches` 与腿 `workers`/`shards`；显式参数/env/注入 `runner` 保持 `map_contract` 解析（参数 > env > 默认 6/4）。每个值来源写进 `parallelism.budget_plan.sources`。
+  - **单位成本实测落盘**：每轮续新成功后将两臂实测 `(arm_wall - prep_s) / 执行单元数` 写入 `<root>/.qa-cache/ledger-v1/renew-unit-costs.json` 供下轮 workshare 分配读取，来源字段随文件保存。
+- **两臂并行执行**：闭环内 GUT 臂与 feature 臂并发两路（都有活时 `ThreadPoolExecutor(2)` 并发），预算耗尽或异常在写回前抛出，不写半账。
+- **插桩与槽准备不随波/逐腿重做**：插桩模板一次准备两臂共享；GUT `prepare_wave` 幂等；feature 默认真实路径用 `GherkinBatchSuiteAdapter`（槽内一次套件编译、一次插桩写入、一次 validator Godot 预检、纯 Python 重锚 `replay_check` 逐 key 保留，按 runplan 批次跑冷进程多脚本 `-gtest` 批，判定走 `build_gherkin_leg_verdicts` 单源，teardown 统一清理槽与套件）。`run_gherkin_legs` 注入 `leg_executor` 时保留原 `GherkinFeatureLegAdapter` 一腿一 feature 路径供既有单测使用。`increment_runner` 非账本调用方（`run_gherkin_increment_leg` 等）行为不变。
+- **分阶段耗时与资源**：`executor.stages_s` 汇报 `selection`/`templates`/`instrument_and_slot_prep`（两臂 prep 之和）/`gut_arm`/`gherkin_arm`（各自墙钟，并行重叠不重复计总墙钟）/`harvest_writeback`/`freshness_recheck`，`executor.total_wall_s` 闭环墙钟，`executor.peak_rss_mib` 子进程峰值 RSS（`ru_maxrss`）。

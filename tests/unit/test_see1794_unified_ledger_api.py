@@ -95,7 +95,7 @@ EXPECTED_SIGNATURES = {
     "refresh_ledger": (
         ["project_root", "files", "timeout_s", "renew_budget_s",
          "shard_width", "gherkin_shards"],
-        {"files": None, "timeout_s": 600, "renew_budget_s": None,
+        {"files": None, "timeout_s": None, "renew_budget_s": None,
          "shard_width": None, "gherkin_shards": None},
         ["shard_width", "gherkin_shards"],
     ),
@@ -656,7 +656,8 @@ def test_refresh_and_select_and_renew_thin_delegate(stub_env, tmp_path, monkeypa
                       {"shard_width": 8, "gherkin_shards": 3})]
     calls.clear()
     assert le.refresh_ledger(root) is sentinel
-    assert calls == [(root, None, 600, None,
+    # §SPEC-045：refresh_ledger 默认 timeout_s=None（不设默认超时），薄委托原样转发 None
+    assert calls == [(root, None, None, None,
                       {"shard_width": None, "gherkin_shards": None})]
 
     sel_obj = {"scripts": [SCRIPT_A], "expired_unfilled": [], "sources": {}}

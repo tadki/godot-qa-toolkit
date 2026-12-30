@@ -120,10 +120,10 @@ def gherkin_face_for(project_root, rel) -> "dict | None":
     return ledger_query.gherkin_face_for(project_root, rel)
 
 
-def refresh_ledger(project_root, files=None, timeout_s=600, renew_budget_s=None, *,
+def refresh_ledger(project_root, files=None, timeout_s=None, renew_budget_s=None, *,
                    shard_width=None, gherkin_shards=None) -> dict:
     """账本原生续新闭环入口（薄委托 `ledger_cycle.refresh_cycle`，`MapContractError`
-    族原样上抛不救场）。"""
+    族原样上抛不救场）。`timeout_s`/`renew_budget_s` 默认 None（不设默认上限，显式传入才生效）。"""
     from godot_qa_toolkit.attrmap import ledger_cycle
 
     return ledger_cycle.refresh_cycle(

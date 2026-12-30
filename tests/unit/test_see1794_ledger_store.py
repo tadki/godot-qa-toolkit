@@ -257,3 +257,56 @@ def test_merge_heads_remove_explicit_and_lock_timeout(tmp_path):
     # 超时失败后账本完好、可继续合并
     heads = ls.merge_heads(str(root), {"remove_methods": [rec["identity"]]})
     assert heads["method_heads"] == {}
+
+
+def test_collect_record_inputs_excludes_empty_lines_keys(tmp_path):
+    """定案 4.1「上次跑到的生产文件」= lines 非空命中键；lines 里值为 [] 的
+    未命中键（插桩表给全部文件建键）不得写进记录输入。"""
+    from godot_qa_toolkit.attrmap import ledger_key as lk
+
+    root_p = _proj(tmp_path)
+    (root_p / "prod_b.gd").write_text("extends Node\n\nfunc b() -> int:\n\treturn 1\n",
+                                      encoding="utf-8")
+    root = str(root_p)
+    inputs = lk.collect_record_inputs(
+        root, "res://tests/unit/test_a.gd::test_x", "test",
+        {"prod.gd": [2], "prod_b.gd": []},
+        production_rels=["prod.gd", "prod_b.gd"])
+    assert "prod.gd" in inputs, "真实命中的生产文件必须进输入"
+    assert "prod_b.gd" not in inputs, "空列表（未命中）lines 键不得进输入"
+
+
+def test_selective_stale_set_matches_selected_scripts_after_change(tmp_path):
+    """判别闭环：lines 表带全部文件空列表键时建记录——改 prod_b 后只有真跑过
+    prod_b 的记录失配，与选测覆盖判据一致（旧不滤空键实现必红）。"""
+    from godot_qa_toolkit.attrmap import ledger_key as lk
+
+    root_p = _proj(tmp_path)
+    (root_p / "prod_b.gd").write_text("extends Node\n\nfunc b() -> int:\n\treturn 1\n",
+                                      encoding="utf-8")
+    root = str(root_p)
+    all_keys_lines = lambda hit: {
+        "prod.gd": ([2] if "prod" in hit else []),
+        "prod_b.gd": ([3] if "prodb" in hit else []),
+    }
+    rec_a = ls.make_record(root, lane="test", arm="gut_full",
+                           identity="res://tests/unit/test_a.gd::test_x",
+                           script="res://tests/unit/test_a.gd",
+                           lines=all_keys_lines("proda"),
+                           env_subkey={"common": {}, "gut_full": {}})
+    rec_b = ls.make_record(root, lane="test", arm="gut_full",
+                           identity="res://tests/unit/test_a.gd::test_y",
+                           script="res://tests/unit/test_a.gd",
+                           lines=all_keys_lines("prodb"),
+                           env_subkey={"common": {}, "gut_full": {}})
+    ls.put_records(root, [rec_a, rec_b])
+    (root_p / "prod_b.gd").write_text("extends Node\n\nfunc b() -> int:\n\treturn 99\n",
+                                      encoding="utf-8")
+    env_same = lambda *_: {"common": {}, "gut_full": {}}
+    mm_a = [m for m in lk.record_mismatches(root, rec_a, env_subkey_provider=env_same)
+            if m.get("kind") == "input"]
+    mm_b = [m for m in lk.record_mismatches(root, rec_b, env_subkey_provider=env_same)
+            if m.get("kind") == "input"]
+    assert mm_a == [], f"没跑过 prod_b 的记录不得因 prod_b 变化失配: {mm_a}"
+    assert any(m.get("file") == "prod_b.gd" for m in mm_b), \
+        f"跑过 prod_b 的记录必须报 input changed: {mm_b}"

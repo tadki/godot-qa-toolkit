@@ -119,19 +119,28 @@ def _as_str_list(v, default: list) -> list:
 
 
 class GutInstrumentedAdapter:
-    """probe_sink 域适配器：一波一槽、槽内一次插桩，每腿一个冷进程精确批。
+    """probe_sink 域适配器：一次建账/续新内一次插桩、一槽（幂等不随波重做），每腿一个冷进程精确批。
 
     ``slot_executor(slot_root, units, timeout_s, leg_env, leg_id)`` 为测试注入缝
     （默认真实实现）；``leg_env`` 来自执行计划的按腿绑定（含 ``GQT_CSV_READ_LOG``）。
+    ``no_timeout=True`` 时不施加墙钟超时，挂死按进展判定（``progress_spawn``）。
     """
 
     def __init__(self, root, gut_dirs, instrument_rels, recipe, run_uuid,
-                 env_extra=None, slot_executor=None, xdg_factory=None):
+                 env_extra=None, slot_executor=None, xdg_factory=None,
+                 *, no_timeout: bool = False, stall_s: float = 60.0,
+                 templates: dict | None = None):
         cfg = _adapter_cfg(root, gut_dirs, instrument_rels, recipe, run_uuid, env_extra)
         (self._root, self._dirs, self._rels, self._recipe, self._uuid,
          self._env_extra) = cfg
         self._slot_executor = slot_executor
         self._xdg_factory = xdg_factory
+        self._shared_templates = templates
+        self._no_timeout = bool(no_timeout)
+        self._stall_s = float(stall_s)
+        self.prep_s = 0.0
+        self._prepared = False
+        self._leg_xdg: dict = {}
         self._templates: dict = {}
         self._cm = None
         self._slot_root = ""
@@ -141,14 +150,22 @@ class GutInstrumentedAdapter:
         self._xdg: list[str] = []
 
     def prepare_wave(self, request, plan) -> dict:
+        import time as _time
+
+        if self._prepared:
+            return {}
+        t0 = _time.monotonic()
         from godot_qa_toolkit.gutexec import exec_slot
         from godot_qa_toolkit.measurement import increment_runner as ir
         from godot_qa_toolkit.measurement.backup import (
             _recover_stale_backups, require_clean_stage_face)
 
-        abs_targets = [str(self._root / r.removeprefix("res://")) for r in self._rels]
-        self._templates = ir.prepare_attr_templates(
-            self._root, abs_targets, self._recipe, False)
+        if self._shared_templates is not None:
+            self._templates = self._shared_templates
+        else:
+            abs_targets = [str(self._root / r.removeprefix("res://")) for r in self._rels]
+            self._templates = ir.prepare_attr_templates(
+                self._root, abs_targets, self._recipe, False)
         started, instrumented = _instrument_texts(self._templates, self._uuid)
         hook_files = ir._rerun_hook_files(self._uuid, False)
         self._hook_relpaths = tuple(rel for rel, _t in hook_files)
@@ -161,6 +178,8 @@ class GutInstrumentedAdapter:
             slot = self._cm.__enter__()
             self._slot_root = str(Path(slot.root).resolve())
             exec_slot.sync_slot_tree(str(self._root), self._slot_root)
+            # 槽内回收上次进程被 SIGKILL 遗留的陈旧备份（槽已被本租约独占）
+            _recover_stale_backups(Path(self._slot_root))
             s_started, s_inst = _slot_stage_maps(Path(self._slot_root), self._root,
                                                  started, instrumented)
             self._slot_started = s_started
@@ -174,36 +193,52 @@ class GutInstrumentedAdapter:
         except BaseException:
             self._teardown_slot()
             raise
+        self._prepared = True
+        self.prep_s = round(_time.monotonic() - t0, 3)
         return {}
 
-    def _register_xdg(self) -> str:
+    def _register_xdg(self, leg_id: str = "") -> str:
         if self._xdg_factory is not None:
             xdg = str(self._xdg_factory())
         else:
             xdg = tempfile.mkdtemp(prefix=f"gqt-lgg-{self._uuid[:8]}-")
         self._xdg.append(xdg)
+        if leg_id:
+            self._leg_xdg[str(leg_id)] = xdg
         return xdg
+
+    def dump_leg_state(self, leg) -> dict:
+        key = str(getattr(leg, "leg_id", ""))
+        return {"xdg": [self._leg_xdg[key]] if key in self._leg_xdg else []}
+
+    def load_leg_state(self, leg, state: dict) -> None:
+        for x in [str(v) for v in _l(_d(state).get("xdg")) if v]:
+            if x not in self._xdg:
+                self._xdg.append(x)
 
     def run_leg(self, request, leg, wave, timeout_s):
         leg_env = _d(_d(wave).get("leg_env")).get(_s(getattr(leg, "leg_id", "")), {})
         units = [str(u) for u in getattr(leg, "units", ()) or ()]
-        xdg = self._register_xdg()
+        leg_id = _s(getattr(leg, "leg_id", ""))
+        xdg = self._register_xdg(leg_id)
         if self._slot_executor is not None:
             return self._slot_executor(self._slot_root, units, int(timeout_s),
-                                       dict(leg_env), _s(getattr(leg, "leg_id", "")))
-        return self._exec_batch(units, int(timeout_s), _d(leg_env),
-                                _s(getattr(leg, "leg_id", "")), xdg)
+                                       dict(leg_env), leg_id)
+        t_req = int(self._stall_s) if self._no_timeout else int(timeout_s)
+        return self._exec_batch(units, t_req, _d(leg_env), leg_id, xdg)
 
     def _exec_batch(self, units: list, timeout_s: int, leg_env: dict, leg_id: str,
                     xdg: str):
         from godot_qa_toolkit.gutexec import cold as cold_mod
         from godot_qa_toolkit.measurement import increment_runner as ir
+        from godot_qa_toolkit.measurement.renew_runtime import progress_spawn
         home = tempfile.mkdtemp(prefix="gqt-lgg-home-")
         tmp = tempfile.mkdtemp(prefix="gqt-lgg-tmp-")
         env = batch_env(self._env_extra, leg_env, xdg, home, tmp)
         try:
+            spawn = progress_spawn(self._stall_s) if self._no_timeout else None
             req = RunRequest(project_root=self._slot_root, timeout_s=int(timeout_s),
-                             env_extra=env,
+                             env_extra=env, spawn=spawn,
                              pre_run_hook_res="res://" + ir._PRE_HOOK_RELPATH,
                              label=leg_id)
             return cold_mod.run_script_batch(req, units)
@@ -410,8 +445,9 @@ def run_instrumented(project_root, instrument_rels, script_names, timeout_s, *,
                      gut_dirs=None, run_uuid=None, recipe=None, env_extra=None,
                      shard_width=None, num_batches=None, slot_executor=None,
                      xdg_factory=None, machine_snapshot=None,
-                     renew_budget_s=None) -> dict:
-    """插桩 GUT 腿：runplan 一波一槽、每腿一冷进程精确批；返回账本 facts。"""
+                     renew_budget_s=None, no_timeout=False, stall_s=60.0,
+                     templates=None, leg_checkpoint=None) -> dict:
+    """插桩 GUT 腿：runplan 一次插桩一槽、每腿一冷进程精确批；返回账本 facts。"""
     root = str(Path(project_root).resolve())
     units = tuple(_as_res(s) for s in _l(script_names))
     csv_base = _s(_d(env_extra).get("GQT_CSV_READ_LOG"))
@@ -423,18 +459,24 @@ def run_instrumented(project_root, instrument_rels, script_names, timeout_s, *,
     adapter = GutInstrumentedAdapter(root, gut_dirs, instrument_rels, recipe,
                                      run_uuid or _default_uuid(), env_extra,
                                      slot_executor=slot_executor,
-                                     xdg_factory=xdg_factory)
+                                     xdg_factory=xdg_factory,
+                                     no_timeout=no_timeout, stall_s=stall_s,
+                                     templates=templates)
     t0 = time.monotonic()
     try:
-        obs = execute_run(spec, opts, timeout_s=int(timeout_s), project_root=root,
+        obs = execute_run(spec, opts, timeout_s=(None if no_timeout else int(timeout_s)),
+                          project_root=root,
                           machine_snapshot=machine_snapshot,
                           renew_budget_s=renew_budget_s,
-                          adapters=RunAdapters(probe_sink=adapter))
+                          adapters=RunAdapters(probe_sink=adapter),
+                          leg_checkpoint=leg_checkpoint)
     except BaseException:
         adapter.teardown()
         raise
-    return assemble_gut_facts(obs, requested=units, probe_measured=True,
-                              arm_exec_s=time.monotonic() - t0)
+    facts = assemble_gut_facts(obs, requested=units, probe_measured=True,
+                               arm_exec_s=time.monotonic() - t0)
+    facts["prep_s"] = adapter.prep_s
+    return facts
 
 
 def _cold_opts(shard_width, num_batches) -> RunOptions:
@@ -449,8 +491,11 @@ def _int_or_none(v):
 def run_uninstrumented(project_root, script_rels, timeout_s, *, csv_log_path=None,
                        gut_dirs=None, mark_current_test=True, shard_width=None,
                        cold_batch_runner=None, machine_snapshot=None,
-                       renew_budget_s=None) -> dict:
+                       renew_budget_s=None, no_timeout=False, stall_s=60.0,
+                       leg_checkpoint=None) -> dict:
     """非插桩 GUT 腿：runplan 冷通道精确批（test_mark 钩子），不再逐脚本串行。"""
+    from godot_qa_toolkit.measurement.renew_runtime import progress_spawn
+
     root = str(Path(project_root).resolve())
     units = tuple(_as_res(s) for s in _l(script_rels))
     spec = RunSpec(kind=RunKind.GUT_ASSERT, units=units,
@@ -458,12 +503,16 @@ def run_uninstrumented(project_root, script_rels, timeout_s, *, csv_log_path=Non
                    data_needs=DataNeeds(probe_mode="none",
                                         need_csv_reads=bool(csv_log_path)),
                    project_root=root, gut_dirs=tuple(str(d) for d in (gut_dirs or ())))
-    opts = RunOptions(channel="cold",
-                      parallelism=(max(1, int(shard_width)) if shard_width else None))
+    opts = RunOptions(channel="cold", parallelism=_int_or_none(shard_width))
     t0 = time.monotonic()
-    obs = execute_run(spec, opts, timeout_s=int(timeout_s), project_root=root,
+    obs = execute_run(spec, opts,
+                      timeout_s=(None if no_timeout else int(timeout_s)),
+                      project_root=root,
                       machine_snapshot=machine_snapshot,
                       renew_budget_s=renew_budget_s,
-                      adapters=RunAdapters(cold_batch_runner=cold_batch_runner))
+                      adapters=RunAdapters(
+                          cold_batch_runner=cold_batch_runner,
+                          spawn=(progress_spawn(stall_s) if no_timeout else None)),
+                      leg_checkpoint=leg_checkpoint)
     return assemble_gut_facts(obs, requested=units, probe_measured=False,
                               arm_exec_s=time.monotonic() - t0)

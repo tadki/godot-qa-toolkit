@@ -144,6 +144,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--before-json", default=None,
+                    help="可选：优化前同口径测量 JSON（写入 before_after 对比段）")
     args = ap.parse_args()
     seed = Path(args.seed).resolve()
     out = Path(args.out).resolve()
@@ -200,6 +202,12 @@ def main() -> int:
         "already_fresh": bool(outcome.get("already_fresh")),
         "channel": ((outcome.get("executor") or {}).get("channel")),
     }
+    ex = outcome.get("executor") or {}
+    report["launch_count"] = 1
+    report["stages_s"] = ex.get("stages_s")
+    report["parallelism"] = outcome.get("parallelism")
+    report["peak_rss_mib"] = ex.get("peak_rss_mib")
+    report["limits"] = ex.get("limits")
 
     # ── 判据：env_changed 失配清零且全新鲜 ──
     state = le.freshness_state(str(out))
@@ -223,8 +231,21 @@ def main() -> int:
         return _fail(report, "seed", "seed fingerprint changed during run")
     report["seed_heads_sha256_after"] = _heads_sha(seed)
     report["ok"] = True
+    before = None
+    if args.before_json and Path(args.before_json).is_file():
+        try:
+            before = json.loads(Path(args.before_json).read_text(encoding="utf-8"))
+        except ValueError:
+            before = None
+    report["before_after"] = {
+        "before": before,
+        "after_stages_s": report.get("stages_s"),
+        "after_refresh_wall_s": report.get("refresh_wall_s"),
+        "note": ("before 来自 --before-json（优化前同口径小夹具测量）" if before
+                 else "未传 --before-json：优化前同口径对比见本批汇报附件"),
+    }
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    (out / ".qa-cache" / "see1825_d013_base_report.json").write_text(
+    (out / "d013-base-report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8")
     return 0

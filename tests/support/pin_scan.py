@@ -12,12 +12,11 @@ import re
 from pathlib import Path
 
 
-def scan_dir_for_pattern(base_dir: Path, rel_dir: str, pattern: str) -> list:
+def scan_dir_for_pattern(base_dir, rel_dir: str, pattern: str) -> list:
     """在 ``base_dir / rel_dir`` 下按行正则搜索（跟随符号链接）。
 
-    ``base_dir`` 是 runfiles/workspace 根（由调用方传入，如 ``TEST_SRCDIR/_main``），
-    ``rel_dir`` 是相对于根的目录路径。返回 ``[相对路径:行号:行内容]`` 命中列表。
-    """
+    ``base_dir`` 由调用方传入：Bazel 沙箱内传 ``RUNFILES_DIR/_main``，
+    本地跑传仓库根。``rel_dir`` 是相对于根的目录路径。"""
     base = Path(base_dir) / rel_dir
     if not base.is_dir():
         return []

@@ -523,7 +523,8 @@ def test_spec024_private_census_symbol_debt_gate():
     repo = Path(__file__).parent.parent.parent
     require_tree_dir_has_sentinels(
         repo / "src/godot_qa_toolkit/risk", ["shadow.py"])
-    base_dir = Path(os.environ.get("TEST_SRCDIR") or repo)
+    rf = os.environ.get("RUNFILES_DIR") or os.environ.get("TEST_SRCDIR")
+    base_dir = Path(rf) / "_main" if rf else repo
     pattern = (
         r"from ..coverage.runner import .*( _EXECUTABLE_NODE_NAMES"
         r"|_collect_executable_lines|_node_line|_paren_depths)"

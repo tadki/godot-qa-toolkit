@@ -486,7 +486,8 @@ def test_spec029_registry_private_runner_import_gate():
     repo = Path(__file__).parent.parent.parent
     require_tree_dir_has_sentinels(
         repo / "src/godot_qa_toolkit/registry", ["functions.py"])
-    base_dir = Path(os.environ.get("TEST_SRCDIR") or repo)
+    rf = os.environ.get("RUNFILES_DIR") or os.environ.get("TEST_SRCDIR")
+    base_dir = Path(rf) / "_main" if rf else repo
     hits = scan_dir_for_pattern(
         base_dir, "src/godot_qa_toolkit/registry",
         r"from ..coverage.runner import _")
@@ -502,7 +503,8 @@ def test_spec029_risk_private_scopemanifest_import_gate():
     repo = Path(__file__).parent.parent.parent
     require_tree_dir_has_sentinels(
         repo / "src/godot_qa_toolkit/risk", ["shadow.py"])
-    base_dir = Path(os.environ.get("TEST_SRCDIR") or repo)
+    rf = os.environ.get("RUNFILES_DIR") or os.environ.get("TEST_SRCDIR")
+    base_dir = Path(rf) / "_main" if rf else repo
     hits = scan_dir_for_pattern(
         base_dir, "src/godot_qa_toolkit/risk",
         r"from ..mutation.scopemanifest import _")

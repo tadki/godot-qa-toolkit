@@ -11,6 +11,7 @@ REAL_GODOT_LABELS = [
     "//tests/real:test_c3r14_qa_defects_real",
     "//tests/real:test_c3r23_same_name_increment_see1648_real",
     "//tests/real:test_c3r24_identity_lanes_see1651_real",
+    "//tests/unit:test_see1738_hang_real_forms",
     "//tests/real:test_c3r25_return_items_see1651_real",
     "//tests/real:test_c3r26_return_items_see1651_real",
     "//tests/real:test_c3r6_fakekill_see1631_real",

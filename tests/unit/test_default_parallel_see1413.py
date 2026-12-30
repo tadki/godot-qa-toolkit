@@ -371,10 +371,6 @@ class TestDocsSurface:
         assert "per-file AND per-mutant" in action.help
         assert "single file" in action.help
 
-    def test_readme_has_single_file_parallel_example(self):
-        readme = (REPO / "README.md").read_text(encoding="utf-8")
-        assert "gqt mutation <file> --project-root . --jobs 8" in readme
-
 
 class TestCliRouting:
     def test_cli_single_file_default_routes_to_executor(

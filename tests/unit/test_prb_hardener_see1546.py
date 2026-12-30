@@ -480,33 +480,27 @@ def test_build_bundle_uses_injected_registry_and_manifest(monkeypatch):
 def test_spec029_registry_private_runner_import_gate():
     """D1 anchor: registry/ must not import private coverage.runner symbols
     (`_node_line` et al.) — public registry.lines names replaced them."""
-    import subprocess
+    from tests.support.pin_scan import scan_dir_for_pattern
 
     repo = Path(__file__).parent.parent.parent
     require_tree_dir_has_sentinels(
         repo / "src/godot_qa_toolkit/registry", ["functions.py"])
-    proc = subprocess.run(
-        ["grep", "-RnE", r"from ..coverage.runner import _",
-         "src/godot_qa_toolkit/registry/"],
-        cwd=str(repo), capture_output=True,
-    )
-    assert proc.returncode == 1, proc.stdout.decode()
+    hits = scan_dir_for_pattern(
+        "src/godot_qa_toolkit/registry", r"from ..coverage.runner import _")
+    assert not hits, "\n".join(hits)
 
 
 def test_spec029_risk_private_scopemanifest_import_gate():
     """D2 anchor: risk/ must not import private mutation.scopemanifest
     symbols (`_max_leaf_line` et al.) — gd_ast_utils is the neutral home."""
-    import subprocess
+    from tests.support.pin_scan import scan_dir_for_pattern
 
     repo = Path(__file__).parent.parent.parent
     require_tree_dir_has_sentinels(
         repo / "src/godot_qa_toolkit/risk", ["shadow.py"])
-    proc = subprocess.run(
-        ["grep", "-RnE", r"from ..mutation.scopemanifest import _",
-         "src/godot_qa_toolkit/risk/"],
-        cwd=str(repo), capture_output=True,
-    )
-    assert proc.returncode == 1, proc.stdout.decode()
+    hits = scan_dir_for_pattern(
+        "src/godot_qa_toolkit/risk", r"from ..mutation.scopemanifest import _")
+    assert not hits, "\n".join(hits)
 
 
 # --------------------------------------------------------------------------

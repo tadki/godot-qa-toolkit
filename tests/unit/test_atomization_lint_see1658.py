@@ -44,7 +44,6 @@ from tests.unit.lint_rules_see1658_s5_s7 import (
 )
 
 SUPPORT = TESTS_DIR / "support"
-MARKED_COUNT_PIN = 88  # SEE-1806 §SPEC-009 真机标记开关×通道四组 +4；SEE-1807 B06c U1 E2E +14（gut 9 + cap_matrix 5）
 
 # S2 白名单：探测/隔离单源只允许在 tests/support 下定义
 _S2_ALLOW_FILES = {"tests/support/real_godot.py"}
@@ -58,36 +57,9 @@ def test_s1_marker_registered_and_strict_pinned(request):
                    for m in request.config.getini("markers")}
     assert MARKER in ini_markers, (
         "real_godot marker 未注册（conftest pytest_configure）")
-
-
-def _count_marked_real_godot_items():
-    """真实收集计数（parametrize / bdd 场景都精确）。
-
-    必须用**子进程**收集：进程内嵌套 pytest.main 会污染外层会话的
-    插件状态（bdd contract 钩子挂在同一 Config 对象上）。"""
-    import re
-    import subprocess
-    import sys
-
-    r = subprocess.run(
-        [sys.executable, "-m", "pytest", "tests/", "-m", MARKER,
-         "--collect-only", "-q", "-p", "no:cacheprovider"],
-        capture_output=True, text=True, timeout=300)
-    # -q --collect-only 输出为「文件: 条数」汇总行（非逐 id 行）
-    per_file = {}
-    for ln in r.stdout.splitlines():
-        m = re.fullmatch(r"(tests/\S+): (\d+)", ln.strip())
-        if m:
-            per_file[m.group(1)] = int(m.group(2))
-    total = sum(per_file.values())
-    return total, per_file
-
-
-def test_s1_marked_real_godot_count_pinned():
-    got, per_file = _count_marked_real_godot_items()
-    assert got == MARKED_COUNT_PIN, (
-        f"real_godot 收集条数 {got} != 钉死值 {MARKED_COUNT_PIN}"
-        "（改数须同 PR 改 MARKED_COUNT_PIN）；\n" + str(per_file))
+    # 旧 S1 手写计数钉已按 §SPEC-050/051 退役：真机车道成员一致性改由
+    # test_see1825_real_godot_lane_consistency 的「标记 ↔ REAL_GODOT_LABELS
+    # ↔ 宏接线」结构检查承担（不依赖手写计数，增删真机测试不需要手改数字）。
 
 
 def test_s1b_unregistered_marker_fails_under_strict_markers():

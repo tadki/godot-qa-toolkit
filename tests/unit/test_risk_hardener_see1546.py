@@ -517,7 +517,7 @@ def test_spec024_private_census_symbol_debt_gate():
     """§SPEC-024 debt gate as a suite assertion: no private coverage.runner
     census symbol may be imported under risk/ (public run_coverage is the
     only legal measurement adapter until PR-C removes it)."""
-    import subprocess
+    from tests.support.pin_scan import scan_dir_for_pattern
 
     repo = Path(__file__).parent.parent.parent
     require_tree_dir_has_sentinels(
@@ -526,11 +526,8 @@ def test_spec024_private_census_symbol_debt_gate():
         r"from ..coverage.runner import .*( _EXECUTABLE_NODE_NAMES"
         r"|_collect_executable_lines|_node_line|_paren_depths)"
     )
-    proc = subprocess.run(
-        ["grep", "-RnE", pattern, "src/godot_qa_toolkit/risk/"],
-        cwd=str(repo), capture_output=True,
-    )
-    assert proc.returncode == 1, proc.stdout.decode()
+    hits = scan_dir_for_pattern("src/godot_qa_toolkit/risk/", pattern)
+    assert not hits, "\n".join(hits)
 
 
 # --------------------------------------------------------------------------

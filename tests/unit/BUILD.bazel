@@ -2209,6 +2209,7 @@ pytest_test(
         "//src/godot_qa_toolkit/registry:manifest",
         "//tests:conftest",
         "//tests/support:lint_tree_guard",
+        "//tests/support:pin_scan",
         "@pypi//gdtoolkit",
         "@pypi//lark",
         "@pypi//pytest",
@@ -2324,6 +2325,7 @@ pytest_test(
         "//src/godot_qa_toolkit/risk:shadow",
         "//tests:conftest",
         "//tests/support:lint_tree_guard",
+        "//tests/support:pin_scan",
         "@pypi//gdtoolkit",
         "@pypi//lark",
         "@pypi//pytest",
@@ -4447,12 +4449,9 @@ pytest_test(
     name = "test_see1726_version",
     srcs = ["test_see1726_version.py"],
     deps = [
-        "//:cat_docs_all_info",
         "//:cat_root_all_info",
-        "//:cat_tools_all_info",
         "//src/godot_qa_toolkit/gherkin",
         "//tests:conftest",
-        "//tests/support:lint_tree_guard",
     ],
 )
 
@@ -6844,5 +6843,16 @@ pytest_test(
         "//tests:conftest",
         "//tests/support:ledger_seed",
         "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1825_real_godot_lane_consistency",
+    srcs = ["test_see1825_real_godot_lane_consistency.py"],
+    deps = [
+        "//:cat_bazel_all_info",
+        "//:cat_root_all_info",
+        "//:cat_tests_all_info",
+        "//tests:conftest",
     ],
 )

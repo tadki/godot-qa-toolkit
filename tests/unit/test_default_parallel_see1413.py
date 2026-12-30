@@ -8,7 +8,7 @@
 - --jobs 帮助文本 / README 示例断言。
 """
 
-import sys  # gazelle:include_dep //:cat_root_all_info
+import sys  # gazelle:include_dep //:cat_tests_all_info
 from pathlib import Path
 from unittest.mock import Mock
 

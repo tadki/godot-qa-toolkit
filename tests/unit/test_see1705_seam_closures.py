@@ -196,7 +196,7 @@ def _minimal_manifest(pid: str, line_no: str = "25",
                      "         [3] _init (res://.gqt_beacon_host_"
                      f"{pid}.gd:{line_no})\n")},
         ],
-        "base_counts": {"mutants": 19, "killed": 12, "survived": 7,
+        "base_counts": {"mutants": 19, "killed": 12, "survived": 7,  # pin: implementation-behavior: _minimal_manifest 最小基线样本 19 个变异 12 击杀
                         "suspect": 0},
         "template_fingerprint": {"x": "y"},
     }

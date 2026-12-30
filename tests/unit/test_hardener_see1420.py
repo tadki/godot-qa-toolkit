@@ -398,7 +398,7 @@ class TestConcurrentShardWriteRace:
             for i in range(6):
                 assert store.record_entry(_entry(i=w * 6 + i + 1))
         merged = stores[0].load_entries()
-        assert len(merged) == 24
+        assert len(merged) == 24  # pin: implementation-behavior: merged 两个独立存储交叉合并去重后共 24 条
         assert stores[3].load_entries() == merged
 
 

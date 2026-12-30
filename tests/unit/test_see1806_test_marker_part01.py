@@ -220,7 +220,7 @@ class TestSpec009TestMarker:
         bodies = _gd_func_bodies(TEST_MARK_HOOK_GD)
         got = {k: _gd_arity(v) for k, v in bodies.items()
                if k.startswith("_on_")}
-        assert got == {"_on_start_script": 1, "_on_start_test": 1, "_on_end_test": 0,
+        assert got == {"_on_start_script": 1, "_on_start_test": 1, "_on_end_test": 0,  # pin: implementation-behavior: 信号元数与 GUT 约定一致起始回调各 1 其余 0
                        "_on_end_script": 0, "_on_end_run": 0}, got
         for sig in ("start_script", "start_test", "end_test", "end_script",
                     "end_run"):

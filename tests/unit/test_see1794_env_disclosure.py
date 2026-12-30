@@ -121,7 +121,7 @@ def _assert_view_and_queries_agree(proj: Path, identities) -> None:
         map_read.view(str(proj))
     assert {s["identity"] for s in view_err.value.stale_records} == \
         identities
-    assert len(_env_items(view_err.value.mismatches)) == 20
+    assert len(_env_items(view_err.value.mismatches)) == 20  # pin: implementation-behavior: 视图错误里 _env_items 差异条目首屏展示恰 20 条
     assert _drifted_line_and_select(proj, identities)
 
 
@@ -151,7 +151,7 @@ class TestSpec004EnvDisclosure:
         state = _assert_drifted_state(proj, identities)
         st = map_status.status(str(proj), [])
         assert st["fresh"] is False
-        assert len(_env_items(st["mismatches"])) == 20
+        assert len(_env_items(st["mismatches"])) == 20  # pin: implementation-behavior: st 状态逐记录路径展开差异列表同样保留 20 条
         assert {s["identity"] for s in st["stale_records"]} == \
             set(identities)
         assert state["stale_records"]

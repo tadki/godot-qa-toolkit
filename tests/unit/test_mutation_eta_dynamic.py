@@ -273,7 +273,7 @@ class TestRampUpProjection:
             events.append((round(t, 3), 5 + i))
         total = 16
         true_wall = events[-1][0] + 0.8   # 最后位点完成 + 0.8s 尾部
-        checkpoints = {"n12": 12, "p50": 8, "p75": 12}
+        checkpoints = {"n12": 12, "p50": 8, "p75": 12}  # pin: implementation-behavior: checkpoints 爬坡拟合检查点 n12 样本数 12 p50 为 8
         for key, threshold in checkpoints.items():
             pts = [e for e in events if e[1] <= threshold]
             fit = fit_total_estimate(pts, total)

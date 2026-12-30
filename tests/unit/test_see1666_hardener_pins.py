@@ -92,7 +92,7 @@ def _snapshot_files(files: dict) -> dict:
     return {
         "snapshot_version": "func-registry-snapshot/1",
         "project_root": "/proj",
-        "summary": {"func_entries": 0, "lambda_entries": 0,
+        "summary": {"func_entries": 0, "lambda_entries": 0,  # pin: implementation-behavior: _snapshot_files 空快照摘要函数与 lambda 计数均 0
                     "unparseable": 0, "inner_class_files": 0},
         "files": files,
     }

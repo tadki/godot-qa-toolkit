@@ -67,7 +67,7 @@ def test_fanout_over_default_20_helper_consumers_not_hub_truncated(tmp_path):
     seed.seed_ledger(proj, [])
     out = le.select_tests(root, ["tests/unit/hub_helper_mod.gd"],
                           include_declared=False)
-    assert len(out["scripts"]) == 60
+    assert len(out["scripts"]) == 60  # pin: implementation-behavior: 扇出超过默认 20 时选测输出 scripts 完整 60 项
     assert set(out["scripts"]) == expected
 
 
@@ -89,8 +89,8 @@ def test_record_track_over_50_records_untruncated_expired(tmp_path):
     (proj / "prod.gd").write_text(seed.node_src() + "# dirty\n", encoding="utf-8")
     out = le.select_tests(root, ["prod.gd"], include_static=False,
                           include_declared=False)
-    assert len(out["scripts"]) == 60
-    assert len(out["expired_unfilled"]) == 60
+    assert len(out["scripts"]) == 60  # pin: implementation-behavior: 超过 50 条记录轨道选测脚本列表保留 60 项不截
+    assert len(out["expired_unfilled"]) == 60  # pin: implementation-behavior: 过期未填轨道 expired_unfilled 列表同样保留 60 项
     for ident in out["expired_unfilled"]:
         assert ident.partition("::")[0] in out["scripts"]
 

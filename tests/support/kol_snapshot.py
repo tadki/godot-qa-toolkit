@@ -40,7 +40,7 @@ SEVEN_VAR_DEF_FILES = [
 #   effect_manager 38 match / hardware_manager 31 match + 1 lambda_gap /
 #   hardware_multi_driver 11 match / sane_subsystem 44 match + 1 lambda_gap /
 #   shadowconsole_subsystem 35 match + 1 lambda_gap。
-SEVEN_FILE_COUNTS = {
+SEVEN_FILE_COUNTS = {  # pin: implementation-behavior: SEVEN_FILE_COUNTS 冻结各文件函数计数首项 22 核心管理器 38
     "systems/effect/effect_definition_factory.gd": 22,
     "scenes/ui/sane/sane_effect_formatter.gd": 2,
     "autoload/effect_manager.gd": 38,

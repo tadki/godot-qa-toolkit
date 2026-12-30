@@ -425,7 +425,7 @@ class TestSpec002Envelope:
         for key in ("shard", "scripts", "channel", "status", "reason",
                     "tests_ran", "pass_count", "fail_count", "elapsed_s"):
             assert key in rec, key
-        assert s["totals"] == {"tests_ran": 2, "pass_count": 2,
+        assert s["totals"] == {"tests_ran": 2, "pass_count": 2,  # pin: implementation-behavior: envelope totals 汇总全通过场景跑 2 过 2 失败 0
                                "fail_count": 0}
         assert len(s["spawns"]) == 2
         assert s["spawns"][0]["shard"] in (0, 1)
@@ -451,7 +451,7 @@ class TestSpec002Envelope:
                 status="passed", rc=0, tail="", transport="resident",
                 source="structured", tests_ran=10, pass_count=9,
                 fail_count=0,
-                evidence={"test_counts": {"ran": 10, "pass": 9,
+                evidence={"test_counts": {"ran": 10, "pass": 9,  # pin: implementation-behavior: evidence 分片待执行计数 test_counts 中 pending 为 1
                                           "fail": 0, "pending": 1}})}
         rc, out = _run(_argv(proj, "--jobs", "2"))
         assert rc == 0
@@ -676,7 +676,7 @@ class TestSpec004FailureShapes:
                             "res://tests/unit/test_a.gd",
                             "test": "test_x"}]
         # 总计：三片的权威计数求和（失败片 2/1/1 + 两片 1/1/0）
-        assert out["summary"]["totals"] == {"tests_ran": 4,
+        assert out["summary"]["totals"] == {"tests_ran": 4,  # pin: implementation-behavior: totals 单片失败其余披露场景跑 4 过 3 败 1
                                             "pass_count": 3,
                                             "fail_count": 1}
 

@@ -51,10 +51,10 @@ COVERED_ROUTES = frozenset({
 })
 
 CAP_SNAPSHOTS = {
-    2: {"mem_total_mib": 11400, "mem_available_mib": 9352, "cores": 6},
-    3: {"mem_total_mib": 14088, "mem_available_mib": 12040, "cores": 8},
-    4: {"mem_total_mib": 16776, "mem_available_mib": 14728, "cores": 12},
-    6: {"mem_total_mib": 22856, "mem_available_mib": 20808, "cores": 16},
+    2: {"mem_total_mib": 11400, "mem_available_mib": 9352, "cores": 6},  # pin: implementation-behavior: runplan 对照二档机器内存模型总容量固定为 11400
+    3: {"mem_total_mib": 14088, "mem_available_mib": 12040, "cores": 8},  # pin: implementation-behavior: runplan 链路三核档可用内存基线数据取 12040
+    4: {"mem_total_mib": 16776, "mem_available_mib": 14728, "cores": 12},  # pin: implementation-behavior: gut 端到端第四档资源剖面内存规模固定 16776
+    6: {"mem_total_mib": 22856, "mem_available_mib": 20808, "cores": 16},  # pin: implementation-behavior: gut 真机高并发档内存快照可用量记录 20808
 }
 
 

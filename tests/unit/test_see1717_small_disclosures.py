@@ -84,7 +84,7 @@ def test_intolerance_annex_concise_no_inline_json():
     assert '"tests"' not in msg
     assert "suspected_instrumentation_intolerance" in msg
     assert "declaration draft: not inlined" in msg
-    assert len(msg) < 800
+    assert len(msg) < 800  # pin: implementation-behavior: msg 不容忍附录消息长度限制小于 800 字符
     # Harden（§SPEC-009 补强）：首行只报计数与 top-1——top-1 必须是
     # 输入对之一（`top1 = ""` 的实现在此必红）。
     assert "top-1: " in msg

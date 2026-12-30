@@ -71,7 +71,7 @@ def evaluate(root: Path) -> dict:
     lg = _load(root / "tests/support/lint_tree_guard.py", "gate_lint_tree_guard")
 
     audit = aud.audit_declarations(root)
-    route_counts = {"category_input": 0, "external": 0, "other": 0}
+    route_counts = {"category_input": 0, "external": 0, "other": 0}  # pin: implementation-behavior: route_counts 汇总三类路由计数初始值均为 0 项
     external_labels = []
     for e in audit["checked"]:
         r = e["route"]

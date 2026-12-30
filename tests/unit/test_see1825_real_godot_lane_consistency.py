@@ -70,10 +70,58 @@ def _marked_files() -> set:
     return marked
 
 
+def _macro_tag_wired(defs_text: str) -> bool:
+    """AST 结构判定宏对真机名单目标的标签接线：is_real 分支把 "real_godot" 加进
+    full_tags，且 full_tags 作为 tags 实参传给 pytest 规则调用。"""
+    tree = ast.parse(defs_text)
+    for fn in tree.body:
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        matched_list = False
+        for n in ast.walk(fn):
+            if (isinstance(n, ast.Assign) and len(n.targets) == 1
+                    and isinstance(n.targets[0], ast.Name) and n.targets[0].id == "is_real"
+                    and isinstance(n.value, ast.Call)
+                    and isinstance(n.value.func, ast.Name) and n.value.func.id == "_matches"
+                    and any(isinstance(a, ast.Name) and a.id == "REAL_GODOT_LABELS"
+                            for a in n.value.args)):
+                matched_list = True
+        if not matched_list:
+            continue
+        full_tags_has_tag = False
+        tags_arg_uses_full = False
+        for n in ast.walk(fn):
+            if (isinstance(n, ast.If) and isinstance(n.test, ast.Name) and n.test.id == "is_real"):
+                for stmt in n.body:
+                    if (isinstance(stmt, ast.Assign)
+                            and any(isinstance(t, ast.Name) and t.id == "full_tags"
+                                    for t in stmt.targets)):
+                        for sub in ast.walk(stmt.value):
+                            if isinstance(sub, ast.Constant) and sub.value == "real_godot":
+                                full_tags_has_tag = True
+            if isinstance(n, ast.Call):
+                fname = n.func.id if isinstance(n.func, ast.Name) else getattr(n.func, "attr", "")
+                if "pytest_test" in fname:
+                    for kw in n.keywords:
+                        if kw.arg == "tags" and isinstance(kw.value, ast.Name) and kw.value.id == "full_tags":
+                            tags_arg_uses_full = True
+        return full_tags_has_tag and tags_arg_uses_full
+    return False
+
+
 def test_macro_wires_real_godot_tag_for_labels_in_table():
     defs = (ROOT / "bazel/defs.bzl").read_text(encoding="utf-8")
-    assert "REAL_GODOT_LABELS" in defs, "宏必须引用 REAL_GODOT_LABELS 名单"
-    assert '"real_godot"' in defs, "宏必须产出 real_godot 标签字符串"
+    assert _macro_tag_wired(defs), (
+        "宏 is_real 分支必须把 real_godot 标签写进 full_tags 并作为 tags 传给 pytest 规则")
+
+
+def test_macro_wiring_check_rejects_synthetic_breaks():
+    real_defs = (ROOT / "bazel/defs.bzl").read_text(encoding="utf-8")
+    broken1 = real_defs.replace('+ ["real_godot"]', '+ ["zz_probe_tag"]')
+    assert not _macro_tag_wired(broken1)
+    broken2 = real_defs.replace("tags = full_tags", "tags = list(tags)")
+    assert not _macro_tag_wired(broken2)
+    assert _macro_tag_wired(real_defs)
 
 
 def test_every_real_godot_marker_file_is_in_lane_table():

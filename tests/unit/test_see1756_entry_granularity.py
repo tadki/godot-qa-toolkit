@@ -7,10 +7,10 @@
   组里 → killer_not_selected；
 - 交叉一致性：往别的行加测试 → 四条入口都沿用；往该位点所在行加测试 →
   四条入口都重跑（face_changed）；
-- 逐调用点形态清单钉在 docs/architecture/mutation-pipeline.md §6.2。
+- 调用点形态一致性由下方 inspect.getsource 源码结构断言覆盖（§SPEC-050 退役文档目录钉）。
 """
 
-import sys  # gazelle:include_dep //:cat_docs_all_info
+import sys
 import unittest.mock
 from pathlib import Path
 from types import SimpleNamespace

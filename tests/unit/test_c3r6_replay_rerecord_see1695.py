@@ -103,7 +103,7 @@ def test_replay_base_counts_drift_named_in_detail():
     但差异面退化为纯摘要哈希、不可判读。注入：改 base_counts + 同步
     摘要，断言报错同时含 semantic_digest 与 base_counts 两个具名面。"""
     stored = copy.deepcopy(flow.load_recording_checked("case_b"))
-    stored["base_counts"] = {"mutants": 999, "killed": 998, "survived": 1,
+    stored["base_counts"] = {"mutants": 999, "killed": 998, "survived": 1,  # pin: implementation-behavior: base_counts 篡改注入漂移样本 mutants 999 killed 998
                              "suspect": 0}
     stored["semantic_digest"] = rs.semantic_digest(stored)
     fresh = copy.deepcopy(flow.load_recording_checked("case_b"))

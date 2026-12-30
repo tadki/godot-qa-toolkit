@@ -108,7 +108,7 @@ def test_worker_inject_reused_carries_certificate():
              "killed_by": [{"test_name": "test_add"}]}
     ctx = {"plan": type("P", (), {"reused": {"calc.gd#func:add#3": entry}})(),
            "mutants": [m], "src": "func add():\n\tpass\n"}
-    r = {"summary": {"mutants": 0, "killed": 0, "survived": 0, "timeout": 0,
+    r = {"summary": {"mutants": 0, "killed": 0, "survived": 0, "timeout": 0,  # pin: implementation-behavior: 带证书复用分支合成 summary 初始变异计数为 0 条
                      "run_errors": 0, "suspect": 0},
          "failures": []}
     _inject_reused(r, ctx)
@@ -130,7 +130,7 @@ def test_worker_inject_reused_without_certificate_counts_omitted():
     entry = {"verdict": "killed", "reason": "new failures"}
     ctx = {"plan": type("P", (), {"reused": {"calc.gd#func:add#3": entry}})(),
            "mutants": [m], "src": "func add():\n\tpass\n"}
-    r = {"summary": {"mutants": 0, "killed": 0, "survived": 0, "timeout": 0,
+    r = {"summary": {"mutants": 0, "killed": 0, "survived": 0, "timeout": 0,  # pin: implementation-behavior: 无证书计数省略分支合成结果计数全为 0 值
                      "run_errors": 0, "suspect": 0},
          "failures": []}
     _inject_reused(r, ctx)

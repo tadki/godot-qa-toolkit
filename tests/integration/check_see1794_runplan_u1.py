@@ -74,7 +74,7 @@ _ROOMY_SNAPSHOT = {
     "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
     "load1": 0.0, "load5": 0.0, "cores": 64,
 }
-ZERO_COMMITTED = {"mem_mib": 0, "u_mib": 0, "cpu_weight": 0}
+ZERO_COMMITTED = {"mem_mib": 0, "u_mib": 0, "cpu_weight": 0}  # pin: implementation-behavior: ZERO_COMMITTED 空资源配额快照里内存与权重全为 0
 
 
 def validate_project_root(raw: str) -> Path:

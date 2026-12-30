@@ -230,7 +230,7 @@ def test_c2_inject_one_applies_group_concurrency_cap():
            "selection_mode": "line", "selection_groups": ["g1", "g2"],
            "requested_jobs": 8, "src": "", "executed": {}, "uncovered": [],
            "untouched": []}
-    r = {"summary": {"killed": 0, "survived": 0, "timeout": 0,
+    r = {"summary": {"killed": 0, "survived": 0, "timeout": 0,  # pin: implementation-behavior: 并发上限用例合成返回 summary 内各结局计数全 0
                      "run_errors": 0, "suspect": 0, "mutants": 0}}
     executor._inject_one(r, ctx)
     s = r["summary"]

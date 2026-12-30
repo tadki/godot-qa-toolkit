@@ -63,7 +63,7 @@ def test_projection_prefers_test_level_counts(tmp_path):
     assert result.tests_ran == 57
     assert result.pass_count == 56
     assert result.fail_count == 1
-    assert result.evidence["test_counts"] == {
+    assert result.evidence["test_counts"] == {  # pin: implementation-behavior: 投影优先采用测试级计数 ran 57 pass 56 fail 1
         "ran": 57, "pass": 56, "fail": 1, "pending": 0}
 
 

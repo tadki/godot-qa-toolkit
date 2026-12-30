@@ -59,10 +59,17 @@ def test_probe_table_integrity_and_forbidden_zero():
     labels = [row[0] for row in CASES.PROBE_ROWS]
     assert len(labels) == len(set(labels)), "探针表存在重复目标标签"
     touched = set()
+    build_rules = AUDIT._build_rule_map(ROOT)
     for row in CASES.PROBE_ROWS:
+        rule = build_rules.get(row[0], {})
+        bdir = Path(rule.get("file", "") or "BUILD.bazel").parent.as_posix()
+        own_srcs = {(f"{bdir}/{s}" if bdir not in (".", "") else s)
+                    for s in (rule.get("srcs") or [])}
         for op in CASES.probe_ops(row, "selfcheck"):
             rel = op["rel"]
             assert rel not in CASES.FORBIDDEN_FILES, f"探针触碰禁改文件 {rel}"
+            assert rel not in own_srcs, (
+                f"探针对照不允许改目标自身测试源码: {row[0]} -> {rel}")
             touched.add(rel)
     assert not (touched & CASES.FORBIDDEN_FILES)
 

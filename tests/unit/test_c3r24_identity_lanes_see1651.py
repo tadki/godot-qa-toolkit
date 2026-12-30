@@ -301,10 +301,10 @@ def test_n2_truncated_output_prev_same_name_turning_red_not_inherited():
         f"* {TEST_NAME}\n"
         "Run Summary\n"
         f"- {TEST_NAME}\n[Failed] {TEST_NAME}\n")
-    assert len(full) > 4000
+    assert len(full) > 4000  # pin: implementation-behavior: full 截断前原始输出构造长度超过 4000 字符门槛
     assert "res://tests/a/test_green.gd" not in full[-4000:]
     rec = _execution_record("test_green.gd", 1, full)
-    assert len(rec["out"]) <= 4000
+    assert len(rec["out"]) <= 4000  # pin: implementation-behavior: rec 截断后输出长度不超过 4000 上限字节
     baseline = {"test_verdicts": {A_IDENT: {"verdict": "green"},
                                   B_IDENT: {"verdict": "green"}}}
     merged = _merged_test_verdicts(

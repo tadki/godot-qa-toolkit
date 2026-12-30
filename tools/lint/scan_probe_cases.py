@@ -41,9 +41,7 @@ PROBE_ROWS = [
      "CLOSURE", ""),
     ("//tests/unit:test_ci_workflow_contract", "replace", "pyproject.toml",
      '"ruff==0.17.7",', '"ruff==0.17.6",'),
-    ("//tests/unit:test_default_parallel_see1413", "append", "tests/unit/test_default_parallel_see1413.py", "SYNTAX", ""),
     ("//tests/unit:test_doctor", "append", "scripts/install.sh", "if then\n", ""),
-    ("//tests/unit:test_final_review_r25", "append", "src/godot_qa_toolkit/measurement/orchestrator.py", "SYNTAX", ""),
     ("//tests/unit:test_mechanism_audit_see1587", "append",
      "src/godot_qa_toolkit/measurement/increment_runner.py", "BUILD_FRESH", ""),
     ("//tests/unit:test_c3r6_fakekill_see1631", "replace",
@@ -78,12 +76,10 @@ PROBE_ROWS = [
      "src/godot_qa_toolkit/fsprobe.py", "REUSE_FLAG", ""),
     ("//tests/unit:test_see1706_facade_removed", "new", "src/godot_qa_toolkit/mutation/inject.py",
      "# probe\n", ""),
-    ("//tests/unit:test_see1720_cap_consumers", "append", "src/godot_qa_toolkit/gherkin/mutate_runner.py", "SYNTAX", ""),
     ("//tests/unit:test_see1720_wait_caps_sites", "append",
      "src/godot_qa_toolkit/gherkin/addon.py", "\n# GlobalGodotGate(probe_missing_cap=1)\n", ""),
     ("//tests/unit:test_see1756_bump_disclosure", "replace", "docs/runbook/mutation.md",
      "full rerun", "single pass probe"),
-    ("//tests/unit:test_see1756_entry_granularity", "append", "src/godot_qa_toolkit/mutation/planning.py", "SYNTAX", ""),
     ("//tests/unit:test_see1769_gd2py_gut_compat", "append",
      "tests/fixtures/see1769/gut/error_tracker_sample.gd", "GD_BAD_SYN", ""),
     ("//tests/unit:test_see1726_version", "replace", "pyproject.toml",
@@ -128,6 +124,8 @@ PROBE_ROWS = [
     ('//tests/unit:test_see1773_ledger_scopes', 'append', 'tests/unit/test_btidy_char_run_measurement.py', 'SYNTAX', ''),
     ('//tests/unit:test_see1811_spec23_perf', 'append', 'tests/unit/test_btidy_char_run_measurement.py', 'SYNTAX', ''),
     ('//tests/unit:test_see1825_real_godot_lane_consistency', 'replace', 'bazel/defs.bzl', '+ ["real_godot"]', '+ ["zz_probe_tag"]'),
+    ("//tests/unit:test_see1825_pin_registration_validity", "replace",
+     "tools/lint/see1825_pin_audit.py", "len(r) < 12", "len(r) < 2"),
 ]
 
 

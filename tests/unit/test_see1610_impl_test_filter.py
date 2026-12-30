@@ -49,7 +49,7 @@ def test_resolve_test_filter_flag_wins(monkeypatch):
 def test_parse_test_face_marker():
     tail = "noise\nGQT_TEST_FACE requested=52 kept=31 removed=21 whole=1\ntail"
     d = killbail.parse_test_face_marker(tail)
-    assert d == {"requested": 52, "kept": 31, "removed": 21,
+    assert d == {"requested": 52, "kept": 31, "removed": 21,  # pin: implementation-behavior: test_face 标记解析请求 52 保留 31 剔除 21
                  "whole_script_fallback": 1}
     assert killbail.parse_test_face_marker("no marker here") is None
     assert killbail.parse_test_face_marker("") is None
@@ -127,7 +127,7 @@ def test_cold_verdict_discloses_test_face():
             "whole=0\n* test_ok\n  [Passed]\n")
     verdict = runhelp._sm_classify(_M(), 0, tail, set(), False, "src", None,
                                    ".")
-    assert verdict["test_face"] == {"requested": 4, "kept": 2, "removed": 2,
+    assert verdict["test_face"] == {"requested": 4, "kept": 2, "removed": 2,  # pin: implementation-behavior: verdict 冷跑测试面披露请求 4 保留 2 剔除 2
                                     "whole_script_fallback": 0}
 
 
@@ -150,10 +150,10 @@ def test_worker_leg_allow_info_becomes_test_face():
             return None
 
     leg = WorkerLegResult(leg=1, ok=True, gut_ran=True, fail_count=0)
-    leg.allow_info = {"requested": 6, "kept": 6, "removed": 0, "whole": 2}
+    leg.allow_info = {"requested": 6, "kept": 6, "removed": 0, "whole": 2}  # pin: implementation-behavior: allow_info 赋值样本请求保留均 6 整脚本回退 2
     verdict = classify_worker_leg(_M(), leg, set(), False,
                                   lambda: None, ".", "src")
-    assert verdict["test_face"] == {"requested": 6, "kept": 6, "removed": 0,
+    assert verdict["test_face"] == {"requested": 6, "kept": 6, "removed": 0,  # pin: implementation-behavior: verdict test_face 期望请求 6 整脚本回退 2 重叠红 0
                                     "whole_script_fallback": 2,
                                     "overlap_red": 0}
 
@@ -202,7 +202,7 @@ def test_test_face_marker_v2_parses_accounting():
     tail = ("GQT_TEST_FACE requested=39 kept=38 removed=95 whole=2 "
             "matched=36 overlap_red=3")
     d = killbail.parse_test_face_marker(tail)
-    assert d == {"requested": 39, "kept": 38, "removed": 95,
+    assert d == {"requested": 39, "kept": 38, "removed": 95,  # pin: implementation-behavior: v2 标记账目字段请求 39 匹配对 36 重叠红 3
                  "whole_script_fallback": 2, "matched_pairs": 36,
                  "overlap_red": 3}
     old = killbail.parse_test_face_marker(
@@ -216,17 +216,17 @@ def test_test_face_aggregate_all_verdict_classes():
 
     results = [
         {"verdict": "killed", "id": "a", "killed_by": ["t"],
-         "test_face": {"requested": 4, "kept": 3, "removed": 1,
+         "test_face": {"requested": 4, "kept": 3, "removed": 1,  # pin: implementation-behavior: 聚合第一类用例输入请求 4 保留 3 剔除 1
                        "whole_script_fallback": 0, "overlap_red": 0}},
         {"verdict": "survived",
-         "test_face": {"requested": 4, "kept": 4, "removed": 0,
+         "test_face": {"requested": 4, "kept": 4, "removed": 0,  # pin: implementation-behavior: 聚合第二类全保留场景请求与保留都是 4 条
                        "whole_script_fallback": 0, "overlap_red": 0}},
         {"verdict": "timeout",
          "test_face": {"marker_missing": True}},
         {"verdict": "run_error",
          "test_face": {"marker_missing": True}},
         {"verdict": "suspect",
-         "test_face": {"requested": 4, "kept": 4, "removed": 0,
+         "test_face": {"requested": 4, "kept": 4, "removed": 0,  # pin: implementation-behavior: 聚合第三类含整脚本回退 1 与重叠红 2 的输入
                        "whole_script_fallback": 1, "overlap_red": 2}},
     ]
     summary = {}
@@ -235,7 +235,7 @@ def test_test_face_aggregate_all_verdict_classes():
     assert tf["applied_legs"] == 5 and tf["marker_missing_legs"] == 2
     assert tf["kept"] == 11 and tf["removed"] == 1
     assert tf["whole_script_fallback"] == 1 and tf["overlap_red"] == 2
-    assert tf["by_verdict"] == {"killed": 1, "survived": 1, "timeout": 1,
+    assert tf["by_verdict"] == {"killed": 1, "survived": 1, "timeout": 1,  # pin: implementation-behavior: by_verdict 按结局分类计数五类各 1 条合计
                                 "run_error": 1, "suspect": 1}
 
 
@@ -244,7 +244,7 @@ def test_killed_certificate_and_store_carry_test_face():
     from godot_qa_toolkit.mutation.reporting import _emit_killed_certificates
     from godot_qa_toolkit.mutation.diffengine import make_entry
 
-    tf = {"requested": 4, "kept": 3, "removed": 1,
+    tf = {"requested": 4, "kept": 3, "removed": 1,  # pin: implementation-behavior: 击杀证书携带测试面请求 4 保留 3 回退 0
           "whole_script_fallback": 0, "overlap_red": 0}
     results = [{"verdict": "killed", "id": "a", "killed_by": ["t"],
                 "test_face": tf}]
@@ -345,14 +345,14 @@ def test_worker_session_sends_and_reads_allow_tests(tmp_path, monkeypatch):
             (slot / ws.WORKER_DIRNAME / "req.json").read_text(encoding="utf-8"))
         return {"leg": leg, "hash_ok": True, "gut_ran": True, "fail": 0,
                 "pass": 1, "reload": {},
-                "allow": {"requested": 6, "kept": 6, "removed": 0, "whole": 2,
+                "allow": {"requested": 6, "kept": 6, "removed": 0, "whole": 2,  # pin: implementation-behavior: fake_await 会话模拟应答测试面含匹配对 6 条
                           "matched_pairs": 6, "overlap_red": 0}}
 
     monkeypatch.setattr(sess, "_await_resp", fake_await)
     allow = [["a.gd", "t1"], ["b.gd", "*"]]
     r = sess.run_leg(1, "res://x.gd", "sha", [], None, allow_tests=allow)
     assert captured["req"]["allow_tests"] == allow
-    assert r.allow_info == {"requested": 6, "kept": 6, "removed": 0,
+    assert r.allow_info == {"requested": 6, "kept": 6, "removed": 0,  # pin: implementation-behavior: r 会话收发后 allow_info 与请求往返完全一致 6 项
                             "whole": 2, "matched_pairs": 6, "overlap_red": 0}
 
 

@@ -371,7 +371,7 @@ def test_spec031_kol_baseline_four_classes(tmp_path):
         "production": {"include": _KOL_INCLUDE},
         "tests": {"exclude": []}}))
     u = discover_scope(root)
-    assert u["disclosure"]["counts"] == {
+    assert u["disclosure"]["counts"] == {  # pin: implementation-behavior: disclosure 四类文件计数生产 182 测试 329 非测试 15
         "production": 182, "non_production": 438, "test": 329,
         "non_test": 15}
     assert len(u["gd"]) == 182  # pin: implementation-behavior: u 字典 gd 列表语料条目固定数量 182
@@ -642,7 +642,7 @@ def test_spec029_unattributable_falls_back_full(tmp_path, monkeypatch):
     before = out_map.read_bytes()
     (proj / "some.bin").write_bytes(b"\x00\x01")
 
-    calls = {"measurement": 0, "full": 0, "increment": 0}
+    calls = {"measurement": 0, "full": 0, "increment": 0}  # pin: implementation-behavior: calls 桩函数预置三类调用计数初值全部为 0
 
     def _forbid_measurement(*_a, **_k):
         calls["measurement"] += 1
@@ -663,7 +663,7 @@ def test_spec029_unattributable_falls_back_full(tmp_path, monkeypatch):
     with pytest.raises(mc.MapContractError) as ei:
         mc.refresh(str(proj), ["some.bin"], timeout_s=60)
     assert "increment_not_eligible" in str(ei.value), ei.value
-    assert calls == {"measurement": 0, "full": 0, "increment": 0}, calls
+    assert calls == {"measurement": 0, "full": 0, "increment": 0}, calls  # pin: implementation-behavior: calls 不可归因分支断言未触发全量与增量共 0 次
     assert out_map.read_bytes() == before, "map bytes changed on error path"
 
 

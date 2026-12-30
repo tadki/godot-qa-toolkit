@@ -337,7 +337,7 @@ def test_report_routing_thresholds():
         ranking=[], unknown=[], coverage_diagnostic=[], negatives=[],
         per_file=[], sample_files=0, negative_files=0,
     )
-    assert empty["routing"] == {"tidy": 0, "harti_safety_net": 0, "tool_chain_gap": 0}
+    assert empty["routing"] == {"tidy": 0, "harti_safety_net": 0, "tool_chain_gap": 0}  # pin: implementation-behavior: empty 报告三类路由阈值计数全部期望为 0 次
     doc = _report_document(
         ranking=[tidy, mid, low], unknown=[], coverage_diagnostic=[],
         negatives=[], per_file=[], sample_files=1, negative_files=0,

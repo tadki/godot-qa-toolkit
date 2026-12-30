@@ -133,7 +133,7 @@ class TestSpec010EnvSubkey:
         gherkin = out["gherkin"]
         assert set(gherkin) == {"adapter_sha256", "wiring_sha256",
                                 "ops_version", "excluded_feature_keys"}
-        assert len(gherkin["adapter_sha256"]) == 64
+        assert len(gherkin["adapter_sha256"]) == 64  # pin: implementation-behavior: gherkin 适配器 adapter_sha256 摘要串长度固定 64 位
         assert gherkin["wiring_sha256"] == digest.sha256_file(
             root / "addons" / "gqt_gherkin" / "harness.gd")
         assert gherkin["ops_version"] == OPS_VERSION

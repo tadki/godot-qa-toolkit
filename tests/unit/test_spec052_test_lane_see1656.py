@@ -94,7 +94,7 @@ def test_spec052_modified_mock_face_sha_lands_in_artifact(tmp_path):
     new_text = "extends RefCounted\n\n\nfunc stub() -> int:\n\treturn 3\n"
     (proj / MOCK_REL).write_text(new_text, encoding="utf-8")
     new_sha = hashlib.sha256(new_text.encode("utf-8")).hexdigest()
-    merged = {"pairs": 0, "tests": 0, "scripts": 0, "files": 0,
+    merged = {"pairs": 0, "tests": 0, "scripts": 0, "files": 0,  # pin: implementation-behavior: merged 分面车道变更前合并计数初值七项全 0
               "function_pairs": 0, "line_pairs": 0, "script_line_pairs": 0}
     classes = {k: [] for k in (
         "test_changed", "test_new", "test_removed", "test_face_changed",

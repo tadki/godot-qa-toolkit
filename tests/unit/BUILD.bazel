@@ -1240,7 +1240,6 @@ pytest_test(
     name = "test_default_parallel_see1413",
     srcs = ["test_default_parallel_see1413.py"],
     deps = [
-        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:timing",
         "//src/godot_qa_toolkit/mutation",
@@ -1347,8 +1346,6 @@ pytest_test(
     srcs = ["test_final_review_r25.py"],
     deps = [
         ":gherkin_fixtures",
-        "//:cat_docs_all_info",
-        "//:cat_src_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:backup",
@@ -4308,9 +4305,6 @@ pytest_test(
     name = "test_see1720_cap_consumers",
     srcs = ["test_see1720_cap_consumers.py"],
     deps = [
-        "//:cat_docs_all_info",
-        "//:cat_root_all_info",
-        "//:cat_src_all_info",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:arms",
         "//src/godot_qa_toolkit/mutation",
@@ -4856,7 +4850,6 @@ pytest_test(
     name = "test_see1756_entry_granularity",
     srcs = ["test_see1756_entry_granularity.py"],
     deps = [
-        "//:cat_docs_all_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "@pypi//pytest",

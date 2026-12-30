@@ -82,7 +82,7 @@ class TestMutantSlice:
         serial = run_mutation(files[0], proj, budget=3,
                               tests_glob="res://tests/unit/save/",
                               precomputed_baseline=pre)
-        merged = {"killed": 0, "survived": 0, "mutants": 0}
+        merged = {"killed": 0, "survived": 0, "mutants": 0}  # pin: implementation-behavior: merged 串行对照合并计数器初始三项均为 0
         for sl in [(0, 1), (1, 2), (2, 3)]:
             ch = run_mutation(files[0], proj, budget=3,
                               tests_glob="res://tests/unit/save/",

@@ -5,10 +5,10 @@
 - 变异点总数 ≤ jobs 自动退串行（判定在 prewarm/baseline 之前）；
 - 显式 --jobs 1 仍强制串行；
 - 单文件并发契约顶层形态 flat，summary.jobs 新增；
-- --jobs 帮助文本 / README 示例断言。
+- --jobs 帮助文本断言。
 """
 
-import sys  # gazelle:include_dep //:cat_tests_all_info
+import sys
 from pathlib import Path
 from unittest.mock import Mock
 

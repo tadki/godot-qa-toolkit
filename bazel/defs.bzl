@@ -23,7 +23,7 @@ load("@rules_python//python:pytest_test.bzl", _official_pytest_test = "pytest_te
 load("//bazel:test_tables.bzl", "REAL_GODOT_LABELS", "CLI_SUBPROC_TEST_LABELS", "EXTRA_DEPS_BY_LABEL")
 
 # 依赖 KOL 的测试目标（`bazel/kol_targets_see1819.txt` 同源）。
-KOL_TARGET_LABELS = [  # pin: implementation-behavior: KOL_TARGET_LABELS 指定 KOL 真机标签筛选名单来源宏标签表
+KOL_TARGET_LABELS = [  # pin: implementation-behavior: KOL_TARGET_LABELS KOL 手抄目标标签名单待 D-016 派生或退役
     "//tests/bdd:test_see1288_fork_cli",
     "//tests/bdd:test_see1546_wp1a_kol",
     "//tests/unit:test_complexity_wp1a_see1546",

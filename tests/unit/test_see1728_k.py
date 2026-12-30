@@ -415,8 +415,8 @@ class TestK1NarrowFixG1:
         _pairs, _calls = self._run_legs(monkeypatch, plans,
                                         seed_ms=[10000, 10000, 10000])
         window = list(host_wait._HISTORY.get(self._scripts_key(), []))
-        assert len(window) == 8, \
-            f"后续腿照常入窗（窗口上限 8）：{window}"
+        assert (  # pin: implementation-behavior: window 挂死计数后窗口长度仍保持 8 条上限
+            len(window) == 8), f'后续腿照常入窗（窗口上限 8）：{window}'
         assert host_wait.derive_wait_ms(self._scripts_key()) is not None, \
             "挂起数量不再让 derive 回落缺省"
 

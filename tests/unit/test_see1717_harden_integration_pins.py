@@ -186,7 +186,7 @@ def test_inject_selection_block_operator_filter_key():
 def _merge_fixture(timeout_s: int) -> dict:
     chunks = [{"file": "a.gd", "timeout_s": timeout_s, "total_sites": 5}]
     chunk_results = [{"ok": True, "failures": [],
-                      "summary": {"mutants": 2, "killed": 1, "survived": 1,
+                      "summary": {"mutants": 2, "killed": 1, "survived": 1,  # pin: implementation-behavior: _merge_fixture 合并夹具基线 2 变异各半 1 并发
                                   "jobs": 1}}]
     return merging._merge_results(chunks, chunk_results, jobs=4)
 
@@ -399,7 +399,7 @@ def test_projection_map_fingerprints_arms_valid():
     fp = projection_map_fingerprints(Path("/tmp"), doc_invalid,
                                      tests_face={"a": "b"})
     assert fp["arms_valid"] is False
-    doc_valid = {"arms_state": {"gut_full": {"bundles": 1, "pairs": 2,
+    doc_valid = {"arms_state": {"gut_full": {"bundles": 1, "pairs": 2,  # pin: implementation-behavior: 投影 arms 状态有效指纹样本触发探针数 probes 为 3
                                              "probes_fired": 3}}}
     fp2 = projection_map_fingerprints(Path("/tmp"), doc_valid,
                                       tests_face={"a": "b"})

@@ -297,7 +297,7 @@ def test_json_contract_shape_and_structured_step_failure(tmp_path: Path) -> None
     assert set(contract) == {"tool", "ok", "summary", "failures"}
     assert contract["tool"] == "gherkin"
     assert contract["ok"] is False
-    assert contract["summary"] == {"total": 2, "passed": 1, "failed": 1}
+    assert contract["summary"] == {"total": 2, "passed": 1, "failed": 1}  # pin: implementation-behavior: contract 结构化步骤失败用例 summary 总计 2 过 1 败 1
     failure = contract["failures"][0]
     assert failure["scenario"] == "fails structured"
     assert failure["line"] == 6
@@ -321,7 +321,7 @@ def test_json_contract_counts_only_selected_scenarios(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     contract = _decode_contract(result.stdout)
     assert contract["ok"] is True
-    assert contract["summary"] == {"total": 1, "passed": 1, "failed": 0}
+    assert contract["summary"] == {"total": 1, "passed": 1, "failed": 0}  # pin: implementation-behavior: contract 仅选中场景执行 summary 只统计 1 条通过
     assert contract["failures"] == []
     report = json.loads(report_path.read_text("utf-8"))
     assert report["summary"]["total_steps"] == 2
@@ -474,7 +474,7 @@ def test_missing_reports_cannot_be_counted_as_pass() -> None:
     )
     contract = build_contract(config)
     assert contract["ok"] is False
-    assert contract["summary"] == {"total": 1, "passed": 0, "failed": 1}
+    assert contract["summary"] == {"total": 1, "passed": 0, "failed": 1}  # pin: implementation-behavior: contract 缺失报告禁止算通过 total 为 1 且 failed 也是 1
     assert contract["failures"][0]["reason"] == "Incomplete pytest reports"
 
 
@@ -560,7 +560,7 @@ def test_teardown_failure_is_not_a_pass(tmp_path: Path) -> None:
     result = _run_nested(tmp_path, "test_teardown.py")
     assert result.returncode == 1, result.stdout + result.stderr
     contract = _decode_contract(result.stdout)
-    assert contract["summary"] == {"total": 1, "passed": 0, "failed": 1}
+    assert contract["summary"] == {"total": 1, "passed": 0, "failed": 1}  # pin: implementation-behavior: contract teardown 异常导致失败计数为 1 而非通过 0
     failure = contract["failures"][0]
     assert failure["scenario"] == "teardown fails"
     assert failure["text"] == "teardown fails"
@@ -590,7 +590,7 @@ def test_skipped_scenario_contract_gates_exit_code(tmp_path: Path) -> None:
     assert result.returncode == 1, result.stdout + result.stderr
     contract = _decode_contract(result.stdout)
     assert contract["ok"] is False
-    assert contract["summary"] == {"total": 1, "passed": 0, "failed": 1}
+    assert contract["summary"] == {"total": 1, "passed": 0, "failed": 1}  # pin: implementation-behavior: contract 跳过场景影响退出码且 failed 计 1 passed 为 0
     assert contract["failures"][0]["reason"] == "Scenario skipped"
 
 
@@ -622,7 +622,7 @@ def test_scenario_outline_examples_are_audited_and_executed(tmp_path: Path) -> N
     )
     assert result.returncode == 0, result.stdout + result.stderr
     contract = _decode_contract(result.stdout)
-    assert contract["summary"] == {"total": 2, "passed": 2, "failed": 0}
+    assert contract["summary"] == {"total": 2, "passed": 2, "failed": 0}  # pin: implementation-behavior: contract 场景大纲两组示例都通过 total 2 且无失败 0
     report = json.loads(report_path.read_text("utf-8"))
     assert report["summary"]["total_steps"] == 2
     assert {mapping["text"] for mapping in report["steps"]} == {

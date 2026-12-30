@@ -260,7 +260,7 @@ def test_non_gd_test_prefixed_file_not_in_test_lane(tmp_path):
 # ───────────────────────── map_facts 事实谓词 ─────────────────────────
 def test_arms_valid_zero_bundles_with_pairs_is_false():
     assert map_facts.arms_valid(
-        {"gut_full": {"bundles": 0, "pairs": 5,
+        {"gut_full": {"bundles": 0, "pairs": 5,  # pin: implementation-behavior: 零 bundle 非有效对照 arms 状态下探针已发 10 次
                       "probes_fired": 10}}) is False
 
 

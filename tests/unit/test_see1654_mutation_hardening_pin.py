@@ -101,7 +101,7 @@ def test_leg_failing_tests_extracted_from_full_output(tmp_path,
         f"output line {i:04d} padding padding padding" for i in range(300))
     out = (f"{GEN_SCRIPT}\n* {name}\n[Failed] {name}\n"
            f"{filler}\nRun Summary\n")
-    assert len(out) > 4000, len(out)
+    assert len(out) > 4000, len(out)  # pin: implementation-behavior: out 完整腿输出构造长度须超过 4000 字符以上
     assert name not in out[-4000:], \
         "fixture must hide the failure marker beyond the truncation window"
 

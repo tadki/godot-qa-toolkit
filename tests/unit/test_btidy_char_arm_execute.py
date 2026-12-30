@@ -28,7 +28,7 @@ def _stage(tmp_path: Path) -> dict:
 
 
 def _wire(monkeypatch, *, leg_raises=False):
-    calls = {"inject": 0, "restore": 0, "scan": 0, "leg": 0}
+    calls = {"inject": 0, "restore": 0, "scan": 0, "leg": 0}  # pin: implementation-behavior: calls 计数字典四通道初始调用次数全部为 0 次
 
     monkeypatch.setattr(arms, "_arm_inject_root",
                         lambda *a, **k: calls.__setitem__("inject", calls["inject"] + 1))

@@ -4,10 +4,10 @@ FR-1 备份/恢复信任边界（私有备份根 + ownership/mode + root 限定 
 symlink 拒绝 + 原子恢复）；FR-2 shadow 不与 base 共享可写 inode；
 FR-3 root 外目标转 MeasurementError；FR-4 块压缩近似显式披露；
 FR-5 全部 LOW（union:null 重复身份、arm_failures 死代码、diagnose
-ok/--godot-bin、sink_path、str 行号契约、docs 旧阈值）。
+ok/--godot-bin、sink_path、str 行号契约）。
 """
 
-from __future__ import annotations  # gazelle:include_dep //:cat_docs_all_info,//:cat_src_all_info
+from __future__ import annotations
 
 import io
 import json

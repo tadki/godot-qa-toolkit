@@ -146,8 +146,8 @@ class TestHangRegistryKillRule:
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(_rec, range(40)))
-        assert len(hang_registry.rows()) == 40, \
-            "并发写不丢样本（锁内读改写）"
+        assert (  # pin: implementation-behavior: hang_registry 并发写入后总行数不丢保持 40 行
+            len(hang_registry.rows()) == 40), '并发写不丢样本（锁内读改写）'
         hang_registry.reset_local()
 
 

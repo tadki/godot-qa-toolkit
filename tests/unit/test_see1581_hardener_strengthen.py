@@ -276,7 +276,7 @@ def test_increment_artifact_counts_since_full(tmp_path):
     art = inc_mod._build_increment_artifact(
         {"report_recipe_hash": "h", "recipe_hash_pristine": "p",
          "arms_state": {}, "notes": []},
-        {"tests": 0, "scripts": 0, "files": 0, "pairs": 0,
+        {"tests": 0, "scripts": 0, "files": 0, "pairs": 0,  # pin: implementation-behavior: 增量产物相对全量计数差值五类指标全部归零 0
          "function_pairs": 0},
         {"recipe_hash": "h"}, tmp_path,
         {"test_changed": [], "test_new": [], "test_removed": [],

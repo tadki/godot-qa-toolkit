@@ -63,7 +63,7 @@ class TestShadowPrimitives:
     def test_binary_domain_root_linux_is_ext4_farm(self, project):
         root = binary_domain_root(str(project), "linux")
         assert root.parent.name == FARM_DIRNAME
-        assert len(root.name) == 12
+        assert len(root.name) == 12  # pin: implementation-behavior: root 工作区目录名哈希截断长度固定为 12 字符
 
     def test_binary_domain_root_win64_stays_on_project_disk(self, project):
         root = binary_domain_root(str(project), "win64")

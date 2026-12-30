@@ -283,7 +283,7 @@ def main() -> int:
         return _guard_reject(report, reason, "path guard rejected")
     report["guards"] = "ok"
     # 负控自测：满并发判定在参数降 1 或 outcome 实际生效并发降 1 时必须不通过
-    _nc_par = {"gut_parallelism": 2, "gherkin_parallelism": 2,
+    _nc_par = {"gut_parallelism": 2, "gherkin_parallelism": 2,  # pin: implementation-behavior: _nc_par 预检非缓存并发组参数分片宽 6 共 4 片
                "shard_width": 6, "gherkin_shards": 4}
     _nc_bad1 = dict(_nc_par, gut_parallelism=1)
     _nc_bad2 = dict(_nc_par, gherkin_parallelism=1)

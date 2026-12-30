@@ -295,7 +295,7 @@ def test_observe_pure_states_verdict_entry_and_domain_summary():
                "not_run": [{"unit": "res://a.gd", "reason": "launch_error"},
                            {"unit": "res://b.gd", "reason": "launch_error"}],
                "csv_paths": ["/tmp/p.csv", "/tmp/p.csv"], "csv_completed": ["res://a.gd", "res://b.gd"],
-               "domain_evidence": {"unit_summary": {"passed": 0, "failed": 0, "pending": 2}}}
+               "domain_evidence": {"unit_summary": {"passed": 0, "failed": 0, "pending": 2}}}  # pin: implementation-behavior: unit_summary 纯状态汇总只有 pending 2 且无成败 0
     obs = rp_observe.build_observation(spec, plan, [leg_rec])
     assert obs.execution_state == "failed_to_run"
     assert obs.verdict_summary["pending"] == 2 and obs.csv_completed_scripts == []
@@ -309,7 +309,7 @@ def test_observe_pure_states_verdict_entry_and_domain_summary():
                 "csv_completed": ["res://b.gd"]}
     obs2 = rp_observe.build_observation(spec, plan, [leg_rec2],
                                         domain_evidence={"confirmed_units": ["res://a.gd"],
-                                                         "unit_summary": {"passed": 1, "failed": 0, "pending": 1},
+                                                         "unit_summary": {"passed": 1, "failed": 0, "pending": 1},  # pin: implementation-behavior: domain 结果里单元通过 1 待执行 1 且无失败 0
                                                          "verdicts": {"res://a.gd::test_x": "passed"}})
     assert obs2.execution_state == "partial"
     assert obs2.verdict_summary["passed"] == 1 and obs2.verdict_summary["untested_requested"] == 1

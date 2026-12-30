@@ -174,7 +174,7 @@ def test_renew_budget_clamps_each_leg_and_exhaustion_blocks_new_leg():
 def test_execute_run_cold_parallel_cap_and_serial_reference_match():
     spec = _gut_spec(9)
     lock = threading.Lock()
-    inflight = {"now": 0, "peak": 0, "calls": 0}
+    inflight = {"now": 0, "peak": 0, "calls": 0}  # pin: implementation-behavior: inflight 并发上限计数器初值当前峰值调用全为 0
 
     def _runner(req, scripts, pre_run_hook_res=None):
         with lock:
@@ -601,7 +601,7 @@ def test_policy_branch_options_reps_timeout_factor_perf_plan_and_hints():
     assert p_m0.legs[0].timeout_s == 600 and p_m0.effective["bail"] is False
 
     pure_plan = perf.build_plan({"entry": "gut_run", "units": {"shard": 2}, "requested_jobs": 2, "timeout_s": 60},
-                                _ROOMY, {"mem_mib": 0, "u_mib": 0, "cpu_weight": 0})
+                                _ROOMY, {"mem_mib": 0, "u_mib": 0, "cpu_weight": 0})  # pin: implementation-behavior: 分支选项性能计划入参资源配额字典三项均为 0
     pure_plan["effective"]["reason"] = "jobs_cap"
     p_ip = plan_run(_gut_spec(6), RunOptions(parallelism=4), perf_plan=pure_plan, machine_snapshot=_TIGHT_MEM)
     assert p_ip.budget["source"] == "injected_plan"
@@ -636,7 +636,7 @@ def test_execute_run_budget_modes_and_missing_wave_hooks_di(tmp_path):
 
     # 1) perf_plan_provider + 自定义 hold_factory 返回 None -> disclosure_for 回退分支
     pure = perf.build_plan({"entry": "gut_run", "units": {"shard": 2}, "requested_jobs": 2, "timeout_s": 60},
-                           _ROOMY, {"mem_mib": 0, "u_mib": 0, "cpu_weight": 0})
+                           _ROOMY, {"mem_mib": 0, "u_mib": 0, "cpu_weight": 0})  # pin: implementation-behavior: 预算模式分支资源配额字典数值均显式置为 0
     ad_prov = RunAdapters(cold_batch_runner=_fake_cold,
                           perf_plan_provider=lambda entry, r, snap: pure,
                           hold_factory=lambda p: nullcontext(None))

@@ -186,5 +186,5 @@ class TestConstSourceCountsUnderS4:
         _write(root, "tests/unit/test_dummy.gd", "extends RefCounted\n")
         stats = collect_stats(str(root))
         per_source = stats["scope_full_tree"]["per_source_any_hit"]
-        assert per_source == {"S1": 0, "S2": 0, "S3": 0, "S4": 1,
+        assert per_source == {"S1": 0, "S2": 0, "S3": 0, "S4": 1,  # pin: implementation-behavior: per_source 常量来源在 S4 类计数 1 其余全 0
                               "dynamic": 0}

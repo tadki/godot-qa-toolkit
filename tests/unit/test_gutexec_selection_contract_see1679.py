@@ -263,9 +263,9 @@ class TestColdAuthoritativeCounts:
             "缺席必须机器可对账（不得静默缺省）"
 
     def test_totals_parser_single_source(self):
-        assert parse_gut_totals(PASS_SUMMARY) == {
+        assert parse_gut_totals(PASS_SUMMARY) == {  # pin: implementation-behavior: parse_gut_totals 解析全过摘要测试 9 跑 9 过
             "tests_ran": 9, "pass_count": 9, "fail_count": 0}
-        assert parse_gut_totals(FAIL_SUMMARY) == {
+        assert parse_gut_totals(FAIL_SUMMARY) == {  # pin: implementation-behavior: parse_gut_totals 解析一败摘要共 10 跑 1 失败
             "tests_ran": 10, "pass_count": 9, "fail_count": 1}
         assert parse_gut_totals("no summary here") == {
             "tests_ran": None, "pass_count": None, "fail_count": None}
@@ -391,7 +391,7 @@ class TestTotalsLastBlockAuthoritative:
         assert res.status == "failed"
         assert (res.tests_ran, res.pass_count, res.fail_count) == (10, 9, 1), \
             "计数必须取最后一个 Totals 块（进程终态权威）"
-        assert parse_gut_totals(blob) == {
+        assert parse_gut_totals(blob) == {  # pin: implementation-behavior: counts 末段汇总块优先取值样本 10 跑 9 过
             "tests_ran": 10, "pass_count": 9, "fail_count": 1}
 
 
@@ -429,7 +429,7 @@ def _matrix_cases():
                             ["-ginclude_subdirs"] if rec else [])
                 cases.append((tg, scripts, rec, cold,
                               (tg, sent_scripts, rec)))
-    assert len(cases) == 27
+    assert len(cases) == 27  # pin: implementation-behavior: cases 选择矩阵全组合条数固定为 27 组输入
     return cases
 
 

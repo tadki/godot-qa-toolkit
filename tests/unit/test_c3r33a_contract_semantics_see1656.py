@@ -411,7 +411,7 @@ def test_spec048_gut_state_pairs_track_merged_after_increment(tmp_path):
     doc["arms_state"]["gut_full"] = {"state": "valid", "bundles": 2,
                                      "pairs": 5, "probes_fired": 7,
                                      "vacuous": False}
-    merged = {"pairs": 3, "tests": 1, "scripts": 1, "files": 1,
+    merged = {"pairs": 3, "tests": 1, "scripts": 1, "files": 1,  # pin: implementation-behavior: merged 增量后配对状态合并结果 pairs 为 3 行对 2
               "function_pairs": 0, "line_pairs": 2, "script_line_pairs": 0}
     artifact = _build_increment_artifact(
         doc, merged, {"recipe_hash": "h"}, proj, _classes(), [],

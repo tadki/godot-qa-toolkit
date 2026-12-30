@@ -128,7 +128,7 @@ def test_kept_ids_unchanged_and_order_stable():
 def test_rules_proofs_complete():
     """每条系统条目必须有理由文本（正例/反例由上列用例承载）。"""
     for entry in eq.SYSTEM_ENTRIES:
-        assert len(entry.reason) > 20
+        assert len(entry.reason) > 20  # pin: implementation-behavior: entry reason 等价性规则证明文本长度须大于 20 字
 
 
 # ------------------------------------------------- 账本披露接线

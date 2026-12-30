@@ -300,10 +300,10 @@ def test_perf_gherkin_multi_shard_profile_valid_and_legacy_profiles_untouched():
     assert perf.PROFILES["gut_run"]["units"]["shard"]["mib"] == 2688
     req = {"entry": "gherkin_shards", "units": {"gherkin_shard": 3},
            "requested_jobs": 3, "timeout_s": 60}
-    wide = perf.build_plan(req, _roomy_snapshot(), {"mem_mib": 0, "u_mib": 0, "cpu_weight": 0})
+    wide = perf.build_plan(req, _roomy_snapshot(), {"mem_mib": 0, "u_mib": 0, "cpu_weight": 0})  # pin: implementation-behavior: wide 宽松机器档位请求无额外内存权重诉求全 0
     perf.validate_plan(wide)
     assert wide["run"]["shards"]["gherkin_shard"] == 3
-    tight = perf.build_plan(req, _roomy_snapshot(cores=2, mem_mib=8192), {"mem_mib": 0, "u_mib": 0, "cpu_weight": 0})
+    tight = perf.build_plan(req, _roomy_snapshot(cores=2, mem_mib=8192), {"mem_mib": 0, "u_mib": 0, "cpu_weight": 0})  # pin: implementation-behavior: tight 紧约束分支权重参数对比快照也全填 0
     assert tight["run"]["shards"]["gherkin_shard"] <= 3
 
 

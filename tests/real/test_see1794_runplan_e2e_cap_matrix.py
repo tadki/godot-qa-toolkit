@@ -47,9 +47,9 @@ COVERED_ROUTES = frozenset({
 })
 
 CAP_SNAPSHOTS = {
-    2: {"mem_total_mib": 11400, "mem_available_mib": 9352, "cores": 6},
-    4: {"mem_total_mib": 16776, "mem_available_mib": 14728, "cores": 12},
-    6: {"mem_total_mib": 22856, "mem_available_mib": 20808, "cores": 16},
+    2: {"mem_total_mib": 11400, "mem_available_mib": 9352, "cores": 6},  # pin: implementation-behavior: cap matrix 最低档位快照总内存 11400 可用内存 9352
+    4: {"mem_total_mib": 16776, "mem_available_mib": 14728, "cores": 12},  # pin: implementation-behavior: cap matrix 四核档对应的内存与可用量夹具值 16776
+    6: {"mem_total_mib": 22856, "mem_available_mib": 20808, "cores": 16},  # pin: implementation-behavior: cap matrix 六核档高位内存样本可用余量快照 20808
 }
 _ROOMY = {"sampled_at": 0.0, "mem_total_mib": 131072, "mem_available_mib": 120000,
           "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,

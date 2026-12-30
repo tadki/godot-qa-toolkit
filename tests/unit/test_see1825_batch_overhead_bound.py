@@ -139,7 +139,7 @@ def test_update_measured_costs_fits_when_quality_ok(tmp_path):
     ledger_dir = tmp_path / ".qa-cache" / "ledger-v1"
     ledger_dir.mkdir(parents=True)
     fg = {"leg_walls": {"a": 1.5, "b": 1.6, "c": 3.5, "d": 3.6},
-          "leg_sizes": {"a": 12, "b": 12, "c": 48, "d": 48}}
+          "leg_sizes": {"a": 12, "b": 12, "c": 48, "d": 48}}  # pin: implementation-behavior: leg_sizes 分批腿规模分布小批 12 大批 48 条
     doc = renew_exec.update_measured_costs(ledger_dir, fg, {})
     assert doc["gut_unit_s"] > 0 and doc["gut_startup_s"] > 0
     assert doc.get("gut_fit_at") and "gut_fit_skipped_reason" not in doc

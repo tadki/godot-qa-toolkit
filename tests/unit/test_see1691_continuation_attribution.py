@@ -441,7 +441,7 @@ def test_plan_grouped_chunks_discloses_site_fold_in_ctx(tmp_path):
         mutants, target.read_text(encoding="utf-8"), None, 2.0, 60, 50,
         False, None, "r1", None, None, _selection_meta(map_path), 9, ctx)
     fold = ctx_out["site_fold"]
-    assert fold["folded_lines"] == {"5": 4, "6": 4, "9": 8}
+    assert fold["folded_lines"] == {"5": 4, "6": 4, "9": 8}  # pin: implementation-behavior: fold 上下文披露折叠行号 5 映射 4 行 9 映射 8
     assert fold["unattributable_lines"] == []
 
 
@@ -468,7 +468,7 @@ def test_plan_grouped_chunks_names_unattributable_lines_in_site_fold(tmp_path):
         9, ctx)
     fold = ctx_out["site_fold"]
     assert fold["unattributable_lines"] == [999]
-    assert fold["folded_lines"] == {"5": 4, "6": 4, "9": 8}
+    assert fold["folded_lines"] == {"5": 4, "6": 4, "9": 8}  # pin: implementation-behavior: 不可归因行名披露路径 fold 折叠表第 6 行折 4
 
 
 def test_summary_injects_site_fold_disclosure():
@@ -517,7 +517,7 @@ def test_caliper_cli_report_discloses_folded_lines(tmp_path, monkeypatch):
         reuse_coverage=False, select_mode="line")
     sel = r["summary"]["test_selection"]
     # 折叠映射随 CLI 报告透出（续行位点 → 语句起始行）
-    assert sel.get("folded_lines") == {"5": 4, "6": 4, "9": 8}, sel
+    assert sel.get("folded_lines") == {"5": 4, "6": 4, "9": 8}, sel  # pin: implementation-behavior: 卡尺命令行报告披露 folded_lines 键值第 9 行折 8
     # 不可归属负例（行 11：有位点、语句起始无行事实）保持具名
     assert 11 in sel.get("no_mapped_tests", []), sel
     assert r["summary"]["lines_selection"]["skipped_no_site"] == [99]
@@ -537,4 +537,4 @@ def test_caliper_dry_run_report_discloses_folded_lines(tmp_path, monkeypatch):
         str(target), str(proj), budget=10, dry_run=True,
         select_lines=[5, 6, 9], reuse_coverage=False, select_mode="line")
     sel = r["summary"]["test_selection"]
-    assert sel.get("folded_lines") == {"5": 4, "6": 4, "9": 8}, sel
+    assert sel.get("folded_lines") == {"5": 4, "6": 4, "9": 8}, sel  # pin: implementation-behavior: dry_run 试跑报告折叠映射第 5 行折叠 4 处

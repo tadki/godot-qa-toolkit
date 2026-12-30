@@ -285,7 +285,7 @@ class TestOptionalEngineSkip:
                               "clamped": False, "reason": None},
                 "limits": {"wait_s": 1, "gate_wait_s": 1, "wait_source": "t"},
                 "replan": {"interval_s": 30, "grow_dwell_s": 60},
-                "quota": {"mem_mib": 1, "cpu_weight": 1, "reserve_mib": 1,
+                "quota": {"mem_mib": 1, "cpu_weight": 1, "reserve_mib": 1,  # pin: implementation-behavior: 额外配额被拒跳过探针场景配额全设最小值 1
                           "cpu_cap_weight": 1},
                 "telemetry": {"sampled_at": 1.0, "ttl_s": 1.0,
                               "mem_total_mib": 2048,

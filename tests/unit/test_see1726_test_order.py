@@ -25,7 +25,7 @@ def test_changed_first_then_history_desc_then_original():
     # 变更组按脚本原序（c 先于 e），其余历史降序（b、d 同分保原序；a 次之）。
     ordered = killbail.order_scripts_by_changed_and_history(
         scripts, changed_res={"res://e.gd", "res://c.gd"},
-        history={"res://b.gd": 9, "res://d.gd": 9, "res://a.gd": 3})
+        history={"res://b.gd": 9, "res://d.gd": 9, "res://a.gd": 3})  # pin: implementation-behavior: 排序输入历史权重 b 与 d 同为 9 a 仅 3
     assert ordered == ["res://c.gd", "res://e.gd", "res://b.gd",
                        "res://d.gd", "res://a.gd"]
 

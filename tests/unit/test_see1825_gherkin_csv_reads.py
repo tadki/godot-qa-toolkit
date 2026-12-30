@@ -175,6 +175,39 @@ def test_csv_change_makes_gherkin_record_stale(tmp_path):
     assert inputs_1.get(csv_rel) and inputs_1[csv_rel] != inputs_2.get(csv_rel)
 
 
+def test_record_input_via_ingest_and_records_state(tmp_path):
+    """R10④（真实路径）：经 `ingest_probe_facts` 写回的 Gherkin 记录输入
+    带读表 CSV（`records_state` fresh）→ 改表判过期 → 续新后回 fresh。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit.attrmap import ledger_writeback as lwb
+    from godot_qa_toolkit.attrmap.ledger_gate import records_state
+    from tests.support import ledger_seed as seed
+
+    csv_rel = "data/t.csv"
+    proj, root = _seeded_feature_project(tmp_path, csv_rel)
+    log = tmp_path / "gh.jsonl"
+    log.write_text(json.dumps({"heartbeat": "u", "pid": 1}) + "\n" + json.dumps({
+        "script": FEAT_REL, "test": "test_s", "table": csv_rel,
+        "line": 2, "row_key": "r1"}) + "\n", encoding="utf-8")
+    fgh = {"feature_keys": ["demo"], "feature_rels": {"demo": FEAT_REL},
+           "csv_log_paths": [str(log)], "csv_completed_features": [FEAT_REL],
+           "not_run": [], "verdicts": {"gherkin://feature/demo::test_s": {
+               "verdict": "green", "classification": None}},
+           "test_to_lines": {"gherkin://feature/demo::test_s": {}},
+           "leg_evidence": {"bundles": 1, "probes_fired": 0, "vacuous": True}}
+    lwb.ingest_probe_facts(root, {"gut": None, "gherkin": fgh},
+                           csv_log_path=[str(log)],
+                           csv_replace_scripts=[FEAT_REL])
+    state1 = records_state(root)
+    assert state1.get("fresh"), state1.get("mismatches")
+    rec = next(r for r in ls.current_records(root)
+               if str(r.get("feature_path") or "") == FEAT_REL)
+    assert csv_rel in (rec.get("input_files") or {}), "记录输入带读表 CSV"
+    (proj / csv_rel).write_text("k,v\nr1,999\n", encoding="utf-8")
+    state2 = records_state(root)
+    assert not state2.get("fresh"), "改表 → 记录判过期"
+
+
 def _gh_runner(fgh):
     from godot_qa_toolkit.attrmap import ledger_cycle as _unused  # noqa: F401
 
@@ -194,6 +227,8 @@ def _seeded_feature_project(tmp_path, csv_rel="data/t.csv", *,
     from tests.support import ledger_seed as seed
     files = {csv_rel: "k,v\nold,1\n", "prod.gd": seed.node_src()}
     proj = seed.make_project(tmp_path, features=(), files=files)
+    (proj / "data").mkdir(parents=True, exist_ok=True)
+    (proj / "data" / "t.csv").write_text("k,v\nold,1\n", encoding="utf-8")
     addon = proj / "addons" / "gqt_gherkin"
     addon.mkdir(parents=True, exist_ok=True)
     (addon / "validator.gd").write_text("# stub validator\n")

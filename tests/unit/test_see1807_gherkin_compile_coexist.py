@@ -139,6 +139,78 @@ def test_worker_artifact_regenerated_regardless(tmp_path):
     assert worker.is_file(), "worker 常驻产物每次 compile 重写在位"
 
 
+def test_multi_key_compile_gut_run_args_precise_selection(tmp_path):
+    """R12：多 key 连续编译（不互删）后，`gut_run_args` 自然走多 key 精确
+    选跑——demo 与 second 的生成脚本并存，选跑 demo 走 -gtest 精确形态。"""
+    project = make_addon_project(tmp_path, features={
+        "demo": FEATURE, "second": SECOND_FEATURE})
+    for stem in ("demo", "second"):
+        suite, error = _compile(project, stem)
+        assert error is None
+    from godot_qa_toolkit.gherkin.run import gut_run_args
+
+    sel_args, precise = gut_run_args(project, "demo")
+    joined = " ".join(sel_args)
+    assert precise, "多 key 并存应走精确选跑"
+    assert "-gtest=" in joined and "test_demo.gd" in joined
+    assert "-gdir=" not in joined
+
+
+def test_source_path_outside_project_kept_named_disclosure(tmp_path):
+    """R12：manifest source_path 指向项目外、且该源文件在盘 → 溯源成立
+    → 产物保留、零报错（孤儿判定按溯源，不管项目边界）。"""
+    import json as _json
+    project = make_addon_project(tmp_path, features={
+        "demo": FEATURE, "second": SECOND_FEATURE})
+    for stem in ("demo", "second"):
+        _compile(project, stem)
+    outside = tmp_path / "outside.feature"
+    outside.write_text("Feature: outside\n", encoding="utf-8")
+    man = project / "gherkin" / "generated" / "second.manifest.json"
+    doc = _json.loads(man.read_text(encoding="utf-8"))
+    doc["source_path"] = str(outside)
+    man.write_text(_json.dumps(doc), encoding="utf-8")
+    report: dict = {}
+    suite, error = _compile(project, "demo", clean_report=report)
+    assert error is None, "外部 source_path 不得引发报错"
+    assert (project / "gherkin" / "generated" / "test_second.gd").is_file(), (
+        "source_path 溯源到在盘文件 → 产物保留")
+    assert outside.is_file(), "项目外的源文件零触碰"
+
+
+def test_plain_same_name_file_without_header_not_deleted(tmp_path):
+    """R12：手工放的同名无生成头 .gd 不是本工具产物 → 保留（不误删）。"""
+    project = make_addon_project(tmp_path, features={
+        "demo": FEATURE, "second": SECOND_FEATURE})
+    for stem in ("demo", "second"):
+        _compile(project, stem)
+    hand = project / "gherkin" / "generated" / "test_second.gd"
+    (project / "addons" / "gqt_gherkin" / "features" / "second.feature").unlink()
+    (project / "gherkin" / "ir" / "second.json").unlink()
+    hand.write_text("# hand-written script, no generated header\n",
+                    encoding="utf-8")
+    report: dict = {}
+    suite, error = _compile(project, "demo", clean_report=report)
+    assert error is None
+    assert hand.is_file(), "无生成头的同名文件必须保留"
+    assert any("test_second.gd" in p
+               for p in (report.get("kept_unowned") or [])), report
+
+
+def test_different_project_roots_no_mutual_deletion(tmp_path):
+    """R12：两个独立 project root 各自编译互不清理（孤儿判定不越根）。"""
+    p1 = make_addon_project(tmp_path / "p1", features={"demo": FEATURE})
+    p2 = make_addon_project(tmp_path / "p2", features={"demo": FEATURE})
+    _compile(p1, "demo")
+    _compile(p2, "demo")
+    # p2 删源重编译，不得波及 p1 的产物
+    (p2 / "addons" / "gqt_gherkin" / "features" / "demo.feature").unlink()
+    _compile(p2, "demo")
+    assert (p1 / "gherkin" / "ir" / "demo.json").is_file()
+    assert (p1 / "gherkin" / "generated" / "test_demo.gd").is_file()
+    assert (p1 / "gherkin" / "generated" / "demo.manifest.json").is_file()
+
+
 def test_no_clean_still_skips_orphan_plan(tmp_path):
     project = make_addon_project(tmp_path, features={
         "demo": FEATURE, "second": SECOND_FEATURE})

@@ -40,7 +40,7 @@ class TestSpec003GlobalConfig:
 
     @pytest.mark.parametrize("drift", [
         "godot_version", "godot_path", "godot_content", "gqt_version",
-        "instrumentation", "autoloads"])
+        "autoloads"])
     def test_global_change_expires_all_records(self, tmp_path, monkeypatch,
                                               drift):
         proj = _proj(tmp_path)
@@ -57,7 +57,6 @@ class TestSpec003GlobalConfig:
             "godot_path": "common.godot.path",
             "godot_content": "common.godot.sha256",
             "gqt_version": "common.gqt_version",
-            "instrumentation": "common.instrumentation_sha256",
             "autoloads": "common.autoloads.EventBus",
         }[drift]
         if drift == "godot_version":
@@ -76,16 +75,6 @@ class TestSpec003GlobalConfig:
                 importlib.metadata, "version",
                 lambda name: "9.9.9" if name == "godot-qa-toolkit"
                 else real(name))
-        elif drift == "instrumentation":
-            real = digest.sha256_file
-
-            def _drift_sha(path):
-                if Path(path).name == "env_subkey.py" \
-                        and "measurement" in Path(path).parts:
-                    return "drifted-instrumentation-sha"
-                return real(path)
-
-            monkeypatch.setattr(digest, "sha256_file", _drift_sha)
         else:
             pg = (proj / "project.godot").read_text(encoding="utf-8")
             (proj / "project.godot").write_text(

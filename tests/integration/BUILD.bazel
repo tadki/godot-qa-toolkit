@@ -280,3 +280,10 @@ py_binary(
         "//src/godot_qa_toolkit/attrmap",
     ],
 )
+
+py_binary(
+    name = "build_see1794_d013_base",
+    srcs = ["build_see1794_d013_base.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/attrmap"],
+)

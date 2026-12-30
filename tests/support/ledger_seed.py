@@ -18,7 +18,7 @@ from godot_qa_toolkit.digest import sha256_file
 def fake_env_subkeys(root, arm, lane):
     common = {
         "godot": {"path": "godot-seed-stub", "version": "4.4", "sha256": "gsha"},
-        "gqt_version": "seed-0", "instrumentation_sha256": "isha",
+        "gqt_version": "seed-0",
         "autoloads": {},
     }
     if arm == "gherkin":

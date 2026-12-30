@@ -97,13 +97,13 @@
 |---|---|---|
 | `common`（进所有记录） | `godot` | `{path, version, sha256}` |
 | | `gqt_version` | 包版本，取不到为 `"unknown"` |
-| | `instrumentation_sha256` | `measurement` / `coverage` / `registry` 三个包的内容摘要 |
 | | `autoloads` | `project.godot` 的 Autoload 名到路径映射（路径保留 `*` 启用标记） |
 | `gut_full`（只进 GUT 记录） | `gutconfig` | `{dirs, include_subdirs, prefix, excluded}`，`dirs` 已扣除范围排除目录 |
 | | `gut_plugin` | `{version, sha256}`，摘要不含 `.uid` / `.import` |
 | `gherkin`（只进 Gherkin 记录） | `adapter_sha256` / `wiring_sha256` | `addons/gqt_gherkin` 下 `.gd` 适配源摘要 / `harness.gd` 摘要 |
 | | `ops_version` / `excluded_feature_keys` | Gherkin 操作版本 / 范围排除的 feature 键 |
 
+- **D-013（Owner 2026-12-30 答卡裁决 D）**：公共层不再含工具代码摘要（`instrumentation_sha256` 已删除，求值不读 `measurement`/`coverage`/`registry` 目录）；工具变化只看 `gqt_version`。已知边界：同版本号改量法账本不察觉（量法改动的发布必须带新版本号，Leader 配套做法）；`gqt_version` 取不到为 `"unknown"`（Bazel 沙箱与源码直跑实测均如此，editable 重装后刷新）。D-013 前存量记录经 `field="common.instrumentation_sha256"` 一次性 `env_changed`，全量续新建新基底后愈合。
 - **不进子键**：范围排除项的 `reason`、原始 gutconfig 字典、显示计数、输出路径、`project.godot` 里不影响运行的字段（窗口尺寸、注释等）——这些变化零过期。
 - **求值失败**：Gherkin 臂层在 `addons/gqt_gherkin` 缺失、其下无 `.gd` 适配源或缺 `harness.gd` 时抛 `ValueError`。
 - **批内求值（R-2）**：`batch_env_subkeys(project_root)` 返回与 `env_subkeys` 同签名的 provider，同批各（臂，车道）共享同一份文件摘要缓存，公共层只求值一次。读侧 `records_state` 的一次调用内每个（臂，车道）至多求值一次、同一文件至多哈希一次；写侧 `ledger_ingest.ingest_writeback` 同批同样至多求值一次。自定义或被打桩的 provider 仍按（臂，车道）逐槽位调用。无模块级缓存。另外，`map_contract._settle_ledger_for_refresh`（无账本首次写回结算）与 `ledger_renew.refresh_ledger_round`（账本单轮，覆盖轮起始 `evaluate_ledger`、`_renew_stale` 写回与末次 `state2` 复检）在整个「写回 + 紧接复检」范围共用同一个 `_memoized_env_subkey_provider(None, root)` 实例（默认 provider 底层走 `batch_env_subkey`）：各（臂，车道）在该共享实例的整个生命周期内只求值一次，避免 `godot --version` 探针瞬态失败（`version_probe` 对异常 / `rc≠0` / 空 stdout 不缓存，`env_subkey` 得 `"unknown"`）后紧接复检成功拿到真实版本而误判写后自检 `env_changed`（ADR-0031 决策 4「写回同批同口径」）。该 memo 是随本次 settle / 单轮调用释放的局部闭包，无新增模块级缓存、不跨轮锁死：下一轮重新求值，若上轮确把 `"unknown"` 写进记录，健康环境下下一轮仍按 `env_changed`（`field="common.godot.version"`）判过期并续新愈合。

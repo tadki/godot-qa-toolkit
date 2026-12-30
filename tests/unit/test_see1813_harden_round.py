@@ -105,8 +105,8 @@ class TestHardenRound1:
         env = lk.env_subkey_provider(root, "gut_full", "test")
         assert env == toolchain_face.env_subkeys(root, "gut_full", "test")
         assert set(env) == {"common", "gut_full"}, env
-        assert set(env["common"]) == {"godot", "gqt_version",
-                                      "instrumentation_sha256", "autoloads"}
+        # D-013（Owner 裁决 D）：公共层不再含工具代码摘要
+        assert set(env["common"]) == {"godot", "gqt_version", "autoloads"}
         gherkin = lk.env_subkey_provider(root, "gherkin", "test")
         assert gherkin == toolchain_face.env_subkeys(root, "gherkin", "test")
         assert set(gherkin) == {"common", "gherkin"}, gherkin

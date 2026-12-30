@@ -90,15 +90,14 @@ def _project(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
 
 
 def _assert_common(common: dict, binary: Path) -> None:
-    assert set(common) == {"godot", "gqt_version",
-                           "instrumentation_sha256", "autoloads"}
+    # D-013（Owner 裁决 D）：公共层键集恰为三项，不含工具代码摘要。
+    assert set(common) == {"godot", "gqt_version", "autoloads"}
     godot = common["godot"]
     assert set(godot) == {"path", "version", "sha256"}
     assert godot["path"] == str(binary)
     assert godot["version"] == "4.6.2-stable.official.stub"
     assert godot["sha256"] == digest.sha256_file(binary)
     assert isinstance(common["gqt_version"], str) and common["gqt_version"]
-    assert len(common["instrumentation_sha256"]) == 64
 
 
 def _assert_gut_layer(gut: dict) -> None:
@@ -309,3 +308,95 @@ class TestSpec010EnvSubkey:
             first = env_subkey.env_subkeys(str(root), arm, "test")
             second = env_subkey.env_subkeys(str(root), arm, "test")
             assert first == second
+
+    # ── D-013（Owner 2026-12-30 裁决 D：去掉工具代码摘要，只留版本号） ──
+
+    def test_d013_common_layer_keys_exact(self, tmp_path, monkeypatch):
+        """D-013 判别一：公共层键集恰为 ``godot``、``gqt_version``、
+        ``autoloads``——不再含 ``instrumentation_sha256``。"""
+        root, _binary = _project(tmp_path, monkeypatch)
+        out = env_subkey.env_subkeys(str(root), "gut_full", "test")
+        assert set(out["common"]) == {"godot", "gqt_version", "autoloads"}, \
+            out["common"]
+        assert set(out["common"]) == set(
+            env_subkey.env_subkeys(str(root), "gherkin", "test")["common"])
+
+    def test_d013_common_layer_does_not_read_tool_code_dirs(
+            self, tmp_path, monkeypatch):
+        """D-013 判别二：求值环境子键不读 ``measurement``/``coverage``/
+        ``registry`` 三目录内容——经公开 ``digest.sha256_file`` 注入对这三包
+        路径抛错的桩，求值仍成功（旧实现读三包必红）。"""
+        root, binary = _project(tmp_path, monkeypatch)
+        real_sha = digest.sha256_file
+        pkg_root = Path(env_subkey.__file__).resolve().parent.parent
+        forbidden_roots = tuple(pkg_root / p
+                                for p in ("measurement", "coverage", "registry"))
+
+        def _forbid_tool_code(path):
+            p = Path(path).resolve()
+            for fr in forbidden_roots:
+                if p == fr or fr in p.parents:
+                    raise AssertionError(f"tool code read forbidden: {p}")
+            return real_sha(path)
+
+        monkeypatch.setattr(digest, "sha256_file", _forbid_tool_code)
+        out = env_subkey.env_subkeys(str(root), "gut_full", "test")
+        _assert_common(out["common"], binary)
+
+    def test_d013_gqt_version_change_changes_common_layer(
+            self, tmp_path, monkeypatch):
+        """D-013 判别三：包版本号是工具变化的唯一公共层信号——版本变 →
+        公共层随之变（同版本号改量法不察觉是契约写明的已知边界）。"""
+        import importlib.metadata
+
+        root, _binary = _project(tmp_path, monkeypatch)
+        base = env_subkey.env_subkeys(str(root), "gut_full", "test")["common"]
+        real = importlib.metadata.version
+        monkeypatch.setattr(
+            importlib.metadata, "version",
+            lambda name: "9.9.9-d013" if name == "godot-qa-toolkit"
+            else real(name))
+        changed = env_subkey.env_subkeys(
+            str(root), "gut_full", "test")["common"]
+        assert changed["gqt_version"] == "9.9.9-d013"
+        assert changed != base
+
+    def test_d013_legacy_instrumentation_leaf_mismatch_names_field(
+            self, tmp_path, monkeypatch):
+        """D-013 判别四：存量记录带 ``common.instrumentation_sha256`` 时判
+        ``env_changed``，``field`` 恰为该点路径（公开 ``record_mismatches``
+        验证）；未注入旧键的同形记录零失配为负控。"""
+        from godot_qa_toolkit.attrmap import ledger_key as lk
+        from godot_qa_toolkit.attrmap import ledger_store as ls
+
+        root_p, _binary = _project(tmp_path, monkeypatch)
+        (root_p / "game").mkdir()  # scope include dir 须存在（生产全集发现用）
+        root = str(root_p)
+        real_env = env_subkey.env_subkeys(str(root_p), "gut_full", "test")
+        assert "instrumentation_sha256" not in real_env["common"], \
+            "D-013：现行公共层不得再含工具代码摘要"
+        # 存量旧形态：改动前代码写入的记录比现行公共层多一个 instrumentation 叶子
+        stored_common = dict(real_env["common"])
+        stored_common["instrumentation_sha256"] = "a" * 64
+        rec = ls.make_record(
+            root, lane="test", arm="gut_full",
+            identity="res://tests/unit/test_a.gd::test_a",
+            script="res://tests/unit/test_a.gd", lines={"prod.gd": [2]},
+            env_subkey={"common": stored_common,
+                        "gut_full": real_env["gut_full"]})
+
+        def _fields(mm):
+            return {m.get("field") for m in mm
+                    if m.get("kind") == "env_subkey"
+                    and m.get("reason") == "env_changed"}
+
+        provider = lambda *_: real_env  # noqa: E731 — 公开缝注入现行环境
+        mm = lk.record_mismatches(root, rec, env_subkey_provider=provider)
+        assert "common.instrumentation_sha256" in _fields(mm), mm
+        rec_control = ls.make_record(
+            root, lane="test", arm="gut_full",
+            identity="res://tests/unit/test_a.gd::test_a",
+            script="res://tests/unit/test_a.gd", lines={"prod.gd": [2]},
+            env_subkey=dict(real_env))
+        assert lk.record_mismatches(
+            root, rec_control, env_subkey_provider=provider) == []

@@ -108,9 +108,9 @@ EXPECTED_SIGNATURES = {
 
 
 def _fake_env(root, arm, lane):
+    # D-013（Owner 裁决 D）：公共层不含工具代码摘要（夹具同批改钉）
     common = {"godot": {"path": "godot-stub", "version": "4.4", "sha256": "gs"},
-              "gqt_version": "0-test", "instrumentation_sha256": "is",
-              "autoloads": {}}
+              "gqt_version": "0-test", "autoloads": {}}
     if arm == "gherkin":
         return {"common": common, "gherkin": {
             "adapter_sha256": "a", "wiring_sha256": "w",

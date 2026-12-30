@@ -709,17 +709,18 @@ def _run_cycle(root: str, sel_full: dict, files, *, timeout_s, renew_budget_s,
                    "resumed_prior_progress": bool(ckpt.reused and ckpt.prior_done),
                    "completed_legs_restored": len(ckpt.prior_done)},
         "peak_rss_mib": round(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024.0, 1),
-        "harvest_dirs_cleaned": c.get("harvest_cleaned", 0), "post_commit_warnings": c.get("post_commit_warnings", []),
+        "harvest_dirs_cleaned": c.get("harvest_cleaned", 0), "removed_identities": c.get("removed_identities", []),
+        "post_commit_warnings": c.get("post_commit_warnings", []),
     }
     parallelism = _parallelism_block(c["shard_width"], c["gherkin_shards"],
-                                     c["fg"], c["fgh"], c["plan_info"], c["gut_workers"], c["gh_shards"])
+                                     c["fg"], c["fgh"], c["plan_info"],
+                                     c["gut_workers"], c["gh_shards"])
     return renew_exec.outcome(
         fresh=True, already_fresh=False,
         channel=("full_measurement" if c["full_flag"] else "incremental"),
         full_flag=c["full_flag"], parallelism=parallelism,
         selected_scripts=_executed_items_from_facts(c["fg"], c["fgh"], c["split"]),
-        instrumented_files=c["inst_targets"], extra_executor=extra_ex) | {
-        "removed_identities": c.get("removed_identities", [])}
+        instrumented_files=c["inst_targets"], extra_executor=extra_ex)
 
 
 def _gherkin_keys_allowed(keys: list) -> list:

@@ -156,14 +156,14 @@ def main(argv=None) -> int:
          "old_gone": f"{SA}::test_old" not in h2,
          "new_present": f"{SA}::test_renamed" in h2,
          "keep_present": f"{SA}::test_keep" in h2,
-         "removed_identities": r2.get("removed_identities", []),
-         "discloses_old": f"{SA}::test_old" in r2.get("removed_identities", [])},
+         "removed_identities": r2.get("executor", {}).get("removed_identities", []),
+         "discloses_old": f"{SA}::test_old" in r2.get("executor", {}).get("removed_identities", [])},
         {"round": 3, "fresh": bool(r3.get("fresh")),
          "records_state_fresh": bool(records_state(rs).get("fresh")),
          "deleted_gone": f"{SA}::test_renamed" not in h3,
          "keep_present": f"{SA}::test_keep" in h3,
-         "removed_identities": r3.get("removed_identities", []),
-         "discloses_deleted": f"{SA}::test_renamed" in r3.get("removed_identities", [])},
+         "removed_identities": r3.get("executor", {}).get("removed_identities", []),
+         "discloses_deleted": f"{SA}::test_renamed" in r3.get("executor", {}).get("removed_identities", [])},
     ]
     ok = (rounds[0]["fresh"] and rounds[0]["has_keep"] and rounds[0]["has_old"]
           and rounds[1]["fresh"] and rounds[1]["records_state_fresh"]

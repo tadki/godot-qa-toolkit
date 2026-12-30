@@ -123,8 +123,8 @@ def test_rename_removes_old_identity_discloses_and_once_fresh(tmp_path):
     heads = _method_idents(root)
     assert f"{SA}::test_old" not in heads, "旧身份记录指针已剔除"
     assert f"{SA}::test_new" in heads and f"{SA}::test_keep" in heads
-    assert f"{SA}::test_old" in out["removed_identities"], (
-        f"续新结果须披露剔除身份: {out.get('removed_identities')!r}")
+    assert f"{SA}::test_old" in out["executor"]["removed_identities"], (
+        f"续新结果须披露剔除身份: {out['executor'].get('removed_identities')!r}")
 
 
 def test_delete_method_removes_old_identity_once_fresh(tmp_path):
@@ -137,7 +137,7 @@ def test_delete_method_removes_old_identity_once_fresh(tmp_path):
                              selection={"scripts": [SA]})
     assert out["fresh"] is True and records_state(root)["fresh"]
     assert f"{SA}::test_old" not in _method_idents(root)
-    assert f"{SA}::test_old" in out["removed_identities"]
+    assert f"{SA}::test_old" in out["executor"]["removed_identities"]
 
 
 def test_repeat_renew_without_new_change_stays_fresh(tmp_path):

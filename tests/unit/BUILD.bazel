@@ -1240,7 +1240,7 @@ pytest_test(
     name = "test_default_parallel_see1413",
     srcs = ["test_default_parallel_see1413.py"],
     deps = [
-        "//:cat_root_all_info",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:timing",
         "//src/godot_qa_toolkit/mutation",

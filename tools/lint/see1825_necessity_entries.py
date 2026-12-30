@@ -16,6 +16,14 @@ ENTRIES = {
         "disposal": "保留",
         "decl": "tests_all 对 complex.gd，一致",
     },
+    "//:gazelle_out_of_scope_lint_test": {
+        "reads": "根级 wrapper 仅 runpy 加载 runfiles 内 tools/lint/gazelle_scope_lint.py；实现读取 bazel/*.bzl（手抄表扫描）、全仓 BUILD.bazel（# keep 与规则 deps/data/tags）与 tests/**/*.py AST（动态导入/子进程 CLI），并 spec 加载同目录 scan_input_decl_audit.py 与 gen_repo_filegroups.py",
+        "purpose": "§SPEC-056 常设防复发门：手抄名单、保留表失配、无 keep_reason 的 keep 标记、绕过读仓声明、生成器过期、未声明动态导入/子进程 CLI 任一即红，含内置 7 负控与干净正面对照",
+        "necessity": "必要：防复发判据就是全仓 BUILD/源码与生成器是否保持结构约定，纯进程内 AST 检查已等价替代外部脚本编排",
+        "equivalence": "无更窄替代：门本体即对全仓结构约定的常设核对（沙箱内纯 Python 执行，零 bazel 子进程）",
+        "disposal": "保留（§SPEC-056 随批新增根级门）",
+        "decl": "无 .py include_dep 自声明（wrapper 仅 runpy）；BUILD 自身规则 data 挂 cat_all_info 及 bazel/root/src/tests/tools 各 cat_*_info（机器 rule_cats 非空、route=category_input、reasons=[]）",
+    },
     "//:import_gate_test": {
         "reads": "compileall 读+编译 src/ 全树；gqt --help 冒烟",
         "purpose": "A16 import 即炸/编译错误合入",
@@ -134,7 +142,7 @@ ENTRIES = {
         "necessity": "必要：仓内录制件就是比对基线，真机重跑不可替代",
         "equivalence": "无",
         "disposal": "保留",
-        "decl": "声明 tests_all（BUILD 1 个 cat 标签）；机器 required 空",
+        "decl": "声明 tests_all（BUILD 1 个 cat 标签）；机器 required 空；精确声明集合 src_all+tests_all（与 BUILD cat 标签同步）",
     },
     "//tests/real:test_see1654_gherkin_leg_success_pin_real": {
         "reads": "see1550_forms 模板克隆（tmp 内 feat 读改）",
@@ -414,7 +422,7 @@ ENTRIES = {
         "necessity": "必要：扫描器本体即断言对象",
         "equivalence": "无",
         "disposal": "保留",
-        "decl": "按 checker 全脚本扫描面声明（函数驱动模式实际不触发 docs/scripts 扫描，轻微过宽但机器口径一致）",
+        "decl": "按 checker 全脚本扫描面声明（函数驱动模式实际不触发 docs/scripts 扫描，轻微过宽但机器口径一致）；精确声明集合 docs_all+scripts_all+src_all+tests_all（与 BUILD cat 标签同步）",
     },
     "//tests/unit:test_see1594_governance_semantics_gate": {
         "reads": "子进程跑 checker --mode semantics 扫 src/docs/tests + .github/workflows + scripts 真树",
@@ -422,7 +430,7 @@ ENTRIES = {
         "necessity": "必要：快车道常驻化正是其存在理由",
         "equivalence": "无（真树扫描本性）",
         "disposal": "保留",
-        "decl": "5 类别与 SCAN_DIRS/SCAN_FILES 吻合",
+        "decl": "5 类别与 SCAN_DIRS/SCAN_FILES 吻合；精确声明集合 .github_all+docs_all+scripts_all+src_all+tests_all（与 BUILD cat 标签同步）",
     },
     "//tests/unit:test_see1594_s5_flags_semantics": {
         "reads": "tests/integration/run_see1594_mapping_perf.py（spec 加载 ×2）",
@@ -616,6 +624,14 @@ ENTRIES = {
         "disposal": "保留",
         "decl": "tests_all，一致",
     },
+    "//tests/unit:test_see1825_gazelle_scope_census": {
+        "reads": "spec 加载 tools/lint/gen_repo_filegroups.py、see1825_pin_audit.py、gazelle_scope_lint.py、gazelle_scope_census.py、scan_input_decl_audit.py 并在内存执行其对 REPO 的静态审计；读 bazel/test_tables.bzl、bazel/defs.bzl 文本与 AST、各 BUILD.bazel；generate() 与钉审计 tmp 副本实验全部在 tmp_path",
+        "purpose": "§SPEC-055 七类覆盖外方式普查台账完整、三种声明方式合法、手抄登记表清零或带理由保留机器核验，以及停点 A 遗留生成文件 CAT_SPECS 注解豁免与 generate() 重跑全绿",
+        "necessity": "必要：普查台账的有效性须与实时源码树/生成器输出机器对账，不能靠手抄静态数字自证",
+        "equivalence": "负控与派生增删实验已在 tmp_path 合成树等价完成；真树核验部分必须读真仓配置与源码结构",
+        "disposal": "保留（§SPEC-055 随批新增目标）",
+        "decl": "声明 bazel_all+tools_all+tests_all+src_all（BUILD deps 挂对应 4 个 cat_*_info；覆盖 spec 加载模块与源树 AST 枚举）",
+    },
     "//tests/unit:test_see1825_no_hand_input_registry": {
         "reads": "bazel/test_tables.bzl、defs.bzl、repo_pkg_filegroups.bzl + spec 加载 tools/lint 审计模块",
         "purpose": "§SPEC-053 手抄登记表退役/结构自动取得类别输入回潮",
@@ -634,10 +650,10 @@ ENTRIES = {
     },
     "//tests/unit:test_see1825_real_godot_lane_consistency": {
         "reads": "bazel/test_tables.bzl（REAL_GODOT_LABELS AST 字面量）与 bazel/defs.bzl（AST 宏接线分析 _macro_tag_wired）+ tests/**/BUILD.bazel（pytest_test srcs）+ tests/**/*.py（pytest.mark.real_godot AST 标记面）；另读 synthetic 变异字符串在内存构造",
-        "purpose": "§SPEC-051 真机车道三方结构一致（标记↔名单↔宏接线），宏接线查 is_real 分支 full_tags 含 real_godot 且作 tags 传入 pytest 规则，不依赖恒真子串或手写计数",
+        "purpose": "§SPEC-051 真机车道三方结构一致（标记↔名单↔宏接线），宏接线查 is_real 分支 full_tags 含 real_godot 且作 tags 传入 pytest 规则；名单由生成器从标记派生（增删测试只跑生成器不改名单）",
         "necessity": "必要：三方一致结构与宏 AST 接线只能读源码解析，清单与标记不可 import",
         "equivalence": "无：§SPEC-051 判据本体就是文件与 AST 结构对账（字典计数钉已退役）",
-        "disposal": "保留（宏接线检查恢复 AST 判别力，含合成打断反例自测）",
+        "disposal": "保留（宏接线检查 AST 判别力 + 合成打断反例自测；名单改生成器从标记派生并核对生成头）",
         "decl": "声明 bazel_all+root_all+tests_all（BUILD 挂 cat_bazel_all_info/cat_root_all_info/cat_tests_all_info；机器 required 为 bazel_all+root_all，tests_all 对应 tests 树标记面读取）",
     },
     "//tests/unit:test_see1825_scan_decl_guard": {

@@ -7,7 +7,7 @@
 set/finally reset 注入，本文件对应用例即红。
 """
 
-import json
+import json  # gazelle:include_dep //:cli_subproc_py_info
 import os
 
 import pytest

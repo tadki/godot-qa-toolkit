@@ -193,6 +193,7 @@ pytest_test(
     name = "test_see1726_caliper_parallel",
     srcs = ["test_see1726_caliper_parallel.py"],
     deps = [
+        "//:cli_subproc_py_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "//tests/support:real_godot",
@@ -212,6 +213,7 @@ pytest_test(
     ],
 )
 
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "py_tree",
@@ -222,6 +224,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 固定文件聚合包 data_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "data_tree",

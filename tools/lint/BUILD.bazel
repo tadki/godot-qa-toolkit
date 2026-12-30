@@ -4,6 +4,7 @@ load("@rules_python//python:defs.bzl", "py_binary")
 
 package(default_visibility = ["//:__subpackages__"])
 
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "py_tree",
@@ -31,6 +32,7 @@ py_binary(
     deps = ["@rules_python//python/runfiles"],
 )
 
+# keep_reason: 手写规则 gen_repo_filegroups 属性由维护者显式固定
 # keep
 py_binary(
     name = "gen_repo_filegroups",

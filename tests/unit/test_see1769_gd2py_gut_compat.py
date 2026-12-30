@@ -8,7 +8,7 @@
 """
 
 
-from __future__ import annotations  # gazelle:include_dep //:cat_tests_all_info
+from __future__ import annotations  # gazelle:include_dep //:cat_tests_all_info,//:cli_subproc_py_info
 
 import json
 import multiprocessing

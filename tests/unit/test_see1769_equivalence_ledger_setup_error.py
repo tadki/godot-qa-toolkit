@@ -12,7 +12,7 @@
 
 from __future__ import annotations
 
-import os
+import os  # gazelle:include_dep //:cli_subproc_py_info
 import subprocess
 import sys
 from pathlib import Path

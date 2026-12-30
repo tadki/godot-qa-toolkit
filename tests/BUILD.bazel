@@ -13,6 +13,7 @@ py_library(
     ],
 )
 
+# keep_reason: 固定文件聚合包 gqt_gate_fixture 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "gqt_gate_fixture",
@@ -20,6 +21,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "py_tree",
@@ -30,6 +32,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 固定文件聚合包 fixtures_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "fixtures_tree",
@@ -37,6 +40,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 手写规则 exports_files 属性由维护者显式固定
 # keep
 exports_files(
     ["test_count_baseline_see1819.txt"],

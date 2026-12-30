@@ -20,7 +20,7 @@ m != 100`——`and→or` 变异后 `m != 100` 恒真、m 一路递减为负、�
 
 from __future__ import annotations
 
-import contextlib
+import contextlib  # gazelle:include_dep //:cli_subproc_py_info
 import io
 import json
 import shutil

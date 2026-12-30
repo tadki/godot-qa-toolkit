@@ -1,5 +1,6 @@
 load("@rules_python//python:defs.bzl", "py_library")
 
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "py_tree",

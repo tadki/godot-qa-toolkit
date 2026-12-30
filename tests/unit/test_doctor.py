@@ -5,7 +5,7 @@ doctor 比对 editable 安装位置与最近的 gqt 工具树当前 HEAD（gitli
 树版本错配（coverage 探针版本错配）的治理入口。
 """
 
-import json  # gazelle:include_dep //:cat_scripts_all_info
+import json  # gazelle:include_dep //:cat_scripts_all_info,//:cli_subproc_py_info
 import os
 import shutil
 import subprocess

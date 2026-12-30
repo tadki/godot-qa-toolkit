@@ -126,6 +126,9 @@ PROBE_ROWS = [
     ('//tests/unit:test_see1825_real_godot_lane_consistency', 'replace', 'bazel/defs.bzl', '+ ["real_godot"]', '+ ["zz_probe_tag"]'),
     ("//tests/unit:test_see1825_pin_registration_validity", "replace",
      "tools/lint/see1825_pin_audit.py", "len(r) < 12", "len(r) < 2"),
+    ("//tests/unit:test_see1825_gazelle_scope_census", "replace",
+     "bazel/defs.bzl", '"//tests/unit:test_risk_see1546"', '"//tests/unit:test_risk_see1546_probe"'),
+    ("//:gazelle_out_of_scope_lint_test", "append", "tests/unit/test_complexity.py", "AUDIT_VIOLATE", ""),
 ]
 
 

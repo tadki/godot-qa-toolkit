@@ -12,7 +12,7 @@
 
 from __future__ import annotations
 
-import json
+import json  # gazelle:include_dep //:cli_subproc_py_info
 
 import pytest
 

@@ -12,7 +12,7 @@ coverage 臂超时（PR #124 CI run 49465441723 的 Python 3.11/3.12 三红）�
 
 from __future__ import annotations
 
-import json
+import json  # gazelle:include_dep //tests/support:r6_replay_flow
 
 from tests.support import replay_seam as rs
 

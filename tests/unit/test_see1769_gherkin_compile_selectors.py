@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-import hashlib
+import hashlib  # gazelle:include_dep //:cli_subproc_py_info
 import json
 import os
 import subprocess

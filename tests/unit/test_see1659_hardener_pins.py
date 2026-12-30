@@ -20,7 +20,7 @@
 """
 
 
-from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info,//:cat_tests_all_info
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info,//:cat_tests_all_info,//:cli_subproc_py_info
 from godot_qa_toolkit.attrmap import map_source as ams
 from godot_qa_toolkit.attrmap import map_build as amb
 

@@ -11,7 +11,7 @@
 自包含：CLI help 行为断言 + 校验拒绝消息契约断言（零真机依赖）。
 """
 
-import os
+import os  # gazelle:include_dep //:cli_subproc_py_info
 import subprocess
 import sys
 from pathlib import Path

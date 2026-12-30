@@ -2,6 +2,7 @@ load("//bazel:defs.bzl", "pytest_test")
 
 # gazelle:map_kind py_test pytest_test //bazel:defs.bzl
 
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "py_tree",
@@ -46,6 +47,7 @@ pytest_test(
     name = "test_c3r14_qa_defects_real",
     srcs = ["test_c3r14_qa_defects_real.py"],
     deps = [
+        "//:cli_subproc_py_info",
         "//tests:conftest",
         "//tests/support:real_godot",
         "//tests/unit:attribution_fixtures",
@@ -109,6 +111,7 @@ pytest_test(
     srcs = ["test_c3r6_fakekill_see1631_real.py"],
     deps = [
         "//:cat_tests_all_info",
+        "//:cli_subproc_py_info",
         "//tests:conftest",
         "//tests/support:r6_child_env",
         "//tests/support:r6_replay_flow",
@@ -121,6 +124,7 @@ pytest_test(
     name = "test_c3r6_replay_rerecord_see1695_real",
     srcs = ["test_c3r6_replay_rerecord_see1695_real.py"],
     deps = [
+        "//:cat_src_all_info",
         "//:cat_tests_all_info",
         "//tests:conftest",
         "//tests/support:r6_replay_flow",
@@ -187,6 +191,7 @@ pytest_test(
     name = "test_see1769_exclude_paths_real",
     srcs = ["test_see1769_exclude_paths_real.py"],
     deps = [
+        "//:cli_subproc_py_info",
         "//src/godot_qa_toolkit/measurement:exclusion_face",
         "//tests:conftest",
         "//tests/support:exclude_paths_helpers",

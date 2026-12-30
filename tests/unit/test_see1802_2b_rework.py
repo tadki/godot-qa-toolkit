@@ -7,7 +7,7 @@ RED 基点：`62fd1dfc`；GREEN：本轮返修交付头。
 
 from __future__ import annotations
 
-import json
+import json  # gazelle:include_dep //:cli_subproc_py_info
 import os
 import sys
 import types

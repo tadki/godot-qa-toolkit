@@ -1,4 +1,4 @@
-import pytest
+import pytest  # gazelle:include_dep //src/godot_qa_toolkit/mutation
 """§SPEC-1420-21：coverage 中止条件收紧（Owner 2026-10-17 指令，Archi 实机
 取证定位的 coverage 缺口）。
 

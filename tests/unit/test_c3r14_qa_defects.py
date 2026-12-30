@@ -11,7 +11,7 @@
   feature 编辑走 feature_changed / feature_rerun 通道。
 """
 
-import json
+import json  # gazelle:include_dep //:cli_subproc_py_info
 
 
 from pathlib import Path

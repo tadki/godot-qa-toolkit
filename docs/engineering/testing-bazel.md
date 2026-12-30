@@ -17,7 +17,7 @@
 | 抖动即红 | `common --flaky_test_attempts=1` | 禁重试掩盖抖动 |
 | 本地并发 | `test --local_test_jobs=8` | 限 8 路防子进程挤爆计时敏感用例，命令行可覆盖 |
 
-仓内不配远端缓存/执行与默认 `test_tag_filters`；`py_test` 无 `manual` 标签，裸 `bazel test //...` 含 27 个真机目标。主检出 `/home/jerry/tools/godot-qa-toolkit` 里不跑 Bazel，只在受管 worktree / 隔离副本跑。
+仓内不配远端缓存/执行与默认 `test_tag_filters`；`py_test` 无 `manual` 标签，裸 `bazel test //...` 含真机车道目标（`REAL_GODOT_LABELS` 由生成器从标记派生）。主检出 `/home/jerry/tools/godot-qa-toolkit` 里不跑 Bazel，只在受管 worktree / 隔离副本跑。
 
 ## 常用命令
 
@@ -42,7 +42,7 @@ bazel test //:ruff_f821_test --nocache_test_results
 # 增删测试或改 import 后更新 Gazelle 账本（rc=0，无 failed to parse 告警）
 bazel run //:gazelle
 
-# 列出 27 个真机目标
+# 列出真机目标
 bazel query 'attr(tags, "real_godot", kind("py_test rule", //tests/...))' --output=label
 
 # 定位本次运行的 JUnit test.xml 根目录
@@ -66,24 +66,53 @@ bazel info bazel-testlogs
 - **宏映射与规则类型**：`tests/BUILD.bazel` 顶部 `# gazelle:map_kind py_test pytest_test //bazel:defs.bzl` 把 `py_test` 映射到 `bazel/defs.bzl` 的 `pytest_test` 宏（包装官方 `@rules_python//python:pytest_test.bzl`）。落地 kind 仍是 `py_test`（查 `kind("py_test rule", …)`，`kind("pytest_test rule", …)` 查不到）。`srcs` 只放测试文件，helper 进 `deps`、数据进 `data`。
 - **按包生成例外**：`src/godot_qa_toolkit/` 下 `attrmap`、`gherkin`、`gutexec`、`mutation` 四个 `BUILD.bazel` 写 `# gazelle:python_generation_mode package`，收敛含包内循环依赖的包。
 - **排除面与 wrapper**：根 `BUILD.bazel` 用 `# gazelle:exclude` 排除 `third_party`、`bazel`、`tools`、`desc` 四目录及 5 个 `see1819_gate_*.py` wrapper（根手写 `py_test` 用 `runpy.run_path` 调 `tools/` 实现，避免跨包直引 `tools/`）。`/desc/` 在 `.gitignore` 中，临时脚本放 `desc/tools/` 不被扫成目标。实现在 `tools/lint/{ruff_f821_gate,requirements_lock_check,kol_targets_manifest_check}.py` 与 `tools/gates/{import_gate,complexity_gate}.py`，经 `exports_files` 供根 `data` 引用；`tools/gates:gqt_cli` 为 `py_binary`（调 `godot_qa_toolkit.cli:main`）。
-- **`resolve` 与动态依赖**：根 `BUILD.bazel` 3 条 `# gazelle:resolve`：`py grammar_override` → `//src/godot_qa_toolkit:grammar_override`，`_pytest` 与 `_pytest.fixtures` → `@pypi//pytest`。`importlib.import_module` 静态解析不到时用 `# gazelle:include_dep` 注释或 `EXTRA_DEPS_BY_LABEL` 声明。`from . import X` 会被官方解析器跳过，仓内已改为绝对 import。
+- **`resolve` 与动态依赖**：根 `BUILD.bazel` 3 条 `# gazelle:resolve`：`py grammar_override` → `//src/godot_qa_toolkit:grammar_override`，`_pytest` 与 `_pytest.fixtures` → `@pypi//pytest`。`importlib.import_module` 静态解析不到时一律在 `.py` 的 `import` 行尾用 `# gazelle:include_dep <模块标签>` 声明（原 `EXTRA_DEPS_BY_LABEL` 集中手抄表已退役）。`from . import X` 会被官方解析器跳过，仓内已改为绝对 import。
 
 ## 加测试、加依赖与升级 Bazel
 
 ### 加一个测试
 
-1. 新建 `tests/unit/test_foo.py`：遵守 `not real_godot` 口径 ≤18 条与 `sys.path` / `__file__` 写法（见 [testing-lint.md](testing-lint.md)）。真机用例放 `tests/real/` 并登记 `REAL_GODOT_LABELS`（一个文件只属一条车道）。
+1. 新建 `tests/unit/test_foo.py`：遵守 `not real_godot` 口径 ≤18 条与 `sys.path` / `__file__` 写法（见 [testing-lint.md](testing-lint.md)）。真机用例打 `pytest.mark.real_godot` 标记，然后运行生成器自动派生名单（一个文件只属一条车道，禁止手工往 `REAL_GODOT_LABELS` 里加标签）。
 2. 更新账本并跑新测试与新鲜度门（标签 = 文件 stem，rc=0）：
 
 ```bash
-# 更新 Gazelle 账本（通过判据：rc=0）
+# 更新 Gazelle 账本与真机派生名单（通过判据：rc=0）
+python3 tools/lint/gen_repo_filegroups.py
 bazel run //:gazelle
 
 # 跑新测试目标并核对账本新鲜度（通过判据：rc=0）
 bazel test //tests/unit:test_foo //:gazelle_test
 ```
 
-3. 运行期读取仓树/仓内文件的测试在自身 `.py` 的真实单行 `import` 语句行尾写注释 `# gazelle:include_dep //:cat_<类别>_info`（逗号分隔多类别；按所需目录类别取 `src_all`/`tests_all`/`docs_all`/`tools_all`/`root_all` 等，整仓 `all` 仅限跨类都读），Gazelle 自动生成 `deps`，不手改生成器 BUILD；机器审计 `tests/unit/test_see1825_scan_decl_guard.py` 拦漏声明与过度挂 `all`。子进程调 `gqt` 核对 `CLI_SUBPROC_TEST_LABELS`、动态 import 核对 `EXTRA_DEPS_BY_LABEL`（本批保留未动）。
+3. 运行期读取仓树/仓内文件的测试在自身 `.py` 的真实单行 `import` 语句行尾写注释 `# gazelle:include_dep //:cat_<类别>_info`（逗号分隔多类别；按所需目录类别取 `src_all`/`tests_all`/`docs_all`/`tools_all`/`root_all` 等，整仓 `all` 仅限跨类都读），Gazelle 自动生成 `deps`，不手改生成器 BUILD；机器审计 `tests/unit/test_see1825_scan_decl_guard.py` 拦漏声明与过度挂 `all`。起子进程运行项目 CLI 统一挂辅助库载体 `# gazelle:include_dep //:cli_subproc_py_info`；动态 import 模块用 `# gazelle:include_dep <模块标签>` 声明（原 `CLI_SUBPROC_TEST_LABELS` 与 `EXTRA_DEPS_BY_LABEL` 手抄表均已退役）。
+
+#### Gazelle 覆盖外测试方式规范（§SPEC-055/056，常设防复发门守护）
+
+**一、新增测试的唯一做法**
+
+1. 测试文件放进对应车道的既有目录（普通单测 `tests/unit/`、BDD `tests/bdd/`、集成 `tests/integration/`、带 `pytest.mark.real_godot` 的真机用例），优先直接 `import` 被测函数做进程内断言；只有判据本身就是 CLI 进程契约、pytest 收集期行为或引擎拉起时才起子进程。
+2. 跑 `python3 tools/lint/gen_repo_filegroups.py`（同步派生真机名单与类别包）与 `bazel run //:gazelle` 生成 BUILD 规则；除真机车道接线需要的结构标签外**不手工往测试 `tags` 里加标签**，不新建标签→输入/车道名单的集中字典。
+3. 运行时推导不出的输入**只能**通过下面三种在范围内的声明方式获得；新增后跑 `//:scan_inputs_declared_test` 与 `//:gazelle_out_of_scope_lint_test` 全绿才算合规。
+
+**二、三种在范围内的声明方式**
+
+| 方式 | 写法与适用场景 | 例子 |
+|---|---|---|
+| ① 源文件内注解（`source_annotation`） | 在 `.py` 的单行 `import` 行尾写 `# gazelle:include_dep <标签>`（多个用逗号分隔），Gazelle 原生写进目标 `deps`。适合：按目录类别声明读仓输入（`//:cat_<类别>_info`）、动态 import 的具体模块标签（`//src/...:<模块>`）。 | `from pathlib import Path  # gazelle:include_dep //:cat_src_all_info` |
+| ② 目标自身规则里生成器不管理的属性（`rule_attribute`） | 在根级 `# keep` 手写 `py_test` 门的 `data`/`env` 里声明输入或环境注入，或在 `# keep` 规则上固定属性。**所有非生成器 `pkg_files` 的 `# keep` 必须紧邻其上方带 `# keep_reason: <非空理由>`**，否则防复发门判红。 | 根 `BUILD.bazel` 手写门的 `data = [":cat_tools_all_info"]` 并配 `# keep_reason: …` |
+| ③ 声明了该输入的辅助库（`helper_library`） | 用预先声明好输入的辅助库/载体经 `deps`（或经 ① 的 `include_dep` 进 `deps`）传递 runfiles。适合：CLI 子进程测试挂 CLI 载体（`data` 含 `gqt_cli` 与完整 `src` 闭包），共享夹具逻辑挂 `tests/support` 模块。 | `# gazelle:include_dep //:cli_subproc_py_info`（runfiles 自动带 `gqt_cli` 与完整 `src` `.py` 闭包） |
+
+**三、何时必须用外部依赖标签**
+
+- 输入是**外部可执行文件或外部样本包**（Godot 引擎 `@godot_engine`、GUT `@gut`、ruff 二进制 `@pypi//ruff`、KOL 样本 tar 等）或宿主系统工具（`bash`、`git`）时，不能放进源码类别包冒充源码：外部仓库目标必须以标签形式挂在目标 `data`/`deps`（方式②）或由辅助载体/宏挂载（方式③，例如真机车道由宏按派生的 `REAL_GODOT_LABELS` 自动挂 `@godot_engine`/`@gut` 与 `GQT_GODOT_BIN` 环境）。
+- 系统 `bash`/`git` 属于宿主工具链 PATH 输入，测试里直接用命令名调用并在普查中归类为「外部工具链」；不得为调系统命令再建按标签手抄登记表。
+- 确属声明了仍无法在默认缓存下保证正确、且对照实验验证不过的目标，按 §SPEC-052 打官方 `external` 标签永不缓存兜底（仅限此例外，须写明原因；`tags` 除真机车道与 `external` 兜底外一律不改）。
+
+**四、禁止事项与常设门**
+
+- 禁止在 `bazel/test_tables.bzl`、`bazel/defs.bzl` 或任何 `bazel/*.bzl` 新增按标签手抄的测试输入/车道名单或按测试标签作键的字典；`KOL_TARGET_LABELS` 是唯一经 Leader 批准带理由保留的名单（理由：`bazel/kol_targets_see1819.txt` 双向机器核验常设对账）。
+- 生成文件（`bazel/repo_pkg_filegroups.bzl`、`bazel/test_tables.bzl`）带 `GENERATED ... DO NOT EDIT` 头，禁止手改，也不在其行尾手写 `# pin:` 注解（生成器重跑会抹掉注解）。
+- 常设检查 `//:gazelle_out_of_scope_lint_test`（实现在 `tools/lint/gazelle_scope_lint.py`，含干净树正面对照与 7 条负控自测）对以上每类违规判红；普查机器核验与书面口径由 `//tests/unit:test_see1825_gazelle_scope_census` 守护（`tools/lint/gazelle_scope_census.py` 单源）。
 
 ### 加依赖与更新锁
 
@@ -104,28 +133,28 @@ bazel test //tests/unit:test_foo //:gazelle_test
 
 宏 `bazel/defs.bzl` 的 `pytest_test` 是薄封装，不挂全树默认 `deps` / `data`：
 
-- **标签 / env / args / imports**：普通目标加 `fast`（KOL 另加 `local`、`no-cache`、`no-remote-exec`；真机换 `real_godot`）；固定 `PYTHONDONTWRITEBYTECODE=1`、`PYTHONNOUSERSITE=1`（根 5 个手写门同样设）；`args` 前加 `["-p", "no:randomly"]` 关随机顺序（`pyproject.toml` `addopts` 仍是 `-q --import-mode=importlib --strict-markers`，原生 `pytest` 不变）；默认 `imports = ["../.."]`。
-- **`deps` 与基础 `data`**：`deps` 只加 `//src/godot_qa_toolkit:__init__` 与 `@pypi//pytest_timeout`（外加 `EXTRA_DEPS_BY_LABEL`）；基础 `data` 为 `//:gqt_pyproject`（`pyproject.toml` + `tests/test_count_baseline_see1819.txt`），`tests/bdd` 目标另加 `//:gqt_features`，KOL 目标另加两棵 tar。
+- **标签 / env / args / imports**：普通目标加 `fast`（KOL 另加 `local`、`no-cache`、`no-remote-exec`；真机换 `real_godot`）；固定 `PYTHONDONTWRITEBYTECODE=1`、`PYTHONNOUSERSITE=1`（与根级手写门一致）；`args` 前加 `["-p", "no:randomly"]` 关随机顺序（`pyproject.toml` `addopts` 仍是 `-q --import-mode=importlib --strict-markers`，原生 `pytest` 不变）；默认 `imports = ["../.."]`。
+- **`deps` 与基础 `data`**：`deps` 只加 `//src/godot_qa_toolkit:__init__` 与 `@pypi//pytest_timeout`（测试自身的类别载体/动态模块/CLI 载体由 `.py` `# gazelle:include_dep` 声明由 Gazelle 写入 `deps`）；基础 `data` 为 `//:gqt_pyproject`（`pyproject.toml` + `tests/test_count_baseline_see1819.txt`），`tests/bdd` 目标另加 `//:gqt_features`，KOL 目标另加两棵 tar。
 
-五张按目标表在 `bazel/test_tables.bzl`（仅 `KOL_TARGET_LABELS` 在 `bazel/defs.bzl`）：
+测试车道与按目标挂法只保留「一个带理由保留的名单 + 一个生成器派生的名单」：
 
-| 常量表 | 所在文件 | 挂法与理由 |
+| 名称 | 所在文件 | 性质与理由 |
 |---|---|---|
-| `KOL_TARGET_LABELS` | `bazel/defs.bzl` | KOL 目标加三标签与两棵 tar；因 `kol_targets_manifest_check.py` 正则直读该文件而放这里 |
-| `REAL_GODOT_LABELS` | `bazel/test_tables.bzl` | 真机目标名单（本批保留未动）；接线见「常用命令」末段 |
-| `CLI_SUBPROC_TEST_LABELS` | `bazel/test_tables.bzl` | 子进程调 `gqt` 的目标 `data` 加 `//tools/gates:gqt_cli`（本批保留未动，下一批再评估自动化） |
-| `EXTRA_DEPS_BY_LABEL` | `bazel/test_tables.bzl` | 动态 `importlib` 模块的 `deps` 补挂（本批保留未动） |
+| `KOL_TARGET_LABELS` | `bazel/defs.bzl` | **唯一保留的名单（写明理由保留）**：与 `bazel/kol_targets_see1819.txt` 双向机器对账（`//:kol_targets_manifest_test` 常设核验），给 4 个 KOL 目标加 KOL 三标签与两棵 tar |
+| `REAL_GODOT_LABELS` | `bazel/test_tables.bzl`（生成文件） | **生成器派生非手抄**：`gen_repo_filegroups.py` 从 `.py` 的 `pytest.mark.real_godot` 标记自动派生写入，`check_stale` 保鲜；宏对命中目标换 `real_godot` 标签、挂 `@godot_engine`/`@gut` 与 env/args，增删真机测试只跑生成器不改名单 |
 
-扫描类手抄输入名单（`SCAN_TEST_LABELS`）与按标签手抄追加输入表（`EXTRA_DATA_BY_LABEL`）已退役。替代为「按类别一次定义、自动包含」的文件包：
+以下集中手抄表**全部已退役**：`SCAN_TEST_LABELS` 与 `EXTRA_DATA_BY_LABEL`（D-014 退役）、`CLI_SUBPROC_TEST_LABELS`（D-016 退役：无真子进程闭包的条目直接移出零替代，确有子进程的改挂 `//:cli_subproc_py_info` 载体自声明）、`EXTRA_DEPS_BY_LABEL`（D-016 退役：全部迁 `.py` `# gazelle:include_dep` 模块标签，宏 `_extra_for` 已删）。
+
+替代的「按类别一次定义、自动包含」目录文件包机制如下：
 
 - 每个含 `BUILD.bazel` 的包有 `# keep` 的 `pkg_files`（`glob(["**"])`，排除缓存目录与 `third_party`，包内任何新文件与 `BUILD.bazel` 自动在内）。生成器 `tools/lint/gen_repo_filegroups.py` 生成 `bazel/repo_pkg_filegroups.bzl` 的 `CAT_SPECS`（`src_all`/`tests_all` 等目录类别、`root_all` 根包直属文件、`all` 整仓），并由 `bazel/repo_filegroups.bzl` 宏统一创建 `//:cat_<类别>_files` 与载体 `//:cat_<类别>_info`。
 - 重生成与新鲜度：运行 `python3 tools/lint/gen_repo_filegroups.py`（或 `bazel run //tools/lint:gen_repo_filegroups`）；新鲜度与漏声明由 `test_see1825_scan_decl_guard` 机器拦截（读仓测试缺类别声明、过度挂 `all`、或 `.py` 声明后未跑 `bazel run //:gazelle` 同步 `deps` 都会判红）。类别包不会把无关目录的改动扩散给不读该目录的测试，不读仓的测试输入保持不变。
-- 根目录 5 个 `# keep` 手写 `py_test` 门在自身 BUILD 规则的 `data` 里声明各自需要的类别文件包或单文件输入。扫描入口另有「看得见树」哨兵护栏（`tests/support/lint_tree_guard.py`）：扫不到哨兵文件时判红，不以 0 文件/0 违规放行。
+- 根级 `# keep` 手写 `py_test` 门在自身 BUILD 规则的 `data` 里声明各自需要的类别文件包或单文件输入。扫描入口另有「看得见树」哨兵护栏（`tests/support/lint_tree_guard.py`）：扫不到哨兵文件时判红，不以 0 文件/0 违规放行。
 - 缓存可信度逐目标对照实验：在 `/tmp` 普通非硬链隔离副本上运行 `tests/integration/check_see1825_scan_input_decls.py --project-root <副本>`，预热默认缓存后逐目标「造违规 → 无 `--nocache_test_results` 实跑变红 → 还原恢复绿」并核验 `bazel run //:gazelle` 零 diff 与 `//tests:conftest` 闭包不变。确实声明不全或对照实验过不了的目标才打 `external` 标签并在批汇报单列原因。
 
 `cat_<类别>_files` 只含本类别目录的文件：改 `docs/` 只触发声明了 `docs_all`（或 `all`）的读仓测试重跑，不再让所有扫描目标一起重跑。
 
-- 机器门常设化：根级门 `//:scan_inputs_declared_test` 逐目标核对「类别输入声明与 `external` 永不缓存二选一、扫描入口哨兵护栏、未登记读仓目标机器判红、生成器新鲜且声明零手抄整数」；`//tests/unit:test_see1825_no_hand_input_registry` 核对集中手抄输入表已不存在、约定内新增读仓测试与新包不改名单即被生成器覆盖、非读仓测试不挂类别包。「必要且等价」台账由 `python3 tools/lint/gen_necessity_ledger.py --out <路径>` 从机器读仓集合生成，由 `PYTHONPATH="$PWD/src" python3 tools/lint/scan_input_decl_audit.py --ledger <路径>` 校验一一对应（含负控自测）。
+- 机器门常设化：根级门 `//:scan_inputs_declared_test` 逐目标核对「类别输入声明与 `external` 永不缓存二选一、扫描入口哨兵护栏、未登记读仓目标机器判红、生成器新鲜且声明零手抄整数」；根级门 `//:gazelle_out_of_scope_lint_test` 守「无新增手抄标签表、保留表对账、非 `pkg_files` 的 `# keep` 必带 `keep_reason`、无绕过声明读仓、生成器新鲜、动态导入与 CLI 子进程均有声明」（含 7 条负控自测与干净正面对照）；`//tests/unit:test_see1825_gazelle_scope_census` 核对七类覆盖外普查台账与手抄表清零；`//tests/unit:test_see1825_no_hand_input_registry` 核对集中手抄输入表已不存在、约定内新增读仓测试与新包不改名单即被生成器覆盖、非读仓测试不挂类别包。「必要且等价」台账由 `python3 tools/lint/gen_necessity_ledger.py --out <路径>` 从机器读仓集合生成，由 `PYTHONPATH="$PWD/src" python3 tools/lint/scan_input_decl_audit.py --ledger <路径>` 校验一一对应（含负控自测）。
 
 ## KOL 输入与双车道语义
 

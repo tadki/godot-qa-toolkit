@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path  # gazelle:include_dep //:cli_subproc_py_info
 
 import pytest
 

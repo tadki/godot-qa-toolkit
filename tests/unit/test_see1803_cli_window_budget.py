@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-import io
+import io  # gazelle:include_dep //:cli_subproc_py_info
 import json
 import os
 import sys

@@ -219,7 +219,7 @@ jq length tests/ci/standalone-durations.json
 
 ## Bazel 真机车道
 
-真机用例在 Bazel 下由统一宏 `pytest_test` 按 `real_godot` 标签接入（见 [testing-bazel.md](testing-bazel.md)）：27 个真机目标（10 原纯真机 + 17 `tests/real/`）去掉 `fast`/`manual`、加 `real_godot`（不带 `no-cache`），`args` 前导 `["-p", "no:randomly", "-m", "real_godot"]`（`tests/conftest.py` 在未传 `-m` 时默认反选 `not real_godot`，漏传会收集 0 条假绿），默认沙箱执行、`timeout` 缺省 `"long"`。常用跑法：
+真机用例在 Bazel 下由统一宏 `pytest_test` 按 `real_godot` 标签接入（见 [testing-bazel.md](testing-bazel.md)）：真机车道目标（`REAL_GODOT_LABELS` 由生成器按标记派生）去掉 `fast`/`manual`、加 `real_godot`（不带 `no-cache`），`args` 前导 `["-p", "no:randomly", "-m", "real_godot"]`（`tests/conftest.py` 在未传 `-m` 时默认反选 `not real_godot`，漏传会收集 0 条假绿），默认沙箱执行、`timeout` 缺省 `"long"`。常用跑法：
 
 ```bash
 # 真机车道全量（默认沙箱，命令行指定 --local_test_jobs=4）

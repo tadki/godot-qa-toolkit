@@ -79,9 +79,10 @@ def test_retired_hand_label_tables_absent():
     assigned = {t.id for n in ttree.body if isinstance(n, ast.Assign)
                 for t in n.targets if isinstance(t, ast.Name)}
     assert "SCAN_TEST_LABELS" not in assigned and "EXTRA_DATA_BY_LABEL" not in assigned
+    assert "CLI_SUBPROC_TEST_LABELS" not in assigned and "EXTRA_DEPS_BY_LABEL" not in assigned
     defs_txt = (ROOT / "bazel/defs.bzl").read_text(encoding="utf-8")
     assert "SCAN_TEST_LABELS" not in defs_txt and "EXTRA_DATA_BY_LABEL" not in defs_txt
-    assert "EXTRA_DEPS_BY_LABEL" in defs_txt and "CLI_SUBPROC_TEST_LABELS" in defs_txt
+    assert "EXTRA_DEPS_BY_LABEL" not in defs_txt and "CLI_SUBPROC_TEST_LABELS" not in defs_txt
 
 
 def test_necessity_ledger_roundtrip_and_missing_row_red(tmp_path):

@@ -15,7 +15,7 @@ SEE-1684 M4 §SPEC-017：S3 / S5 新增，S7 改 AST 语义等价变体并扩到
 """
 
 
-from __future__ import annotations  # gazelle:include_dep //:cat_features_all_info,//:cat_tests_all_info
+from __future__ import annotations  # gazelle:include_dep //:cat_features_all_info,//:cat_tests_all_info,//:cli_subproc_py_info,//src/godot_qa_toolkit/mutation,@pypi//pytest_bdd
 
 import ast
 import re

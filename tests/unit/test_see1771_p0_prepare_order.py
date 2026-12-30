@@ -14,7 +14,7 @@
 """
 from __future__ import annotations
 
-import json
+import json  # gazelle:include_dep //src/godot_qa_toolkit/mutation
 from pathlib import Path
 
 import pytest

@@ -9,7 +9,7 @@ evidence recipe.arm 显式注入（缺省推断保留向后兼容）、失败臂
 
 from __future__ import annotations
 
-import json
+import json  # gazelle:include_dep //:cli_subproc_py_info
 import os
 import re
 import subprocess as sp

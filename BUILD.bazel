@@ -64,6 +64,7 @@ test_suite(
 
 # --- §SPEC-A8 data 按需精确挂载 ---
 # 1) 所有测试通用（宏挂）：pytest 的配置文件（官方文档要求入 runfiles）。
+# keep_reason: 固定文件聚合包 gqt_pyproject 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "gqt_pyproject",
@@ -76,6 +77,7 @@ filegroup(
 
 # 2) 按需引用池（不自动挂）：下面这些 filegroup 只给真正读取它们的目标。
 # 全局 features（BDD 子树与少数 unit）
+# keep_reason: 固定文件聚合包 gqt_features 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "gqt_features",
@@ -84,6 +86,7 @@ filegroup(
 )
 
 # --- 依赖锁一致性目标（§SPEC-A7 过期二） ---
+# keep_reason: 固定手写门测试入口与显式 srcs/data 不交由 Gazelle 改写
 # keep
 py_test(
     name = "requirements_test",
@@ -104,6 +107,7 @@ py_test(
 )
 
 # --- 三道静态门（§SPEC-A14/A16/A17）：实现于 //tools/gates，根目标对齐规格标签 ---
+# keep_reason: 固定手写门测试入口与显式 srcs/data 不交由 Gazelle 改写
 # keep
 py_test(
     name = "ruff_f821_test",
@@ -123,6 +127,7 @@ py_test(
     deps = ["@rules_python//python/runfiles"],
 )
 
+# keep_reason: 固定手写门测试入口与显式 srcs/data 不交由 Gazelle 改写
 # keep
 py_test(
     name = "import_gate_test",
@@ -142,6 +147,7 @@ py_test(
     deps = ["@rules_python//python/runfiles"],
 )
 
+# keep_reason: 固定手写门测试入口与显式 srcs/data 不交由 Gazelle 改写
 # keep
 py_test(
     name = "complexity_gate_test",
@@ -161,6 +167,7 @@ py_test(
     deps = ["@rules_python//python/runfiles"],
 )
 
+# keep_reason: 固定手写门测试入口与显式 srcs/data 不交由 Gazelle 改写
 # keep
 py_test(
     name = "kol_targets_manifest_test",
@@ -180,6 +187,7 @@ py_test(
     deps = ["@rules_python//python/runfiles"],
 )
 
+# keep_reason: 固定手写门测试入口与显式 srcs/data 不交由 Gazelle 改写
 # keep
 py_test(
     name = "scan_inputs_declared_test",
@@ -202,6 +210,30 @@ py_test(
     tags = ["fast"],
 )
 
+# keep_reason: 固定文件聚合包 gqt_gate_fixtures 标签与成员集合由维护者稳定声明
+# keep_reason: §SPEC-056 根级常设防复发门，手写 py_test 入口与类别 data 由维护者固定声明
+# keep
+py_test(
+    name = "gazelle_out_of_scope_lint_test",
+    srcs = ["see1825_gate_gazelle_out_of_scope.py"],
+    data = [
+        "see1825_gate_gazelle_out_of_scope.py",
+        ":cat_all_info",
+        ":cat_bazel_all_info",
+        ":cat_root_all_info",
+        ":cat_src_all_info",
+        ":cat_tests_all_info",
+        ":cat_tools_all_info",
+    ],
+    env = {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+    },
+    main = "see1825_gate_gazelle_out_of_scope.py",
+    tags = ["fast"],
+)
+
+# keep_reason: 固定夹具聚合标签 gqt_gate_fixtures 显式声明不随 import 推导变化
 # keep
 filegroup(
     name = "gqt_gate_fixtures",
@@ -209,6 +241,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 固定文件聚合包 src_tests_py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "src_tests_py_tree",
@@ -239,6 +272,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 固定文件聚合包 github_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "github_tree",
@@ -246,6 +280,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 固定文件聚合包 gqt_all_py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "gqt_all_py_tree",
@@ -260,6 +295,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 手写规则 exports_files 属性由维护者显式固定
 # keep
 exports_files([
     "third_party/kol-232a1580.tar.gz",
@@ -297,6 +333,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 手写规则 exports_files 属性由维护者显式固定
 # keep
 exports_files(
     [
@@ -332,5 +369,11 @@ filegroup(
 py_binary(
     name = "see1825_gate_scan_inputs",
     srcs = ["see1825_gate_scan_inputs.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "see1825_gate_gazelle_out_of_scope",
+    srcs = ["see1825_gate_gazelle_out_of_scope.py"],
     visibility = ["//:__subpackages__"],
 )

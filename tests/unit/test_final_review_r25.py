@@ -9,7 +9,7 @@ ok/--godot-bin、sink_path、str 行号契约）。
 
 from __future__ import annotations
 
-import io
+import io  # gazelle:include_dep //:cli_subproc_py_info
 import json
 import os
 import subprocess as sp

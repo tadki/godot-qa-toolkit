@@ -14,7 +14,7 @@ risk` 覆盖口径对齐 `measure run`：
 
 from __future__ import annotations
 
-import hashlib
+import hashlib  # gazelle:include_dep //src/godot_qa_toolkit/mutation
 import json
 from pathlib import Path
 

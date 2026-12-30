@@ -1,6 +1,6 @@
 """CLI-level tests for mutation + coverage subcommands (SEE-1268 M2)."""
 
-import json
+import json  # gazelle:include_dep //:cli_subproc_py_info
 import os
 import subprocess
 import sys

@@ -4,7 +4,7 @@ and the performance field contract (§SPEC-014)."""
 
 from __future__ import annotations
 
-import json
+import json  # gazelle:include_dep //:cli_subproc_py_info
 from pathlib import Path
 
 import pytest

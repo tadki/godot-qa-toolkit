@@ -2,6 +2,7 @@ package(default_visibility = ["//:__subpackages__"])
 
 exports_files(["complex.gd"])
 
+# keep_reason: 固定文件聚合包 see1550_forms_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "see1550_forms_tree",

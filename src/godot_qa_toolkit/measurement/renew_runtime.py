@@ -270,9 +270,10 @@ class RenewCheckpoint:
             self._flush()
 
     def clear(self) -> None:
+        """提交完成后清持久断点文件；保留 `prior_done`/`reused` 供随后的
+        outcome `executor.resume` 汇报（闭环先 clear 后组装 outcome）。"""
         with self._lock:
             self.done = {}
-            self.prior_done = {}
             if self.path.exists():
                 self.path.unlink()
 

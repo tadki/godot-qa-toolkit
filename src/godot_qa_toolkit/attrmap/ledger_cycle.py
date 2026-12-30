@@ -550,24 +550,6 @@ def _parallelism_block(shard_width, gherkin_shards, fg, fgh, plan_info, gut_work
     return renew_exec.parallelism_block(par_base, plan_info, gut_workers, gh_shards, fg, fgh)
 
 
-def _make_checkpoint(root: str, *, env_p, sel_full, split, inst_targets,
-                     files, plan_info):
-    """建续跑断点：指纹含环境快照、选测集、插桩目标源摘要（不含并发数）。"""
-    env_snap = {}
-    if _l(split.get("gut_scripts")):
-        env_snap["gut_full/test"] = env_p(root, "gut_full", "test")
-    if _l(split.get("feature_keys")) and _gherkin_on():
-        env_snap["gherkin/test"] = env_p(root, "gherkin", "test")
-    payload = {"env": env_snap, "scripts": sorted(_l(sel_full.get("scripts"))),
-               "features": sorted(_l(split.get("feature_keys"))),
-               "inst": sorted(inst_targets),
-               "files": (sorted(_l(files)) if files is not None else None),
-               "source_digest": renew_exec.source_digest(root, inst_targets)}
-    path = Path(root) / ls.LEDGER_DIR_REL / "renew-progress.json"
-    return renew_exec.make_checkpoint(path, payload,
-                                      run_seed=f"ck{time.time_ns():x}")
-
-
 def _parallelism_block(shard_width, gherkin_shards, fg, fgh, plan_info, gut_workers, gh_shards) -> dict:
     par_base = _parallelism_out(shard_width, gherkin_shards)
     return renew_exec.parallelism_block(par_base, plan_info, gut_workers, gh_shards, fg, fgh)

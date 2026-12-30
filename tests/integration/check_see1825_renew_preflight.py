@@ -362,6 +362,10 @@ def main() -> int:
     if not restart.get("fresh"):
         return _fail(report, "restart_selective",
                      f"重启选择性续新未收敛 fresh: {restart}")
+    restart_resume = (restart.get("executor") or {}).get("resume") or {}
+    if (restart_resume.get("completed_legs_restored") or 0) < 1:
+        return _fail(report, "restart_resume",
+                     f"重启未恢复已完成批次（completed_legs_restored<1）: {restart_resume}")
     # ④ 独立再做一次干净的选择性续新（再次改 prod_a——双臂都真实命中的文件）
     # 作为正式「增量续新」样本，同时检验选择性入口下两臂都并行
     (root / "scripts" / "prod_a.gd").write_text(

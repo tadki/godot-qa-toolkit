@@ -244,3 +244,18 @@ def test_measure_child_peak_rss_and_machine_snapshot_real_child():
     snap = rr.measure_machine_snapshot()
     assert snap["cpu_count"] >= 1 and snap["load1"] >= 0.0
     assert snap["sources"]["load1"] and snap["sources"]["cpu_count"]
+
+
+def test_checkpoint_clear_keeps_resume_snapshot_for_outcome_report(tmp_path):
+    """断点清理（clear 删持久文件）后，本轮汇报用的 prior_done/reused 快照保留——
+    闭环 clear() 在 outcome 组装前调用，清掉快照会把 completed_legs_restored 误报成 0。"""
+    from godot_qa_toolkit.measurement.renew_runtime import RenewCheckpoint
+
+    p = tmp_path / "renew-progress.json"
+    first = RenewCheckpoint(p, fingerprint="fp-x", run_uuid="u1", enabled=True)
+    first.mark_done("gut:leg1", {"ok": True})
+    second = RenewCheckpoint(p, fingerprint="fp-x", run_uuid="u2", enabled=True)
+    assert second.reused is True and len(second.prior_done) == 1
+    second.clear()
+    assert not p.exists(), "clear 必须删除断点文件"
+    assert second.prior_done.get("gut:leg1") == {"ok": True} and second.reused is True

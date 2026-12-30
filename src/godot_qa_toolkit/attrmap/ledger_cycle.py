@@ -448,7 +448,7 @@ def _csv_replace_scripts_from_facts(fg, csv_log_path=None) -> list:
 
 
 def _gherkin_arm_paths_and_replace(fgh, replace: list) -> tuple:
-    """Gherkin 臂的已报告路径（收割前消失具名报错）与完成 feature 替换集。"""
+    """Gherkin 臂已报告路径（消失具名报错）+ 完成 feature 替换集并入。"""
     gh_paths = [_s(p) for p in _l((fgh or {}).get("csv_log_paths")) if _s(p)] if fgh else []
     if gh_paths:
         _require_existing(gh_paths)
@@ -459,10 +459,8 @@ def _gherkin_arm_paths_and_replace(fgh, replace: list) -> tuple:
 
 
 def _csv_harvest_plan(fg, default_path, fgh=None) -> tuple:
-    """CSV 收割计划（R-6/G-22 + §SPEC-060③ 口径）：GUT 与 Gherkin 两臂的
-    已报告计划路径合并；确认跑完且日志可证（带心跳）的脚本/feature 进替换
-    集——三种形态（两臂同跑/只 GUT/只 feature）同一套逻辑，GUT 结果为空
-    不提前返回。返回 ``(paths, replace_rels)``。"""
+    """CSV 收割计划（R-6/G-22 + §SPEC-060③）：双臂路径合并、双臂替换集同
+    逻辑，GUT 空不提前返回。返回 ``(paths, replace_rels)``。"""
     gut_paths = _csv_fact_paths(fg) if isinstance(fg, dict) else None
     replace = _csv_replace_scripts_from_facts(fg)
     gh_paths, replace = _gherkin_arm_paths_and_replace(fgh, replace)

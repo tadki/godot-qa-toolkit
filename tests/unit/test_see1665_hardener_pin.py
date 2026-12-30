@@ -230,13 +230,17 @@ def test_caller_dir_never_enters_remove_plan(tmp_path):
 
 
 def test_cleanup_failure_is_disclosed_not_silently_dropped(tmp_path):
-    """CP09 钉：计划内产物删除失败 → 保留该文件并在 kept_unowned 具名
-    归档（含 cleanup failed 标注），不得静默吞掉。"""
+    """CP09 钉（§SPEC-031/D-011 改钉）：真孤儿（源 .feature 已删）的计划内
+    产物删除失败 → 保留该文件并在 kept_unowned 具名归档（含 cleanup failed
+    标注），不得静默吞掉。"""
     project = make_addon_project(tmp_path, features={
         "demo": FEATURE, "second": SECOND_FEATURE})
     for stem in ("demo", "second"):
         s, e = _compile(project, stem)
         assert e is None
+    # 删除 second 的源 .feature → second 三件产物成真孤儿，进入清理计划
+    (project / "addons" / "gqt_gherkin" / "features"
+     / "second.feature").unlink()
     real_unlink = Path.unlink
 
     def selective_unlink(self, *a, **k):

@@ -85,9 +85,9 @@ def test_pending_owned_suite_survives_clean_and_is_disclosed(tmp_path):
 
 
 def test_stale_tool_products_with_ownership_markers_are_removed(tmp_path):
-    """上一个 key 的产物（带本工具归属内容标识：ops_version IR / 生成头 /
-    manifest schema）在重编译其它 key 时被清理——防陈旧生成物残留的既有
-    语义，但只删能由内容标识确认归属的。"""
+    """§SPEC-031/D-011 改钉：源 .feature 仍在盘的其它 feature 产物（带本
+    工具归属内容标识：ops_version IR / 生成头 / manifest schema）在重编译
+    其它 key 时**保留并存**——只清源已不在盘的真孤儿。"""
     project = make_addon_project(tmp_path, features={
         "demo": FEATURE, "second": SECOND_FEATURE})
     for stem in ("demo", "second"):
@@ -99,9 +99,9 @@ def test_stale_tool_products_with_ownership_markers_are_removed(tmp_path):
     assert second_ir.is_file() and second_gd.is_file()
     suite3, error3 = _compile(project, "demo", clean_report={})
     assert error3 is None
-    assert not second_ir.exists()
-    assert not second_gd.exists()
-    assert not second_man.exists()
+    assert second_ir.exists()
+    assert second_gd.exists()
+    assert second_man.exists()
     # demo 自己的新产物在位
     assert (project / "gherkin" / "ir" / "demo.json").is_file()
 
@@ -131,8 +131,9 @@ def test_unconfirmable_files_kept_and_disclosed(tmp_path):
 
 
 def test_tool_generated_products_identified_by_generator_header(tmp_path):
-    """无 manifest 但带本工具生成标识（生成头）的陈旧生成物也被清理——
-    归属可由内容确认（例如 manifest 被手动删除后的孤儿 test_*.gd）。"""
+    """§SPEC-031/D-011 改钉：manifest 被手动删除的 test_*.gd 仍可经同名 IR
+    的 source_path 溯源——源 .feature 仍在盘 → 保留并存（孤儿判定看溯源，
+    不再看单一 manifest 是否在场）。"""
     project = make_addon_project(tmp_path)
     suite, error = _compile(project, "demo")
     assert error is None
@@ -142,8 +143,7 @@ def test_tool_generated_products_identified_by_generator_header(tmp_path):
      "demo.manifest.json").unlink()
     suite2, error2 = _compile(project, "demo")
     assert error2 is None
-    # 重编译后仍在（当前 key 的产物被重写）——孤儿清理语义由 second key
-    # 的孤儿验证：
+    # 重编译后仍在（当前 key 的产物被重写）——跨 key 孤儿验证：
     project2 = make_addon_project(tmp_path / "p2", features={
         "demo": FEATURE, "second": SECOND_FEATURE})
     for stem in ("demo", "second"):
@@ -155,7 +155,8 @@ def test_tool_generated_products_identified_by_generator_header(tmp_path):
      "second.manifest.json").unlink()
     s3, e3 = _compile(project2, "demo")
     assert e3 is None
-    assert not orphan2.exists()
+    # IR 仍在 → source_path 溯源到仍在盘的 second.feature → 保留并存
+    assert orphan2.exists()
 
 
 def test_cli_multi_key_consecutive_compiles_exit0_single_json(tmp_path):
@@ -191,9 +192,12 @@ def test_cli_multi_key_consecutive_compiles_exit0_single_json(tmp_path):
             assert isinstance(entry, str), repr(entry)
             assert not entry.startswith("/"), entry  # 项目根相对形态
         removed_by_run.append(clean["removed"])
-    # 第二次（second）清掉 demo 的旧产物；第三次（demo）清掉 second 的
-    assert any("demo.json" in p for p in removed_by_run[1])
-    assert any("second.json" in p for p in removed_by_run[2])
+    # §SPEC-031/D-011 改钉：连续编译不再互删——removed 恒空，三个 key 的
+    # 产物全部并存
+    assert removed_by_run[0] == [] and removed_by_run[1] == [] \
+        and removed_by_run[2] == []
+    assert (project / "gherkin" / "ir" / "demo.json").is_file()
+    assert (project / "gherkin" / "ir" / "second.json").is_file()
 
 
 def test_write_failure_leaves_previous_artifacts_byte_identical(tmp_path):

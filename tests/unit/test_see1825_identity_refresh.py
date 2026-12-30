@@ -167,8 +167,10 @@ def test_unrerun_script_and_unconfirmed_script_not_collateral(tmp_path):
     fg = {"test_to_lines": {f"{SA}::test_keep": {"prod.gd": [2]}},
           "verdicts": {f"{SA}::test_keep": {"verdict": "green"}},
           "ran_idents": [f"{SA}::test_keep"],
-          "executed_scripts": [SA],
-          "not_run": [sc], "timed_out": []}
+          # C 头部出现过但 not_run（部分跑未正常收尾）：检验扣除逻辑，
+          # 注入「不扣 not_run」变异时 C 的 test_keep 不在 present → 被误剔 → 必红
+          "executed_scripts": [SA, sc],
+          "not_run": [sc], "timed_out": [sc]}
     removed_out: list = []
     lwb.ingest_probe_facts(root, {"gut": fg, "gherkin": None},
                            removed_out=removed_out)

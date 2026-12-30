@@ -53,7 +53,6 @@ py_library(
         "//src/godot_qa_toolkit:source_io",
         "//src/godot_qa_toolkit:test_identity",
         "//src/godot_qa_toolkit:toolchain_face",
-        "//src/godot_qa_toolkit/gherkin",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/measurement:ledger_legs",

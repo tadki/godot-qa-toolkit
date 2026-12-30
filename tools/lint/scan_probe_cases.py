@@ -41,8 +41,7 @@ PROBE_ROWS = [
      "CLOSURE", ""),
     ("//tests/unit:test_ci_workflow_contract", "replace", "pyproject.toml",
      '"ruff==0.17.7",', '"ruff==0.17.6",'),
-    ("//tests/unit:test_default_parallel_see1413", "replace", "README.md",
-     "gqt mutation <file> --project-root . --jobs 8", "gqt mutation <file> --project-root . --jobs 999"),
+    ("//tests/unit:test_default_parallel_see1413", "append", "tests/fixtures/complex.gd", "GD_BAD_SYN", ""),
     ("//tests/unit:test_doctor", "append", "scripts/install.sh", "if then\n", ""),
     ("//tests/unit:test_final_review_r25", "replace", "docs/contracts/measure-run.md",
      "gqt-canonical-backups-<uid>", "gqt-canonical-backups-PROBE"),
@@ -90,7 +89,8 @@ PROBE_ROWS = [
      "docs/architecture/mutation-pipeline.md", "6.2 逐调用点形态清单", "probe title"),
     ("//tests/unit:test_see1769_gd2py_gut_compat", "append",
      "tests/fixtures/see1769/gut/error_tracker_sample.gd", "GD_BAD_SYN", ""),
-    ("//tests/unit:test_see1726_version", "append", "tools/gates/complexity_gate.py", "VER_PIN", ""),
+    ("//tests/unit:test_see1726_version", "replace", "pyproject.toml",
+     'version = "0.4.5"', 'version = "0.4.5_probe"'),
     ("//tests/unit:test_see1771_scc_guard", "cyc_new", "", "", ""),
     ("//tests/unit:test_see1772_cli_split_pins", "append", "src/godot_qa_toolkit/cli.py",
      "zz_d014_top_assign = 1\n", ""),
@@ -130,6 +130,7 @@ PROBE_ROWS = [
     ('//tests/unit:test_see1728_g_r7r8r9', 'append', 'tests/unit/test_btidy_char_run_measurement.py', 'SYNTAX', ''),
     ('//tests/unit:test_see1773_ledger_scopes', 'append', 'tests/unit/test_btidy_char_run_measurement.py', 'SYNTAX', ''),
     ('//tests/unit:test_see1811_spec23_perf', 'append', 'tests/unit/test_btidy_char_run_measurement.py', 'SYNTAX', ''),
+    ('//tests/unit:test_see1825_real_godot_lane_consistency', 'replace', 'bazel/defs.bzl', '+ ["real_godot"]', '+ ["real_godot_probe"]'),
 ]
 
 

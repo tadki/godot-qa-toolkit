@@ -9,6 +9,12 @@ GUT 脚本、一个步骤里读表的 feature、一个不读表的 GUT 脚本与
       --project-root <夹具目录>
 另需 GQT_KOL_CSV_PARSER 指向本分支 KOL 的 utils/csv_parser.gd；GODOT_BIN 或 PATH 可找到 Godot。
 rc：0 通过，1 判据失败，2 守卫拒绝。stdout 单 JSON 报告。
+
+B06d-3 实证（停手证据）：合成小夹具路径构造性不可行——KOL `addons/gqt_gherkin/
+harness.gd` 的 `smoke_check()`（validator V2 门）硬性要求 7 个游戏 autoload
+（EconomyManager/LikeHeartManager/HardwareManager/SaveManager/GameState/
+ProfileManager/EffectManager）在场（harness.gd:113-122），P2 门要求账本可读；
+分钟级合成夹具无法满足，按派单停手规则保留本脚本与守卫，不换实现路径。
 """
 
 from __future__ import annotations
@@ -67,18 +73,27 @@ FEATURE_NO_READ = """Feature: 不读表场景
 """
 
 
-def _setup_fixture(root: Path, kol_parser: Path) -> None:
-    """构造小夹具项目：GUT addon + csv_parser + 读/不读 GUT + 读/不读 feature。"""
-    for d in ("addons/gut", "utils", "data", "tests/unit",
-              "addons/gqt_gherkin/features"):
+def _setup_fixture(root: Path, kol_root: Path) -> None:
+    """构造小夹具项目：真实 GUT addon（从 KOL 隔离副本复制）+ 本分支
+    csv_parser 记录器 + 读/不读 GUT + 读/不读 feature。"""
+    for d in ("utils", "data", "tests/unit", "addons/gqt_gherkin/features"):
         (root / d).mkdir(parents=True, exist_ok=True)
-    shutil.copy2(kol_parser, root / "utils/csv_parser.gd")
-    uid_src = Path(str(kol_parser) + ".uid")
+    kol_gut = kol_root / "addons" / "gut"
+    kol_gherkin = kol_root / "addons" / "gqt_gherkin"
+    if not (kol_gut / "gut_cmdln.gd").is_file():
+        raise SystemExit("KOL copy lacks addons/gut (need full GUT addon)")
+    if not (kol_gherkin / "validator.gd").is_file():
+        raise SystemExit("KOL copy lacks addons/gqt_gherkin adapter sources")
+    shutil.copytree(kol_gut, root / "addons" / "gut")
+    shutil.copytree(kol_gherkin, root / "addons" / "gqt_gherkin",
+                    ignore=shutil.ignore_patterns("features", ".gqt-run-*",
+                                                  "__pycache__"),
+                    dirs_exist_ok=True)
+    shutil.copy2(kol_root / "project.godot", root / "project.godot")
+    shutil.copy2(kol_root / "utils" / "csv_parser.gd", root / "utils" / "csv_parser.gd")
+    uid_src = kol_root / "utils" / "csv_parser.gd.uid"
     if uid_src.is_file():
-        shutil.copy2(uid_src, root / "utils/csv_parser.gd.uid")
-    (root / "addons/gut/gut_cmdln.gd").write_text("# gut cmdln stub\n")
-    (root / "project.godot").write_text(
-        'config_version=5\n[application]\nconfig/name="csv_cycle_fixture"\n')
+        shutil.copy2(uid_src, root / "utils" / "csv_parser.gd.uid")
     (root / "data/items.csv").write_text(CSV_CONTENT_INITIAL, encoding="utf-8")
     (root / "tests/unit/test_gut_read.gd").write_text(GUT_READ_SCRIPT, encoding="utf-8")
     (root / "tests/unit/test_gut_no_read.gd").write_text(GUT_NO_READ_SCRIPT, encoding="utf-8")
@@ -102,9 +117,16 @@ def main(argv=None) -> int:
     if not kol_parser or not Path(kol_parser).is_file():
         print(json.dumps({"ok": False, "error": f"GQT_KOL_CSV_PARSER missing or not a file: {kol_parser}"}))
         return 2
+    kol_root = Path(kol_parser).resolve().parents[1]
 
     t0 = time.monotonic()
-    _setup_fixture(root, Path(kol_parser))
+    _setup_fixture(root, kol_root)
+    import subprocess as _sp
+    _imp = _sp.run(["godot", "--headless", "--import", "--path", str(root)],
+                   capture_output=True, text=True, timeout=120)
+    if _imp.returncode != 0:
+        print(json.dumps({"ok": False, "error": f"fixture import failed: {_imp.stderr[-400:]}"}))
+        return 2
     report: dict = {"project_root": str(root), "rounds": [], "ok": False}
 
     from godot_qa_toolkit.attrmap import ledger_csv as lcsv

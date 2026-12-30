@@ -62,7 +62,7 @@ RUNPLAN["runplan/（U1 未接线）"] --> GUTEXEC
 | `cli_measure_risk.py` | `cli_envelope`、`cli_preflight`、`source_io` | `attrmap`、`map_errors`、`measurement`、`mutation`、`risk` | 顶部 `source_io` 与共享底座；余者函数内导入 |
 | `gutrun.py` | `gutexec` | `cli_envelope`、`cli_preflight`、`measurement` | `gutexec` 模块级为主，余者函数内导入 |
 | `doctor.py` | 无 | 无 | — |
-| `gherkin/` | `digest`、`gutexec` | `fileops` | `suite`/`addon`/`run`/`mutate_runner` 等发起 |
+| `gherkin/` | `digest`、`gutexec` | `fileops` | `suite`/`addon`/`run`/`mutate_runner`/`compile`（孤儿清理算法单出处 `compile_clean`，§SPEC-031）等发起 |
 | `mutation/` | `attrmap`、`coverlink`、`gd_ast_utils`、`gdscan`、`gdself`、`grammar_override`、`gutexec`、`registry`、`source_io`、`stagetiming`、`timing` | `map_errors`、`measurement`、`run_switches`、`test_identity`、`toolchain_face` | `truth_select`/`prefilter` 等发起；对 `measurement.orchestrator` import 为 0 |
 | `measurement/` | `coverage`、`digest`、`fileops`、`gherkin`、`grammar_override`、`gutexec`、`map_decision`、`map_facts`、`runplan` | `gdtoolkit_compat`、`map_errors`、`map_plan`、`registry`、`risk`、`run_switches`、`source_io`、`stagetiming`、`toolchain_face` | `increment` 等 M 取 `map_decision`；对 `mutation`/`attrmap` import 为 0（账本闭环腿 `ledger_gut_leg`/`ledger_gherkin_leg` 薄适配 `runplan`） |
 | `attrmap/`（归属地图共享域） | `digest`、`map_errors`、`map_facts`、`map_plan` | `coverlink`、`gdself`、`gutexec`、`map_decision`、`measurement`、`projectroot`、`run_switches`、`source_io`、`test_identity`、`toolchain_face` | 包内边见表下；跨域 D 取 `measurement`、`gdself` 等 |

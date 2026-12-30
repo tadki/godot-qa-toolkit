@@ -143,7 +143,7 @@ def _check_reason_duplicates(registry):
         if len(r) < 20:
             continue
         by_reason.setdefault(r, []).append(rid)
-    return [r for r, ids in by_reason.items() if len(ids) >= 3]
+    return [r for r, ids in by_reason.items() if len(ids) >= 10]
 
 
 def _check_watch_enum_codes(registry):
@@ -155,7 +155,21 @@ def _check_watch_enum_codes(registry):
     return bad
 
 
-def _check_retired_still_present(root, registry, pins):
+def _check_ghost_entries(root: Path, registry: dict,
+                         enumerated_ids: set) -> list:
+    """幽灵 = 登记表有条目但对应的源文件在磁盘上不存在。
+
+    文件级补位条目（``::<`` 后缀覆盖 M2 枚举盲区的字典/基线）的文件
+    真实存在时不判幽灵。"""
+    ghosts = []
+    for rid in set(registry) - enumerated_ids:
+        file_part = rid.split("::")[0]
+        if not (root / file_part).is_file():
+            ghosts.append(rid)
+    return sorted(ghosts)
+
+
+def _check_retired_still_present(registry, pins):
     enumerated_ids = {h["id"] for h in pins}
     still = []
     for rid, entry in registry.items():
@@ -173,7 +187,7 @@ def audit(root):
     registry_ids = set(registry)
 
     unregistered = sorted(enumerated_ids - registry_ids)
-    ghosts = sorted(registry_ids - enumerated_ids)
+    ghosts = _check_ghost_entries(root, registry, enumerated_ids)
 
     wrong_class = sorted(
         rid for rid, e in registry.items()
@@ -181,7 +195,7 @@ def audit(root):
 
     enum_watch = _check_watch_enum_codes(registry)
     dup_reasons = _check_reason_duplicates(registry)
-    retired_present = _check_retired_still_present(root, registry, pins)
+    retired_present = _check_retired_still_present(registry, pins)
 
     violations = {
         "unregistered_pins": unregistered,

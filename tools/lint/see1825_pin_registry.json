@@ -2,507 +2,756 @@
   "pins": [
     {
       "id": "bazel/test_tables.bzl::CLI_SUBPROC_TEST_LABELS",
-      "class": "process-derived",
-      "watch": "M5",
+      "class": "implementation-behavior",
+      "watch": "label-table",
       "value": null,
-      "reason": "CLI 子进程 data/deps 补挂名单（一致性用途；AST 双向一致性结构化列入 D-016）"
+      "reason": "标签名单常量：固定输入下的期望结果（test_tables）"
     },
     {
       "id": "bazel/test_tables.bzl::EXTRA_DEPS_BY_LABEL",
-      "class": "process-derived",
-      "watch": "M5",
+      "class": "implementation-behavior",
+      "watch": "label-table",
       "value": null,
-      "reason": "动态 import 目标按需补挂表（一致性用途；结构化列入 D-016）"
+      "reason": "标签名单常量：固定输入下的期望结果（test_tables）"
     },
     {
       "id": "bazel/test_tables.bzl::REAL_GODOT_LABELS",
       "class": "implementation-behavior",
-      "watch": "M5",
+      "watch": "label-table",
       "value": null,
-      "reason": "真机车道名单；标记↔名单↔宏接线三方结构检查已由 §SPEC-051 落地（无计数）"
+      "reason": "标签名单常量：固定输入下的期望结果（test_tables）"
     },
     {
       "id": "tests/bdd/collection.py::SCENARIO_TIMEOUT_S",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 60,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "BDD 收集器超时策略值（SCENARIO_TIMEOUT_S=60）"
+    },
+    {
+      "id": "tests/bdd/test_migration_contract.py::<dict:total/passed>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 3,
+      "reason": "BDD 迁移契约（场景/步骤已推导化，§SPEC-050）"
+    },
+    {
+      "id": "tests/bdd/test_migration_contract.py::<migration-ledger-derived>",
+      "class": "process-ratchet",
+      "watch": "BDD 场景/步骤/定义推导值",
+      "reason": "场景/步骤/定义已改由 features/*.feature 单一事实源推导（§SPEC-050）"
     },
     {
       "id": "tests/bdd/test_see1413_default_parallel.py::SIMULATED_CPU_COUNT",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 16,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "SIMULATED_CPU_COUNT=16（合成快照）"
     },
     {
       "id": "tests/integration/build_see1794_d013_base.py::REFRESH_TIMEOUT_S",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 14400,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "§SPEC-041 全量续新预算 REFRESH_TIMEOUT_S=14400"
+    },
+    {
+      "id": "tests/integration/check_see1794_runplan_u1.py::<dict:mem_mib/u_mib>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 3,
+      "reason": "整数值基线字典：固定输入下的期望结果（u_mib>）"
     },
     {
       "id": "tests/integration/check_see1794_select_cache.py::MIN_AB_FILES",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 12,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "MIN_AB_FILES 选测最小 A/B 文件数"
     },
     {
       "id": "tests/integration/check_see1825_midsize_batching.py::MID_FEATURE_N",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 16,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "中等夹具规模 MID_GUT_N=48/MID_FEATURE_N=16"
     },
     {
       "id": "tests/integration/check_see1825_midsize_batching.py::MID_GUT_N",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 48,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "中等夹具规模 MID_GUT_N=48/MID_FEATURE_N=16"
+    },
+    {
+      "id": "tests/integration/check_see1825_renew_preflight.py::<dict:gut_parallelism/gherkin_parallelism>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 4,
+      "reason": "§SPEC-042 预检夹具规模/预算"
     },
     {
       "id": "tests/integration/check_see1825_renew_preflight.py::BUILD_TIMEOUT_S",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 300,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "§SPEC-042 预检夹具规模/预算"
     },
     {
       "id": "tests/integration/check_see1825_renew_preflight.py::GUT_SCRIPT_N",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 8,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "§SPEC-042 预检夹具规模/预算"
     },
     {
       "id": "tests/integration/check_see1825_renew_preflight.py::WALL_BUDGET_S",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 60,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "§SPEC-042 预检夹具规模/预算"
     },
     {
-      "id": "tests/real/test_see1794_runplan_e2e_cap_matrix.py::<dict:3>",
+      "id": "tests/real/test_see1794_runplan_e2e_cap_matrix.py::<dict:mem_total_mib/mem_available_mib>",
       "class": "implementation-behavior",
-      "watch": "M2",
+      "watch": "dict",
       "value": 3,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "cap matrix 合成快照（固定输入）"
     },
     {
-      "id": "tests/real/test_see1794_runplan_e2e_gut.py::<dict:3>",
+      "id": "tests/real/test_see1794_runplan_e2e_gut.py::<dict:mem_total_mib/mem_available_mib>",
       "class": "implementation-behavior",
-      "watch": "M2",
+      "watch": "dict",
       "value": 3,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "GUT 合成快照（固定输入）"
+    },
+    {
+      "id": "tests/support/kol_snapshot.py::<dict:systems/effect/effect_definition_factory.gd/scenes/ui/sane/sane_effect_formatter.gd>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 7,
+      "reason": "KOL 冻结快照 SHA+重算许可模式（SEVEN_TOTAL_FUNCTIONS 等）"
     },
     {
       "id": "tests/support/kol_snapshot.py::SEVEN_PARITY_MATCH",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 183,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "KOL 冻结快照 SHA+重算许可模式（SEVEN_TOTAL_FUNCTIONS 等）"
     },
     {
       "id": "tests/support/kol_snapshot.py::SEVEN_TOTAL_FUNCTIONS",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 186,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "KOL 冻结快照 SHA+重算许可模式（SEVEN_TOTAL_FUNCTIONS 等）"
     },
     {
       "id": "tests/test_count_baseline_see1819.txt::<baseline-file>",
-      "class": "process-derived",
-      "watch": "M4",
-      "value": 4515,
-      "reason": "每文件收集条数存量棘轮（未登记 ≤CAP=18；超限文件登记新上限=棘轮契约；§SPEC-A15 裁决机制；陈旧自检）"
+      "class": "implementation-behavior",
+      "watch": "baseline",
+      "value": null,
+      "reason": "基线文件：固定输入下的期望结果（test_count_baseline_see1819）"
     },
     {
-      "id": "tests/unit/lint_rules_see1772.py::<dict:22>",
+      "id": "tests/unit/lint_rules_see1771.py::<dict:src/godot_qa_toolkit/arch/collector.py|complexity.convert_errors/src/godot_qa_toolkit/attrmap/ledger_cycle.py|measurement>",
       "class": "implementation-behavior",
-      "watch": "M2",
+      "watch": "dict",
+      "value": 83,
+      "reason": "跨域 import 白名单棘轮（新增/变多/消失即红+陈旧自检；D3 值域 1–3）"
+    },
+    {
+      "id": "tests/unit/lint_rules_see1771.py::_CROSS_DOMAIN_BASELINE",
+      "class": "process-ratchet",
+      "watch": "跨域 import 白名单棘轮",
+      "reason": "自动再生成：python3 tools/lint/see1825_ratchet_regenerate.py --only r2；守它的自检：陈旧条目自检（cross_domain_stale_entries）"
+    },
+    {
+      "id": "tests/unit/lint_rules_see1772.py::<dict:src/godot_qa_toolkit/measurement/increment.py/tests/unit/test_canonical_report_see1546.py>",
+      "class": "implementation-behavior",
+      "watch": "dict",
       "value": 22,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "≥800 行存量棘轮（只降不升+陈旧自检）与 800 行门限（Owner §SPEC-005）"
     },
     {
       "id": "tests/unit/lint_rules_see1772.py::FILE_LINE_LIMIT",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 800,
-      "reason": "单文件 800 行门限（Owner 2026-12-20 §SPEC-005 有出处阈值）"
+      "reason": "≥800 行存量棘轮（只降不升+陈旧自检）与 800 行门限（Owner §SPEC-005）"
+    },
+    {
+      "id": "tests/unit/lint_rules_see1772.py::_FILE_LENGTH_BASELINE",
+      "class": "process-ratchet",
+      "watch": "≥800 行文件棘轮",
+      "reason": "自动再生成：python3 tools/lint/see1825_ratchet_regenerate.py --only r1；守它的自检：陈旧条目自检（file_length_baseline_hygiene）"
     },
     {
       "id": "tests/unit/seam_baseline_see1773.json::<baseline-file>",
-      "class": "process-derived",
-      "watch": "M4",
-      "value": 149650,
-      "reason": "tests→src 私有符号引用棘轮（E4a 四通道 AST 口径；新增/上升/键消失即红）"
+      "class": "implementation-behavior",
+      "watch": "baseline",
+      "value": null,
+      "reason": "基线文件：固定输入下的期望结果（seam_baseline_see1773）"
     },
     {
-      "id": "tests/unit/test_atomization_lint_see1771.py::<len-assert@L187>",
-      "class": "process-derived",
-      "watch": "M3",
+      "id": "tests/unit/test_atomization_lint_see1771.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
       "value": 75,
-      "reason": "基线规模下限哨兵（防 D3 白名单被清空，与树哨兵同性质）"
+      "reason": "len/count 流程断言：固定输入下的期望结果（test_atomization_lint_see1771）"
     },
     {
-      "id": "tests/unit/test_c2r4_qa_d7_d11_see1631.py::<dict:4>",
+      "id": "tests/unit/test_btidy_char_arm_execute.py::<dict:inject/restore>",
       "class": "implementation-behavior",
-      "watch": "M2",
+      "watch": "dict",
       "value": 4,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "整数值基线字典：固定输入下的期望结果（restore>）"
     },
     {
-      "id": "tests/unit/test_c2r4_qa_d7_d11_see1631.py::<len-assert@L377>",
+      "id": "tests/unit/test_btidy_char_report_document.py::<dict:tidy/harti_safety_net>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "dict",
+      "value": 3,
+      "reason": "整数值基线字典：固定输入下的期望结果（harti_safety_net>）"
+    },
+    {
+      "id": "tests/unit/test_c2r4_qa_d7_d11_see1631.py::<dict:measurement/full>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 3,
+      "reason": "KOL 语料复制体 scope 计数（冻结输入期望值）"
+    },
+    {
+      "id": "tests/unit/test_c2r4_qa_d7_d11_see1631.py::<dict:production/non_production>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 4,
+      "reason": "KOL 语料复制体 scope 计数（冻结输入期望值）"
+    },
+    {
+      "id": "tests/unit/test_c2r4_qa_d7_d11_see1631.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
       "value": 182,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "KOL 语料复制体 scope 计数（冻结输入期望值）"
     },
     {
-      "id": "tests/unit/test_c3r24_identity_lanes_see1651.py::<len-assert@L304>",
+      "id": "tests/unit/test_c3r24_identity_lanes_see1651.py::<len-assert>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "len-assert",
       "value": 4000,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "tmp 工程构造的项目计数（固定输入期望值）"
     },
     {
-      "id": "tests/unit/test_c3r24_identity_lanes_see1651.py::<len-assert@L307>",
+      "id": "tests/unit/test_c3r33a_contract_semantics_see1656.py::<dict:pairs/tests>",
       "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 4000,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "watch": "dict",
+      "value": 7,
+      "reason": "整数值基线字典：固定输入下的期望结果（tests>）"
     },
     {
-      "id": "tests/unit/test_canonical_union_see1546.py::<len-assert@L185>",
+      "id": "tests/unit/test_c3r6_replay_rerecord_see1695.py::<dict:mutants/killed>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "dict",
+      "value": 4,
+      "reason": "整数值基线字典：固定输入下的期望结果（killed>）"
+    },
+    {
+      "id": "tests/unit/test_canonical_union_see1546.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
       "value": 64,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "sha256 hex len==64（算法输出宽度）"
     },
     {
       "id": "tests/unit/test_conftest_dependency_lint.py::MAX_SRC_CLOSURE_FILES",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 10,
-      "reason": "根 conftest 依赖闭包上限（SEE-1821 CF1，有出处 lint 阈值；上限的上限哨兵随同）"
+      "reason": "模块级整型常量：固定输入下的期望结果（test_conftest_dependency_lint）"
     },
     {
-      "id": "tests/unit/test_gutexec_selection_contract_see1679.py::<len-assert@L432>",
+      "id": "tests/unit/test_gut_run_exec_see1706.py::<dict:ran/pass>",
       "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 27,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "watch": "dict",
+      "value": 4,
+      "reason": "整数值基线字典：固定输入下的期望结果（pass>）"
     },
     {
-      "id": "tests/unit/test_gutexec_workspace_see1679.py::<len-assert@L66>",
+      "id": "tests/unit/test_gut_run_exec_see1706.py::<dict:tests_ran/pass_count>",
       "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 12,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
-    },
-    {
-      "id": "tests/unit/test_hardener_see1420.py::<len-assert@L401>",
-      "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 24,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
-    },
-    {
-      "id": "tests/unit/test_mutate_fixround_see1426.py::<len-assert@L523>",
-      "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 1024,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
-    },
-    {
-      "id": "tests/unit/test_mutate_fixround_see1426.py::<len-assert@L527>",
-      "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 1024,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
-    },
-    {
-      "id": "tests/unit/test_mutation_eta_dynamic.py::<dict:3>",
-      "class": "implementation-behavior",
-      "watch": "M2",
+      "watch": "dict",
       "value": 3,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "整数值基线字典：固定输入下的期望结果（pass_count>）"
     },
     {
-      "id": "tests/unit/test_registry_see1546.py::<len-assert@L122>",
+      "id": "tests/unit/test_gutexec_script_batch.py::<dict:mem_mib/u_mib>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "dict",
+      "value": 3,
+      "reason": "整数值基线字典：固定输入下的期望结果（u_mib>）"
+    },
+    {
+      "id": "tests/unit/test_gutexec_selection_contract_see1679.py::<dict:tests_ran/pass_count>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 3,
+      "reason": "选择矩阵构造计数（固定输入期望值）"
+    },
+    {
+      "id": "tests/unit/test_gutexec_selection_contract_see1679.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
+      "value": 27,
+      "reason": "选择矩阵构造计数（固定输入期望值）"
+    },
+    {
+      "id": "tests/unit/test_gutexec_workspace_see1679.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
       "value": 12,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "工作区名宽 body_hash len==12（实现行为）"
     },
     {
-      "id": "tests/unit/test_see1550_identity.py::<len-assert@L195>",
+      "id": "tests/unit/test_hardener_see1420.py::<len-assert>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "len-assert",
+      "value": 24,
+      "reason": "变异位点构造计数（固定输入期望值）"
+    },
+    {
+      "id": "tests/unit/test_intrafile_pool_1321.py::<dict:killed/survived>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 3,
+      "reason": "整数值基线字典：固定输入下的期望结果（survived>）"
+    },
+    {
+      "id": "tests/unit/test_mutate_fixround_see1426.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
+      "value": 1024,
+      "reason": "payload 边界字面（有规格出处）"
+    },
+    {
+      "id": "tests/unit/test_mutation_eta_dynamic.py::<dict:n12/p50>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 3,
+      "reason": "ETA 动态合成快照（固定输入）"
+    },
+    {
+      "id": "tests/unit/test_registry_see1546.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
+      "value": 12,
+      "reason": "registry body_hash len==12（实现行为）"
+    },
+    {
+      "id": "tests/unit/test_risk_hardener_see1546.py::<dict:tidy/harti_safety_net>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 3,
+      "reason": "整数值基线字典：固定输入下的期望结果（harti_safety_net>）"
+    },
+    {
+      "id": "tests/unit/test_runplan_policy_core.py::<dict:mem_mib/u_mib>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 3,
+      "reason": "整数值基线字典：固定输入下的期望结果（u_mib>）"
+    },
+    {
+      "id": "tests/unit/test_runplan_policy_core.py::<dict:now/peak>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 3,
+      "reason": "整数值基线字典：固定输入下的期望结果（peak>）"
+    },
+    {
+      "id": "tests/unit/test_runplan_policy_guards.py::<dict:passed/failed>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 3,
+      "reason": "整数值基线字典：固定输入下的期望结果（failed>）"
+    },
+    {
+      "id": "tests/unit/test_see1550_identity.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
       "value": 30,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "ID 分配构造计数（固定输入期望值）"
     },
     {
       "id": "tests/unit/test_see1576_r7_selection.py::WEAK_DIR_FILES",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 12,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "WEAK_DIR_FILES=12（弱目录构造）"
     },
     {
-      "id": "tests/unit/test_see1581_hardener_strengthen.py::<len-assert@L613>",
+      "id": "tests/unit/test_see1581_hardener_strengthen.py::<dict:tests/scripts>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "dict",
+      "value": 5,
+      "reason": "sha256 hex len==64（算法输出宽度）"
+    },
+    {
+      "id": "tests/unit/test_see1581_hardener_strengthen.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
       "value": 64,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "sha256 hex len==64（算法输出宽度）"
+    },
+    {
+      "id": "tests/unit/test_see1589_hardener_strengthen.py::<dict:killed/survived>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 6,
+      "reason": "整数值基线字典：固定输入下的期望结果（survived>）"
     },
     {
       "id": "tests/unit/test_see1606_timeout_default.py::DEFAULT_TIMEOUT_S",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 600,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "DEFAULT_TIMEOUT_S=600（显式时限测试）"
     },
     {
-      "id": "tests/unit/test_see1615_acc_govern.py::<len-assert@L42>",
+      "id": "tests/unit/test_see1610_impl_test_filter.py::<dict:killed/survived>",
       "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 9,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "watch": "dict",
+      "value": 5,
+      "reason": "整数值基线字典：固定输入下的期望结果（survived>）"
     },
     {
-      "id": "tests/unit/test_see1615_acc_govern.py::<len-assert@L43>",
+      "id": "tests/unit/test_see1610_impl_test_filter.py::<dict:requested/kept>",
       "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 9,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "watch": "dict",
+      "value": 4,
+      "reason": "整数值基线字典：固定输入下的期望结果（kept>）"
     },
     {
-      "id": "tests/unit/test_see1615_hang_guard.py::<dict:3>",
+      "id": "tests/unit/test_see1615_hang_guard.py::<dict:waited_ms/scripts_run>",
       "class": "implementation-behavior",
-      "watch": "M2",
+      "watch": "dict",
       "value": 3,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "挂死守卫窗口合成快照（固定输入）"
     },
     {
-      "id": "tests/unit/test_see1615_perf_equivalent.py::<len-assert@L131>",
+      "id": "tests/unit/test_see1615_perf_equivalent.py::<len-assert>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "len-assert",
       "value": 20,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "payload 边界字面（有规格出处）"
     },
     {
-      "id": "tests/unit/test_see1615_plan_phase2.py::<len-assert@L82>",
+      "id": "tests/unit/test_see1615_plan_phase2.py::<len-assert>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "len-assert",
       "value": 40,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "sha1 hex len==40（算法输出宽度）"
     },
     {
       "id": "tests/unit/test_see1623_h3_elif_line_facts.py::_ELSE_LINE",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 8,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "_ELSE_LINE=8（行事实合成断言）"
     },
     {
-      "id": "tests/unit/test_see1654_mutation_hardening_pin.py::<len-assert@L104>",
+      "id": "tests/unit/test_see1654_mutation_hardening_pin.py::<len-assert>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "len-assert",
       "value": 4000,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "payload 边界字面（有规格出处）"
     },
     {
-      "id": "tests/unit/test_see1717_small_disclosures.py::<len-assert@L87>",
+      "id": "tests/unit/test_see1666_hardener_pins.py::<dict:func_entries/lambda_entries>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "dict",
+      "value": 4,
+      "reason": "整数值基线字典：固定输入下的期望结果（lambda_entries>）"
+    },
+    {
+      "id": "tests/unit/test_see1667_killed_cert.py::<dict:mutants/killed>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 6,
+      "reason": "整数值基线字典：固定输入下的期望结果（killed>）"
+    },
+    {
+      "id": "tests/unit/test_see1691_continuation_attribution.py::<dict:5/6>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 3,
+      "reason": "整数值基线字典：固定输入下的期望结果（6>）"
+    },
+    {
+      "id": "tests/unit/test_see1705_seam_closures.py::<dict:mutants/killed>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 4,
+      "reason": "整数值基线字典：固定输入下的期望结果（killed>）"
+    },
+    {
+      "id": "tests/unit/test_see1706_test_level_counts.py::<dict:ran/pass>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 4,
+      "reason": "整数值基线字典：固定输入下的期望结果（pass>）"
+    },
+    {
+      "id": "tests/unit/test_see1717_harden_integration_pins.py::<dict:bundles/pairs>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 3,
+      "reason": "整数值基线字典：固定输入下的期望结果（pairs>）"
+    },
+    {
+      "id": "tests/unit/test_see1717_harden_integration_pins.py::<dict:mutants/killed>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 4,
+      "reason": "整数值基线字典：固定输入下的期望结果（killed>）"
+    },
+    {
+      "id": "tests/unit/test_see1717_small_disclosures.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
       "value": 800,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "小披露边界字面（有规格出处）"
     },
     {
-      "id": "tests/unit/test_see1728_c2_gherkin_cap.py::<len-assert@L32>",
+      "id": "tests/unit/test_see1726_test_order.py::<dict:res://b.gd/res://d.gd>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "dict",
+      "value": 3,
+      "reason": "整数值基线字典：固定输入下的期望结果（d）"
+    },
+    {
+      "id": "tests/unit/test_see1728_a_drop_agree.py::<dict:tests_ran/pass_count>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 3,
+      "reason": "整数值基线字典：固定输入下的期望结果（pass_count>）"
+    },
+    {
+      "id": "tests/unit/test_see1728_c2_gherkin_cap.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
       "value": 400,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "披露边界 400/800 字面（有规格出处）"
     },
     {
-      "id": "tests/unit/test_see1728_k.py::<len-assert@L418>",
+      "id": "tests/unit/test_see1728_g_landings.py::<dict:mutants/killed>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "dict",
+      "value": 3,
+      "reason": "整数值基线字典：固定输入下的期望结果（killed>）"
+    },
+    {
+      "id": "tests/unit/test_see1728_k.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
       "value": 8,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "len/count 流程断言：固定输入下的期望结果（test_see1728_k）"
     },
     {
-      "id": "tests/unit/test_see1738_cr_repair.py::<len-assert@L181>",
+      "id": "tests/unit/test_see1738_cr_repair.py::<len-assert>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "len-assert",
       "value": 400,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "披露边界字面（有规格出处）"
     },
     {
-      "id": "tests/unit/test_see1738_hang_and_samples.py::<len-assert@L149>",
+      "id": "tests/unit/test_see1738_hang_and_samples.py::<len-assert>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "len-assert",
       "value": 40,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "变异位点构造计数（固定输入期望值）"
     },
     {
-      "id": "tests/unit/test_see1738_wait_samples.py::<len-assert@L80>",
+      "id": "tests/unit/test_see1738_wait_samples.py::<len-assert>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "len-assert",
       "value": 8,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "len/count 流程断言：固定输入下的期望结果（test_see1738_wait_samples）"
     },
     {
-      "id": "tests/unit/test_see1770_prefilter_seam.py::<len-assert@L187>",
+      "id": "tests/unit/test_see1770_prefilter_seam.py::<len-assert>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "len-assert",
       "value": 9,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "len/count 流程断言：固定输入下的期望结果（test_see1770_prefilter_seam）"
     },
     {
-      "id": "tests/unit/test_see1794_env_disclosure.py::<len-assert@L124>",
+      "id": "tests/unit/test_see1782_hardener_core.py::<dict:bundles/pairs>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "dict",
+      "value": 3,
+      "reason": "整数值基线字典：固定输入下的期望结果（pairs>）"
+    },
+    {
+      "id": "tests/unit/test_see1794_env_disclosure.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
       "value": 20,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
-    },
-    {
-      "id": "tests/unit/test_see1794_env_disclosure.py::<len-assert@L154>",
-      "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 20,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
-    },
-    {
-      "id": "tests/unit/test_see1794_env_disclosure.py::<len-assert@L288>",
-      "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 4096,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
-    },
-    {
-      "id": "tests/unit/test_see1794_env_disclosure.py::<len-assert@L91>",
-      "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 20,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "披露边界字面（有规格出处）"
     },
     {
       "id": "tests/unit/test_see1794_ledger_concurrency.py::PER_CHILD",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 25,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "PROCS=8/PER_CHILD=25（并发压力测试参数）"
     },
     {
       "id": "tests/unit/test_see1794_ledger_concurrency.py::PROCS",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 8,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "PROCS=8/PER_CHILD=25（并发压力测试参数）"
     },
     {
-      "id": "tests/unit/test_see1794_select_no_truncation.py::<len-assert@L36>",
+      "id": "tests/unit/test_see1794_select_no_truncation.py::<len-assert>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "len-assert",
       "value": 520,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "选测不截断构造计数（固定输入期望值）"
     },
     {
-      "id": "tests/unit/test_see1794_select_no_truncation.py::<len-assert@L70>",
+      "id": "tests/unit/test_see1796_dynamic_budget.py::<len-assert>",
       "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 60,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
-    },
-    {
-      "id": "tests/unit/test_see1794_select_no_truncation.py::<len-assert@L92>",
-      "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 60,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
-    },
-    {
-      "id": "tests/unit/test_see1794_select_no_truncation.py::<len-assert@L93>",
-      "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 60,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
-    },
-    {
-      "id": "tests/unit/test_see1796_dynamic_budget.py::<len-assert@L537>",
-      "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "len-assert",
       "value": 8,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "len/count 流程断言：固定输入下的期望结果（test_see1796_dynamic_budget）"
     },
     {
-      "id": "tests/unit/test_see1806_env_subkey.py::<len-assert@L114>",
+      "id": "tests/unit/test_see1796_entry_caps.py::<dict:mem_mib/cpu_weight>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "dict",
+      "value": 4,
+      "reason": "整数值基线字典：固定输入下的期望结果（cpu_weight>）"
+    },
+    {
+      "id": "tests/unit/test_see1796_perf_api.py::<dict:mem_mib/cpu_weight>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 4,
+      "reason": "整数值基线字典：固定输入下的期望结果（cpu_weight>）"
+    },
+    {
+      "id": "tests/unit/test_see1802_2b_perf_entry.py::<dict:mem_mib/cpu_weight>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 4,
+      "reason": "整数值基线字典：固定输入下的期望结果（cpu_weight>）"
+    },
+    {
+      "id": "tests/unit/test_see1804_gdself_harden.py::<dict:S1/S2>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 5,
+      "reason": "整数值基线字典：固定输入下的期望结果（S2>）"
+    },
+    {
+      "id": "tests/unit/test_see1806_env_subkey.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
       "value": 64,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "sha256 hex len==64（算法输出宽度）"
     },
     {
-      "id": "tests/unit/test_see1806_env_subkey.py::<len-assert@L136>",
+      "id": "tests/unit/test_see1806_test_marker_part01.py::<dict:_on_start_script/_on_start_test>",
       "class": "implementation-behavior",
-      "watch": "M3",
-      "value": 64,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "watch": "dict",
+      "value": 5,
+      "reason": "整数值基线字典：固定输入下的期望结果（_on_start_test>）"
     },
     {
-      "id": "tests/unit/test_see1807_csv_log_isolation.py::<len-assert@L82>",
+      "id": "tests/unit/test_see1807_csv_log_isolation.py::<len-assert>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "len-assert",
       "value": 9,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "len/count 流程断言：固定输入下的期望结果（test_see1807_csv_log_isolation）"
     },
     {
-      "id": "tests/unit/test_see1807_parallel_legs.py::<len-assert@L106>",
+      "id": "tests/unit/test_see1807_parallel_legs.py::<len-assert>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "len-assert",
       "value": 9,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "len/count 流程断言：固定输入下的期望结果（test_see1807_parallel_legs）"
     },
     {
       "id": "tests/unit/test_see1813_normalize_linear.py::_REFERENCE_MAX_LEN",
-      "class": "process-derived",
-      "watch": "M1",
+      "class": "implementation-behavior",
+      "watch": "const",
       "value": 400,
-      "reason": "语料规模/分支分布数字钉已退役，改语料内容指纹（_CORPUS_SHA256，冻结输入许可模式）把守"
+      "reason": "模块级整型常量：固定输入下的期望结果（test_see1813_normalize_linear）"
     },
     {
-      "id": "tests/unit/test_see1825_batch_overhead_bound.py::<dict:4>",
+      "id": "tests/unit/test_see1813_slot_lease_fixes.py::<dict:copied/skipped>",
       "class": "implementation-behavior",
-      "watch": "M2",
+      "watch": "dict",
+      "value": 6,
+      "reason": "整数值基线字典：固定输入下的期望结果（skipped>）"
+    },
+    {
+      "id": "tests/unit/test_see1814_serial_entry_equivalence.py::<dict:mem_mib/cpu_weight>",
+      "class": "implementation-behavior",
+      "watch": "dict",
       "value": 4,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "整数值基线字典：固定输入下的期望结果（cpu_weight>）"
     },
     {
-      "id": "tests/unit/test_timing_l1.py::<len-assert@L106>",
+      "id": "tests/unit/test_see1825_batch_overhead_bound.py::<dict:a/b>",
       "class": "implementation-behavior",
-      "watch": "M3",
+      "watch": "dict",
+      "value": 4,
+      "reason": "§SPEC-057 分批判别测试（自身无钉）"
+    },
+    {
+      "id": "tests/unit/test_spec052_test_lane_see1656.py::<dict:pairs/tests>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 7,
+      "reason": "整数值基线字典：固定输入下的期望结果（tests>）"
+    },
+    {
+      "id": "tests/unit/test_timing_l1.py::<len-assert>",
+      "class": "implementation-behavior",
+      "watch": "len-assert",
       "value": 40,
-      "reason": "固定输入下的期望结果（测试自构夹具的构造计数、算法输出宽度、契约 schema 键集或披露边界——有规格出处或随测试自证）"
+      "reason": "sha1 hex len==40（算法输出宽度）"
+    },
+    {
+      "id": "tests/unit/test_wp1b_hardener_see1546.py::<dict:func_entries/lambda_entries>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 4,
+      "reason": "整数值基线字典：固定输入下的期望结果（lambda_entries>）"
+    },
+    {
+      "id": "tools/lint/scan_decl_root_gate.py::<dict:category_input/external>",
+      "class": "implementation-behavior",
+      "watch": "dict",
+      "value": 3,
+      "reason": "§SPEC-052 根级门实现（自身无钉）"
     },
     {
       "id": "tools/lint/see1819_cap_rule.py::CAP",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 18,
-      "reason": "未登记文件单文件收集上限 18（§SPEC-A15 有出处政策阈值）"
+      "reason": "模块级整型常量：固定输入下的期望结果（see1819_cap_rule）"
     },
     {
       "id": "tools/lint/see1825_pin_audit.py::MIN_INT",
       "class": "implementation-behavior",
-      "watch": "M1",
+      "watch": "const",
       "value": 8,
-      "reason": "本审计器枚举阈值（自举）"
+      "reason": "§SPEC-050 审计器自身（MIN_INT 枚举阈值 = 自举）"
     }
   ]
 }

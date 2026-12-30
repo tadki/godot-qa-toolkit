@@ -447,17 +447,26 @@ def _csv_replace_scripts_from_facts(fg, csv_log_path=None) -> list:
     return sorted({_norm(s) for s in _l(fg.get("csv_completed_scripts"))})
 
 
-def _csv_harvest_plan(fg, default_path) -> tuple:
+def _csv_harvest_plan(fg, default_path, fgh=None) -> tuple:
     """CSV 收割计划（R-6/G-22 口径）：路径表取执行 facts 已报告收割的计划路径，
     这类文件收割前消失才具名报错；某腿跑完但没生成日志（零读表）不中止——
     该腿脚本不进 ``replace_scripts``（旧读表边保留），缺失路径由 facts
     ``csv_missing_paths`` 如实披露。返回 ``(paths, replace_rels)``。"""
     if not isinstance(fg, dict):
         return [], []
-    paths = _csv_fact_paths(fg)
-    if paths is None:
+    gut_paths = _csv_fact_paths(fg)
+    gh_paths = [_s(p) for p in _l((fgh or {}).get("csv_log_paths")) if _s(p)] if fgh else []
+    if gh_paths:
+        _require_existing(gh_paths)
+    all_paths = (gut_paths or []) + gh_paths
+    if not all_paths:
         return _csv_default_plan(default_path)
-    return paths, _csv_replace_scripts_from_facts(fg)
+    replace = _csv_replace_scripts_from_facts(fg)
+    if fgh:
+        from godot_qa_toolkit.attrmap.ledger_writeback import _norm as _wb_norm
+        for fr in _l(fgh.get("csv_completed_features")):
+            replace.append(_wb_norm(fr))
+    return all_paths, sorted(set(replace))
 
 
 def _csv_fact_paths(fg: dict):
@@ -719,7 +728,7 @@ def _gherkin_keys_allowed(keys: list) -> list:
 
 def _write_and_commit(root: str, fg, fgh, inst_targets: list, files, pre_state: dict,
                       heads_before: dict, split: dict, csv_log_path, env_p) -> list:
-    paths, replace = _csv_harvest_plan(fg, csv_log_path)
+    paths, replace = _csv_harvest_plan(fg, csv_log_path, fgh=fgh)
     lwb.ingest_probe_facts(
         root, {"gut": fg, "gherkin": fgh}, instrumented_rels=inst_targets,
         removed_rels=_removed_rels_for_cycle(root, files, pre_state, heads_before),

@@ -195,8 +195,44 @@ def _clean_script_list(items) -> list:
     return sorted({_norm(s) for s in _l(items) if _s(s).strip()})
 
 
-def _all_csv_entries(entries, csv_log_path) -> list:
-    return [dict(_d(x)) for x in _l(entries)] + _read_jsonl_entries(csv_log_path)
+def _all_csv_entries(entries, csv_log_path, *, feature_key_map=None) -> list:
+    """§SPEC-060①：心跳行（含 "heartbeat" key 的 JSON dict）跳过不进读表
+    合并；Gherkin 生成脚本键归一为源 .feature 仓相对路径。"""
+    raw = [dict(_d(x)) for x in _l(entries)] + _read_jsonl_entries(csv_log_path)
+    out = []
+    for x in raw:
+        if isinstance(x, dict) and "heartbeat" in x:
+            continue
+        if feature_key_map and "script" in x:
+            x["script"] = normalize_gherkin_script_key(str(x["script"]), feature_key_map)
+            x["identity"] = x["script"] + "::" + str(x.get("test", ""))
+        out.append(x)
+    return out
+
+
+def normalize_gherkin_script_key(script: str, feature_key_map: dict) -> str:
+    """§SPEC-060① 公开纯函数：Gherkin 生成脚本路径归一为源 .feature 仓相对
+    路径。非 Gherkin 生成脚本原样返回。无法溯源的 gherkin/generated/ 路径
+    具名报错（不落进 GUT 桶也不静默丢弃）。"""
+    from godot_qa_toolkit.map_errors import MapContractError
+    gen_prefix = "res://gherkin/generated/"
+    if not script.startswith(gen_prefix):
+        return script
+    rel = script[len(gen_prefix):]
+    parts = rel.split("/")
+    stem = None
+    if len(parts) == 1 and parts[0].startswith("test_") and parts[0].endswith(".gd"):
+        stem = parts[0][5:-3]
+    elif (len(parts) == 3 and parts[0].startswith(".gqt-run-")
+          and parts[1] == "generated" and parts[2].startswith("test_")
+          and parts[2].endswith(".gd")):
+        stem = parts[2][5:-3]
+    if stem is None:
+        raise MapContractError(f"gherkin generated path not recognised: {script}")
+    feature_rel = feature_key_map.get(stem)
+    if feature_rel is None:
+        raise MapContractError(f"gherkin source .feature not on disk: {script}")
+    return feature_rel
 
 
 def harvest_csv_read_log(project_root, csv_log_path=None, *, entries=None,
@@ -208,7 +244,14 @@ def harvest_csv_read_log(project_root, csv_log_path=None, *, entries=None,
     无多进程并发追加同一文件）：缺失文件按 0 行处理；任一文件出现坏 JSON 或非对象行
     立即抛 `MapContractError`（消息含文件名与物理行号），绝不跳过坏行。"""
     root = _s(Path(project_root).resolve())
-    all_entries = _all_csv_entries(entries, csv_log_path)
+    from godot_qa_toolkit.map_facts import features_disk_sha256
+    from godot_qa_toolkit.gherkin.addon import normalize_feature_key
+    fk_map = {}
+    for fk, (frel, _sha) in features_disk_sha256(Path(root)).items():
+        from pathlib import Path as _P
+        if (root / frel).is_file():
+            fk_map[normalize_feature_key(_P(frel).stem)] = frel
+    all_entries = _all_csv_entries(entries, csv_log_path, feature_key_map=fk_map)
     reps = _clean_script_list(replace_scripts)
     rem_csv = _clean_script_list(remove_csv_rels)
     return lcsv.merge_csv_reads(root, all_entries, replace_scripts=reps,
@@ -401,6 +444,13 @@ def _feature_rel_of_key(root: str, key: str) -> str:
     return ""
 
 
+def _gherkin_csv_rels(extra, fk):
+    """§SPEC-060④：Gherkin 记录 csv_read_rels 取合并 by_script 中该 feature
+    rel 的键集（不再硬编码空）。"""
+    csv_bs = extra.get("csv_by_script", {})
+    return sorted(csv_bs.get(fk, {}).keys())
+
+
 def _gherkin_opt(ident: str, old: dict, lines: dict, fns: list, v_entry: dict,
                  fpath: str, fk: str, extra: dict) -> dict:
     v_sel = v_entry if v_entry else {"verdict": None, "classification": old.get("classification")}
@@ -410,7 +460,7 @@ def _gherkin_opt(ident: str, old: dict, lines: dict, fns: list, v_entry: dict,
         "verdict": _s(_first(v_sel.get("verdict"), old.get("verdict"), "green")),
         "classification": v_sel.get("classification"), "verdict_script": v_entry.get("script"),
         "duration_s": _d(extra["durations"]).get(ident),
-        "feature_key": fk, "feature_path": fpath, "csv_read_rels": [],
+        "feature_key": fk, "feature_path": fpath, "csv_read_rels": sorted(_gherkin_csv_rels(extra, fk)),
     }
 
 

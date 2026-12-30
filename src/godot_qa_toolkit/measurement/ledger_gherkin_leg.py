@@ -573,8 +573,8 @@ def _segment_by_script(full_out: str) -> dict:
     return by_script
 
 
-def _gherkin_run_options(keys: list, shards, num_batches,
-                         renew_budget_s) -> "tuple[RunOptions, str]":
+def gherkin_run_options(keys: list, shards, num_batches,
+                        renew_budget_s) -> "tuple[RunOptions, str]":
     """§SPEC-063：批数同源——不再固定为每个 feature 一个进程。
 
     - 实测计划批数（`num_batches`）优先（§SPEC-044/057 路径，不重做）；
@@ -633,7 +633,7 @@ def run_gherkin_legs(project_root, feature_keys, instrument_rels, timeout_s, *,
     spec = RunSpec(kind=RunKind.GHERKIN_ASSERT, units=tuple(keys),
                    data_needs=DataNeeds(probe_mode=probe_mode),
                    project_root=root)
-    opts, batch_source = _gherkin_run_options(keys, shards, num_batches,
+    opts, batch_source = gherkin_run_options(keys, shards, num_batches,
                                               renew_budget_s)
     adapter = _gherkin_adapter(root, instrument_rels, recipe, uuid_s, leg_executor,
                                no_timeout, stall_s, templates)

@@ -29,7 +29,7 @@ def _seeded(tmp_path):
     root = str(proj)
     seed.seed_ledger(proj, [
         seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
-                      "res://tests/unit/test_a.gd", {CSV_REL.replace(".csv", ".csv"): [2]})])
+                      "res://tests/unit/test_a.gd", {"prod.gd": [2]})])
     lcsv.merge_csv_reads(root, [
         {"script": "tests/unit/test_a.gd", "table": CSV_REL,
          "line": 2, "row_key": "old"}])

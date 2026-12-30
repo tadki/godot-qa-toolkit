@@ -332,8 +332,13 @@ def collect_record_inputs(root, identity, lane, lines, *,
         assets |= _gut_extra_assets(root, rel, hit_lines, prod_fold, gd_index,
                                     sha_cache, csv_read_rels)
     declared_rels = _declared_rels_of(identity, rel, decl_deps)
+    # §SPEC-060④/D-008：Gherkin 记录输入含该 feature 读过的 CSV（调用方按
+    # 合并 by_script 给 csv_read_rels）——CSV 内容变 → 输入变 → 记录过期。
+    csv_superset = ({norm_rel(str(r)) for r in (csv_read_rels or ())
+                     if str(r).strip()}
+                    if str(identity).startswith("gherkin://") else set())
     all_rels = ({rel} | helpers | set(hit_lines)
-                | set(declared_rels) | assets)
+                | set(declared_rels) | assets | csv_superset)
     inputs = collect_input_digests(root, sorted(all_rels),
                                    sha_cache=sha_cache)
     inputs[DECL_RESERVED_KEY] = decl_deps_digest(sorted(declared_rels))

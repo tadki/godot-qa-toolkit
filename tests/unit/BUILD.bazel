@@ -6985,6 +6985,7 @@ pytest_test(
     name = "test_see1825_identity_refresh",
     srcs = ["test_see1825_identity_refresh.py"],
     deps = [
+        "//src/godot_qa_toolkit:map_errors",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:ledger_gut_leg",

@@ -410,6 +410,33 @@ def _timed_out_units(obs) -> list:
                    if _s(_d(n).get("reason")) in ("timeout", "timed_out")})
 
 
+def _skip_mark_and_test_lines(stdout: str, finished: bool) -> tuple[set, set]:
+    """单腿输出：返回 ``(有跳过标记的脚本集, 有测试行的脚本集)``。"""
+    marks: set = set()
+    tests: set = set()
+    for current, stripped in _scan_output_lines(stdout):
+        if not current:
+            continue
+        if _TEST_LINE_RE.match(stripped):
+            tests.add(current)
+        elif "[Script skipped]" in stripped and finished:
+            marks.add(current)
+    return marks, tests
+
+
+def _skipped_script_sections(obs) -> list:
+    """本轮整脚本被显式跳过的脚本集（`res://` 全路径，排序）：脚本段含
+    ``[Script skipped]`` 且腿正常收尾、且段内零测试行（无测试身份产出）——
+    与「单个测试跳过但仍有测试行」区分（后者段内有测试行，不在此集）。"""
+    skipped: set = set()
+    for rep in _l(getattr(obs, "leg_reports", ()) or ()):
+        stdout = _s(_d(rep).get("stdout"))
+        marks, tests = _skip_mark_and_test_lines(
+            stdout, _leg_finished(stdout, _s(_d(rep).get("status"))))
+        skipped |= (marks - tests)
+    return sorted(skipped)
+
+
 def _leg_ran_idents(obs) -> set:
     idents: set = set()
     for rep in _l(getattr(obs, "leg_reports", ()) or ()):
@@ -449,6 +476,7 @@ def assemble_gut_facts(obs, *, requested=(), probe_measured: bool,
         "verdicts": verdicts,
         "ran_idents": sorted(verdicts),
         "executed_scripts": _facts_executed(obs, not_run),
+        "skipped_scripts": _skipped_script_sections(obs),
         "not_run": not_run,
         "timed_out": timed_out,
         "leg_evidence": _d(de.get("leg_evidence")),

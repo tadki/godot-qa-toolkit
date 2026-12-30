@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from godot_qa_toolkit.attrmap import ledger_cycle as lcyc
+from godot_qa_toolkit.map_errors import MapContractError
 from godot_qa_toolkit.attrmap import ledger_store as ls
 from godot_qa_toolkit.attrmap import ledger_writeback as lwb
 from godot_qa_toolkit.attrmap.ledger_gate import records_state
@@ -109,6 +110,64 @@ def _method_idents(root):
     return set(ls.read_heads(root)["method_heads"].keys())
 
 
+def _run_legs_sections(root, script_rels, section_bodies: dict):
+    """真组装 `run_instrumented`：假执行器按脚本输出原始段落并带腿收尾
+    标记 `Totals`（使跳过标记符合「腿正常收尾」口径）。"""
+    def _exec(slot_root, units, timeout_s, leg_env, leg_id):
+        text = "".join(f"{u}\n{section_bodies.get(str(u), '')}\n" for u in units)
+        text += "Run Summary\nTotals\n"
+        return RunResult(status="passed", rc=0, tail="", stdout=text,
+                         tests_ran=1, pass_count=1, fail_count=0,
+                         executed_scripts=[str(u) for u in units],
+                         evidence={"executed": [str(u) for u in units],
+                                   "pairs": [], "failing": []})
+
+    return ledger_gut_leg.run_instrumented(
+        root, ["prod.gd"], list(script_rels), 60, gut_dirs=["res://tests/"],
+        run_uuid="u_t1", recipe={"recipe_hash": "u_t1_recipe"},
+        shard_width=1, num_batches=1, slot_executor=_exec, machine_snapshot=_ROOMY)
+
+
+def _seed_skip_script_project(tmp_path, sk_rel="tests/unit/test_sk.gd"):
+    sk_res = "res://" + sk_rel
+    proj = seed.make_project(tmp_path, features=(), files={
+        "prod.gd": seed.node_src(), "tests/unit/test_a.gd": SRC_AB,
+        sk_rel: SRC_AB})
+    root = str(proj)
+    seed.seed_ledger(proj, [
+        seed.make_rec(root, f"{SA}::test_keep", SA, {"prod.gd": [2]}),
+        seed.make_rec(root, f"{SA}::test_old", SA, {"prod.gd": [2]}),
+        seed.make_rec(root, f"{sk_res}::test_a", sk_rel, {"prod.gd": [2]}),
+        seed.make_rec(root, f"{sk_res}::test_b", sk_rel, {"prod.gd": [2]}),
+    ])
+    return proj, root, sk_res
+
+
+def test_t1_whole_script_explicitly_skipped_keeps_old_identities(tmp_path):
+    """T1/§SPEC-064④（真实组装）：脚本段只有 `[Script skipped]` 且腿正常
+    收尾 → 该脚本整脚本跳过，旧记录原样保留且不进剔除披露；同批确认重跑
+    且删了测试的脚本正常剔除作对照（判别非空转）。"""
+    proj, root, sk_res = _seed_skip_script_project(tmp_path)
+    # 盘上 test_sk.gd 内容还在（跳过不清空测试源）但本轮零测试身份产出
+    fg = _run_legs_sections(root, [SA, sk_res], {
+        SA: "- test_keep\n[Passed]\n",
+        sk_res: "[Script skipped]",
+    })
+    out = lcyc.refresh_cycle(root, timeout_s=60, runner=_FactsRunner(fg),
+                             selection={"scripts": [SA, sk_res]})
+    heads = _method_idents(root)
+    assert f"{sk_res}::test_a" in heads and f"{sk_res}::test_b" in heads, (
+        "整脚本跳过：该脚本旧身份必须原样保留（当前缺陷：被误删）")
+    removed = out["executor"]["removed_identities"]
+    assert not any(x.startswith(sk_res) for x in removed), (
+        f"整脚本跳过不得进剔除披露: {removed}")
+    assert sk_res in [str(x).removeprefix("res://") if not str(x).startswith("res://") else x
+                      for x in fg.get("skipped_scripts", [])] or sk_res in fg.get("skipped_scripts", []), (
+        f"facts 须如实带出整脚本跳过脚本集: skipped_scripts={fg.get('skipped_scripts')!r}")
+    assert f"{SA}::test_old" not in heads and f"{SA}::test_old" in removed, (
+        "同批对照：正常确认重跑且消失的 test_old 仍须被剔")
+
+
 def test_rename_removes_old_identity_discloses_and_once_fresh(tmp_path):
     """①+②：改名 test_old→test_new 后续新一次即全 fresh，旧身份剔除并披露。"""
     proj, root = _seed_two_scripts(tmp_path)
@@ -185,25 +244,62 @@ def test_unrerun_script_and_unconfirmed_script_not_collateral(tmp_path):
 
 
 def test_zero_hit_and_explicitly_skipped_kept(tmp_path):
-    """④：确实执行但零命中的测试（test_to_lines 空表）与显式跳过测试
-    （ran_idents/verdicts 有身份）不算「不存在」；只有真消失的被剔。"""
+    """④（T3 改贴合真实输出）：假执行器输出真实 GUT 测试行（含
+    `- test_skipped` + `[Skipped]` 的显式跳过测试行），经真 `run_instrumented`
+    组装 facts——显式跳过测试由真实扫描进入 `ran_idents`/`verdicts` 而保留，
+    零命中与在场身份保留，只有输出里真消失的 `test_gone` 被剔并披露。"""
     proj, root = _seed_two_scripts(tmp_path)
-    fg = {"test_to_lines": {f"{SA}::test_keep": {"prod.gd": [2]},
-                            f"{SA}::test_old": {}},
-          "verdicts": {f"{SA}::test_keep": {"verdict": "green"},
-                       f"{SA}::test_old": {"verdict": "green"},
-                       f"{SA}::test_skipped": {"verdict": "green"}},
-          "ran_idents": [f"{SA}::test_keep", f"{SA}::test_old",
-                         f"{SA}::test_skipped"],
-          "executed_scripts": [SA], "not_run": [], "timed_out": []}
+    extra = []
+    for name in ("test_zero", "test_skipped", "test_gone"):
+        extra.append(seed.make_rec(root, f"{SA}::{name}", SA, {"prod.gd": [2]}))
+    for r in extra:
+        ls.write_object(root, r)
+    ls.merge_heads(root, {"method_heads": {r["identity"]: r["key"] for r in extra}})
+    fg = _run_legs_sections(root, [SA], {
+        SA: ("- test_keep\n[Passed]\n- test_zero\n[Passed]\n"
+             "- test_skipped\n[Skipped]\n"),
+    })
+    assert SA not in fg.get("skipped_scripts", []), (
+        "有测试行的脚本不是「整脚本跳过」（段内有测试行）")
+    assert f"{SA}::test_skipped" in fg.get("ran_idents", []), (
+        "显式跳过测试行被真实扫描进 ran_idents（非手塞）")
     removed_out: list = []
     lwb.ingest_probe_facts(root, {"gut": fg, "gherkin": None},
                            removed_out=removed_out)
     heads = _method_idents(root)
-    assert f"{SA}::test_keep" in heads and f"{SA}::test_old" in heads, (
-        "零命中与在场的旧身份保留")
+    assert f"{SA}::test_keep" in heads and f"{SA}::test_zero" in heads
     assert f"{SA}::test_skipped" in heads, "显式跳过测试身份保留"
-    assert removed_out == [], f"本轮无真消失身份，不得误剔: {removed_out}"
+    assert removed_out == [f"{SA}::test_gone", f"{SA}::test_old"], (
+        f"只有输出里真消失的 test_gone/test_old 被剔: {removed_out}")
+    assert f"{SA}::test_gone" not in heads and f"{SA}::test_old" not in heads
+
+
+def test_t2_skip_marker_vs_zero_evidence_not_run_boundary(tmp_path):
+    """T2 边界钉：有跳过标记（腿正常收尾）的脚本进 `skipped_scripts` 不进
+    `not_run`、旧身份保留；无跳过标记也无任何测试行的脚本仍进 `not_run`
+    （既有零执行证据防伪造口径不改），且闭环对它仍 fail-closed。"""
+    proj, root, _sk_res = _seed_skip_script_project(tmp_path)
+    empty_rel = "tests/unit/test_empty.gd"
+    empty_res = "res://" + empty_rel
+    (proj / empty_rel).write_text(SRC_AB, encoding="utf-8")
+    fg = _run_legs_sections(root, [SA, "res://" + "tests/unit/test_sk.gd",
+                                  empty_res], {
+        SA: "- test_keep\n[Passed]\n",
+        "res://tests/unit/test_sk.gd": "[Script skipped]",
+        empty_res: "",
+    })
+    nr_scripts = [e["script"] for e in fg["not_run"]]
+    assert empty_res in nr_scripts, f"无跳过标记无身份仍进 not_run: {nr_scripts}"
+    assert "res://tests/unit/test_sk.gd" not in nr_scripts, (
+        f"有跳过标记且腿正常收尾不进 not_run: {nr_scripts}")
+    assert fg.get("skipped_scripts") == ["res://tests/unit/test_sk.gd"], (
+        f"skipped_scripts 恰含整脚本跳过项: {fg.get('skipped_scripts')!r}")
+    with pytest.raises(MapContractError):
+        lcyc.refresh_cycle(root, timeout_s=60, runner=_FactsRunner(fg),
+                           selection={"scripts": [SA, empty_res]})
+    heads = _method_idents(root)
+    assert "res://tests/unit/test_sk.gd::test_a" in heads, (
+        "跳过脚本旧身份保留；not_run 脚本不因闭环中止而丢记录")
 
 
 def test_real_assembly_zero_hit_script_via_run_legs(tmp_path):

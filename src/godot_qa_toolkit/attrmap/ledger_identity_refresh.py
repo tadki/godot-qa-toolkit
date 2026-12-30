@@ -1,10 +1,12 @@
 """§SPEC-064 / B06d-4：账本身份随事实更新——确认跑完脚本旧身份剔除（单出处纯逻辑）。
 
 只处理「已确认跑完」的 GUT 脚本（本轮有执行身份事实、脚本不在 `not_run`/
-`timed_out`）：其旧 method 身份若在本轮结果身份集里不存在（改名、删测试
-方法），写回时剔除记录指针并回报剔除列表供披露。未重跑脚本、未确认跑完的
-脚本与整脚本跳过零测试事实的腿一律不动；零命中（`test_to_lines` 空值）与
-显式跳过（`ran_idents`/`verdicts` 有身份）都算「存在」，不剔除。
+`timed_out` 也不在 `skipped_scripts`）：其旧 method 身份若在本轮结果身份集
+里不存在（改名、删测试方法），写回时剔除记录指针并回报剔除列表供披露。
+未重跑脚本、未确认跑完的脚本、整脚本跳过（`facts["skipped_scripts"]`，由
+`assemble_gut_facts` 按「段含 `[Script skipped]` 且腿正常收尾且零测试行」
+如实组装）一律不参与剔除、旧记录原样保留；零命中（`test_to_lines` 空值）
+与有测试行产出的显式跳过都算「存在」，不剔除。
 """
 
 from __future__ import annotations
@@ -31,12 +33,14 @@ def _script_of(entry) -> str:
 
 
 def confirmed_gut_scripts(fg: dict) -> set[str]:
-    """本轮确认跑完的 GUT 脚本 rel 集：`executed_scripts` 扣除 `not_run`
-    与 `timed_out` 点名的脚本（防洗白口径不变——只用于身份存在性）。"""
+    """本轮确认跑完的 GUT 脚本 rel 集：`executed_scripts` 扣除 `not_run`、
+    `timed_out` 与整脚本跳过 `skipped_scripts` 点名的脚本（防洗白口径不变——
+    只用于身份存在性）。"""
     fg = _d(fg)
     done = {_norm_rel(s) for s in _l(fg.get("executed_scripts"))}
     bad = {_norm_rel(_script_of(x)) for x in _l(fg.get("not_run"))}
     bad |= {_norm_rel(s) for s in _l(fg.get("timed_out"))}
+    bad |= {_norm_rel(_script_of(x)) for x in _l(fg.get("skipped_scripts"))}
     return {s for s in done - bad if s}
 
 

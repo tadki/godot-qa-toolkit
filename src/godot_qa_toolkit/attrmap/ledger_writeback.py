@@ -249,7 +249,7 @@ def harvest_csv_read_log(project_root, csv_log_path=None, *, entries=None,
     fk_map = {}
     for fk, (frel, _sha) in features_disk_sha256(Path(root)).items():
         from pathlib import Path as _P
-        if (root / frel).is_file():
+        if (Path(root) / frel).is_file():
             fk_map[normalize_feature_key(_P(frel).stem)] = frel
     all_entries = _all_csv_entries(entries, csv_log_path, feature_key_map=fk_map)
     reps = _clean_script_list(replace_scripts)

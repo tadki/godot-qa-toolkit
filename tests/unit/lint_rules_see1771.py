@@ -68,9 +68,14 @@ _MAP_TRIGGER_HOLDER = "src/godot_qa_toolkit/attrmap/map_generate.py"
 # D3 白名单基线：SEE-1771 收口交付头（§SPEC-001/002 落地后）真实树
 # 全量枚举。键 ``源文件|目标模块``（目标为包时即包名），值 = import
 # 语句数（from-import 一句多条名字仍计 1）。
-_CROSS_DOMAIN_BASELINE: dict = {  # pin: process-ratchet: cross_domain_counts 重算跨域 import 白名单基线只读比对
+# D-013 第②步新增（Owner 2026-12-30 裁决规则 4 按新语义改基线）：
+# GherkinBatchSuiteAdapter 在 measurement 内复用 gherkin 域既有套件编译/
+# 创建/清理函数（gherkin 顶层 3 条）与预检/校验器函数（gherkin.addon 1 条），
+# 与 increment_runner 既有 gherkin 跨域依赖同性质。
+_CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/arch/collector.py|complexity.convert_errors": 1,
     "src/godot_qa_toolkit/attrmap/ledger_cycle.py|measurement": 2,
+    "src/godot_qa_toolkit/attrmap/ledger_writeback.py|gherkin.addon": 1,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.recipe": 1,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.toolchain": 1,
     "src/godot_qa_toolkit/complexity/parity.py|registry.functions": 1,
@@ -102,15 +107,11 @@ _CROSS_DOMAIN_BASELINE: dict = {  # pin: process-ratchet: cross_domain_counts �
     "src/godot_qa_toolkit/measurement/increment_runner.py|gherkin.run": 1,
     "src/godot_qa_toolkit/measurement/increment_runner.py|gherkin.suite": 1,
     "src/godot_qa_toolkit/measurement/increment_runner.py|registry.functions": 1,
-    # D-013 第②步新增（Owner 2026-12-30 裁决规则 4 按新语义改基线）：
-    # GherkinBatchSuiteAdapter 在 measurement 内复用 gherkin 域既有套件编译/
-    # 创建/清理函数（gherkin 顶层 3 条）与预检/校验器函数（gherkin.addon 1 条），
-    # 与 increment_runner 既有 gherkin 跨域依赖同性质。
-    "src/godot_qa_toolkit/measurement/ledger_gherkin_leg.py|gherkin": 3,
-    "src/godot_qa_toolkit/measurement/ledger_gherkin_leg.py|gherkin.addon": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|coverage.runner": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|registry.functions": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|registry.manifest": 1,
+    "src/godot_qa_toolkit/measurement/ledger_gherkin_leg.py|gherkin": 3,
+    "src/godot_qa_toolkit/measurement/ledger_gherkin_leg.py|gherkin.addon": 1,
     "src/godot_qa_toolkit/measurement/orchestrator.py|coverage.evidence": 1,
     "src/godot_qa_toolkit/measurement/orchestrator.py|coverage.runner": 1,
     "src/godot_qa_toolkit/measurement/orchestrator.py|coverage.union": 1,

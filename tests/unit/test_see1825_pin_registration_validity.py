@@ -145,6 +145,11 @@ def test_invalid_reason_variants_are_red(audit_mod, tmp_path, reason):
     assert res["ok"] is False
     assert res["理由无效"] >= 1
     assert any(v["reason"] == reason for v in res["violations"]["invalid_reason"])
+    # Spec ②「少于 12 字」单独核验（合并在本测试内，不增加收集条数）
+    _write(root, "tests/test_r.py", "MAX_RENEW_WINDOWS = 12" + _ann("太短") + "\n")
+    r_short = audit_mod.audit(root, check_baselines=False)
+    assert any("too_short" in v["problems"] and v["reason"] == "太短"
+               for v in r_short["violations"]["invalid_reason"]), r_short["violations"]
 
 
 def test_reason_number_anchor_from_file_is_accepted(audit_mod, tmp_path):

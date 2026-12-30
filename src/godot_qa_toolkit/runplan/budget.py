@@ -205,55 +205,74 @@ _CPU_RESERVE_RATIO = 0.25
 _CPU_WEIGHT_PER_ENGINE = 2.0
 _MEM_RESERVE_RATIO = 0.12
 _MEM_BASE_RESERVE_MIB = 1920.0
+# 续新分批启动开销占比（§SPEC-057②「理想工作时间的一成」）：待 B06e 实测校准的
+# 政策值（非 Owner 裁决给定），推导结果与来源串均如实携带该标注。
+_STARTUP_OVERHEAD_SHARE = 0.1
 
 
-def _cost_batches(n: int, width: int, unit_costs: dict | None, label: str) -> tuple:
-    """按实测单位成本 u 与冷启动开销 c 推导批数、批大小与单批墙钟上界（§SPEC-049）。
+def derive_renew_batches(n: int, width: int, unit_costs: dict | None, label: str,
+                         wave_budget: bool = True) -> tuple:
+    """按 §SPEC-057 推导批数与批大小：总开销有界、可摊薄、批大小随总量增长。
 
-    k = max(1, ceil(sqrt(c/u)))（EOQ 平方根摊销：随冷启动 c 增大而增大、随单位成本 u
-    增大而减小，且不线性放大极快单脚本）；
-    batches = min(n, max(w, ceil(n/k)))（用满并发位且在 n > w*k 时多波调度）；
-    batch_size = ceil(n/batches) ≤ k（split_balanced 切分大小差 ≤1）；
-    单批预期墙钟 = c + batch_size*u ≤ c + sqrt(c*u) + u = batch_wall_upper_s。
+    - 理想工作时间 ``ideal = u*n/width``；启动开销预算 ``budget = max(c, α*ideal)``
+      （α=0.1 为待 B06e 校准政策值）；
+    - 波数上限 ``waves_max = max(1, floor(budget/c))``，保证 ``(waves−1)*c ≤ budget``（②）；
+    - 批大小目标 ``target = ceil(sqrt(n*c/(u*width)))``（启动:工作 √n 摊薄，随总量
+      严格增长、无与总量无关的上限，不退化为一单元一批）（①）；
+    - ``batches = min(n, max(width, min(ceil(n/target), waves_max*width)))``：
+      在②预算内取中断损失（``loss_share = batch_size/n``）最小的可行批数，并把
+      预算是否夹紧（``bound_binding``）与损失份额写进推导结果（③）；
+    - ``wave_budget=False`` 仅供判别对照（去掉上限即红），生产路径恒为 True。
     """
     uc = unit_costs or {}
     u = _num(uc.get(f"{label}_unit_s"), 0.0)
     c = _num(uc.get(f"{label}_startup_s"), 0.0)
     cost_src = str(uc.get(f"{label}_cost_source") or "caller measured unit_costs")
     u_tag = "measured" if not cost_src.startswith("first-run estimate") else "estimated"
-    if u <= 0 or c < 0:
-        u = max(u, 1e-3)
-        c = max(c, 0.0)
+    if u <= 0:
+        u = 1e-3
+    c = max(c, 1e-6)
+    alpha = _STARTUP_OVERHEAD_SHARE
     if n <= 0:
         return 0, 0, f"{label}: empty work", {
-            "unit_s": u, "cold_start_s": c, "k": 0, "batches": 0, "batch_size": 0,
-            "expected_batch_wall_s": 0.0, "batch_wall_upper_s": round(2 * c + u, 6)}
-    k = max(1, int(math.ceil(math.sqrt(c / u))))
-    first_fb = cost_src.startswith("first-run estimate")
-    if first_fb:
-        # 首轮尚无批次样本拟合：显式政策兜底为按实测宽 2 波切批（制造多批大小
-        # 供本轮结束后拟合实测 u/c），来源串与 deriv 如实标政策兜底而非实测上界。
-        b_count = min(n, max(max(1, width), 2 * max(1, width)))
-    else:
-        b_count = min(n, max(max(1, width), math.ceil(n / k)))
+            "unit_s": u, "cold_start_s": c, "n": n, "workers": width,
+            "ideal_work_s": 0.0, "startup_budget_s": 0.0, "waves_max": 1,
+            "target_batch_size": 0, "batches": 0, "batch_size": 0, "waves": 0,
+            "startup_overhead_s": 0.0, "loss_share": 0.0, "bound_binding": False,
+            "policy_overhead_share": alpha,
+            "policy_note": "overhead share pending B06e calibration",
+            "cost_source": cost_src}
+    ideal = u * n / max(1, width)
+    s_budget = max(c, alpha * ideal)
+    waves_max = max(1, int(s_budget // c))
+    target = max(1, int(math.ceil(math.sqrt(n * c / (u * max(1, width))))))
+    by_target = int(math.ceil(n / target))
+    by_budget = waves_max * max(1, width)
+    b_count = min(n, max(max(1, width), min(by_target, by_budget)))
+    if not wave_budget:
+        b_count = min(n, max(max(1, width), by_target))
     bs = -(-n // b_count)
-    exp_wall = c + bs * u
-    upper = c + math.sqrt(c * u) + u
-    mode_txt = ("policy fallback 2 waves over width w (uncalibrated)" if first_fb
-                else "measured cost model")
+    waves = -(-b_count // max(1, width))
+    bound_binding = by_target > by_budget
+    loss_share = round(bs / n, 6)
     src = (f"batches from {u_tag} {label}_unit_s={u}, cold_start_s={c} "
-           f"(measured inputs; provenance={cost_src}): "
-           f"k=ceil(sqrt(c/u))={k}, batches=min(n,max(w={width},ceil(n/k)))={b_count}, "
-           f"batch_size={bs}; mode={mode_txt}; expected batch wall {exp_wall:.3f}s vs "
-           f"2*c+u={upper:.3f}s; provenance={cost_src}")
-    return b_count, bs, src, {
-        "unit_s": u, "cold_start_s": c, "k": k, "n": n, "workers": width,
-        "batches": b_count, "batch_size": bs, "policy_fallback": first_fb,
-        "expected_batch_wall_s": round(exp_wall, 4),
-        "batch_wall_upper_s": round(upper, 6),
-        "cost_source": cost_src,
-        "waves_est": max(1, math.ceil(b_count / max(1, min(width, b_count)))),
+           f"(provenance={cost_src}): ideal_work_s={ideal:.3f}, "
+           f"startup_budget_s={s_budget:.3f} (alpha={alpha} pending B06e), "
+           f"waves_max={waves_max}, target_batch_size={target}, "
+           f"batches=min(n={n},max(width={width},min(ceil(n/target)={by_target},"
+           f"waves_max*width={by_budget})))={b_count}, batch_size={bs}, "
+           f"waves={waves}, loss_share={loss_share}, bound_binding={bound_binding}")
+    der = {
+        "unit_s": u, "cold_start_s": c, "cost_source": cost_src,
+        "n": n, "workers": width, "ideal_work_s": round(ideal, 4),
+        "startup_budget_s": round(s_budget, 4), "waves_max": waves_max,
+        "target_batch_size": target, "batches": b_count, "batch_size": bs,
+        "waves": waves, "startup_overhead_s": round(waves * c, 4),
+        "loss_share": loss_share, "bound_binding": bound_binding,
+        "policy_overhead_share": alpha,
+        "policy_note": "overhead share pending B06e calibration",
     }
+    return b_count, bs, src, der
 
 
 def _num(v, default=0.0) -> float:
@@ -339,8 +358,8 @@ def optimal_renew_plan(*, machine: dict, unit_costs: dict | None,
         gut_slots, gh_slots, explicit_shard_width, explicit_gh_shards)
     sources.update({"cpu_slots": src_cpu, "mem_slots": src_mem,
                     "total_slots": f"{cap_note} -> capacity={capacity}; {split_src}"})
-    g_b, g_bs, g_src, g_der = _cost_batches(n_gut, gut_slots or 1, unit_costs, "gut")
-    h_b, h_bs, h_src, h_der = _cost_batches(n_gh, gh_slots or 1, unit_costs, "gh")
+    g_b, g_bs, g_src, g_der = derive_renew_batches(n_gut, gut_slots or 1, unit_costs, "gut")
+    h_b, h_bs, h_src, h_der = derive_renew_batches(n_gh, gh_slots or 1, unit_costs, "gh")
     sources["gut_batches"], sources["gherkin_batches"] = g_src, h_src
     return {
         "total_slots": capacity,

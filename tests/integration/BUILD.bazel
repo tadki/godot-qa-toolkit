@@ -315,6 +315,7 @@ py_binary(
         "//src/godot_qa_toolkit/measurement:ledger_gut_leg",
         "//src/godot_qa_toolkit/measurement:renew_exec",
         "//src/godot_qa_toolkit/measurement:renew_runtime",
+        "//src/godot_qa_toolkit/runplan:budget",
     ],
 )
 

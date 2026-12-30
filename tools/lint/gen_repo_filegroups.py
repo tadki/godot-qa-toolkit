@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""目录类别文件包生成器（§SPEC-047 / Owner「生成器自动建文件 + 范围按类别」）。
+"""目录类别文件包生成器（§SPEC-047/053；Owner 13:38 原话「可以通过 Gazelle 自动建立它的 build 文件…范围按类别」；pkg_files 与类别载体的具体形态为 Leader 据此作出的裁决）。
 
 类别由顶级目录结构机械决定（零手抄文件/标签清单）：
 - 每个含 ``BUILD.bazel`` 的包生成一个 ``# keep`` ``filegroup(name="pkg_files",

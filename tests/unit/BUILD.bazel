@@ -6832,3 +6832,17 @@ pytest_test(
         "//tests:conftest",
     ],
 )
+
+pytest_test(
+    name = "test_see1825_batch_overhead_bound",
+    srcs = ["test_see1825_batch_overhead_bound.py"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:renew_exec",
+        "//src/godot_qa_toolkit/measurement:renew_runtime",
+        "//src/godot_qa_toolkit/runplan:budget",
+        "//tests:conftest",
+        "//tests/support:ledger_seed",
+        "@pypi//pytest",
+    ],
+)

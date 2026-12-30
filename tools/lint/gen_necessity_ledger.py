@@ -78,7 +78,7 @@ def _classify(e: dict, text: str) -> tuple[str, str, str, str]:
 
     if any(k in name for k in ("default_parallel", "ci_workflow", "bump_disclosure",
                                 "entry_granularity", "version", "final_review_r25")):
-        equivalence += "；其中文档字面/固定词组钉属 Owner 下一批（D-015/016）钉治理候选，本批不借道改语义"
+        equivalence += "；其中文档字面/固定词组钉属 Leader 排期的下一批（D-015/016）钉治理候选，本批不借道改语义"
     scope = f"声明目录类别：{cat_str}（与 required_cats 机器核对一致，新增同类文件自动进类别包）"
     return (purpose, necessity, equivalence, scope)
 

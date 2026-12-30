@@ -651,11 +651,19 @@ def _cycle_run_and_commit(root, sel_full, files, *, timeout_s, renew_budget_s,
             _raise_round_fail(post)
     finally:
         shutil.rmtree(gut_tmp, ignore_errors=True)
-    ckpt.clear()
-    renew_exec.update_measured_costs(Path(root) / ls.LEDGER_DIR_REL, fg, fgh or {})
-    harvest_cleaned = renew_exec.cleanup_harvest_dirs(root)
+    post_commit_warnings = []
+    try:
+        renew_exec.update_measured_costs(Path(root) / ls.LEDGER_DIR_REL, fg, fgh or {})
+    except Exception as exc:  # noqa: BLE001 — §SPEC-057⑥ 提交已完成，辅助落盘失败只告警不失败
+        post_commit_warnings.append(f"update_measured_costs: {exc}")
+    try:
+        harvest_cleaned = renew_exec.cleanup_harvest_dirs(root)
+    except Exception as exc:  # noqa: BLE001 — §SPEC-057⑥ 辅助清理失败只告警不失败
+        harvest_cleaned = -1
+        post_commit_warnings.append(f"cleanup_harvest_dirs: {exc}")
     ckpt.clear()
     return {"split": split, "full_flag": full_flag, "inst_targets": inst_targets,
+            "post_commit_warnings": post_commit_warnings,
             "fg": fg, "fgh": fgh, "arm_times": arm_times, "writeback_s": writeback_s,
             "recheck_s": recheck_s, "tpl_s": tpl_s, "plan_info": plan_info,
             "gut_workers": gut_workers, "gh_shards": gh_shards, "ckpt": ckpt,
@@ -692,6 +700,7 @@ def _run_cycle(root: str, sel_full: dict, files, *, timeout_s, renew_budget_s,
                    "completed_legs_restored": len(ckpt.prior_done)},
         "peak_rss_mib": round(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024.0, 1),
         "harvest_dirs_cleaned": c.get("harvest_cleaned", 0),
+        "post_commit_warnings": c.get("post_commit_warnings", []),
     }
     parallelism = _parallelism_block(c["shard_width"], c["gherkin_shards"],
                                      c["fg"], c["fgh"], c["plan_info"],

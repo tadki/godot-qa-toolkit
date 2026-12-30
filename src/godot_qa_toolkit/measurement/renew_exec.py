@@ -136,6 +136,22 @@ def prior_unit_costs(ledger_dir: Path) -> dict:
         return {}
 
 
+def evaluate_fit_quality(sums: dict) -> tuple:
+    """§SPEC-057④ 拟合良态门槛：样本须含批大小相差 ≥2 倍的两组、每组 ≥2 个样本。
+
+    不满足时返回 ``(False, 原因)``，调用方保持未拟合并如实披露（噪声斜率不得
+    进入后续续新规划）。只差 1 的批大小（如 12 与 13）即被拒收。"""
+    groups = {int(k): int(v[1]) for k, v in (sums or {}).items()
+              if isinstance(v, list) and len(v) == 2 and int(k) > 0 and v[1] >= 2}
+    qualified = [m for m, cnt in groups.items() if cnt >= 2]
+    if len(qualified) < 2:
+        return False, "need >=2 size groups with >=2 samples each"
+    lo, hi = min(qualified), max(qualified)
+    if hi < 2 * lo:
+        return False, f"batch sizes too close (max/min={hi / max(1, lo):.2f} < 2)"
+    return True, "ok"
+
+
 def fit_unit_startup(pairs: list) -> tuple:
     """对 ``(批内单元数 m, 该批墙钟 s)`` 样本做一元最小二乘拟合 ``wall = c + u*m``。
 
@@ -235,10 +251,18 @@ def update_measured_costs(ledger_dir: Path, fg: dict, fgh: dict) -> dict:
             ("gh", "gh_size_sums", "gh_unit_s", "gh_startup_s", fgh)):
         sums = _size_sums(prior, key_sums, fg_d or {})
         doc[key_sums] = sums
+        ok, reason = evaluate_fit_quality(sums)
+        if not ok:
+            # §SPEC-057④：样本不足/无良态差异时保持未拟合（沿用历史值），如实披露
+            doc[f"{label}_fit_skipped_reason"] = reason
+            continue
         u, c = _fit_from_sums(sums)
         if u is not None and c is not None:
             doc[key_u], doc[key_c] = u, c
             doc[f"{label}_fit_at"] = time.time()
+            doc.pop(f"{label}_fit_skipped_reason", None)
+        else:
+            doc[f"{label}_fit_skipped_reason"] = "ols fit rejected (non-positive slope/intercept)"
     doc["peak_child_rss_mib"] = round(
         resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024.0, 1)
     p = Path(ledger_dir) / "renew-unit-costs.json"

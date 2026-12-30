@@ -1,4 +1,4 @@
-"""SEE-1825 扫描树哨兵自守单测：扫描器看不到真树时必须显式失败（Owner 13:31 裁决）。"""
+"""SEE-1825 扫描树哨兵自守单测：扫描器看不到真树时必须显式失败（Owner 原话「扫描看不到树必须报错」；哨兵文件机制为 Leader 裁决）。"""
 
 from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info,//:cat_tests_all_info
 

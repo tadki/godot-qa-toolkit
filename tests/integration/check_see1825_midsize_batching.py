@@ -209,6 +209,44 @@ def _run_restart_child(root: str, journal: str, outcome_path: str) -> int:
     return 0
 
 
+def _run_baseline_child(root: str, outcome_path: str) -> int:
+    """§SPEC-057⑤ 单波基线：子进程内经公开缝强制 ``batches=width`` 整轮续新并导出。"""
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.runplan import budget as rpb
+
+    real_plan = rpb.optimal_renew_plan
+
+    def forced_single_wave(*, machine, unit_costs, n_gut, n_gh,
+                           explicit_shard_width=None, explicit_gh_shards=None):
+        plan = real_plan(machine=machine, unit_costs=unit_costs, n_gut=n_gut,
+                         n_gh=n_gh, explicit_shard_width=explicit_shard_width,
+                         explicit_gh_shards=explicit_gh_shards)
+        for arm, n in (("gut", n_gut), ("gherkin", n_gh)):
+            width = max(1, int(plan.get(f"{arm}_parallelism") or 1))
+            b2 = min(n, width) if n > 0 else 0
+            bs2 = (-(-n // b2)) if b2 else 0
+            plan[f"{arm}_batches"] = b2
+            plan[f"{arm}_batch_size"] = bs2
+            der = plan["batch_derivation"].get(arm) or {}
+            der["batches"] = b2
+            der["batch_size"] = bs2
+            der["waves"] = 1
+            der["startup_overhead_s"] = round(float(der.get("cold_start_s") or 0.0), 4)
+            der["loss_share"] = round(bs2 / n, 6) if n else 0.0
+            der["forced_single_wave_baseline"] = True
+        plan["sources"]["gut_batches"] = (
+            str(plan["sources"].get("gut_batches", ""))
+            + "; forced single-wave baseline (SPEC-057⑤)")
+        return plan
+
+    rpb.optimal_renew_plan = forced_single_wave
+    _touch_all_prods(Path(root), "baseline")
+    out = le.refresh_ledger(root, files=None)
+    Path(outcome_path).write_text(json.dumps(out, ensure_ascii=False, default=str),
+                                  encoding="utf-8")
+    return 0
+
+
 def _read_jsonl(path: str) -> list:
     p = Path(path)
     if not p.is_file():
@@ -256,21 +294,20 @@ def _loss_and_balance_predicates(done_sets: list, rerun_sets: list,
         "max_batch_units": max(all_sizes) if all_sizes else 0,
         "size_spread": (max(all_sizes) - min(all_sizes)) if all_sizes else -1,
         "balanced": bool(all_sizes) and (max(all_sizes) - min(all_sizes)) <= 1,
-        "multi_wave": plan_batches > width and width > 1,
     }
 
 
 def _negative_controls() -> list[str]:
     bad: list[str] = []
     c1 = _loss_and_balance_predicates([("a", "b")], [("a", "b"), ("c",)], 2, 1)
-    if c1["completed_batches_rerun"] == 0 or c1["balanced"] and c1["multi_wave"]:
+    if c1["completed_batches_rerun"] == 0:
         bad.append("rerun completed batch not flagged")
     c2 = _loss_and_balance_predicates([("a",)], [("b", "c", "d")], 2, 1)
     if c2["balanced"]:
         bad.append("imbalanced batch sizes not flagged")
-    c3 = _loss_and_balance_predicates([("a",)], [("b",)], 2, 1)
-    if c3["multi_wave"]:
-        bad.append("serial width=1 or single-wave flagged as multi_wave")
+    c3 = _loss_and_balance_predicates([("a",)], [("b",)], 3, 1)
+    if c3["batch_count_matches_plan"]:
+        bad.append("partition count mismatch with plan not flagged")
     return bad
 
 
@@ -311,6 +348,7 @@ def main() -> int:
     ap.add_argument("--project-root", required=True)
     ap.add_argument("--drill-child", action="store_true")
     ap.add_argument("--restart-child", action="store_true")
+    ap.add_argument("--baseline-child", action="store_true")
     ap.add_argument("--journal", default="")
     ap.add_argument("--outcome", default="")
     ap.add_argument("--kill-after", type=int, default=KILL_AFTER_GUT_DONE)
@@ -322,6 +360,9 @@ def main() -> int:
     if args.restart_child:
         return _run_restart_child(str(Path(args.project_root).resolve()),
                                   args.journal, args.outcome)
+    if args.baseline_child:
+        return _run_baseline_child(str(Path(args.project_root).resolve()),
+                                   args.outcome)
 
     godot = os.environ.get("GQT_GODOT_BIN", "")
     gut_src = os.environ.get("GQT_FORMS_GUT_DIR", "")
@@ -379,6 +420,54 @@ def main() -> int:
     if not uc.get("gut_fit_at"):
         return _fail(report, "measured_fit", f"OLS fit not produced after calibration: {report['measured_fit']}")
 
+    # §SPEC-057⑤ 所选批数整轮实测（默认推导批配置、触碰全部生产文件后全量续新）
+    _touch_all_prods(root, "chosen")
+    t0 = time.monotonic()
+    ch_out = le.refresh_ledger(root_s, files=None)
+    walls["chosen_renewal_s"] = round(time.monotonic() - t0, 2)
+    ch_bp = (ch_out.get("parallelism") or {}).get("budget_plan") or {}
+    ch_der = (ch_bp.get("batch_derivation") or {}).get("gut") or {}
+    chosen_waves = int(ch_der.get("waves") or 1)
+    chosen_c = float(ch_der.get("cold_start_s") or 0.0)
+    chosen_startup = chosen_waves * chosen_c
+    chosen_wall = walls["chosen_renewal_s"]
+
+    # §SPEC-057⑤ 单波基线实测：强制 batches=width 的整轮续新（独立子进程内 monkeypatch）
+    _touch_all_prods(root, "singlewave")
+    base_out_p = str(root / ".qa-cache" / "d014-baseline-outcome.json")
+    Path(base_out_p).unlink(missing_ok=True)
+    t0 = time.monotonic()
+    b_run = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve()), "--baseline-child",
+         "--project-root", root_s, "--outcome", base_out_p],
+        env=_subprocess_env(), capture_output=True, text=True, timeout=300,
+        start_new_session=True)
+    walls["single_wave_baseline_s"] = round(time.monotonic() - t0, 2)
+    if b_run.returncode != 0 or not Path(base_out_p).is_file():
+        return _fail(report, "single_wave_baseline",
+                     f"baseline run failed rc={b_run.returncode}: {(b_run.stderr or '')[-400:]}")
+    b_out = json.loads(Path(base_out_p).read_text(encoding="utf-8"))
+    b_bp = (b_out.get("parallelism") or {}).get("budget_plan") or {}
+    b_der = (b_bp.get("batch_derivation") or {}).get("gut") or {}
+    base_wall = walls["single_wave_baseline_s"]
+    base_startup = float(b_der.get("startup_overhead_s") or chosen_c)
+
+    def _share(overhead: float, wall: float) -> float:
+        return round(overhead / wall, 3) if wall > 0 else 0.0
+
+    report["single_wave_baseline"] = {
+        "chosen": {"batches": ch_der.get("batches"), "waves": chosen_waves,
+                   "total_wall_s": chosen_wall,
+                   "startup_overhead_s": round(chosen_startup, 3),
+                   "startup_share_of_wall": _share(chosen_startup, chosen_wall),
+                   "loss_share": ch_der.get("loss_share")},
+        "single_wave": {"batches": b_bp.get("gut_batches"), "waves": 1,
+                        "total_wall_s": base_wall,
+                        "startup_overhead_s": round(base_startup, 3),
+                        "startup_share_of_wall": _share(base_startup, base_wall),
+                        "loss_share": b_der.get("loss_share")},
+        "forced": bool(b_der.get("forced_single_wave_baseline"))}
+
     # 正式默认实测规划续跑：子进程在第 kill_after 个 GUT 批入断点后 SIGKILL
     _touch_all_prods(root, "drill")
     j_drill = str(root / ".qa-cache" / "d014-drill.journal.jsonl")
@@ -429,7 +518,6 @@ def main() -> int:
                                       int(bp.get("gut_batches") or 0),
                                       int((r_out.get("parallelism") or {}).get("gut_parallelism") or 0))
     max_bs = lb["max_batch_units"]
-    exp_wall_max = float(der_g.get("cold_start_s") or 0) + max_bs * float(der_g.get("unit_s") or 0)
     width_facts = int((r_out.get("parallelism") or {}).get("gut_parallelism") or 0)
 
     # 计算在飞损失批数：子进程 journal 里已开始（start 事件）但断点未完成的批
@@ -451,14 +539,19 @@ def main() -> int:
         "balance": lb,
         "inflight_batches_started_unfinished_at_kill": inflight_lost,
         "max_loss_batches_per_worker": (1 if inflight_lost <= width_facts and width_facts > 0 else 0),
-        "expected_max_batch_wall_s": round(exp_wall_max, 4),
-        "batch_wall_bound_s": der_g.get("batch_wall_upper_s"),
+        "post_commit_warnings": (r_out.get("executor") or {}).get("post_commit_warnings") or [],
         "harvest_dirs_after_commit": harvest_left,
         "checkpoint_exists_after_commit": ckpt_left,
         "csv": csv_check,
         "freshness_final": le.freshness_state(root_s).get("fresh"),
     }
 
+    alpha = float(der_g.get("policy_overhead_share") or 0.1)
+    waves_r = int(der_g.get("waves") or 0)
+    c_r = float(der_g.get("cold_start_s") or 0.0)
+    ideal_r = float(der_g.get("ideal_work_s") or 0.0)
+    loss_share_r = float(der_g.get("loss_share") or 0.0)
+    swb = report["single_wave_baseline"]
     checks = {
         "negative_controls_ok": report["negative_controls"] == "ok",
         "restart_fresh": r_out.get("fresh") is True and report["resume"]["freshness_final"] is True,
@@ -466,12 +559,16 @@ def main() -> int:
         "only_unfinished_rerun": (lb["batch_count_matches_plan"] and len(rerun_units) >= 1
                                   and rerun_started_n == len(rerun_units)
                                   and all(frozenset(u) not in done_f for u in rerun_units)),
-        "multi_wave": lb["multi_wave"],
         "balanced_batches": lb["balanced"],
-        "measured_not_fallback": not der_g.get("policy_fallback", True) and der_g.get("unit_s", 0) > 0,
-        "batch_wall_within_bound": (exp_wall_max <= float(der_g.get("batch_wall_upper_s") or 0) + 1e-6
-                                    and max_bs <= int(der_g.get("k") or 0)
-                                    and abs(exp_wall_max - float(der_g.get("expected_batch_wall_s") or 0)) < 1e-3),
+        "batch_cost_source_disclosed": bool(str(der_g.get("cost_source") or "")),
+        "startup_budget_ok": ((waves_r - 1) * c_r <= max(c_r, alpha * ideal_r) + 1e-6
+                              and bool(der_g.get("bound_binding") is not None)),
+        "loss_share_disclosed": 0.0 < loss_share_r <= 1.0,
+        "post_commit_aux_clean": report["resume"]["post_commit_warnings"] == [],
+        "single_wave_baseline_reported": (
+            bool(swb.get("forced")) and swb["chosen"]["total_wall_s"] and swb["single_wave"]["total_wall_s"]
+            and swb["chosen"]["startup_share_of_wall"] >= 0.0
+            and swb["chosen"]["total_wall_s"] <= swb["single_wave"]["total_wall_s"] * 2.0 + 1.0),
         "per_worker_loss_le_1_batch": (report["resume"]["max_loss_batches_per_worker"] == 1
                                       and inflight_lost <= width_facts),
         "csv_complete_including_resumed": csv_check["complete"],

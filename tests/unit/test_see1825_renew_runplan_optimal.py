@@ -66,12 +66,17 @@ def test_batch_count_from_measured_width_and_unit_costs_disclosed():
         unit_costs={"gut_startup_s": 2.5, "gut_unit_s": 0.4})
     # capacity=6：保底各 2（共 4），剩 2 槽按 workshare（4 vs 4）各半 → GUT 3 / gh 3
     assert plan["gut_parallelism"] == 3 and plan["gherkin_parallelism"] == 3
-    # D-014 §SPEC-049：批数由实测单位成本 u=0.4 与冷启动 c=2.5 推导（k=ceil(sqrt(c/u))=3，
-    # ceil(n/k)=4 > w=3 → batches=4；推导用上实测 unit_s 与 cold_start_s 而非只按宽）
+    # D-014b §SPEC-057：批数由实测 u=0.4、c=2.5 与总量 n=10 共同推导——
+    # ideal=0.4*10/3≈1.33，预算=max(c, 0.1*ideal)=c=2.5 → waves_max=1；
+    # target=ceil(sqrt(10*c/(u*w)))=5 > ceil(n/target)=2 → batches=max(w,2)=3（②预算内
+    # 批大小最小=4，损失份额 0.4 如实披露）。推导用实测 unit_s 与 cold_start_s。
     assert plan["gut_batch_size"] == -(-10 // plan["gut_batches"])
-    assert plan["gut_batches"] == 4
+    assert plan["gut_batches"] == 3
     der = plan["batch_derivation"]["gut"]
-    assert der["unit_s"] == 0.4 and der["cold_start_s"] == 2.5 and der["k"] == 3
+    assert der["unit_s"] == 0.4 and der["cold_start_s"] == 2.5
+    assert der["target_batch_size"] == 5 and der["waves_max"] == 1
+    assert der["loss_share"] == 0.4 and der["bound_binding"] is False
+    assert (der["waves"] - 1) * der["cold_start_s"] <= der["startup_budget_s"] + 1e-9
     assert "measured" in plan["sources"]["gut_batches"]
     assert "measured gut_unit_s=0.4" in plan["sources"]["gut_batches"]
     assert "cold_start" in plan["sources"]["gut_batches"]
@@ -259,22 +264,26 @@ def test_gherkin_shared_batch_same_scenario_name_isolated(tmp_path, monkeypatch)
 
 
 def test_batches_derived_from_measured_unit_and_cold_start_cost():
-    # u=0.5s、冷启动 c=2.0s → EOQ 平方根摊销 k=ceil(sqrt(c/u))=2；
-    # n=48 → ceil(n/k)=24 批（大于并发宽 w），多波且批大小 <= k，预期批墙钟 <= c+sqrt(c*u)+u 上界
+    # D-014b §SPEC-057：u=0.5、c=2.0、w=4、n=48 → ideal=0.5*48/4=6.0，
+    # 预算=max(c,0.1*ideal)=c=2.0 → waves_max=1；target=ceil(sqrt(48*2/(0.5*4)))=7，
+    # ceil(48/7)=7 > waves_max*w=4 → ②预算夹紧（bound_binding=True），
+    # batches=max(w,min(7,4))=4、batch_size=12、损失份额 0.25 如实披露。
     machine = {"cpu_count": 16, "load1": 3.0, "mem_available_mib": 30000.0,
                "engine_rss_mib": 400.0}
     plan = rpb.optimal_renew_plan(
         machine=machine, n_gut=48, n_gh=0,
         unit_costs={"gut_unit_s": 0.5, "gut_startup_s": 2.0})
     w = plan["gut_parallelism"]
-    assert plan["gut_batches"] > w, f"期望多波调度 batches>w，实际 batches={plan['gut_batches']} w={w}"
-    assert plan["gut_batches"] == 24 and plan["gut_batch_size"] == 2
+    assert plan["gut_batches"] == 4 and plan["gut_batch_size"] == 12
+    assert plan["gut_batch_size"] == -(-48 // plan["gut_batches"])
     der = plan["batch_derivation"]["gut"]
-    assert der["unit_s"] == 0.5 and der["cold_start_s"] == 2.0 and der["k"] == 2
-    assert plan["gut_batch_size"] <= der["k"]
-    exp_wall = der["cold_start_s"] + plan["gut_batch_size"] * der["unit_s"]
-    assert exp_wall <= der["batch_wall_upper_s"], (exp_wall, der)
-    assert abs(der["batch_wall_upper_s"] - (2.0 + (2.0 * 0.5) ** 0.5 + 0.5)) < 1e-9
+    assert der["unit_s"] == 0.5 and der["cold_start_s"] == 2.0
+    assert der["waves_max"] == 1 and der["target_batch_size"] == 7
+    assert der["bound_binding"] is True
+    assert der["loss_share"] == pytest.approx(12 / 48, abs=1e-6)
+    assert der["startup_overhead_s"] == pytest.approx(der["waves"] * 2.0, abs=1e-6)
+    assert (der["waves"] - 1) * der["cold_start_s"] <= der["startup_budget_s"] + 1e-9
+    assert der["policy_overhead_share"] == 0.1 and "B06e" in der["policy_note"]
     assert "measured" in plan["sources"]["gut_batches"] and "cold_start" in plan["sources"]["gut_batches"]
 
 

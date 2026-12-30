@@ -680,4 +680,12 @@ ENTRIES = {
         "disposal": "保留",
         "decl": "bazel_all+tests_all（AST 标记面全树读，root_all 来自哨兵式列表，见 B06e 盲区注记）",
     },
+    "//tests/unit:test_see1825_pin_registration_validity": {
+        "reads": "tools/lint/see1825_pin_audit.py 与 see1825_ratchet_regenerate.py（spec 加载执行其审计/重算函数 + 子进程跑生成器脚本本身）+ 真树基线文件（tests/unit/lint_rules_see1772.py 的 _FILE_LENGTH_BASELINE、test_count_baseline_see1819.txt、seam_baseline_see1773.json）与 py_line_counts 扫描的 src/tests 树；负控样本均建在 tmp_path 合成目录",
+        "purpose": "§SPEC-059 钉就地注解登记有效性、生成器四条可跑通、审计只读比对基线与生成器（手改基线即红）",
+        "necessity": "必要：Spec 059 判据本体是审计器与生成器对源码注解/基线文件的真实判定行为",
+        "equivalence": "对合成夹具的判别已在 tmp_path 内等价进行；与生成器一致性核对必须读真实基线与 src/tests 行数，无 import 等价",
+        "disposal": "保留",
+        "decl": "声明 src_all+tests_all+tools_all（均与实际读取一致；无 bazel_all 因不读 bazel/ 文件）",
+    },
 }

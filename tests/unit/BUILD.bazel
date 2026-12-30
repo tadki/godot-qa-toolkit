@@ -6861,7 +6861,6 @@ pytest_test(
     name = "test_see1825_pin_registration_validity",
     srcs = ["test_see1825_pin_registration_validity.py"],
     deps = [
-        "//:cat_bazel_all_info",
         "//:cat_src_all_info",
         "//:cat_tests_all_info",
         "//:cat_tools_all_info",

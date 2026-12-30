@@ -3,7 +3,7 @@
 不依赖任何集中登记文件：每个钉在自己源码行尾带 ``# pin: <类>: <理由>`` 注解，
 审计器直接读源码注解判定。覆盖 Spec ①②③⑤⑥ 的逐条判红与正面对照。
 """
-from __future__ import annotations  # gazelle:include_dep //:cat_tools_all_info,//:cat_tests_all_info,//:cat_src_all_info,//:cat_bazel_all_info
+from __future__ import annotations  # gazelle:include_dep //:cat_tools_all_info,//:cat_tests_all_info,//:cat_src_all_info
 
 import importlib.util
 import json

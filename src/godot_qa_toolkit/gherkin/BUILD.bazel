@@ -8,6 +8,7 @@ py_library(
         "__init__.py",
         "addon.py",
         "compile.py",
+        "compile_clean.py",
         "compile_write.py",
         "mutate.py",
         "mutate_runner.py",

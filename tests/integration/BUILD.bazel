@@ -349,3 +349,10 @@ py_binary(
     srcs = ["check_see1825_scan_input_decls.py"],
     visibility = ["//:__subpackages__"],
 )
+
+py_binary(
+    name = "check_see1825_csv_read_cycle",
+    srcs = ["check_see1825_csv_read_cycle.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/attrmap"],
+)

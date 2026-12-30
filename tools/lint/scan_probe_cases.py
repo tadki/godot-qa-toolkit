@@ -41,7 +41,7 @@ PROBE_ROWS = [
      "CLOSURE", ""),
     ("//tests/unit:test_ci_workflow_contract", "replace", "pyproject.toml",
      '"ruff==0.17.7",', '"ruff==0.17.6",'),
-    ("//tests/unit:test_default_parallel_see1413", "append", "tests/fixtures/complex.gd", "GD_BAD_SYN", ""),
+    ("//tests/unit:test_default_parallel_see1413", "append", "tests/unit/test_default_parallel_see1413.py", "SYNTAX", ""),
     ("//tests/unit:test_doctor", "append", "scripts/install.sh", "if then\n", ""),
     ("//tests/unit:test_final_review_r25", "replace", "docs/contracts/measure-run.md",
      "gqt-canonical-backups-<uid>", "gqt-canonical-backups-PROBE"),

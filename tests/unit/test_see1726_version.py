@@ -6,12 +6,13 @@
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_docs_all_info,//:cat_root_all_info,//:cat_tools_all_info
 
 import re
 from pathlib import Path
 
 from godot_qa_toolkit.gherkin.addon import GQT_VERSION
+from tests.support.lint_tree_guard import require_tree_dir_has_sentinels
 
 REPO = Path(__file__).parents[2]
 CURRENT_VERSION = "0.4.5"
@@ -61,6 +62,8 @@ def test_current_version_declarations_carry_045():
 
 
 def test_no_stale_version_outside_historical_allowlist():
+    require_tree_dir_has_sentinels(
+        REPO, ["pyproject.toml", "src/godot_qa_toolkit/digest.py"])
     offenders: dict[str, list[int]] = {}
     for p in REPO.rglob("*"):
         if not p.is_file():

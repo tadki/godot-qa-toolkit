@@ -35,6 +35,7 @@ py_library(
     name = "lint_rules_see1658",
     srcs = ["lint_rules_see1658.py"],
     visibility = ["//:__subpackages__"],
+    deps = ["//tests/support:lint_tree_guard"],
 )
 
 py_library(
@@ -51,6 +52,7 @@ py_library(
     deps = [
         ":lint_rules_see1658",
         ":lint_rules_see1658_s5_s7",
+        "//tests/support:lint_tree_guard",
     ],
 )
 
@@ -58,30 +60,35 @@ py_library(
     name = "lint_rules_see1771",
     srcs = ["lint_rules_see1771.py"],
     visibility = ["//:__subpackages__"],
+    deps = ["//tests/support:lint_tree_guard"],
 )
 
 py_library(
     name = "lint_rules_see1772",
     srcs = ["lint_rules_see1772.py"],
     visibility = ["//:__subpackages__"],
+    deps = ["//tests/support:lint_tree_guard"],
 )
 
 py_library(
     name = "lint_rules_see1773",
     srcs = ["lint_rules_see1773.py"],
     visibility = ["//:__subpackages__"],
+    deps = ["//tests/support:lint_tree_guard"],
 )
 
 py_library(
     name = "lint_rules_see1773_seam",
     srcs = ["lint_rules_see1773_seam.py"],
     visibility = ["//:__subpackages__"],
+    deps = ["//tests/support:lint_tree_guard"],
 )
 
 py_library(
     name = "lint_rules_see1796",
     srcs = ["lint_rules_see1796.py"],
     visibility = ["//:__subpackages__"],
+    deps = ["//tests/support:lint_tree_guard"],
 )
 
 py_library(
@@ -161,6 +168,7 @@ pytest_test(
     srcs = ["test_atomization_lint_s8_see1704.py"],
     deps = [
         ":lint_rules_see1658_s8",
+        "//:cat_src_all_info",
         "//tests:conftest",
     ],
 )
@@ -170,6 +178,9 @@ pytest_test(
     srcs = ["test_atomization_lint_seam_see1773.py"],
     deps = [
         ":lint_rules_see1773_seam",
+        "//:cat_benchmarks_all_info",
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
         "//tests:conftest",
     ],
 )
@@ -180,6 +191,8 @@ pytest_test(
     deps = [
         ":lint_rules_see1658",
         ":lint_rules_see1658_s5_s7",
+        "//:cat_features_all_info",
+        "//:cat_tests_all_info",
         "//tests:conftest",
     ],
 )
@@ -189,6 +202,7 @@ pytest_test(
     srcs = ["test_atomization_lint_see1771.py"],
     deps = [
         ":lint_rules_see1771",
+        "//:cat_src_all_info",
         "//tests:conftest",
         "//tests/arch/see1771_scc:graph_scan",
     ],
@@ -199,6 +213,8 @@ pytest_test(
     srcs = ["test_atomization_lint_see1772.py"],
     deps = [
         ":lint_rules_see1772",
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
     ],
@@ -209,6 +225,7 @@ pytest_test(
     srcs = ["test_atomization_lint_see1773.py"],
     deps = [
         ":lint_rules_see1773",
+        "//:cat_src_all_info",
         "//tests:conftest",
     ],
 )
@@ -218,6 +235,7 @@ pytest_test(
     srcs = ["test_atomization_lint_see1796.py"],
     deps = [
         ":lint_rules_see1796",
+        "//:cat_src_all_info",
         "//tests:conftest",
         "@pypi//pytest",
     ],
@@ -479,6 +497,7 @@ pytest_test(
     deps = [
         ":attribution_fixtures",
         ":gherkin_fixtures",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
@@ -738,6 +757,7 @@ pytest_test(
     name = "test_c3r6_fakekill_see1631",
     srcs = ["test_c3r6_fakekill_see1631.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//tests:conftest",
         "//tests/support:r6_child_env",
         "//tests/support:r6_replay_flow",
@@ -748,6 +768,7 @@ pytest_test(
     name = "test_c3r6_replay_rerecord_see1695",
     srcs = ["test_c3r6_replay_rerecord_see1695.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//tests:conftest",
         "//tests/support:r6_replay_flow",
         "//tests/support:replay_seam",
@@ -1049,6 +1070,8 @@ pytest_test(
     name = "test_ci_workflow_contract",
     srcs = ["test_ci_workflow_contract.py"],
     deps = [
+        "//:cat_.github_all_info",
+        "//:cat_root_all_info",
         "//tests:conftest",
         "@pypi//pyyaml",
     ],
@@ -1057,13 +1080,17 @@ pytest_test(
 pytest_test(
     name = "test_cli",
     srcs = ["test_cli.py"],
-    deps = ["//tests:conftest"],
+    deps = [
+        "//:cat_tests_all_info",
+        "//tests:conftest",
+    ],
 )
 
 pytest_test(
     name = "test_cli_hierarchy_see1583",
     srcs = ["test_cli_hierarchy_see1583.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:cli",
         "//tests:conftest",
         "@pypi//pytest",
@@ -1093,12 +1120,14 @@ pytest_test(
     name = "test_cli_semantic_cleanup_see1583",
     srcs = ["test_cli_semantic_cleanup_see1583.py"],
     deps = [
+        "//:cat_src_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:attribution",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//tests:conftest",
+        "//tests/support:lint_tree_guard",
         "@pypi//pytest",
     ],
 )
@@ -1117,6 +1146,7 @@ pytest_test(
     name = "test_complexity",
     srcs = ["test_complexity.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/complexity:collector",
         "//src/godot_qa_toolkit/complexity:gate",
         "//tests:conftest",
@@ -1210,6 +1240,7 @@ pytest_test(
     name = "test_default_parallel_see1413",
     srcs = ["test_default_parallel_see1413.py"],
     deps = [
+        "//:cat_root_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:timing",
         "//src/godot_qa_toolkit/mutation",
@@ -1244,6 +1275,7 @@ pytest_test(
     name = "test_doctor",
     srcs = ["test_doctor.py"],
     deps = [
+        "//:cat_scripts_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:doctor",
         "//tests:conftest",
@@ -1315,6 +1347,8 @@ pytest_test(
     srcs = ["test_final_review_r25.py"],
     deps = [
         ":gherkin_fixtures",
+        "//:cat_docs_all_info",
+        "//:cat_src_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:backup",
@@ -1903,10 +1937,12 @@ pytest_test(
     name = "test_low_fixes_see1405",
     srcs = ["test_low_fixes_see1405.py"],
     deps = [
+        "//:cat_src_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:lint_tree_guard",
         "@pypi//pytest",
     ],
 )
@@ -1927,6 +1963,8 @@ pytest_test(
     srcs = ["test_mechanism_audit_see1587.py"],
     deps = [
         ":attribution_fixtures",
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:coverlink",
         "//src/godot_qa_toolkit/attrmap",
@@ -2013,6 +2051,7 @@ pytest_test(
     name = "test_mutation_eta_queue_see1754",
     srcs = ["test_mutation_eta_queue_see1754.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "@pypi//pytest",
@@ -2024,6 +2063,7 @@ pytest_test(
     srcs = ["test_mutation_eta_see1754.py"],
     deps = [
         ":attribution_fixtures",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:timing",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
@@ -2160,6 +2200,7 @@ pytest_test(
     srcs = ["test_prb_hardener_see1546.py"],
     deps = [
         ":attribution_fixtures",
+        "//:cat_src_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:gd_ast_utils",
         "//src/godot_qa_toolkit/coverage:evidence",
@@ -2167,6 +2208,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/registry:manifest",
         "//tests:conftest",
+        "//tests/support:lint_tree_guard",
         "@pypi//gdtoolkit",
         "@pypi//lark",
         "@pypi//pytest",
@@ -2209,6 +2251,8 @@ pytest_test(
     srcs = ["test_qa_fix_d1d3_see1587.py"],
     deps = [
         ":attribution_fixtures",
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:attribution",
         "//src/godot_qa_toolkit/measurement:recipe",
@@ -2269,6 +2313,7 @@ pytest_test(
     srcs = ["test_risk_hardener_see1546.py"],
     deps = [
         ":attribution_fixtures",
+        "//:cat_src_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/coverage:evidence",
         "//src/godot_qa_toolkit/coverage:runner",
@@ -2278,6 +2323,7 @@ pytest_test(
         "//src/godot_qa_toolkit/risk:identity",
         "//src/godot_qa_toolkit/risk:shadow",
         "//tests:conftest",
+        "//tests/support:lint_tree_guard",
         "@pypi//gdtoolkit",
         "@pypi//lark",
         "@pypi//pytest",
@@ -2327,6 +2373,7 @@ pytest_test(
     name = "test_see1550_channel_router",
     srcs = ["test_see1550_channel_router.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "@pypi//pytest",
@@ -2433,6 +2480,7 @@ pytest_test(
     name = "test_see1550_worker_battery",
     srcs = ["test_see1550_worker_battery.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "//tests/support:real_godot",
@@ -2444,6 +2492,7 @@ pytest_test(
     name = "test_see1550_worker_channel",
     srcs = ["test_see1550_worker_channel.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "@pypi//pytest",
@@ -2454,6 +2503,8 @@ pytest_test(
     name = "test_see1564_bench_fixes",
     srcs = ["test_see1564_bench_fixes.py"],
     deps = [
+        "//:cat_benchmarks_all_info",
+        "//:cat_src_all_info",
         "//tests:conftest",
         "@pypi//pytest",
     ],
@@ -2708,6 +2759,8 @@ pytest_test(
     name = "test_see1594_crap_parity",
     srcs = ["test_see1594_crap_parity.py"],
     deps = [
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/risk:formula",
         "//tests:conftest",
@@ -2720,12 +2773,14 @@ pytest_test(
     srcs = ["test_see1594_derived_cache_identity.py"],
     deps = [
         ":attribution_fixtures",
+        "//:cat_src_all_info",
         "//src/godot_qa_toolkit:coverlink",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:lint_tree_guard",
         "@pypi//pytest",
     ],
 )
@@ -2735,10 +2790,12 @@ pytest_test(
     srcs = ["test_see1594_digest_parity.py"],
     deps = [
         ":gherkin_fixtures",
+        "//:cat_src_all_info",
         "//src/godot_qa_toolkit:digest",
         "//src/godot_qa_toolkit/coverage:evidence",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//tests:conftest",
+        "//tests/support:lint_tree_guard",
     ],
 )
 
@@ -2746,6 +2803,10 @@ pytest_test(
     name = "test_see1594_governance_scan",
     srcs = ["test_see1594_governance_scan.py"],
     deps = [
+        "//:cat_docs_all_info",
+        "//:cat_scripts_all_info",
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
         "//tests:conftest",
         "@pypi//pytest",
     ],
@@ -2754,7 +2815,15 @@ pytest_test(
 pytest_test(
     name = "test_see1594_governance_semantics_gate",
     srcs = ["test_see1594_governance_semantics_gate.py"],
-    deps = ["//tests:conftest"],
+    deps = [
+        "//:cat_.github_all_info",
+        "//:cat_docs_all_info",
+        "//:cat_scripts_all_info",
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
+        "//tests:conftest",
+        "//tests/support:lint_tree_guard",
+    ],
 )
 
 pytest_test(
@@ -2800,6 +2869,8 @@ pytest_test(
     srcs = ["test_see1594_s5_flags_semantics.py"],
     deps = [
         ":attribution_fixtures",
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:cli_mutation",
         "//src/godot_qa_toolkit:cli_mutation_run",
@@ -2843,6 +2914,8 @@ pytest_test(
     name = "test_see1594_s81_progress",
     srcs = ["test_see1594_s81_progress.py"],
     deps = [
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/measurement:arms",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//tests:conftest",
@@ -2853,10 +2926,12 @@ pytest_test(
     name = "test_see1594_semantic_retirement",
     srcs = ["test_see1594_semantic_retirement.py"],
     deps = [
+        "//:cat_src_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/coverage:runner",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:lint_tree_guard",
         "@pypi//pytest",
     ],
 )
@@ -2865,6 +2940,8 @@ pytest_test(
     name = "test_see1594_shape_scan",
     srcs = ["test_see1594_shape_scan.py"],
     deps = [
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
         "//tests:conftest",
         "@pypi//pytest",
     ],
@@ -2979,6 +3056,7 @@ pytest_test(
     name = "test_see1606_p2r1_d2_battery",
     srcs = ["test_see1606_p2r1_d2_battery.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "//tests/support:real_godot",
@@ -3200,6 +3278,8 @@ pytest_test(
     name = "test_see1619_gherkin_perf",
     srcs = ["test_see1619_gherkin_perf.py"],
     deps = [
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/measurement:gherkin_perf",
         "//tests:conftest",
         "@pypi//pytest",
@@ -3431,6 +3511,7 @@ pytest_test(
     name = "test_see1623_qa_cli_subprocess",
     srcs = ["test_see1623_qa_cli_subprocess.py"],
     deps = [
+        "//:cat_src_all_info",
         "//tests:conftest",
         "@pypi//pytest",
     ],
@@ -3493,6 +3574,8 @@ pytest_test(
     name = "test_see1654_structure_pin",
     srcs = ["test_see1654_structure_pin.py"],
     deps = [
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
         "//tests:conftest",
         "@pypi//pytest",
     ],
@@ -3517,6 +3600,8 @@ pytest_test(
     deps = [
         ":map_contract_fixtures",
         ":test_spec059_final_review_fr_see1659",
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:map_decision",
         "//src/godot_qa_toolkit/attrmap",
@@ -4077,6 +4162,9 @@ pytest_test(
     name = "test_see1706_facade_removed",
     srcs = ["test_see1706_facade_removed.py"],
     deps = [
+        "//:cat_benchmarks_all_info",
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
         "//tests:conftest",
         "@pypi//pytest",
     ],
@@ -4218,6 +4306,9 @@ pytest_test(
     name = "test_see1720_cap_consumers",
     srcs = ["test_see1720_cap_consumers.py"],
     deps = [
+        "//:cat_docs_all_info",
+        "//:cat_root_all_info",
+        "//:cat_src_all_info",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:arms",
         "//src/godot_qa_toolkit/mutation",
@@ -4288,7 +4379,11 @@ pytest_test(
 pytest_test(
     name = "test_see1720_wait_caps_sites",
     srcs = ["test_see1720_wait_caps_sites.py"],
-    deps = ["//tests:conftest"],
+    deps = [
+        "//:cat_root_all_info",
+        "//:cat_src_all_info",
+        "//tests:conftest",
+    ],
 )
 
 pytest_test(
@@ -4352,8 +4447,12 @@ pytest_test(
     name = "test_see1726_version",
     srcs = ["test_see1726_version.py"],
     deps = [
+        "//:cat_docs_all_info",
+        "//:cat_root_all_info",
+        "//:cat_tools_all_info",
         "//src/godot_qa_toolkit/gherkin",
         "//tests:conftest",
+        "//tests/support:lint_tree_guard",
     ],
 )
 
@@ -4427,6 +4526,7 @@ pytest_test(
     name = "test_see1728_g_common_entry",
     srcs = ["test_see1728_g_common_entry.py"],
     deps = [
+        "//:cat_src_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:cli_preflight",
         "//src/godot_qa_toolkit:gutrun",
@@ -4434,6 +4534,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:shadowio",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:lint_tree_guard",
         "@pypi//pytest",
     ],
 )
@@ -4473,6 +4574,7 @@ pytest_test(
     name = "test_see1728_g_r7r8r9",
     srcs = ["test_see1728_g_r7r8r9.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:projectroot",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gherkin",
@@ -4713,6 +4815,7 @@ pytest_test(
     name = "test_see1756_baseline_dirty_real",
     srcs = ["test_see1756_baseline_dirty_real.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "//tests/support:real_godot",
@@ -4724,6 +4827,8 @@ pytest_test(
     name = "test_see1756_bump_disclosure",
     srcs = ["test_see1756_bump_disclosure.py"],
     deps = [
+        "//:cat_docs_all_info",
+        "//:cat_root_all_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
     ],
@@ -4752,6 +4857,7 @@ pytest_test(
     name = "test_see1756_entry_granularity",
     srcs = ["test_see1756_entry_granularity.py"],
     deps = [
+        "//:cat_docs_all_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "@pypi//pytest",
@@ -4983,6 +5089,7 @@ pytest_test(
     name = "test_see1769_gd2py_gut_compat",
     srcs = ["test_see1769_gd2py_gut_compat.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:grammar_override",
         "//src/godot_qa_toolkit/arch:gate",
         "//src/godot_qa_toolkit/complexity:collector",
@@ -5171,6 +5278,7 @@ pytest_test(
     srcs = ["test_see1771_scc_guard.py"],
     deps = [
         ":lint_rules_see1771",
+        "//:cat_src_all_info",
         "//tests:conftest",
         "//tests/arch/see1771_scc:graph_scan",
         "//tests/arch/see1771_scc:replay_scc",
@@ -5181,6 +5289,7 @@ pytest_test(
     name = "test_see1772_cli_split_pins",
     srcs = ["test_see1772_cli_split_pins.py"],
     deps = [
+        "//:cat_src_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:cli_envelope",
         "//src/godot_qa_toolkit:cli_mutation_run",
@@ -5205,6 +5314,7 @@ pytest_test(
     name = "test_see1773_ledger_scopes",
     srcs = ["test_see1773_ledger_scopes.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:cli_preflight",
         "//src/godot_qa_toolkit/gutexec",
@@ -5597,6 +5707,7 @@ pytest_test(
     name = "test_see1811_spec23_perf",
     srcs = ["test_see1811_spec23_perf.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:cli_gherkin",
         "//src/godot_qa_toolkit:gutrun",
@@ -5642,6 +5753,7 @@ pytest_test(
     name = "test_see1813_normalize_linear",
     srcs = ["test_see1813_normalize_linear.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//tests:conftest",
         "//tests/support:replay_seam",
         "@pypi//pytest",
@@ -5664,6 +5776,7 @@ pytest_test(
     srcs = ["test_see1813_replay_ledger_realign.py"],
     deps = [
         ":test_see1794_ledger_projection",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:toolchain",
@@ -6246,6 +6359,11 @@ pytest_test(
 pytest_test(
     name = "test_conftest_dependency_lint",
     srcs = ["test_conftest_dependency_lint.py"],
+    # keep
+    data = [
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
+    ],
     deps = ["//tests:conftest"],
 )
 
@@ -6504,10 +6622,12 @@ pytest_test(
     name = "test_runplan_policy_guards",
     srcs = ["test_runplan_policy_guards.py"],
     deps = [
+        "//:cat_src_all_info",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/runplan:__init__",
         "//src/godot_qa_toolkit/runplan:observe",
         "//tests:conftest",
+        "//tests/support:lint_tree_guard",
         "//tests/support:runplan_e2e_verify",
         "@pypi//pytest",
     ],
@@ -6622,6 +6742,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:increment_runner",
         "//src/godot_qa_toolkit/measurement:ledger_gherkin_leg",
         "//src/godot_qa_toolkit/measurement:ledger_gut_leg",
+        "//src/godot_qa_toolkit/measurement:renew_exec",
         "//src/godot_qa_toolkit/runplan:budget",
         "//tests:conftest",
         "//tests/support:ledger_seed",
@@ -6632,5 +6753,68 @@ pytest_test(
 pytest_test(
     name = "test_see1825_base_report_check",
     srcs = ["test_see1825_base_report_check.py"],
-    deps = ["//tests:conftest"],
+    deps = [
+        "//:cat_tests_all_info",
+        "//tests:conftest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1825_probe_env_isolation",
+    srcs = ["test_see1825_probe_env_isolation.py"],
+    deps = [
+        "//src/godot_qa_toolkit/measurement:ledger_gut_leg",
+        "//src/godot_qa_toolkit/measurement:renew_runtime",
+        "//tests:conftest",
+    ],
+)
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+pytest_test(
+    name = "test_see1825_tree_sentinel_guard",
+    srcs = ["test_see1825_tree_sentinel_guard.py"],
+    deps = [
+        ":lint_rules_see1658_s8",
+        ":lint_rules_see1771",
+        ":lint_rules_see1772",
+        ":lint_rules_see1773",
+        ":lint_rules_see1773_seam",
+        ":lint_rules_see1796",
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
+        "//tests:conftest",
+        "//tests/support:lint_tree_guard",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1825_scan_decl_guard",
+    srcs = ["test_see1825_scan_decl_guard.py"],
+    deps = [
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
+        "//tests:conftest",
+    ],
 )

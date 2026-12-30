@@ -4,7 +4,7 @@
 （计数 + 文案子串）→ 登记/豁免卫生自检。
 """
 
-import ast
+import ast  # gazelle:include_dep //:cat_src_all_info
 
 from tests.unit.lint_rules_see1773 import (
     _CLI_MODULE,

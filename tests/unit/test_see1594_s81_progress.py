@@ -6,7 +6,7 @@ shard/rep 的 start/done（i/n + 耗时）。判定语义零变化——本测�
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info,//:cat_tests_all_info
 
 import importlib.util
 import re

@@ -5,7 +5,7 @@
 处置、死会话后续腿走冷。真实引擎等价电池见 tests/unit/test_see1550_worker_battery.py。
 """
 
-import os
+import os  # gazelle:include_dep //:cat_tests_all_info
 import sys
 from pathlib import Path
 

@@ -34,49 +34,6 @@ REAL_GODOT_LABELS = [
     "//tests/unit:test_see1756_baseline_dirty_real",
 ]
 
-SCAN_TEST_LABELS = [
-    "//tests/unit:test_atomization_lint_forms_see1772",
-    "//tests/unit:test_atomization_lint_rev15_see1658",
-    "//tests/unit:test_atomization_lint_s8_see1704",
-    "//tests/unit:test_atomization_lint_seam_see1773",
-    "//tests/unit:test_atomization_lint_see1658",
-    "//tests/unit:test_atomization_lint_see1771",
-    "//tests/unit:test_atomization_lint_see1772",
-    "//tests/unit:test_atomization_lint_see1773",
-    "//tests/unit:test_atomization_lint_see1796",
-    "//tests/unit:test_c3r6_fakekill_see1631",
-    "//tests/unit:test_c3r6_replay_rerecord_see1695",
-    "//tests/unit:test_ci_workflow_contract",
-    "//tests/unit:test_conftest_dependency_lint",
-    "//tests/unit:test_default_parallel_see1413",
-    "//tests/unit:test_doctor",
-    "//tests/unit:test_final_review_r25",
-    "//tests/unit:test_mechanism_audit_see1587",
-    "//tests/unit:test_mutation_eta_queue_see1754",
-    "//tests/unit:test_mutation_eta_see1754",
-    "//tests/unit:test_qa_fix_d1d3_see1587",
-    "//tests/unit:test_see1564_bench_fixes",
-    "//tests/unit:test_see1594_crap_parity",
-    "//tests/unit:test_see1594_governance_scan",
-    "//tests/unit:test_see1594_s5_flags_semantics",
-    "//tests/unit:test_see1594_s81_progress",
-    "//tests/unit:test_see1594_governance_semantics_gate",
-    "//tests/unit:test_see1594_shape_scan",
-    "//tests/unit:test_see1619_gherkin_perf",
-    "//tests/unit:test_see1654_structure_pin",
-    "//tests/unit:test_see1659_hardener_pins",
-    "//tests/unit:test_see1706_facade_removed",
-    "//tests/unit:test_see1720_cap_consumers",
-    "//tests/unit:test_see1720_wait_caps_sites",
-    "//tests/unit:test_see1726_version",
-    "//tests/unit:test_see1756_bump_disclosure",
-    "//tests/unit:test_see1756_entry_granularity",
-    "//tests/unit:test_see1769_gd2py_gut_compat",
-    "//tests/unit:test_see1771_scc_guard",
-    "//tests/unit:test_see1772_cli_split_pins",
-    "//tests/unit:test_see1813_normalize_linear",
-    "//tests/unit:test_see1813_replay_ledger_realign",
-]
 
 CLI_SUBPROC_TEST_LABELS = [
     "//tests/bdd:test_see1413_default_parallel",
@@ -217,54 +174,6 @@ CLI_SUBPROC_TEST_LABELS = [
 ]
 
 # 其余按目标精确补的 data（读自己仓库树内文件的测试：不挂全树，逐个列）。
-EXTRA_DATA_BY_LABEL = {
-    # 读 tests/bdd/test_*.py 源码做迁移契约断言
-    "//tests/bdd:test_migration_contract": ["//tests/bdd:py_tree"],
-    # 读 MODULE.bazel 断言 hermetic Python 工具链钉 3.12（SEE-1821）
-    "//tests/unit:test_ci_workflow_contract": ["//:MODULE.bazel"],
-    # 读 tests/fixtures/complex.gd
-    "//tests/unit:test_complexity": ["//tests/fixtures:data_tree"],
-    "//tests/unit:test_cli": ["//tests/fixtures:data_tree"],
-    "//tests/unit:test_cli_hierarchy_see1583": ["//tests/fixtures:data_tree"],
-    # 读 tests/fixtures/see1769/gut/*.gd
-    "//tests/unit:test_see1769_gd2py_gut_compat": ["//tests/fixtures:data_tree"],
-    # 读 tests/fixtures/see1550_forms（worker channel 路由判定）
-    "//tests/unit:test_see1550_worker_channel": ["//tests/fixtures:data_tree"],
-    "//tests/unit:test_see1550_channel_router": ["//tests/fixtures:data_tree"],
-    # 读 benchmarks/bench_ab_see1550.py / bench_worker_channel.py（benchmarks
-    # 是独立 package，glob 不跨界，直接引其 py_binary 目标进 runfiles）
-    "//tests/unit:test_see1564_bench_fixes": [
-        "//benchmarks:bench_ab_see1550",
-        "//benchmarks:bench_worker_channel",
-    ],
-    # importlib.import_module("tests.unit.test_btidy_char_run_measurement")
-    "//tests/unit:test_see1728_g_r7r8r9": [
-        "//tests/unit:test_btidy_char_run_measurement.py",
-    ],
-    "//tests/unit:test_see1773_ledger_scopes": [
-        "//tests/unit:test_btidy_char_run_measurement.py",
-    ],
-    "//tests/unit:test_see1811_spec23_perf": [
-        "//tests/unit:test_btidy_char_run_measurement.py",
-    ],
-    # 真机车道：tests/fixtures/see1550_forms 模板（FORMS_TEMPLATE 读取）
-    "//tests/bdd:test_see1550_forms": ["//tests/fixtures:see1550_forms_tree"],
-    "//tests/integration:test_see1691_mutation_e2e": ["//tests/fixtures:see1550_forms_tree"],
-    "//tests/unit:test_c3r21_d2_same_basename_build_see1645": ["//tests/fixtures:see1550_forms_tree"],
-    "//tests/unit:test_see1550_worker_battery": ["//tests/fixtures:see1550_forms_tree"],
-    "//tests/unit:test_see1606_p2r1_d2_battery": ["//tests/fixtures:see1550_forms_tree"],
-    "//tests/unit:test_see1756_baseline_dirty_real": ["//tests/fixtures:see1550_forms_tree"],
-    "//tests/real:test_c3_integration_see1631_real": ["//tests/fixtures:see1550_forms_tree"],
-    "//tests/real:test_c3r23_same_name_increment_see1648_real": ["//tests/fixtures:see1550_forms_tree"],
-    "//tests/real:test_c3r24_identity_lanes_see1651_real": ["//tests/fixtures:see1550_forms_tree"],
-    "//tests/real:test_c3r25_return_items_see1651_real": ["//tests/fixtures:see1550_forms_tree"],
-    "//tests/real:test_c3r26_return_items_see1651_real": ["//tests/fixtures:see1550_forms_tree"],
-    "//tests/real:test_see1654_gherkin_leg_success_pin_real": ["//tests/fixtures:see1550_forms_tree"],
-    "//tests/real:test_see1654_mutation_hardening_pin_real": ["//tests/fixtures:see1550_forms_tree"],
-    # 真机车道：c3r6 录制件（r6_replay_flow.RECORDINGS_DIR）
-    "//tests/real:test_c3r6_fakekill_see1631_real": ["//tests/unit:recordings_tree"],
-    "//tests/real:test_c3r6_replay_rerecord_see1695_real": ["//tests/unit:recordings_tree"],
-}
 
 # 动态 import 的模块的依赖声明（importlib.import_module("...")）
 EXTRA_DEPS_BY_LABEL = {

@@ -68,12 +68,16 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from tests.support.lint_tree_guard import require_tree_sentinels
+
 
 def iter_src_py():
     """(rel, path)：src/ 全树 Python 文件，rel 带 ``src/`` 仓相对前缀。"""
     src = Path(__file__).parents[2] / "src"
-    for p in sorted(src.rglob("*.py")):
-        yield "src/" + p.relative_to(src).as_posix(), p
+    items = [("src/" + p.relative_to(src).as_posix(), p)
+             for p in sorted(src.rglob("*.py"))]
+    require_tree_sentinels(items, ["src/godot_qa_toolkit/digest.py"])
+    yield from items
 
 
 def src_files():
@@ -303,7 +307,8 @@ def py_line_counts():
         for p in sorted(base.rglob("*.py")):
             rel = f"{top}/" + p.relative_to(base).as_posix()
             out.append((rel, len(p.read_text(encoding="utf-8").splitlines())))
-    return out
+    return require_tree_sentinels(
+        out, ["src/godot_qa_toolkit/digest.py", "tests/conftest.py"])
 
 
 def file_length_offenders(pairs, baseline=_FILE_LENGTH_BASELINE) -> list:

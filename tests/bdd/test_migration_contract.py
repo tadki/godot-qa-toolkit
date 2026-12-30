@@ -7,7 +7,7 @@ contract, and removal of the legacy ``register(registry)`` glue.
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_features_all_info,//:cat_tests_all_info
 
 import json
 import os

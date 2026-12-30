@@ -12,7 +12,7 @@ orphan 负对照。7 个目标形态 mutant 必须 killed；orphan survived 且�
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_tests_all_info
 
 import shutil
 import sys

@@ -177,6 +177,7 @@ pytest_test(
     name = "test_see1691_mutation_e2e",
     srcs = ["test_see1691_mutation_e2e.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
@@ -301,5 +302,46 @@ py_binary(
 py_binary(
     name = "check_see1825_base_report",
     srcs = ["check_see1825_base_report.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "check_see1825_midsize_batching",
+    srcs = ["check_see1825_midsize_batching.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":check_see1825_renew_preflight",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:ledger_gut_leg",
+        "//src/godot_qa_toolkit/measurement:renew_exec",
+        "//src/godot_qa_toolkit/measurement:renew_runtime",
+    ],
+)
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "check_see1825_scan_input_decls",
+    srcs = ["check_see1825_scan_input_decls.py"],
     visibility = ["//:__subpackages__"],
 )

@@ -2,7 +2,7 @@
 缺阶段耗时、启动次数/未收敛/not_run、种子指纹不符均判不通过（rc=1）；报告缺失/非法 JSON rc=2。
 核验只读、不改报告文件、不拉起子进程（脚本内部零 subprocess/import ledger_entry）。"""
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_tests_all_info
 
 import copy
 import hashlib

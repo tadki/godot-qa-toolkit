@@ -13,7 +13,7 @@ Revy QA FAIL 的三项缺陷与逐条对抗判据（正反两向，旧路径注�
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info,//:cat_tests_all_info
 
 import hashlib
 import importlib.util

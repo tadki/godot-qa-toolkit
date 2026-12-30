@@ -11,7 +11,7 @@ D2：基线红测物理跳过按「脚本归属 + 测试名」定位——跨脚
 A2/A3）。
 """
 
-import shutil
+import shutil  # gazelle:include_dep //:cat_tests_all_info
 from pathlib import Path
 
 import pytest

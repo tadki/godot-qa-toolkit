@@ -1,6 +1,6 @@
 """真机车道：由 tests/unit/test_c3r24_identity_lanes_see1651.py 搬入的真机用例。"""
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_tests_all_info
 
 import json
 import os

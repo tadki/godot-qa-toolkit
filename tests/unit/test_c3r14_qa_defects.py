@@ -76,9 +76,10 @@ def test_probe_rw_lock_serializes(tmp_path):
 def test_renew_tmp_name_is_process_unique(tmp_path, monkeypatch):
     """.renew-tmp 带进程唯一后缀：并发败者不再 FileNotFoundError、
     旧图字节不被误动（源码级钉子：唯一名拼装在场）。"""
-    src = (Path(__file__).parents[2] / "src"
-           / "godot_qa_toolkit" / "attrmap" / "verdict_source.py")
-    text = src.read_text(encoding="utf-8")
+    import inspect
+    from godot_qa_toolkit.attrmap import verdict_source as vs_mod
+
+    text = inspect.getsource(vs_mod)
     assert ".renew-tmp.{" in text
     assert "os.getpid()" in text
     assert "uuid4().hex[:8]" in text

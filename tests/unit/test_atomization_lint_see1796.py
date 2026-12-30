@@ -5,7 +5,7 @@
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import ast
 import sys

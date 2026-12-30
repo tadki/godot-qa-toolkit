@@ -14,7 +14,7 @@
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import json
 import subprocess
@@ -23,6 +23,8 @@ import types
 from pathlib import Path
 
 import pytest
+
+from tests.support.lint_tree_guard import require_tree_dir_has_sentinels
 
 REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
@@ -45,6 +47,7 @@ MARKER_DIAG = {"source": "godot", "level": "error",
 
 class TestSpec009SingleDefinition:
     def test_parser_defined_once(self):
+        require_tree_dir_has_sentinels(SRC, ["godot_qa_toolkit/digest.py"])
         hits = []
         for py in (SRC / "godot_qa_toolkit").rglob("*.py"):
             if f"def extract_gut_diagnostics" in py.read_text(
@@ -55,6 +58,7 @@ class TestSpec009SingleDefinition:
     def test_channel_adapter_defined_once(self):
         """通道形态适配（engine_blocks_from_stdout 的分支调用）只有公用入口
         一处；gutrun 的适配器已并入。"""
+        require_tree_dir_has_sentinels(SRC, ["godot_qa_toolkit/digest.py"])
         gutrun_src = (SRC / "godot_qa_toolkit" / "gutrun.py").read_text(
             encoding="utf-8")
         assert "_attach_gut_diagnostics" not in gutrun_src
@@ -72,6 +76,7 @@ class TestSpec009SingleDefinition:
     def test_all_call_sites_go_through_common_entry(self):
         """透传的消费点统一经模块属性 `diagnostics.gut_diagnostics`（不许
         from-import 直绑函数名——否则 monkeypatch 参数化验证失效）。"""
+        require_tree_dir_has_sentinels(SRC, ["godot_qa_toolkit/digest.py"])
         offenders = []
         for py in (SRC / "godot_qa_toolkit").rglob("*.py"):
             text = py.read_text(encoding="utf-8")

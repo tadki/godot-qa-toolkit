@@ -19,7 +19,7 @@
 仍逐条过参考实现。
 """
 
-import json
+import json  # gazelle:include_dep //:cat_tests_all_info
 import re
 import time
 from pathlib import Path

@@ -22,6 +22,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from tests.support.lint_tree_guard import require_tree_sentinels
+
 PERF_ALLOWED_PROBE_FILES = (
     "src/godot_qa_toolkit/gutexec/perf.py",
     "src/godot_qa_toolkit/gutexec/_perf_probe.py",
@@ -56,8 +58,13 @@ _POOL_BASELINE = {
 
 def iter_src_py():
     src = Path(__file__).parents[2] / "src"
-    for p in sorted(src.rglob("*.py")):
-        yield "src/" + p.relative_to(src).as_posix(), p
+    items = [("src/" + p.relative_to(src).as_posix(), p)
+             for p in sorted(src.rglob("*.py"))]
+    require_tree_sentinels(items, [
+        "src/godot_qa_toolkit/digest.py",
+        "src/godot_qa_toolkit/gutexec/engine.py",
+    ])
+    yield from items
 
 
 def src_files():

@@ -1,6 +1,6 @@
 """B06c §SPEC-027 / RP-G5：I-01～I-16 互斥守卫、适配器 fail-closed、观测与钩子完整性、AST 红线。"""
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import ast
 import subprocess
@@ -13,6 +13,7 @@ from godot_qa_toolkit import runplan
 from godot_qa_toolkit.runplan import (
     DataNeeds, RunAdapters, RunKind, RunOptions, RunPlanError, RunSpec, plan_run,
 )
+from tests.support.lint_tree_guard import require_tree_dir_has_sentinels
 
 _ROOMY = {"sampled_at": 0.0, "mem_total_mib": 131072, "mem_available_mib": 120000,
           "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
@@ -240,6 +241,7 @@ def test_real_gutexec_cold_projection_through_execute_run_has_exact_face_one_hoo
 
 def test_architecture_ast_no_business_import_no_run_measurement_and_l1_clean():
     pkg_dir = Path(runplan.__file__).resolve().parent
+    require_tree_dir_has_sentinels(pkg_dir, ["policy.py", "guards.py"])
     forbidden_roots = {"measurement", "mutation", "gherkin", "attrmap", "coverage", "risk",
                        "map_facts", "map_errors", "digest", "gutrun", "complexity"}
     allowed_gqt_roots = {"gutexec", "runplan"}

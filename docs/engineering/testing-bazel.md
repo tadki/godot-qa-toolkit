@@ -83,7 +83,7 @@ bazel run //:gazelle
 bazel test //tests/unit:test_foo //:gazelle_test
 ```
 
-3. 子进程调 `gqt` 或扫描仓树的目标核对 `CLI_SUBPROC_TEST_LABELS` / `SCAN_TEST_LABELS` 覆盖；特殊输入用 `EXTRA_DATA_BY_LABEL` / `EXTRA_DEPS_BY_LABEL` 按目标补挂，不加全树默认输入。
+3. 运行期读取仓树/仓内文件的测试在自身 `.py` 的真实单行 `import` 语句行尾写注释 `# gazelle:include_dep //:cat_<类别>_info`（逗号分隔多类别；按所需目录类别取 `src_all`/`tests_all`/`docs_all`/`tools_all`/`root_all` 等，整仓 `all` 仅限跨类都读），Gazelle 自动生成 `deps`，不手改生成器 BUILD；机器审计 `tests/unit/test_see1825_scan_decl_guard.py` 拦漏声明与过度挂 `all`。子进程调 `gqt` 核对 `CLI_SUBPROC_TEST_LABELS`、动态 import 核对 `EXTRA_DEPS_BY_LABEL`（本批保留未动）。
 
 ### 加依赖与更新锁
 
@@ -111,13 +111,19 @@ bazel test //tests/unit:test_foo //:gazelle_test
 
 | 常量表 | 所在文件 | 挂法与理由 |
 |---|---|---|
-| `KOL_TARGET_LABELS` | `bazel/defs.bzl` | 4 个 KOL 目标加三标签与两棵 tar；因 `kol_targets_manifest_check.py` 正则直读该文件而放这里 |
-| `REAL_GODOT_LABELS` | `bazel/test_tables.bzl` | 27 个真机目标名单；接线见「常用命令」末段 |
-| `CLI_SUBPROC_TEST_LABELS` | `bazel/test_tables.bzl` | 子进程调 `gqt` 的目标 `data` 加 `//tools/gates:gqt_cli`（子进程输入，非 import `deps`） |
-| `SCAN_TEST_LABELS` | `bazel/test_tables.bzl`（实测 39 标签） | `data` 加 `//:gqt_all_py_tree`、`//:gqt_repo_data_tree`、`//:gqt_features`、`//:github_tree` |
-| `EXTRA_DATA_BY_LABEL` / `EXTRA_DEPS_BY_LABEL` | `bazel/test_tables.bzl` | 按单个目标精确补 `tests/fixtures/`、`benchmarks` 目标、`tests/bdd` 树与动态 `importlib` 模块 |
+| `KOL_TARGET_LABELS` | `bazel/defs.bzl` | KOL 目标加三标签与两棵 tar；因 `kol_targets_manifest_check.py` 正则直读该文件而放这里 |
+| `REAL_GODOT_LABELS` | `bazel/test_tables.bzl` | 真机目标名单（本批保留未动）；接线见「常用命令」末段 |
+| `CLI_SUBPROC_TEST_LABELS` | `bazel/test_tables.bzl` | 子进程调 `gqt` 的目标 `data` 加 `//tools/gates:gqt_cli`（本批保留未动，下一批再评估自动化） |
+| `EXTRA_DEPS_BY_LABEL` | `bazel/test_tables.bzl` | 动态 `importlib` 模块的 `deps` 补挂（本批保留未动） |
 
-`gqt_all_py_tree` 含 src 各包 `py_tree`、benchmarks `py_binary` 与 tests 各包 `py_tree`/`data_tree`；`gqt_repo_data_tree` 含 `scripts/**`、`docs/**`、`benchmarks/**`、根配置与 `evidence/**`（排除 `BUILD.bazel`、`third_party/**` 等）。改 `docs/` 会触发这些扫描目标重跑（真实输入面）；改文档后至少跑 `//:gazelle_test` 与 `//tests/unit:test_see1594_governance_semantics_gate`。
+扫描类手抄输入名单（`SCAN_TEST_LABELS`）与按标签手抄追加输入表（`EXTRA_DATA_BY_LABEL`）已退役。替代为「按类别一次定义、自动包含」的文件包：
+
+- 每个含 `BUILD.bazel` 的包有 `# keep` 的 `pkg_files`（`glob(["**"])`，排除缓存目录与 `third_party`，包内任何新文件与 `BUILD.bazel` 自动在内）。生成器 `tools/lint/gen_repo_filegroups.py` 生成 `bazel/repo_pkg_filegroups.bzl` 的 `CAT_SPECS`（`src_all`/`tests_all` 等目录类别、`root_all` 根包直属文件、`all` 整仓），并由 `bazel/repo_filegroups.bzl` 宏统一创建 `//:cat_<类别>_files` 与载体 `//:cat_<类别>_info`。
+- 重生成与新鲜度：运行 `python3 tools/lint/gen_repo_filegroups.py`（或 `bazel run //tools/lint:gen_repo_filegroups`）；新鲜度与漏声明由 `test_see1825_scan_decl_guard` 机器拦截（读仓测试缺类别声明、过度挂 `all`、或 `.py` 声明后未跑 `bazel run //:gazelle` 同步 `deps` 都会判红）。类别包不会把无关目录的改动扩散给不读该目录的测试，不读仓的测试输入保持不变。
+- 根目录 5 个 `# keep` 手写 `py_test` 门在自身 BUILD 规则的 `data` 里声明各自需要的类别文件包或单文件输入。扫描入口另有「看得见树」哨兵护栏（`tests/support/lint_tree_guard.py`）：扫不到哨兵文件时判红，不以 0 文件/0 违规放行。
+- 缓存可信度逐目标对照实验：在 `/tmp` 普通非硬链隔离副本上运行 `tests/integration/check_see1825_scan_input_decls.py --project-root <副本>`，预热默认缓存后逐目标「造违规 → 无 `--nocache_test_results` 实跑变红 → 还原恢复绿」并核验 `bazel run //:gazelle` 零 diff 与 `//tests:conftest` 闭包不变。确实声明不全或对照实验过不了的目标才打 `external` 标签并在批汇报单列原因。
+
+`cat_<类别>_files` 只含本类别目录的文件：改 `docs/` 只触发声明了 `docs_all`（或 `all`）的读仓测试重跑，不再让所有扫描目标一起重跑。
 
 ## KOL 输入与双车道语义
 

@@ -13,7 +13,7 @@ D5 mutation 包内 run_measurement 只许 map_generate.py 绑定（建图正门
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import ast
 

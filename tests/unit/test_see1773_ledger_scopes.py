@@ -15,7 +15,7 @@ G-R12 点名的失败出口披露条目比基线少）。分桶后本文件钉�
    take 拼接偏差）。
 """
 
-import pytest
+import pytest  # gazelle:include_dep //:cat_tests_all_info
 
 from godot_qa_toolkit.gutexec import diagnostics_ledger as holder
 

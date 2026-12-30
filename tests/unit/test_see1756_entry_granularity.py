@@ -10,7 +10,7 @@
 - 逐调用点形态清单钉在 docs/architecture/mutation-pipeline.md §6.2。
 """
 
-import sys
+import sys  # gazelle:include_dep //:cat_docs_all_info
 import unittest.mock
 from pathlib import Path
 from types import SimpleNamespace

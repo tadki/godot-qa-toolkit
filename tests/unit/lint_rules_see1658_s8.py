@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import ast
 
+from tests.support.lint_tree_guard import require_tree_sentinels
 from tests.unit.lint_rules_see1658 import TESTS_DIR
 from tests.unit.lint_rules_see1658_s5_s7 import (
     _S5_ENGINE_ARGV0,
@@ -50,8 +51,14 @@ _GODOT_IMPORT_SIGNATURE = ("--headless", "--import")
 
 def iter_src_py():
     """(rel, path)：src/ 全树 Python 文件，rel 带 `src/` 仓相对前缀。"""
-    for p in sorted(_SRC_DIR.rglob("*.py")):
-        yield "src/" + p.relative_to(_SRC_DIR).as_posix(), p
+    items = [("src/" + p.relative_to(_SRC_DIR).as_posix(), p)
+             for p in sorted(_SRC_DIR.rglob("*.py"))]
+    # runfiles 未挂 src 树时禁止 0 文件静默判绿。
+    require_tree_sentinels(items, [
+        "src/godot_qa_toolkit/digest.py",
+        "src/godot_qa_toolkit/gutexec/engine.py",
+    ])
+    yield from items
 
 
 def src_files():

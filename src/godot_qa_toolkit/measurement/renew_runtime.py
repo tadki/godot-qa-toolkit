@@ -17,6 +17,8 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
+import tempfile
 import threading
 import time
 from types import SimpleNamespace
@@ -132,14 +134,61 @@ def progress_spawn(stall_s: float, *, poll_s: float = 0.05):
     return _spawn
 
 
+_ISOLATED_ENV_KEYS = ("HOME", "XDG_DATA_HOME", "TMPDIR",
+                      "XDG_CONFIG_HOME", "XDG_CACHE_HOME")
+
+
+def isolated_probe_env() -> tuple[dict, str]:
+    """给内存探针子进程造一次性隔离环境（不继承真实 HOME/XDG/TMPDIR）。
+
+    复用与 GUT 批进程同源的键集合（另含 CONFIG/CACHE/RUNTIME 一并隔离）；
+    返回 ``(env, cleanup_root)``，用毕必须调 ``remove_isolated_probe_env``。
+    """
+    # 隔离键名与 ledger_gut_leg.batch_env 同源一致；不 import 对方以免 Bazel deps 成环
+    root = tempfile.mkdtemp(prefix="gqt-probe-iso-")
+    dirs = {name: os.path.join(root, sub)
+            for name, sub in (("home", "home"), ("xdg_data", "xdg_data"),
+                              ("tmp", "tmp"), ("cfg", "xdg_config"),
+                              ("cache", "xdg_cache"), ("run", "xdg_runtime"))}
+    for p in dirs.values():
+        os.makedirs(p, mode=0o700, exist_ok=True)
+    env = {"XDG_DATA_HOME": dirs["xdg_data"], "HOME": dirs["home"],
+           "TMPDIR": dirs["tmp"], "XDG_CONFIG_HOME": dirs["cfg"],
+           "XDG_CACHE_HOME": dirs["cache"], "XDG_RUNTIME_DIR": dirs["run"]}
+    full = dict(os.environ)
+    full.update(env)
+    return full, root
+
+
+def remove_isolated_probe_env(cleanup_root: str) -> None:
+    if cleanup_root and Path(cleanup_root).is_dir():
+        shutil.rmtree(cleanup_root)
+
+
+def _probe_env_with_isolation(env: dict | None) -> tuple[dict, str]:
+    iso, cleanup_root = isolated_probe_env()
+    merged = dict(env) if env is not None else dict(os.environ)
+    for k in _ISOLATED_ENV_KEYS + ("XDG_RUNTIME_DIR",):
+        merged.pop(k, None)
+    merged.update(iso)
+    return merged, cleanup_root
+
+
 def measure_child_peak_rss_mib(argv: list, *, cwd: str | None = None,
                                env: dict | None = None,
                                timeout_s: float = 60.0) -> dict:
-    """起一个真实子进程并用 ``os.wait4`` 的 per-child ``ru_maxrss`` 测峰值 RSS
-    （无 /proc 字符串探针；超时杀进程并如实标注 rc）。标准流重定向到 devnull，
-    避免子进程写满管道阻塞。用 ``os.posix_spawn`` 不触碰 subprocess（S8）。"""
+    """起一个真实子进程并用 ``os.wait4`` 的 per-child ``ru_maxrss`` 测峰值 RSS。
+    子进程一律使用隔离一次性 HOME/XDG_DATA_HOME/TMPDIR（§SPEC-048），用完清理。"""
+    proc_env, cleanup_root = _probe_env_with_isolation(env)
+    try:
+        return _measure_child_rss_in_env(argv, cwd, proc_env, timeout_s)
+    finally:
+        remove_isolated_probe_env(cleanup_root)
+
+
+def _measure_child_rss_in_env(argv: list, cwd: str | None,
+                              proc_env: dict, timeout_s: float) -> dict:
     devnull = os.open(os.devnull, os.O_RDWR)
-    cwd_fd = None
     target_argv = list(argv)
     fa = [(os.POSIX_SPAWN_DUP2, devnull, fd) for fd in (0, 1, 2)]
     try:
@@ -149,8 +198,7 @@ def measure_child_peak_rss_mib(argv: list, *, cwd: str | None = None,
             target_argv = ["/bin/sh", "-c", 'cd "$1" && shift && exec "$@"',
                            "sh", str(cwd)] + target_argv
         pid = os.posix_spawn(
-            target_argv[0], target_argv,
-            env if env is not None else os.environ.copy(), file_actions=fa)
+            target_argv[0], target_argv, proc_env, file_actions=fa)
     finally:
         os.close(devnull)
     t0 = time.monotonic()
@@ -187,7 +235,7 @@ def measure_machine_snapshot(*, godot_bin: str | None = None,
     if godot_bin and project_root and Path(godot_bin).is_file():
         m = measure_child_peak_rss_mib(
             [str(godot_bin), "--headless", "--path", str(project_root), "--quit"],
-            cwd=str(project_root), env=dict(os.environ))
+            cwd=str(project_root))
         rss_mib = m["rss_mib"]
         rss_wall_s = m["wall_s"]
         rss_src = (f"per-child ru_maxrss of `{Path(godot_bin).name} --headless --quit` "

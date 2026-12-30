@@ -9,7 +9,7 @@
 - 三条 c3r6 回放用例在模拟漂移下与真实身份下结果一致（不漂移）。
 """
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_tests_all_info
 
 import copy
 from pathlib import Path

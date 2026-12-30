@@ -12,7 +12,7 @@ mutation/measurement 包逐模块「首个加载入口」独立进程导入审�
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import json
 import os

@@ -1,3 +1,25 @@
 # gazelle:python_root
 # gazelle:python_default_visibility //:__subpackages__
 # gazelle:python_test_file_pattern *_test.py
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
+)

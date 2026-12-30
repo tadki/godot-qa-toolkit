@@ -11,7 +11,7 @@ f09d5f0 的 GUT 注册表身份是裸 basename（gqt_cov 钩子的脚本身份�
 分支永不触发。本回归以真实 Godot 建图钉住（QA 复现用例转常驻）。"""
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_tests_all_info
 
 import json
 import shutil

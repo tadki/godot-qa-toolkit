@@ -251,6 +251,8 @@ class GherkinBatchSuiteAdapter:
         self._leg_rc: dict = {}
         self._leg_xdg: dict = {}
         self._xdg: list[str] = []
+        self.leg_walls: dict = {}
+        self.leg_sizes: dict = {}
 
     def _templates_once(self) -> dict:
         from godot_qa_toolkit.measurement import increment_runner as ir
@@ -378,11 +380,19 @@ class GherkinBatchSuiteAdapter:
         self._leg_rc[k] = rec.get("rc")
 
     def run_leg(self, request, leg, wave, timeout_s):
+        keys = self._batch_keys(leg)
+        lid = _s(getattr(leg, "leg_id", ""))
+        self.leg_sizes[lid] = len(keys)
+        t0 = time.monotonic()
+        try:
+            return self._run_batch_timed(keys, lid, timeout_s)
+        finally:
+            self.leg_walls[lid] = round(time.monotonic() - t0, 4)
+
+    def _run_batch_timed(self, keys: list, lid: str, timeout_s: float) -> dict:
         from godot_qa_toolkit.gutexec import cold as cold_mod
         from godot_qa_toolkit.gutexec.parse import _parse_failing_tests
 
-        keys = self._batch_keys(leg)
-        lid = _s(getattr(leg, "leg_id", ""))
         if not keys:
             return {"status": "passed", "rc": 0, "tail": "", "executed_scripts": [],
                     "failing_tests": []}
@@ -408,7 +418,6 @@ class GherkinBatchSuiteAdapter:
         if self._no_timeout:
             return xdg, home, tmp, env, int(self._stall_s), self._progress_spawn()
         return xdg, home, tmp, env, max(1, int(timeout_s)), None
-
     def _progress_spawn(self):
         from godot_qa_toolkit.measurement.renew_runtime import progress_spawn
 
@@ -458,6 +467,9 @@ class GherkinBatchSuiteAdapter:
         fresh = read_gherkin_probe_facts(
             Path(self._root), self._uuid, self._templates,
             [Path(x) for x in self._xdg], self._rw)
+        for x in self._xdg:
+            if Path(x).is_dir():
+                shutil.rmtree(x)
         self._xdg = []
         t2l = _d(fresh.get("test_to_lines"))
         frecs = [self._feature_record(k, t2l)
@@ -603,6 +615,8 @@ def run_gherkin_legs(project_root, feature_keys, instrument_rels, timeout_s, *,
             adapter.teardown()
     facts = _gherkin_facts_from_obs(obs, keys, root, round(time.monotonic() - t0, 3))
     facts["prep_s"] = float(getattr(adapter, "prep_s", 0.0))
+    facts["leg_walls"] = dict(getattr(adapter, "leg_walls", {}) or {})
+    facts["leg_sizes"] = dict(getattr(adapter, "leg_sizes", {}) or {})
     return facts
 
 

@@ -20,7 +20,7 @@ SEE-1819 返修 1（H1）：宏回到薄封装——
 """
 
 load("@rules_python//python:pytest_test.bzl", _official_pytest_test = "pytest_test")
-load("//bazel:test_tables.bzl", "REAL_GODOT_LABELS", "SCAN_TEST_LABELS", "CLI_SUBPROC_TEST_LABELS", "EXTRA_DATA_BY_LABEL", "EXTRA_DEPS_BY_LABEL")
+load("//bazel:test_tables.bzl", "REAL_GODOT_LABELS", "CLI_SUBPROC_TEST_LABELS", "EXTRA_DEPS_BY_LABEL")
 
 # 依赖 KOL 的测试目标（`bazel/kol_targets_see1819.txt` 同源）。
 KOL_TARGET_LABELS = [
@@ -65,7 +65,6 @@ def pytest_test(
     is_kol = _matches(label, KOL_TARGET_LABELS)
     is_real = _matches(label, REAL_GODOT_LABELS)
     is_cli_subproc = _matches(label, CLI_SUBPROC_TEST_LABELS)
-    is_scantest = _matches(label, SCAN_TEST_LABELS)
     is_bdd_pkg = native.package_name() == "tests/bdd"
     full_tags = list(tags) + ["fast"]
     if is_kol:
@@ -81,14 +80,6 @@ def pytest_test(
         # P-2：纯子进程调 gqt 的目标把 py_binary 放 data（语义如实：不是
         # 测试自身的 Python import deps），其 runfiles 带上完整 CLI 树。
         full_data = full_data + ["//tools/gates:gqt_cli"]
-    if is_scantest:
-        full_data = full_data + [
-            "//:gqt_all_py_tree",
-            "//:gqt_repo_data_tree",
-            "//:gqt_features",
-            "//:github_tree",
-        ]
-    full_data = full_data + _extra_for(label, EXTRA_DATA_BY_LABEL)
     if is_kol:
         full_data = full_data + [
             "//:third_party/kol-232a1580.tar.gz",

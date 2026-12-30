@@ -11,7 +11,7 @@ coverage 答案与 bundle 由**行级映射投影**生成（无第二次 GUT）�
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import json
 import os
@@ -26,6 +26,7 @@ from lark import Tree
 from lark.lexer import Token
 
 from godot_qa_toolkit.cli import build_parser
+from tests.support.lint_tree_guard import require_tree_dir_has_sentinels
 from godot_qa_toolkit.coverage.evidence import (
     build_run_record,
     evidence_dir_for,
@@ -482,8 +483,10 @@ def test_spec029_registry_private_runner_import_gate():
     import subprocess
 
     repo = Path(__file__).parent.parent.parent
+    require_tree_dir_has_sentinels(
+        repo / "src/godot_qa_toolkit/registry", ["functions.py"])
     proc = subprocess.run(
-        ["grep", "-rnE", r"from ..coverage.runner import _",
+        ["grep", "-RnE", r"from ..coverage.runner import _",
          "src/godot_qa_toolkit/registry/"],
         cwd=str(repo), capture_output=True,
     )
@@ -496,8 +499,10 @@ def test_spec029_risk_private_scopemanifest_import_gate():
     import subprocess
 
     repo = Path(__file__).parent.parent.parent
+    require_tree_dir_has_sentinels(
+        repo / "src/godot_qa_toolkit/risk", ["shadow.py"])
     proc = subprocess.run(
-        ["grep", "-rnE", r"from ..mutation.scopemanifest import _",
+        ["grep", "-RnE", r"from ..mutation.scopemanifest import _",
          "src/godot_qa_toolkit/risk/"],
         cwd=str(repo), capture_output=True,
     )

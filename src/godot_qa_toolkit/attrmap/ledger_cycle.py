@@ -599,7 +599,8 @@ def _measured_concurrency(root: str, shard_width, gherkin_shards, runner,
         return _map_contract_concurrency(shard_width, gherkin_shards)
     machine = renew_exec.measured_machine_for_plan(root, prior_costs)
     plan = optimal_renew_plan(
-        machine=machine, unit_costs=prior_costs, n_gut=n_gut, n_gh=n_gh)
+        machine=machine, unit_costs=renew_exec.plan_unit_costs(prior_costs, machine),
+        n_gut=n_gut, n_gh=n_gh)
     plan["mode"] = "measured_budget"
     plan["machine"] = machine
     plan["prior_unit_costs"] = prior_costs
@@ -651,15 +652,14 @@ def _cycle_run_and_commit(root, sel_full, files, *, timeout_s, renew_budget_s,
     finally:
         shutil.rmtree(gut_tmp, ignore_errors=True)
     ckpt.clear()
-    renew_exec.save_unit_costs(
-        arm_times.get("gut_arm_s", 0.0) - arm_times.get("gut_prep_s", 0.0),
-        arm_times.get("gh_arm_s", 0.0) - arm_times.get("gh_prep_s", 0.0),
-        len(split["gut_scripts"]), len(gh_keys),
-        Path(root) / ls.LEDGER_DIR_REL)
+    renew_exec.update_measured_costs(Path(root) / ls.LEDGER_DIR_REL, fg, fgh or {})
+    harvest_cleaned = renew_exec.cleanup_harvest_dirs(root)
+    ckpt.clear()
     return {"split": split, "full_flag": full_flag, "inst_targets": inst_targets,
             "fg": fg, "fgh": fgh, "arm_times": arm_times, "writeback_s": writeback_s,
             "recheck_s": recheck_s, "tpl_s": tpl_s, "plan_info": plan_info,
             "gut_workers": gut_workers, "gh_shards": gh_shards, "ckpt": ckpt,
+            "harvest_cleaned": harvest_cleaned,
             "no_to": no_to, "timeout_s": timeout_s, "renew_budget_s": renew_budget_s,
             "budget": budget, "stall_s": stall_s, "shard_width": shard_width,
             "gherkin_shards": gherkin_shards}
@@ -691,6 +691,7 @@ def _run_cycle(root: str, sel_full: dict, files, *, timeout_s, renew_budget_s,
                    "resumed_prior_progress": bool(ckpt.reused and ckpt.prior_done),
                    "completed_legs_restored": len(ckpt.prior_done)},
         "peak_rss_mib": round(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024.0, 1),
+        "harvest_dirs_cleaned": c.get("harvest_cleaned", 0),
     }
     parallelism = _parallelism_block(c["shard_width"], c["gherkin_shards"],
                                      c["fg"], c["fgh"], c["plan_info"],

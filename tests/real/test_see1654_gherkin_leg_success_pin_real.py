@@ -1,6 +1,6 @@
 """真机车道：由 tests/unit/test_see1654_gherkin_leg_success_pin.py 搬入的真机用例。"""
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_tests_all_info
 
 import json
 

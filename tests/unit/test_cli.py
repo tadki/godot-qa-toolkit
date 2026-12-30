@@ -1,6 +1,6 @@
 """CLI-level tests: unified JSON contract + exit codes (SEE-1268 M1)."""
 
-import json
+import json  # gazelle:include_dep //:cat_tests_all_info
 import subprocess
 import sys
 from pathlib import Path

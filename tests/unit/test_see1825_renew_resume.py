@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import inspect
 import json
+from pathlib import Path
 import sys
 import time
 
@@ -259,3 +260,21 @@ def test_checkpoint_clear_keeps_resume_snapshot_for_outcome_report(tmp_path):
     second.clear()
     assert not p.exists(), "clear 必须删除断点文件"
     assert second.prior_done.get("gut:leg1") == {"ok": True} and second.reused is True
+
+
+def test_harvest_dirs_and_checkpoint_cleaned_after_successful_commit(tmp_path):
+    """§SPEC-049：成功提交后 .qa-cache/runplan-harvest 历次收割目录清空、断点文件删除。"""
+    root = _proj(tmp_path)
+    base = Path(root) / ".qa-cache" / "runplan-harvest"
+    for tag in ("run_old1", "run_old2"):
+        d = base / tag
+        d.mkdir(parents=True)
+        (d / "leg.csv_reads.jsonl").write_text("{}\n", encoding="utf-8")
+    sel = {"scripts": ["res://tests/unit/test_a.gd"], "instrument_targets": ["prod.gd"]}
+    out = lcyc.refresh_cycle(root, files=["prod.gd"], timeout_s=60,
+                             selection=sel, runner=_GreenRunner())
+    assert "executor" in out
+    leftovers = sorted(p.name for p in base.iterdir()) if base.is_dir() else []
+    assert leftovers == [], f"成功提交后历次收割目录应清空，仍有: {leftovers}"
+    ckpt_p = Path(root) / ".qa-cache" / "ledger-v1" / "renew-progress.json"
+    assert not ckpt_p.exists(), "成功提交后断点文件应删除"

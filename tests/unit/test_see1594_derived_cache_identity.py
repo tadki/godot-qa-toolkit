@@ -12,7 +12,7 @@
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import hashlib
 import json
@@ -24,6 +24,7 @@ from godot_qa_toolkit.attrmap import map_source as ams
 
 import godot_qa_toolkit.gutexec.engine as inject
 import tests.unit.attribution_fixtures as fx
+from tests.support.lint_tree_guard import require_tree_dir_has_sentinels
 from godot_qa_toolkit.measurement.recipe import build_recipe
 from godot_qa_toolkit import coverlink
 from godot_qa_toolkit.mutation import prefilter
@@ -151,8 +152,10 @@ class TestA04ManualStoreRetired:
 
     def test_no_manual_store_readers_left_in_src(self):
         import subprocess
+        require_tree_dir_has_sentinels(
+            Path("src"), ["godot_qa_toolkit/digest.py"])
         out = subprocess.run(
-            ["grep", "-rn", "-E",
+            ["grep", "-Rn", "-E",
              r"load_reusable_coverage|load_instrumentable_lines|"
              r"_load_coverage_doc",
              "src/"], capture_output=True, text=True)

@@ -66,10 +66,15 @@ def test_batch_count_from_measured_width_and_unit_costs_disclosed():
         unit_costs={"gut_startup_s": 2.5, "gut_unit_s": 0.4})
     # capacity=6：保底各 2（共 4），剩 2 槽按 workshare（4 vs 4）各半 → GUT 3 / gh 3
     assert plan["gut_parallelism"] == 3 and plan["gherkin_parallelism"] == 3
+    # D-014 §SPEC-049：批数由实测单位成本 u=0.4 与冷启动 c=2.5 推导（k=ceil(sqrt(c/u))=3，
+    # ceil(n/k)=4 > w=3 → batches=4；推导用上实测 unit_s 与 cold_start_s 而非只按宽）
     assert plan["gut_batch_size"] == -(-10 // plan["gut_batches"])
-    assert plan["gut_batches"] <= 4
-    assert "measured width" in plan["sources"]["gut_batches"]
+    assert plan["gut_batches"] == 4
+    der = plan["batch_derivation"]["gut"]
+    assert der["unit_s"] == 0.4 and der["cold_start_s"] == 2.5 and der["k"] == 3
+    assert "measured" in plan["sources"]["gut_batches"]
     assert "measured gut_unit_s=0.4" in plan["sources"]["gut_batches"]
+    assert "cold_start" in plan["sources"]["gut_batches"]
 
 
 def _seeded_both_arm_project(tmp_path):
@@ -251,3 +256,45 @@ def test_gherkin_shared_batch_same_scenario_name_isolated(tmp_path, monkeypatch)
     assert v["gherkin://feature/fb::test_t0"]["verdict"] == "green", \
         f"同名场景不得跨 feature 连坐判红: {v}"
     assert facts["not_run"] == []
+
+
+def test_batches_derived_from_measured_unit_and_cold_start_cost():
+    # u=0.5s、冷启动 c=2.0s → EOQ 平方根摊销 k=ceil(sqrt(c/u))=2；
+    # n=48 → ceil(n/k)=24 批（大于并发宽 w），多波且批大小 <= k，预期批墙钟 <= c+sqrt(c*u)+u 上界
+    machine = {"cpu_count": 16, "load1": 3.0, "mem_available_mib": 30000.0,
+               "engine_rss_mib": 400.0}
+    plan = rpb.optimal_renew_plan(
+        machine=machine, n_gut=48, n_gh=0,
+        unit_costs={"gut_unit_s": 0.5, "gut_startup_s": 2.0})
+    w = plan["gut_parallelism"]
+    assert plan["gut_batches"] > w, f"期望多波调度 batches>w，实际 batches={plan['gut_batches']} w={w}"
+    assert plan["gut_batches"] == 24 and plan["gut_batch_size"] == 2
+    der = plan["batch_derivation"]["gut"]
+    assert der["unit_s"] == 0.5 and der["cold_start_s"] == 2.0 and der["k"] == 2
+    assert plan["gut_batch_size"] <= der["k"]
+    exp_wall = der["cold_start_s"] + plan["gut_batch_size"] * der["unit_s"]
+    assert exp_wall <= der["batch_wall_upper_s"], (exp_wall, der)
+    assert abs(der["batch_wall_upper_s"] - (2.0 + (2.0 * 0.5) ** 0.5 + 0.5)) < 1e-9
+    assert "measured" in plan["sources"]["gut_batches"] and "cold_start" in plan["sources"]["gut_batches"]
+
+
+def test_fit_unit_and_cold_start_from_leg_samples():
+    from godot_qa_toolkit.measurement import renew_exec as rex
+
+    # 真实拟合关系 wall = 2.0 + m*0.5
+    pairs = [(2, 3.0), (4, 4.0), (8, 6.0), (10, 7.0)]
+    u, c = rex.fit_unit_startup(pairs)
+    assert u is not None and c is not None
+    assert abs(u - 0.5) < 1e-6 and abs(c - 2.0) < 1e-6
+    # 单一样本规模无法区分启动税与单位成本 -> 返回 None（沿用上一轮实测值，不编造）
+    u2, c2 = rex.fit_unit_startup([(4, 4.0), (4, 4.0)])
+    assert u2 is None and c2 is None
+
+
+def test_capacity_legacy_constants_labeled_pending_b06e():
+    machine = {"cpu_count": 16, "load1": 3.0, "mem_available_mib": 20000.0,
+               "engine_rss_mib": 600.0}
+    plan = rpb.optimal_renew_plan(machine=machine, unit_costs=None, n_gut=8, n_gh=4)
+    for key in ("cpu_slots", "mem_slots"):
+        assert "B06e" in plan["sources"][key], f"{key} 来源未注明待 B06e 校准: {plan['sources'][key]}"
+        assert "pending" in plan["sources"][key] or "legacy" in plan["sources"][key]

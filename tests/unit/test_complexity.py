@@ -1,6 +1,6 @@
 """Unit tests for the complexity collector + gate (SEE-1268 M1, TDD)."""
 
-import json
+import json  # gazelle:include_dep //:cat_tests_all_info
 import subprocess
 import sys
 from pathlib import Path

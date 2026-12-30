@@ -11,7 +11,7 @@
 一处直接拉起（豁免按文件+函数具名，不按目录放行）；f. 往 resident.py
 放回一处直接拉起判红并点名文件与行（SEE-1705 M7）、陈旧条目照旧判红。
 """
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import ast
 

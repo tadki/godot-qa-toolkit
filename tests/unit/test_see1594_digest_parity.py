@@ -7,7 +7,7 @@
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import hashlib
 import json
@@ -21,6 +21,7 @@ from godot_qa_toolkit.digest import (
     sha256_file,
     sha256_text,
 )
+from tests.support.lint_tree_guard import require_tree_dir_has_sentinels
 
 
 def test_canonical_sha256_equals_old_inline_formula():
@@ -91,6 +92,7 @@ def test_digest_is_single_implementation():
     """四类摘要惯用式实现只存于 digest.py（与 governance --mode duplicates
     同口径的单元级钉）。"""
     src = Path(__file__).parents[2] / "src" / "godot_qa_toolkit"
+    require_tree_dir_has_sentinels(src, ["digest.py"])
     import re as _re
     pat = _re.compile(r"hashlib\.sha256\(\s*[^()\n]*\.encode\(")
     sites = [p for p in src.rglob("*.py")

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import math
 
 from godot_qa_toolkit.gutexec import perf
 from godot_qa_toolkit.runplan.model import RunKind, RunPlanError
@@ -196,28 +197,63 @@ __all__ = [
 ]
 
 
-# D-012（Owner 2026-12-29 裁决）预算常量的出处：CPU 留 25% 余量、每路引擎权重 2、
-# 取 1 分钟平均负载；内存保留 12%、基础额 1920 MiB、静态单价。容量上限由实测机器
-# 容量（cpu_count、load1、MemAvailable、引擎实测峰值 RSS）代入算出，不写死并发数。
+# 待 B06e 实测校准的遗留常量（非 Owner 裁决给定值）：Spec 批次表 B06e 行列出
+# 「CPU：留 25% 余量、每路权重 2、取 1 分钟平均负载；内存：保留 12%、基础额
+# 1920 MiB」为 B06e 待校准旧值；B06e 校准前沿用其公式形状并如实披露出处。
+# 容量槽位代入实测机器负载/内存/峰值 RSS 计算。
 _CPU_RESERVE_RATIO = 0.25
 _CPU_WEIGHT_PER_ENGINE = 2.0
 _MEM_RESERVE_RATIO = 0.12
 _MEM_BASE_RESERVE_MIB = 1920.0
 
 
-def _best_batches(n: int, width: int, unit_costs: dict | None, label: str) -> tuple:
-    """按实测并发宽与单位成本定批数：并发执行下最小墙钟波数 = ceil(n/w)，
-    批数 = min(n, w)（满占全部实测槽位、启动次数最少），每批 ceil(n/批数)。
-    单位成本（实测或既有轮实测）随来源一并披露用于核对单位批时长。"""
+def _cost_batches(n: int, width: int, unit_costs: dict | None, label: str) -> tuple:
+    """按实测单位成本 u 与冷启动开销 c 推导批数、批大小与单批墙钟上界（§SPEC-049）。
+
+    k = max(1, ceil(sqrt(c/u)))（EOQ 平方根摊销：随冷启动 c 增大而增大、随单位成本 u
+    增大而减小，且不线性放大极快单脚本）；
+    batches = min(n, max(w, ceil(n/k)))（用满并发位且在 n > w*k 时多波调度）；
+    batch_size = ceil(n/batches) ≤ k（split_balanced 切分大小差 ≤1）；
+    单批预期墙钟 = c + batch_size*u ≤ c + sqrt(c*u) + u = batch_wall_upper_s。
+    """
+    uc = unit_costs or {}
+    u = _num(uc.get(f"{label}_unit_s"), 0.0)
+    c = _num(uc.get(f"{label}_startup_s"), 0.0)
+    cost_src = str(uc.get(f"{label}_cost_source") or "caller measured unit_costs")
+    u_tag = "measured" if not cost_src.startswith("first-run estimate") else "estimated"
+    if u <= 0 or c < 0:
+        u = max(u, 1e-3)
+        c = max(c, 0.0)
     if n <= 0:
-        return 0, 0, "empty work"
-    b = min(n, max(1, width))
-    extra = ""
-    if unit_costs and unit_costs.get(f"{label}_unit_s") is not None:
-        extra = (f"; measured {label}_unit_s={unit_costs[f'{label}_unit_s']}"
-                 + (f" startup_s={unit_costs.get(f'{label}_startup_s')}"
-                    if unit_costs.get(f"{label}_startup_s") is not None else ""))
-    return b, -(-n // b), f"min waves over measured width w={width} -> batches={b}, batch_size=ceil({n}/{b}){-(-n // b)}" + extra
+        return 0, 0, f"{label}: empty work", {
+            "unit_s": u, "cold_start_s": c, "k": 0, "batches": 0, "batch_size": 0,
+            "expected_batch_wall_s": 0.0, "batch_wall_upper_s": round(2 * c + u, 6)}
+    k = max(1, int(math.ceil(math.sqrt(c / u))))
+    first_fb = cost_src.startswith("first-run estimate")
+    if first_fb:
+        # 首轮尚无批次样本拟合：显式政策兜底为按实测宽 2 波切批（制造多批大小
+        # 供本轮结束后拟合实测 u/c），来源串与 deriv 如实标政策兜底而非实测上界。
+        b_count = min(n, max(max(1, width), 2 * max(1, width)))
+    else:
+        b_count = min(n, max(max(1, width), math.ceil(n / k)))
+    bs = -(-n // b_count)
+    exp_wall = c + bs * u
+    upper = c + math.sqrt(c * u) + u
+    mode_txt = ("policy fallback 2 waves over width w (uncalibrated)" if first_fb
+                else "measured cost model")
+    src = (f"batches from {u_tag} {label}_unit_s={u}, cold_start_s={c} "
+           f"(measured inputs; provenance={cost_src}): "
+           f"k=ceil(sqrt(c/u))={k}, batches=min(n,max(w={width},ceil(n/k)))={b_count}, "
+           f"batch_size={bs}; mode={mode_txt}; expected batch wall {exp_wall:.3f}s vs "
+           f"2*c+u={upper:.3f}s; provenance={cost_src}")
+    return b_count, bs, src, {
+        "unit_s": u, "cold_start_s": c, "k": k, "n": n, "workers": width,
+        "batches": b_count, "batch_size": bs, "policy_fallback": first_fb,
+        "expected_batch_wall_s": round(exp_wall, 4),
+        "batch_wall_upper_s": round(upper, 6),
+        "cost_source": cost_src,
+        "waves_est": max(1, math.ceil(b_count / max(1, min(width, b_count)))),
+    }
 
 
 def _num(v, default=0.0) -> float:
@@ -236,9 +272,10 @@ def _capacity_slots(machine: dict) -> tuple:
                              - _MEM_BASE_RESERVE_MIB) / rss)) if has_mem else cpu_slots)
     cap_note = ("min(cpu_slots, mem_slots)" if has_mem
                 else "cpu_slots (engine RSS/mem not measured)")
-    src_cpu = f"int((cpu_count={cpu_count}*(1-0.25)-load1={load1})/2) = {cpu_slots} (D-012 formula)"
-    src_mem = (f"int((avail={avail}*(1-0.12)-1920)/rss={rss}) = {mem_slots}"
-               if has_mem else cap_note)
+    src_cpu = f"int((cpu_count={cpu_count}*(1-0.25)-load1={load1})/2) = {cpu_slots} (legacy constants pending B06e calibration)"
+    src_mem = (f"int((avail={avail}*(1-0.12)-1920)/rss={rss}) = {mem_slots} "
+               f"(legacy constants pending B06e calibration)"
+               if has_mem else cap_note + " (legacy constants pending B06e calibration)")
     return cpu_slots, mem_slots, src_cpu, src_mem, cap_note
 
 
@@ -287,10 +324,12 @@ def optimal_renew_plan(*, machine: dict, unit_costs: dict | None,
                        explicit_shard_width=None, explicit_gh_shards=None) -> dict:
     """按实测机器容量与各阶段单位成本算两臂并行预算与批数（纯函数）。
 
-    - CPU 槽位 = int((cpu_count*(1−0.25) − load1)/2)（D-012，实测 cpu_count/load1）；
-    - 内存槽位 = int((MemAvailable*(1−0.12) − 1920) / 实测引擎 RSS MiB)（D-012）；
+    - CPU 槽位 = int((cpu_count*(1−0.25) − load1)/2)（公式形状为待 B06e 校准遗留常量，实测 cpu_count/load1）；
+    - 内存槽位 = int((MemAvailable*(1−0.12) − 1920) / 实测引擎 RSS MiB)（遗留常数待 B06e 校准）；
     - 两槽位取小得机器容量；两臂都有活时按工作量比切分同一槽位总额（**两臂并
       行**且合计不超机器预算），单臂有活时独占可用预算；
+    - 批数与批大小由实测单位成本 u 与冷启动开销 c 推导（k=ceil(sqrt(c/u))，批数 ≥
+      ceil(n/k) 且覆盖并发宽 w，单批预期墙钟不超过 c+sqrt(c*u)+u 上界）；
     - 显式 `shard_width`/`gherkin_shards` 参数或环境变量覆盖自动值（来源如实写）。
     """
     cpu_slots, mem_slots, src_cpu, src_mem, cap_note = _capacity_slots(machine)
@@ -300,14 +339,15 @@ def optimal_renew_plan(*, machine: dict, unit_costs: dict | None,
         gut_slots, gh_slots, explicit_shard_width, explicit_gh_shards)
     sources.update({"cpu_slots": src_cpu, "mem_slots": src_mem,
                     "total_slots": f"{cap_note} -> capacity={capacity}; {split_src}"})
-    g_b, g_bs, g_src = _best_batches(n_gut, gut_slots or 1, unit_costs, "gut")
-    h_b, h_bs, h_src = _best_batches(n_gh, gh_slots or 1, unit_costs, "gh")
+    g_b, g_bs, g_src, g_der = _cost_batches(n_gut, gut_slots or 1, unit_costs, "gut")
+    h_b, h_bs, h_src, h_der = _cost_batches(n_gh, gh_slots or 1, unit_costs, "gh")
     sources["gut_batches"], sources["gherkin_batches"] = g_src, h_src
     return {
         "total_slots": capacity,
         "gut_parallelism": gut_slots, "gherkin_parallelism": gh_slots,
         "gut_batches": g_b, "gherkin_batches": h_b,
         "gut_batch_size": g_bs, "gherkin_batch_size": h_bs,
+        "batch_derivation": {"gut": g_der, "gherkin": h_der},
         "capacity": {"cpu_slots": cpu_slots, "mem_slots": mem_slots,
                      "formula": cap_note},
         "sources": sources,

@@ -566,6 +566,7 @@ def _store_leg_checkpoint(leg, rec: dict, shared: dict, wave: dict,
     entry = {
         "leg_env": _as_dict(rec.get("_leg_env_for_ckpt")),
         "harvest_dir": str(rec.get("harvest_dir") or ""),
+        "units": [str(u) for u in leg.units],
         "repaired": {
             "results": _serialize_results(rec.get("results")),
             "partial": _serialize_results(rec.get("partial_results")),

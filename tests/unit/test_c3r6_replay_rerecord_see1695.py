@@ -10,7 +10,7 @@ provenance 三个判红规则各注入一次违规，全部具名失败。
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_tests_all_info
 
 import copy
 

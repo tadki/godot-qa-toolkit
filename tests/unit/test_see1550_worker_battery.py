@@ -11,7 +11,7 @@ closure_scene_cached 谓词回退归冷（路由单测已钉，此处不重跑�
 （SEE-1684 原子化 A2/A3）。
 """
 
-import shutil
+import shutil  # gazelle:include_dep //:cat_tests_all_info
 import sys
 from pathlib import Path
 

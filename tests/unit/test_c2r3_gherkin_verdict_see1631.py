@@ -149,10 +149,10 @@ def test_gut_rerun_passes_green():
 def test_no_duplicate_verdict_function_definitions():
     """交付前自查：同名函数重复定义（C2-R2 缺口直接成因）不得复发。"""
     import ast
-    from pathlib import Path
+    import inspect
+    from godot_qa_toolkit.measurement import increment as inc_mod
 
-    src = Path("src/godot_qa_toolkit/measurement/increment.py").read_text(
-        encoding="utf-8")
+    src = inspect.getsource(inc_mod)
     tree = ast.parse(src)
     seen: dict[str, int] = {}
     dup = []

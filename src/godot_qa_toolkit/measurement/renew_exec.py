@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import resource
+import shutil
 import tempfile
 import time
 
@@ -135,23 +136,134 @@ def prior_unit_costs(ledger_dir: Path) -> dict:
         return {}
 
 
-def save_unit_costs(gut_s: float, gh_s: float, n_gut: int, n_gh: int,
-                    ledger_dir: Path) -> None:
-    if n_gut <= 0 and n_gh <= 0:
-        return
-    doc = {
-        "source": "measured arm exec wall (minus prep) / units this run",
-        "gut_unit_s": round(gut_s / max(1, n_gut), 4) if n_gut else None,
-        "gh_unit_s": round(gh_s / max(1, n_gh), 4) if n_gh else None,
-        "peak_child_rss_mib": round(
-            resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024.0, 1),
-    }
+def fit_unit_startup(pairs: list) -> tuple:
+    """对 ``(批内单元数 m, 该批墙钟 s)`` 样本做一元最小二乘拟合 ``wall = c + u*m``。
+
+    斜率 ``u`` 为边际单位执行成本、截距 ``c`` 为单进程冷启动开销——全部由真实
+    腿墙钟样本拟合，无假定常数。少于 2 个不同批大小、或拟合出负斜率/负截距时
+    返回 ``(None, None)``（调用方沿用上一轮实测值，不编造）。"""
+    pts = [(float(m), float(w)) for m, w in pairs if m and w is not None and m > 0]
+    if len({m for m, _ in pts}) < 2:
+        return None, None
+    mm = sum(m for m, _ in pts) / len(pts)
+    mw = sum(w for _, w in pts) / len(pts)
+    denom = sum((m - mm) ** 2 for m, _ in pts)
+    if denom <= 0:
+        return None, None
+    u = sum((m - mm) * (w - mw) for m, w in pts) / denom
+    c = mw - u * mm
+    if u <= 0 or c < 0:
+        return None, None
+    return round(u, 6), round(c, 6)
+
+
+def _size_sums(prior: dict, key: str, fg: dict) -> dict:
+    """把本轮实测 ``leg_walls``/``leg_sizes`` 按批大小聚合为 ``{m: [wall和, 次数]}``。"""
+    sums = {str(k): [float(v[0]), int(v[1])] for k, v in
+            (prior.get(key) or {}).items() if isinstance(v, list) and len(v) == 2}
+    walls = fg.get("leg_walls") if isinstance(fg, dict) else {}
+    sizes = fg.get("leg_sizes") if isinstance(fg, dict) else {}
+    walls = walls if isinstance(walls, dict) else {}
+    sizes = sizes if isinstance(sizes, dict) else {}
+    run_acc: dict = {}
+    for lid, w in walls.items():
+        m = int(sizes.get(lid) or 0)
+        if m >= 1 and float(w) > 0:
+            acc = run_acc.setdefault(m, [0.0, 0])
+            acc[0] += float(w)
+            acc[1] += 1
+    for m, (tot, cnt) in run_acc.items():
+        mean_w = tot / cnt
+        prev = sums.get(str(m))
+        if prev:
+            prev[0] += mean_w * cnt
+            prev[1] += cnt
+        else:
+            sums[str(m)] = [mean_w * cnt, cnt]
+    return sums
+
+
+def _fit_from_sums(sums: dict) -> tuple:
+    pairs = [(int(k), v[0] / v[1]) for k, v in sorted(
+        ((int(k), v) for k, v in sums.items() if v[1] > 0), key=lambda kv: kv[0])]
+    return fit_unit_startup(pairs)
+
+
+def plan_unit_costs(prior_costs: dict, machine: dict) -> dict:
+    """给 ``optimal_renew_plan`` 准备带明确出处标签的单位成本/冷启动参数。
+
+    已有实测拟合时直接沿用并标 measured 出处；首轮无历史时退回实测裸启墙钟并
+    显式标 ``first-run estimate``（不伪装成实测批次拟合）。"""
+    uc = dict(prior_costs or {})
+    boot_wall = float((machine or {}).get("rss_measure_wall_s") or 0.0)
+    for label in ("gut", "gh"):
+        u, c = uc.get(f"{label}_unit_s"), uc.get(f"{label}_startup_s")
+        has_fit = bool(uc.get(f"{label}_fit_at")) and u and u > 0 and c is not None
+        if has_fit:
+            uc[f"{label}_cost_source"] = "measured OLS fit of persisted leg walls/sizes"
+        else:
+            base_u = float(u) if u and float(u) > 0 else boot_wall
+            if base_u <= 0:
+                base_u = 0.01
+            base_c = float(c) if c is not None else boot_wall
+            uc[f"{label}_unit_s"] = round(base_u, 6)
+            uc[f"{label}_startup_s"] = round(max(0.0, base_c), 6)
+            uc[f"{label}_cost_source"] = (
+                "first-run estimate from measured bare-boot wall (no prior leg fit yet)")
+    return uc
+
+
+def update_measured_costs(ledger_dir: Path, fg: dict, fgh: dict) -> dict:
+    """成功提交后把实测腿墙钟/批大小累计进 ``renew-unit-costs.json`` 并拟合 u/c。"""
+    prior = prior_unit_costs(ledger_dir)
+    doc = dict(prior)
+    doc["source"] = ("measured leg wall vs batch size running sums; OLS fit wall=c+u*m")
+    all_walls: list = []
+    for f in (fg, fgh):
+        if isinstance(f, dict):
+            all_walls += [float(v) for v in (f.get("leg_walls") or {}).values()
+                          if isinstance(v, (int, float)) and v > 0]
+    prev_max = float(prior.get("max_leg_wall_s") or 0.0)
+    doc["max_leg_wall_s"] = round(max([prev_max] + all_walls), 4)
+    mean_legs = [sum(all_walls) / len(all_walls)] if all_walls else []
+    prev_mean = prior.get("mean_leg_wall_s")
+    if prev_mean and float(prev_mean) > 0:
+        mean_legs.append(float(prev_mean))
+    doc["mean_leg_wall_s"] = round(max(mean_legs) if mean_legs else 0.0, 4)
+    for label, key_sums, key_u, key_c, fg_d in (
+            ("gut", "gut_size_sums", "gut_unit_s", "gut_startup_s", fg),
+            ("gh", "gh_size_sums", "gh_unit_s", "gh_startup_s", fgh)):
+        sums = _size_sums(prior, key_sums, fg_d or {})
+        doc[key_sums] = sums
+        u, c = _fit_from_sums(sums)
+        if u is not None and c is not None:
+            doc[key_u], doc[key_c] = u, c
+            doc[f"{label}_fit_at"] = time.time()
+    doc["peak_child_rss_mib"] = round(
+        resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024.0, 1)
     p = Path(ledger_dir) / "renew-unit-costs.json"
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-    except OSError:
-        pass
+    except OSError as exc:
+        raise RuntimeError(f"write renew-unit-costs failed ({p}): {exc}") from exc
+    return doc
+
+
+def cleanup_harvest_dirs(root: str) -> int:
+    """成功提交后清理 ``.qa-cache/runplan-harvest`` 下历次收割目录，返回清理个数。"""
+    base = Path(root) / ".qa-cache" / "runplan-harvest"
+    if not base.is_dir():
+        return 0
+    removed = 0
+    for child in sorted(base.iterdir()):
+        if child.is_dir():
+            shutil.rmtree(child)
+            removed += 1
+        elif child.is_file():
+            child.unlink()
+            removed += 1
+    return removed
 
 
 def source_digest(root: str, inst_targets: list) -> str:
@@ -174,21 +286,25 @@ def make_checkpoint(path: Path, payload: dict, *, run_seed: str):
 
 
 def compute_stall_s(machine: dict, prior_costs: dict, templates_wall_s: float = 0.0):
-    """无进展挂死容忍窗口：由实测墙钟推导（不硬编码秒数上限）。
-    取四项实测值的加权上界：20×实测引擎裸启墙钟、2×上次实测 GUT 单脚本单位耗时、
-    4×本次实测插桩模板准备墙钟；倍率均为「允许正常冷启动/准备波动的安全倍数」
-    （政策倍率，非墙钟预算上限）。仅当注入假 runner 时以上实测全为 0，退回
-    1.0s 并在来源串显式披露退化来源。返回 ``(stall_s, source_str)``。"""
+    """无进展挂死容忍窗口：全部由实测墙钟推导，且随缓存命中不退化（§SPEC-045）。
+
+    锚定实测完整腿墙钟（`max_leg_wall_s`/`mean_leg_wall_s`，持久化历次真实单批
+    墙钟，不随 prepcache 命中归零）：4×历史最慢单批墙钟（正常腿整批跑完都不超它，
+    静默 4 倍时长必为挂死）+ 20×实测裸启墙钟 + 10×模板准备墙钟的较大者。
+    倍率为安全余量政策值，非硬编码秒数上限；全零仅 mock runner 时退 1.0s 披露。"""
+    pc = prior_costs or {}
     boot_wall = float((machine or {}).get("rss_measure_wall_s") or 0.0)
-    unit_gut = float((prior_costs or {}).get("gut_unit_s") or 0.0)
+    max_leg = float(pc.get("max_leg_wall_s") or 0.0)
+    mean_leg = float(pc.get("mean_leg_wall_s") or 0.0)
     tpl_s = float(templates_wall_s or 0.0)
-    vals = [20.0 * boot_wall, 2.0 * unit_gut, 4.0 * tpl_s]
+    vals = [20.0 * boot_wall, 4.0 * max_leg, 4.0 * mean_leg, 10.0 * tpl_s]
     top = max(vals)
     if top <= 0:
         return 1.0, "fallback 1.0s (all measured inputs zero; injected mock runner only)"
     return round(top, 2), (
-        f"max(20x boot_wall={boot_wall:.3f}s, 2x prior_gut_unit={unit_gut:.3f}s, "
-        f"4x templates_wall={tpl_s:.3f}s) = {top:.2f}s (all from measured walls)")
+        f"max(20x boot_wall={boot_wall:.3f}s, 4x max_leg_wall={max_leg:.3f}s, "
+        f"4x mean_leg_wall={mean_leg:.3f}s, 10x templates_wall={tpl_s:.3f}s) = {top:.2f}s "
+        "(all from measured walls; cache-hit immune)")
 
 
 def limits_block(timeout_s, renew_budget_s, has_b: bool, no_to: bool,

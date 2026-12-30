@@ -13,7 +13,7 @@
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_tests_all_info
 from godot_qa_toolkit.attrmap import map_build as amb
 from godot_qa_toolkit.attrmap import map_source as ams
 

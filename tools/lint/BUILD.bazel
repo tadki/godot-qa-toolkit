@@ -4,6 +4,13 @@ load("@rules_python//python:defs.bzl", "py_binary")
 
 package(default_visibility = ["//:__subpackages__"])
 
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(["*.py"]),
+    visibility = ["//:__subpackages__"],
+)
+
 exports_files(
     [
         "requirements_lock_check.py",
@@ -23,3 +30,34 @@ py_binary(
     ],
     deps = ["@rules_python//python/runfiles"],
 )
+
+# keep
+py_binary(
+    name = "gen_repo_filegroups",
+    srcs = ["gen_repo_filegroups.py"],
+    main = "gen_repo_filegroups.py",
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
+)
+

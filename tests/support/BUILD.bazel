@@ -205,3 +205,31 @@ py_library(
     srcs = ["runplan_e2e_verify.py"],
     visibility = ["//:__subpackages__"],
 )
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "lint_tree_guard",
+    srcs = ["lint_tree_guard.py"],
+    visibility = ["//:__subpackages__"],
+)

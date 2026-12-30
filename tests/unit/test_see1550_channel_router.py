@@ -5,7 +5,7 @@ composition_root / preload_late 必判冷（目标入表 / 闭包成员入表 /
 场景缓存持有谓词），四形态必判 worker；GUT 域排除；reason 码全量披露。
 """
 
-import sys
+import sys  # gazelle:include_dep //:cat_tests_all_info
 from pathlib import Path
 
 import pytest

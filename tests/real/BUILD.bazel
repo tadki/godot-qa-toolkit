@@ -16,6 +16,7 @@ pytest_test(
     name = "test_c3_integration_see1631_real",
     srcs = ["test_c3_integration_see1631_real.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:coverlink",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
@@ -57,6 +58,7 @@ pytest_test(
     name = "test_c3r23_same_name_increment_see1648_real",
     srcs = ["test_c3r23_same_name_increment_see1648_real.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/attrmap",
         "//tests:conftest",
         "//tests/support:map_builders",
@@ -68,6 +70,7 @@ pytest_test(
     name = "test_c3r24_identity_lanes_see1651_real",
     srcs = ["test_c3r24_identity_lanes_see1651_real.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/attrmap",
         "//tests:conftest",
         "//tests/support:map_builders",
@@ -79,6 +82,7 @@ pytest_test(
     name = "test_c3r25_return_items_see1651_real",
     srcs = ["test_c3r25_return_items_see1651_real.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/attrmap",
         "//tests:conftest",
         "//tests/support:map_builders",
@@ -90,6 +94,7 @@ pytest_test(
     name = "test_c3r26_return_items_see1651_real",
     srcs = ["test_c3r26_return_items_see1651_real.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:map_errors",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:increment",
@@ -103,6 +108,7 @@ pytest_test(
     name = "test_c3r6_fakekill_see1631_real",
     srcs = ["test_c3r6_fakekill_see1631_real.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//tests:conftest",
         "//tests/support:r6_child_env",
         "//tests/support:r6_replay_flow",
@@ -115,6 +121,7 @@ pytest_test(
     name = "test_c3r6_replay_rerecord_see1695_real",
     srcs = ["test_c3r6_replay_rerecord_see1695_real.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//tests:conftest",
         "//tests/support:r6_replay_flow",
         "//tests/support:real_godot",
@@ -126,6 +133,7 @@ pytest_test(
     name = "test_see1654_gherkin_leg_success_pin_real",
     srcs = ["test_see1654_gherkin_leg_success_pin_real.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:map_facts",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gherkin",
@@ -139,6 +147,7 @@ pytest_test(
     name = "test_see1654_mutation_hardening_pin_real",
     srcs = ["test_see1654_mutation_hardening_pin_real.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit:map_decision",
         "//src/godot_qa_toolkit/attrmap",
         "//tests:conftest",
@@ -249,4 +258,26 @@ pytest_test(
         "//tests/support:runplan_e2e_verify",
         "@pypi//pytest",
     ],
+)
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
 )

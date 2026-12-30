@@ -6,7 +6,7 @@
   未定义的 fixture）；fixture 模式行为不变；输出 JSON 形态不变。
 """
 
-import importlib.util
+import importlib.util  # gazelle:include_dep //:cat_benchmarks_all_info,//:cat_src_all_info
 import sys
 from pathlib import Path
 

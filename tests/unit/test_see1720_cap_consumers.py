@@ -7,7 +7,7 @@ Owner 2026-12-09 09:05 裁决：内存上限整线撤销，等槽/超时线保�
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_docs_all_info,//:cat_root_all_info,//:cat_src_all_info
 
 import re
 from pathlib import Path

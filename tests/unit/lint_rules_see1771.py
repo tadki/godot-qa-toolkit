@@ -42,6 +42,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from tests.support.lint_tree_guard import require_tree_sentinels
+
 DOMAINS = ("mutation", "measurement", "gherkin", "coverage", "risk",
            "registry", "complexity", "arch", "attrmap")
 
@@ -159,8 +161,13 @@ _CROSS_DOMAIN_BASELINE: dict = {
 def iter_src_py():
     """(rel, path)：src/ 全树 Python 文件，rel 带 ``src/`` 仓相对前缀。"""
     src = Path(__file__).parents[2] / "src"
-    for p in sorted(src.rglob("*.py")):
-        yield "src/" + p.relative_to(src).as_posix(), p
+    items = [("src/" + p.relative_to(src).as_posix(), p)
+             for p in sorted(src.rglob("*.py"))]
+    require_tree_sentinels(items, [
+        "src/godot_qa_toolkit/digest.py",
+        "src/godot_qa_toolkit/gutexec/engine.py",
+    ])
+    yield from items
 
 
 def src_files():

@@ -77,6 +77,14 @@ def _slot_stage_maps(slot_root: Path, root: Path, started: dict, instrumented: d
     return ir._map_slot_stages(slot_root, root, started, instrumented)
 
 
+def _clean_xdg_dirs(xdgs: list) -> None:
+    """探针读回成功合并事实后清理各批一次性 XDG 目录（中断未走到此处则留给续跑读回）。"""
+    for x in list(xdgs or []):
+        p = Path(x)
+        if p.is_dir():
+            shutil.rmtree(p)
+
+
 def _put_texts(mapping: dict) -> None:
     for p, text in _d(mapping).items():
         Path(p).write_text(text, encoding="utf-8")
@@ -148,6 +156,8 @@ class GutInstrumentedAdapter:
         self._backup = None
         self._hook_relpaths: tuple = ()
         self._xdg: list[str] = []
+        self.leg_walls: dict = {}
+        self.leg_sizes: dict = {}
 
     def prepare_wave(self, request, plan) -> dict:
         import time as _time
@@ -217,9 +227,17 @@ class GutInstrumentedAdapter:
                 self._xdg.append(x)
 
     def run_leg(self, request, leg, wave, timeout_s):
-        leg_env = _d(_d(wave).get("leg_env")).get(_s(getattr(leg, "leg_id", "")), {})
-        units = [str(u) for u in getattr(leg, "units", ()) or ()]
         leg_id = _s(getattr(leg, "leg_id", ""))
+        self.leg_sizes[leg_id] = len([str(u) for u in getattr(leg, "units", ()) or ()])
+        t0 = time.monotonic()
+        try:
+            return self._run_leg_timed(leg, wave, timeout_s, leg_id)
+        finally:
+            self.leg_walls[leg_id] = round(time.monotonic() - t0, 4)
+
+    def _run_leg_timed(self, leg, wave, timeout_s, leg_id: str):
+        leg_env = _d(_d(wave).get("leg_env")).get(leg_id, {})
+        units = [str(u) for u in getattr(leg, "units", ()) or ()]
         xdg = self._register_xdg(leg_id)
         if self._slot_executor is not None:
             return self._slot_executor(self._slot_root, units, int(timeout_s),
@@ -254,6 +272,8 @@ class GutInstrumentedAdapter:
                                         self._templates, list(self._xdg),
                                         arm="gut_full")
             de = dict(_d(probe), durations=_read_durations(self._root, self._uuid))
+            _clean_xdg_dirs(self._xdg)
+            self._xdg = []
             return {"domain_evidence": de}
         finally:
             self._teardown_slot()
@@ -476,6 +496,8 @@ def run_instrumented(project_root, instrument_rels, script_names, timeout_s, *,
     facts = assemble_gut_facts(obs, requested=units, probe_measured=True,
                                arm_exec_s=time.monotonic() - t0)
     facts["prep_s"] = adapter.prep_s
+    facts["leg_walls"] = dict(adapter.leg_walls)
+    facts["leg_sizes"] = dict(adapter.leg_sizes)
     return facts
 
 

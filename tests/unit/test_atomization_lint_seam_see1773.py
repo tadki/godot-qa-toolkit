@@ -3,7 +3,7 @@
 对照（计数 + 文案子串）→ 登记/基线卫生自检。
 """
 
-import ast
+import ast  # gazelle:include_dep //:cat_benchmarks_all_info,//:cat_src_all_info,//:cat_tests_all_info
 
 from tests.unit.lint_rules_see1773_seam import (
     _LANE_ISOLATION_ALLOW,

@@ -31,6 +31,8 @@ import ast
 import json
 from pathlib import Path
 
+from tests.support.lint_tree_guard import require_tree_sentinels
+
 _ROOT = Path(__file__).parents[2]
 _BASELINE_JSON = Path(__file__).parent / "seam_baseline_see1773.json"
 
@@ -78,8 +80,12 @@ def iter_tests_py():
 
 def tests_files():
     """[(rel, tree)]：tests/ 全树已解析 AST。"""
-    return [(rel, ast.parse(p.read_text(encoding="utf-8"), filename=rel))
-            for rel, p in iter_tests_py()]
+    out = [(rel, ast.parse(p.read_text(encoding="utf-8"), filename=rel))
+           for rel, p in iter_tests_py()]
+    return require_tree_sentinels(out, [
+        "tests/conftest.py",
+        "tests/unit/lint_rules_see1773_seam.py",
+    ])
 
 
 def src_module_set():

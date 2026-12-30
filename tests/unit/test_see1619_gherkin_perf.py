@@ -4,7 +4,7 @@
 噪声带/倍率/判据汇总。真实 Godot 执行由 KOL 真副本实跑承载（§SPEC-010
 判据命令），本文件不拉起 Godot。
 """
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info,//:cat_tests_all_info
 
 import argparse
 import json

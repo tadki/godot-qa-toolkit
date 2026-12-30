@@ -8,7 +8,7 @@ contract, and the metadata-less census skip.
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import json
 from pathlib import Path
@@ -23,6 +23,7 @@ from godot_qa_toolkit.coverage.runner import ExecutableLine, _coverage_report
 from godot_qa_toolkit.risk.contract import build_shadow_record
 from godot_qa_toolkit.registry.manifest import _statement_lines
 from godot_qa_toolkit.risk.shadow import _report_document
+from tests.support.lint_tree_guard import require_tree_dir_has_sentinels
 
 GD_SNIPPET = "func a():\n\treturn 1\n"
 
@@ -519,12 +520,14 @@ def test_spec024_private_census_symbol_debt_gate():
     import subprocess
 
     repo = Path(__file__).parent.parent.parent
+    require_tree_dir_has_sentinels(
+        repo / "src/godot_qa_toolkit/risk", ["shadow.py"])
     pattern = (
         r"from ..coverage.runner import .*( _EXECUTABLE_NODE_NAMES"
         r"|_collect_executable_lines|_node_line|_paren_depths)"
     )
     proc = subprocess.run(
-        ["grep", "-rnE", pattern, "src/godot_qa_toolkit/risk/"],
+        ["grep", "-RnE", pattern, "src/godot_qa_toolkit/risk/"],
         cwd=str(repo), capture_output=True,
     )
     assert proc.returncode == 1, proc.stdout.decode()

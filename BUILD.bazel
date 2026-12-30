@@ -3,6 +3,9 @@ load("@pypi//:requirements.bzl", "all_whl_requirements")
 load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_python_gazelle_plugin//manifest:defs.bzl", "gazelle_python_manifest")
 load("@rules_python_gazelle_plugin//modules_mapping:def.bzl", "modules_mapping")
+load("//bazel:repo_filegroups.bzl", "repo_category_targets")
+
+repo_category_targets()
 
 # --- Gazelle 配置（生成器指令，值随 SEE-1819 定稿） ---
 # gazelle:python_generation_mode file
@@ -36,6 +39,7 @@ gazelle(
 
 gazelle_test(
     name = "gazelle_test",
+    data = [":cat_all_files"],
     gazelle = ":gazelle_bin",
     workspace = "//:BUILD.bazel",
 )
@@ -104,7 +108,8 @@ py_test(
     name = "ruff_f821_test",
     srcs = ["see1819_gate_ruff_f821.py"],
     data = [
-        "//:src_tests_py_tree",
+        ":cat_src_all_files",
+        ":cat_tests_all_files",
         "//tools/lint:ruff_f821_gate.py",
         "@pypi//ruff",
     ],
@@ -122,6 +127,7 @@ py_test(
     name = "import_gate_test",
     srcs = ["see1819_gate_import_gate.py"],
     data = [
+        ":cat_src_all_files",
         "//:gqt_gate_fixtures",
         "//tools/gates:gqt_cli",
         "//tools/gates:import_gate.py",
@@ -193,6 +199,8 @@ filegroup(
         "//src/godot_qa_toolkit/mutation:py_tree",
         "//src/godot_qa_toolkit/registry:py_tree",
         "//src/godot_qa_toolkit/risk:py_tree",
+        "//src/godot_qa_toolkit/runplan:py_tree",
+        "//tests:py_tree",
         "//tests/arch/see1771_scc:py_tree",
         "//tests/bdd:py_tree",
         "//tests/ci:py_tree",
@@ -200,6 +208,8 @@ filegroup(
         "//tests/real:py_tree",
         "//tests/support:py_tree",
         "//tests/unit:py_tree",
+        "//tools/gates:py_tree",
+        "//tools/lint:py_tree",
     ],
     visibility = ["//:__subpackages__"],
 )
@@ -269,5 +279,27 @@ exports_files(
         "requirements_lock.txt",
         "MODULE.bazel",
     ],
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
+    ),
     visibility = ["//:__subpackages__"],
 )

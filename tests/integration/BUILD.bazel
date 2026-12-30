@@ -356,3 +356,10 @@ py_binary(
     visibility = ["//:__subpackages__"],
     deps = ["//src/godot_qa_toolkit/attrmap"],
 )
+
+py_binary(
+    name = "check_see1825_identity_renew",
+    srcs = ["check_see1825_identity_renew.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/attrmap"],
+)

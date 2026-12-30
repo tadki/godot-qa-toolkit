@@ -651,8 +651,7 @@ def _cycle_run_and_commit(root, sel_full, files, *, timeout_s, renew_budget_s,
             run_uuid=ckpt.run_uuid, gut_tmp=gut_tmp,
             gut_part_fn=_run_gut_parts, gh_part_fn=_run_gh_part)
         t_wb = time.monotonic()
-        _write_and_commit(root, fg, fgh, inst_targets, files, pre_state,
-                          heads_before, split, csv_paths, env_p)
+        removed_ids = _write_and_commit(root, fg, fgh, inst_targets, files, pre_state, heads_before, split, csv_paths, env_p)
         writeback_s = round(time.monotonic() - t_wb, 3)
         t_re = time.monotonic()
         post = _records_state(root, env_p)
@@ -677,6 +676,7 @@ def _cycle_run_and_commit(root, sel_full, files, *, timeout_s, renew_budget_s,
             "fg": fg, "fgh": fgh, "arm_times": arm_times, "writeback_s": writeback_s,
             "recheck_s": recheck_s, "tpl_s": tpl_s, "plan_info": plan_info,
             "gut_workers": gut_workers, "gh_shards": gh_shards, "ckpt": ckpt,
+            "removed_identities": removed_ids,
             "harvest_cleaned": harvest_cleaned,
             "no_to": no_to, "timeout_s": timeout_s, "renew_budget_s": renew_budget_s,
             "budget": budget, "stall_s": stall_s, "shard_width": shard_width,
@@ -709,18 +709,17 @@ def _run_cycle(root: str, sel_full: dict, files, *, timeout_s, renew_budget_s,
                    "resumed_prior_progress": bool(ckpt.reused and ckpt.prior_done),
                    "completed_legs_restored": len(ckpt.prior_done)},
         "peak_rss_mib": round(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024.0, 1),
-        "harvest_dirs_cleaned": c.get("harvest_cleaned", 0),
-        "post_commit_warnings": c.get("post_commit_warnings", []),
+        "harvest_dirs_cleaned": c.get("harvest_cleaned", 0), "post_commit_warnings": c.get("post_commit_warnings", []),
     }
     parallelism = _parallelism_block(c["shard_width"], c["gherkin_shards"],
-                                     c["fg"], c["fgh"], c["plan_info"],
-                                     c["gut_workers"], c["gh_shards"])
+                                     c["fg"], c["fgh"], c["plan_info"], c["gut_workers"], c["gh_shards"])
     return renew_exec.outcome(
         fresh=True, already_fresh=False,
         channel=("full_measurement" if c["full_flag"] else "incremental"),
         full_flag=c["full_flag"], parallelism=parallelism,
         selected_scripts=_executed_items_from_facts(c["fg"], c["fgh"], c["split"]),
-        instrumented_files=c["inst_targets"], extra_executor=extra_ex)
+        instrumented_files=c["inst_targets"], extra_executor=extra_ex) | {
+        "removed_identities": c.get("removed_identities", [])}
 
 
 def _gherkin_keys_allowed(keys: list) -> list:
@@ -728,18 +727,18 @@ def _gherkin_keys_allowed(keys: list) -> list:
 
 
 def _write_and_commit(root: str, fg, fgh, inst_targets: list, files, pre_state: dict,
-                      heads_before: dict, split: dict, csv_log_path, env_p) -> list:
+                      heads_before: dict, split: dict, csv_log_path, env_p, removed_out=None):
     paths, replace = _csv_harvest_plan(fg, csv_log_path, fgh=fgh)
+    removed_out = [] if removed_out is None else removed_out
     lwb.ingest_probe_facts(
         root, {"gut": fg, "gherkin": fgh}, instrumented_rels=inst_targets,
         removed_rels=_removed_rels_for_cycle(root, files, pre_state, heads_before),
         dropped_scripts=split["removed_test_scripts"],
         csv_log_path=(paths or None),
         changed_csv_rels=_csv_changed_rels_for_cycle(files, pre_state),
-        csv_replace_scripts=replace,
+        csv_replace_scripts=replace, removed_out=removed_out,
         env_subkey_provider=env_p)
-    return paths
-
+    return list(removed_out or [])
 
 def _facts_int(facts, key: str):
     v = _d(facts).get(key) if isinstance(facts, dict) else None

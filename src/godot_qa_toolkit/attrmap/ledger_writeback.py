@@ -21,6 +21,8 @@ from godot_qa_toolkit.map_errors import MapContractError
 from godot_qa_toolkit.attrmap import ledger_csv as lcsv
 from godot_qa_toolkit.attrmap import ledger_key as lk
 from godot_qa_toolkit.attrmap import ledger_store as ls
+from godot_qa_toolkit.attrmap.ledger_identity_refresh import (
+    prune_stale_gut_identities)
 
 __all__ = [
     "cleanse_record_for_removed",
@@ -713,7 +715,7 @@ def ingest_probe_facts(project_root, facts, *, instrumented_rels=(), removed_rel
                        dropped_scripts=(), csv_log_path=None, csv_entries=None,
                        changed_csv_rels=(), csv_replace_scripts=None,
                        env_subkey_provider=None, t_start=None,
-                       timeout_s=600) -> dict:
+                       timeout_s=600, removed_out=None) -> dict:
     """探针 facts 写回账本并一次短锁提交 heads/meta/表项，返回合并后的 `heads`。"""
     root = _s(Path(project_root).resolve())
     inst = _norm_rel_set(instrumented_rels)
@@ -736,6 +738,10 @@ def ingest_probe_facts(project_root, facts, *, instrumented_rels=(), removed_rel
         _apply_gut_facts(root, facts_gut, base, ptr, extra)
     if isinstance(facts_gh, dict):
         _apply_gherkin_facts(root, facts_gh, base, ptr, extra, rm_m, rm_s)
+    # §SPEC-064：确认跑完脚本的已不存在旧身份随事实剔除（未重跑/未确认不连坐）
+    removed_ids = prune_stale_gut_identities(facts_gut, base, ptr, rm_m, rm_s)
+    if removed_out is not None:
+        removed_out.extend(removed_ids)
     return _commit_heads(root, heads_before, ptr, rm_m, rm_s, target_files, inst, rem,
                          t2l_all(facts_gut), facts_gut, facts_gh, gd_index)
 

@@ -184,7 +184,7 @@ def test_serial_and_parallel_prefilter_lambdas_equivalent(
     calls = _spy_prefilter(monkeypatch)
     captured, _real = _capture_prefilter_lambdas(monkeypatch)
     mutants = _mutants(proj)
-    assert len(mutants) >= 9
+    assert len(mutants) >= 9  # pin: implementation-behavior: mutants 预筛变异体列表数量不少于 9 个
 
     _run_serial(proj, mutants, monkeypatch)
     _run_parallel(proj, mutants, monkeypatch)

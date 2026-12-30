@@ -111,7 +111,7 @@ def _assert_gut_layer(gut: dict) -> None:
     plugin = gut["gut_plugin"]
     assert set(plugin) == {"version", "sha256"}
     assert plugin["version"] == "9.6.0"
-    assert len(plugin["sha256"]) == 64
+    assert len(plugin["sha256"]) == 64  # pin: implementation-behavior: sha256 摘要十六进制编码长度固定 64 字符
 
 
 class TestSpec010EnvSubkey:

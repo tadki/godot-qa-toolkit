@@ -88,7 +88,7 @@ def _assert_drifted_state(proj: Path, identities) -> dict:
     state = ledger_gate.records_state(str(proj))
     assert state["fresh"] is False
     env_mm = _env_items(state["mismatches"])
-    assert len(env_mm) == 20, len(env_mm)
+    assert len(env_mm) == 20, len(env_mm)  # pin: implementation-behavior: env_mm 差异清单首屏披露条数上限 20
     assert {m["identity"] for m in env_mm} == set(identities)
     assert {m.get("field") for m in env_mm} == {
         "common.gqt_version", "gut_full.gutconfig.prefix",
@@ -285,7 +285,7 @@ class TestSpec004EnvDisclosure:
                   if m.get("kind") == "env_subkey"]
         assert len(env_mm) == 4, env_mm
         assert all(len(json.dumps(m)) < 512 for m in env_mm)
-        assert len(json.dumps(env_mm)) < 4096
+        assert len(json.dumps(env_mm)) < 4096  # pin: implementation-behavior: json.dumps 序列化披露体量必须小于 4096 字节
 
     def test_gherkin_invalid_arm_features_all_missing_refresh_named_no_full(
             self, tmp_path, monkeypatch):

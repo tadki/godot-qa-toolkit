@@ -64,7 +64,7 @@ def _normalize_text_reference(text: str, root: str, home: str) -> str:
 _MANDATORY_LITERALS = ("slot-", "gqt-shadow-", "gqt-incr-", "gqt-shard-",
                        "gqt-user-", "Time", ".gqt_",
                        "GQT_GUTTIMING gut_ms=", "-")
-_REFERENCE_MAX_LEN = 400
+_REFERENCE_MAX_LEN = 400  # pin: implementation-behavior: _REFERENCE_MAX_LEN 参考实现差分输入超长阈值 400 字
 # 语料指纹（§SPEC-050：取代 137/2888/15/2500 数字钉）：对全部语料字符串
 # 排序后 sha256。语料有意变更 = 显式更新本值（冻结输入许可模式）。
 _CORPUS_SHA256 = "54c1e9d93d35c0abd0adb15a5746f275a217339baf3a6d893065f5761ae5f8ae"

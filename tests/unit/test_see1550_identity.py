@@ -192,7 +192,7 @@ class TestKillCertificate:
         ownership2 = _runtime_ownership(proj, {f"test_k.gd::test_k{i}": ["tests/test_k.gd"] for i in range(30)})
         cert = killer_certificate(failures, ownership2, str(proj))
         assert cert is not None
-        assert len(cert) == 30, "完整失败集——撤除 [:3] 截断"
+        assert len(cert) == 30, "完整失败集——撤除 [:3] 截断"  # pin: implementation-behavior: cert 证书列表完整保留不截断长度 30
         assert {c["test_name"] for c in cert} == failures
 
     def test_cert_fields_shape(self, tmp_path):

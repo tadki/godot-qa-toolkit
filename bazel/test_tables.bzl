@@ -2,7 +2,7 @@
 
 # 真机测试目标名单（原 10 个纯真机目标 + 17 个 tests/real 真机目标；宏给它们
 # 打 real_godot、去 fast/manual、挂引擎与 GUT 输入、args 显式 -m real_godot）
-REAL_GODOT_LABELS = [
+REAL_GODOT_LABELS = [  # pin: implementation-behavior: REAL_GODOT_LABELS 手抄真机测试目标名单留 D-016 派生
     "//tests/bdd:test_see1550_forms",
     "//tests/integration:test_see1691_mutation_e2e",
     "//tests/integration:test_see1726_caliper_parallel",
@@ -36,7 +36,7 @@ REAL_GODOT_LABELS = [
 ]
 
 
-CLI_SUBPROC_TEST_LABELS = [
+CLI_SUBPROC_TEST_LABELS = [  # pin: implementation-behavior: CLI_SUBPROC_TEST_LABELS 子进程调用目标手抄名单待 D-016
     "//tests/bdd:test_see1413_default_parallel",
     "//tests/integration:test_see1726_caliper_parallel",
     "//tests/unit:test_arch_see1426",
@@ -177,7 +177,7 @@ CLI_SUBPROC_TEST_LABELS = [
 # 其余按目标精确补的 data（读自己仓库树内文件的测试：不挂全树，逐个列）。
 
 # 动态 import 的模块的依赖声明（importlib.import_module("...")）
-EXTRA_DEPS_BY_LABEL = {
+EXTRA_DEPS_BY_LABEL = {  # pin: implementation-behavior: EXTRA_DEPS_BY_LABEL 按目标追加依赖映射表当前手抄维护
     "//tests/unit:test_see1726_replay_toolchain_align": [
         "//tests/support:r6_replay_flow",
     ],

@@ -257,7 +257,7 @@ def offenders(files, exempt=_L2_EXEMPT) -> list:
 # Owner 2026-12-20 裁决：文件长度加 lint，函数长度不做 lint、不因行数
 # 硬拆函数；函数复杂度由既有 CRAP 检查承担。本门只管单文件行数。
 
-FILE_LINE_LIMIT = 800
+FILE_LINE_LIMIT = 800  # pin: implementation-behavior: FILE_LINE_LIMIT 单文件行数上限 800 行门限出处为 Owner 裁决
 
 # 存量超线基线（初建于交付头 871ae05a；cli.py 条目于 §SPEC-001 拆分
 # 降回 641 行后摘除；随并入 master b7708162 的
@@ -271,29 +271,29 @@ FILE_LINE_LIMIT = 800
 # → 条目陈旧须摘除；基线内文件行数超过登记值 → 变长即红；回落
 # （仍 ≥800）不红（棘轮 max_seen 口径：登记值即历史最高，允许回落
 # 后再回升到登记值以内）。
-_FILE_LENGTH_BASELINE = {
-    "src/godot_qa_toolkit/measurement/increment.py": 2672,
-    "tests/unit/test_canonical_report_see1546.py": 1729,
-    "src/godot_qa_toolkit/measurement/arms.py": 1606,
-    "tests/unit/test_final_review_r25.py": 1517,
-    "src/godot_qa_toolkit/mutation/runner.py": 1359,
-    "tests/unit/test_c3_integration_see1631.py": 1284,
-    "src/godot_qa_toolkit/measurement/attribution.py": 1240,
-    "src/godot_qa_toolkit/mutation/reporting.py": 1071,
-    "src/godot_qa_toolkit/gutexec/engine.py": 1063,
-    "src/godot_qa_toolkit/measurement/orchestrator.py": 1041,
-    "src/godot_qa_toolkit/mutation/planning.py": 999,
-    "tests/unit/test_gherkin_v2_see1468.py": 985,
-    "tests/unit/test_see1666_cli_envelope.py": 952,
-    "tests/unit/test_mutation_eta_see1754.py": 931,
-    "src/godot_qa_toolkit/mutation/identity.py": 903,
-    "tests/unit/test_isolation_runner_gate.py": 903,
-    "tests/unit/test_gut_run_exec_see1706.py": 885,
+_FILE_LENGTH_BASELINE = {  # pin: process-ratchet: py_line_counts 重算超八百行棘轮基线 800 只降写回
     "src/godot_qa_toolkit/gherkin/mutate_runner.py": 871,
-    "tests/unit/test_see1728_k.py": 865,
-    "tests/unit/test_see1668_harden_threading.py": 862,
+    "src/godot_qa_toolkit/gutexec/engine.py": 1052,
+    "src/godot_qa_toolkit/measurement/arms.py": 1605,
+    "src/godot_qa_toolkit/measurement/attribution.py": 1240,
+    "src/godot_qa_toolkit/measurement/increment.py": 2051,
+    "src/godot_qa_toolkit/measurement/orchestrator.py": 839,
     "src/godot_qa_toolkit/mutation/equivalent.py": 850,
+    "src/godot_qa_toolkit/mutation/identity.py": 842,
+    "src/godot_qa_toolkit/mutation/planning.py": 998,
+    "src/godot_qa_toolkit/mutation/reporting.py": 1071,
+    "src/godot_qa_toolkit/mutation/runner.py": 1359,
+    "tests/unit/test_c3_integration_see1631.py": 903,
+    "tests/unit/test_canonical_report_see1546.py": 1729,
+    "tests/unit/test_final_review_r25.py": 1511,
+    "tests/unit/test_gherkin_v2_see1468.py": 985,
+    "tests/unit/test_gut_run_exec_see1706.py": 885,
+    "tests/unit/test_isolation_runner_gate.py": 903,
+    "tests/unit/test_mutation_eta_see1754.py": 919,
     "tests/unit/test_risk_see1546.py": 853,
+    "tests/unit/test_see1666_cli_envelope.py": 952,
+    "tests/unit/test_see1668_harden_threading.py": 855,
+    "tests/unit/test_see1728_k.py": 865,
 }
 
 

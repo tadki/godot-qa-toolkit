@@ -374,7 +374,7 @@ def test_spec031_kol_baseline_four_classes(tmp_path):
     assert u["disclosure"]["counts"] == {
         "production": 182, "non_production": 438, "test": 329,
         "non_test": 15}
-    assert len(u["gd"]) == 182
+    assert len(u["gd"]) == 182  # pin: implementation-behavior: u 字典 gd 列表语料条目固定数量 182
     assert u["disclosure"]["per_dir_counts"]["production"]["systems"] == 74
 
 

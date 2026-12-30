@@ -79,7 +79,7 @@ def test_parallel_legs_get_distinct_planned_csv_paths(tmp_path):
     for lp in log_paths:
         assert Path(lp).is_file()
         merged.extend(Path(lp).read_text(encoding="utf-8").splitlines())
-    assert len(merged) == 9
+    assert len(merged) == 9  # pin: implementation-behavior: merged 合并后条目集合长度恒等于 9 条
     assert not Path(tmp_path / "base.jsonl").exists()
 
 

@@ -103,7 +103,7 @@ def test_batches_one_process_per_batch_merge_and_distinct_csv(monkeypatch, tmp_p
     assert out["test_to_lines"] and len(out["test_to_lines"]) == 9
     all_lines = sorted({v["p1.gd"][0] for v in out["test_to_lines"].values()})
     assert all_lines == [10, 11, 12]
-    assert len(out["verdicts"]) == 9
+    assert len(out["verdicts"]) == 9  # pin: implementation-behavior: verdicts 并行腿裁决结果列表长度固定为 9
     assert all(v["verdict"] == "green" for v in out["verdicts"].values())
     assert len(out["executed_scripts"]) == 9 and out["not_run"] == []
     assert out["leg_evidence"]["probes_fired"] == 15

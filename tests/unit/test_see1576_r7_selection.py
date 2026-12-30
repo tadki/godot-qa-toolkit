@@ -15,7 +15,7 @@ from godot_qa_toolkit.mutation import executor
 import godot_qa_toolkit.mutation.runner as runner_mod
 from godot_qa_toolkit.mutation.executor import run_mutation_files
 
-WEAK_DIR_FILES = 12
+WEAK_DIR_FILES = 12  # pin: implementation-behavior: WEAK_DIR_FILES 弱目录选测夹具构造文件个数 12
 
 
 def _dilution_project(tmp_path: Path) -> Path:

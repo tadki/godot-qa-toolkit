@@ -48,8 +48,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_see1825_renew_preflight as pf  # noqa: E402
 
 SCRIPT_NAME = "see1825_midsize_batching"
-MID_GUT_N = 48
-MID_FEATURE_N = 16
+MID_GUT_N = 48  # pin: implementation-behavior: MID_GUT_N 中等夹具 GUT 文件构造规模 48
+MID_FEATURE_N = 16  # pin: implementation-behavior: MID_FEATURE_N 中等夹具特性文件构造规模 16
 CSV_REL = "data/table_a.csv"
 CSV_ROWS = ("r1", "r2", "r3")
 KILL_AFTER_GUT_DONE = 1

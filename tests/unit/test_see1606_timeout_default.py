@@ -25,7 +25,7 @@ from godot_qa_toolkit.timing import (
     suggested_action_kind,
 )
 
-DEFAULT_TIMEOUT_S = 600
+DEFAULT_TIMEOUT_S = 600  # pin: implementation-behavior: DEFAULT_TIMEOUT_S 验证默认超时秒数契约值 600
 
 
 def _mutation_args(extra: list[str] | None = None):

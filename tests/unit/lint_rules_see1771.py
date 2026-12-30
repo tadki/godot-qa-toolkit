@@ -68,7 +68,7 @@ _MAP_TRIGGER_HOLDER = "src/godot_qa_toolkit/attrmap/map_generate.py"
 # D3 白名单基线：SEE-1771 收口交付头（§SPEC-001/002 落地后）真实树
 # 全量枚举。键 ``源文件|目标模块``（目标为包时即包名），值 = import
 # 语句数（from-import 一句多条名字仍计 1）。
-_CROSS_DOMAIN_BASELINE: dict = {
+_CROSS_DOMAIN_BASELINE: dict = {  # pin: process-ratchet: cross_domain_counts 重算跨域 import 白名单基线只读比对
     "src/godot_qa_toolkit/arch/collector.py|complexity.convert_errors": 1,
     "src/godot_qa_toolkit/attrmap/ledger_cycle.py|measurement": 2,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.recipe": 1,

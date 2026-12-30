@@ -37,7 +37,7 @@ import time
 SEED_PATH = Path("/tmp/see1807-kol-ledger-seed").resolve()
 SEED_HEADS_SHA256 = "10d8f5960a5412d29a9385c44f56027480c78502801978134d0a5a8c1dc68939"
 SCRIPT_NAME = "see1794_select_cache"
-MIN_AB_FILES = 12
+MIN_AB_FILES = 12  # pin: implementation-behavior: MIN_AB_FILES 选测 A/B 对照最少文件数阈值 12
 
 
 def _fail(report: dict, stage: str, msg: str) -> int:

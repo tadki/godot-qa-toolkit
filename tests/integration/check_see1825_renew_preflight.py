@@ -42,12 +42,12 @@ import time
 
 SCRIPT_NAME = "see1825_renew_preflight"
 SEED_PATH = Path("/tmp/see1807-kol-ledger-seed").resolve()
-GUT_SCRIPT_N = 8
+GUT_SCRIPT_N = 8  # pin: implementation-behavior: GUT_SCRIPT_N 预检合成脚本数量参数 8
 PROD_FILES = ("prod_a.gd", "prod_b.gd", "prod_c.gd", "prod_d.gd")
 FEATURE_N = 4
-BUILD_TIMEOUT_S = 300
+BUILD_TIMEOUT_S = 300  # pin: implementation-behavior: BUILD_TIMEOUT_S 预检建图阶段超时秒数预算 300
 DRILL_TIMEOUT_S = 1
-WALL_BUDGET_S = 60
+WALL_BUDGET_S = 60  # pin: implementation-behavior: WALL_BUDGET_S 预检单阶段墙钟预算秒数 60
 
 
 def _fail(report: dict, stage: str, msg: str) -> int:

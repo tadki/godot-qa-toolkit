@@ -31,7 +31,7 @@ SOFT_CACHE_CLEAR_MODULES = frozenset({
 
 # 实测静态 src 闭包 N=8（perf/_perf_ledger/_perf_model/_perf_probe/
 # _perf_run/_perf_entry/engine/_launch_ledger）+ 2 余量，且严于 ≤15 上限。
-MAX_SRC_CLOSURE_FILES = 10
+MAX_SRC_CLOSURE_FILES = 10  # pin: implementation-behavior: MAX_SRC_CLOSURE_FILES 约束根 conftest 静态闭包文件数上限 10
 
 
 def _module_name(rel: str) -> str | None:

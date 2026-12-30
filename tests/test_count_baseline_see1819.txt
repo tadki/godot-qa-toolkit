@@ -10,7 +10,7 @@
 19 tests/unit/test_cli_semantic_cleanup_see1583.py
 44 tests/unit/test_complexity_wp1a_see1546.py
 23 tests/unit/test_cost_priors_see1571.py
-22 tests/unit/test_default_parallel_see1413.py
+21 tests/unit/test_default_parallel_see1413.py
 38 tests/unit/test_doctor.py
 21 tests/unit/test_eta_dynamic_score.py
 66 tests/unit/test_final_review_r25.py
@@ -90,7 +90,6 @@
 63 tests/unit/test_see1772_scan_parity.py
 20 tests/unit/test_see1782_hardener_core.py
 22 tests/unit/test_see1794_ledger_key.py
-19 tests/unit/test_see1794_ledger_read_api.py
 19 tests/unit/test_see1796_dryrun_and_disclosure.py
 56 tests/unit/test_see1796_dynamic_budget.py
 34 tests/unit/test_see1796_entry_caps.py

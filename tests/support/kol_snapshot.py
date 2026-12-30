@@ -49,8 +49,8 @@ SEVEN_FILE_COUNTS = {
     "autoload/sane_subsystem.gd": 45,
     "autoload/shadowconsole_subsystem.gd": 36,
 }
-SEVEN_TOTAL_FUNCTIONS = 186
-SEVEN_PARITY_MATCH = 183
+SEVEN_TOTAL_FUNCTIONS = 186  # pin: implementation-behavior: SEVEN_TOTAL_FUNCTIONS KOL 冻结快照七函数总清单项数 186
+SEVEN_PARITY_MATCH = 183  # pin: implementation-behavior: SEVEN_PARITY_MATCH 冻结对照中期望一致的函数条数 183
 SEVEN_PARITY_LAMBDA_GAP = 3
 
 # 快照上的全部存量复杂度违规（三处；旧锚的 vendor_panel 两处已在 KOL

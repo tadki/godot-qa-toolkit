@@ -610,7 +610,7 @@ def test_tests_face_map_hashes_test_scripts(tmp_path):
     (root / "tests" / "test_a.gd").write_text("# a\n")
     face = _tests_face_map(root)
     assert list(face) == ["tests/test_a.gd"]
-    assert len(face["tests/test_a.gd"]) == 64
+    assert len(face["tests/test_a.gd"]) == 64  # pin: implementation-behavior: face 字典值哈希串 sha256 宽度固定 64
 
 
 # ---------------------------------------------------------- fn grouping layer

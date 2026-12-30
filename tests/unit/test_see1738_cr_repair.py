@@ -178,7 +178,7 @@ class TestFailureDetailCap:
         long_msg = "x" * 600
         details = _failure_details(f"* test_a\n[Failed]: {long_msg}\n", "")
         assert set(details) == {"test_a"}
-        assert len(details["test_a"]) <= 400, details["test_a"]
+        assert len(details["test_a"]) <= 400, details["test_a"]  # pin: implementation-behavior: details 返回详情字段截断后长度不超过 400
         assert details["test_a"].endswith("…")
 
     def test_short_message_unchanged(self):

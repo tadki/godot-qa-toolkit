@@ -33,7 +33,7 @@ def test_over_500_static_consumers_exact_all_returned(tmp_path):
     proj = seed.make_project(tmp_path, files=files, features=())
     root = str(proj)
     out = le.select_tests(root, ["prod.gd"])
-    assert len(out["scripts"]) == 520
+    assert len(out["scripts"]) == 520  # pin: implementation-behavior: scripts 选测输出列表完整返回不截断共 520 项
     assert set(out["scripts"]) == expected
     assert out["scripts"] == sorted(expected)
 

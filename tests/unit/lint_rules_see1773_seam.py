@@ -34,7 +34,7 @@ from pathlib import Path
 from tests.support.lint_tree_guard import require_tree_sentinels
 
 _ROOT = Path(__file__).parents[2]
-_BASELINE_JSON = Path(__file__).parent / "seam_baseline_see1773.json"
+_BASELINE_JSON = Path(__file__).parent / "seam_baseline_see1773.json"  # pin: process-ratchet: seam_reference_counts 重算补丁缝私有引用基线并比对 JSON
 
 # E4b：unit 车道引用跨车道驱动内部的既有耦合登记（(unit 测试文件, 被引
 # 驱动模块/文件名)；只减不增——收敛一处摘一条）。域 = tests.integration/

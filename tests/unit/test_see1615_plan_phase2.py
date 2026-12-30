@@ -79,7 +79,7 @@ def test_plan_id_stable_under_derived_and_blind_to_observed():
                        map_state={"present": True, "fresh": True,
                                   "reason": "map_fresh"})
     assert meta3["plan_id"] != pid
-    assert len(pid) == 40  # sha1 hex
+    assert len(pid) == 40  # sha1 hex  # pin: implementation-behavior: pid 内容 sha1 摘要十六进制长度恒为 40
 
 
 # ------------------------------------------------- 零副作用 spy（dry-run 端到端）

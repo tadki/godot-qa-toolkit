@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-CAP = 18
-BASELINE_RELPATH = "tests/test_count_baseline_see1819.txt"
+CAP = 18  # pin: implementation-behavior: CAP 单测试文件收集条数默认上限 18 条
+BASELINE_RELPATH = "tests/test_count_baseline_see1819.txt"  # pin: process-ratchet: load_baseline 读取收集条数棘轮文件由生成器重算
 
 
 def load_baseline(path: Path) -> "dict[str, int]":

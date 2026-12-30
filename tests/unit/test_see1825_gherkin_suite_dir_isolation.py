@@ -77,31 +77,45 @@ def test_legacy_single_uuid_caller_contract(tmp_path):
     assert not d1.exists() and not d2.exists()
 
 
-def test_sync_slot_excludes_transient_suite_dirs(tmp_path):
-    """槽同步绝不把主根正在用的 `.gqt-run-*` 套件目录拷进槽内（槽内零残留防线一）。"""
+def test_slot_lease_lifecycle_leaves_zero_suite_dir_residue(tmp_path):
+    """持久槽租约结束后 `gherkin/generated/` 零 `.gqt-run-*` 残留（租约内同步
+    与本轮套件副本照常可用，租约释放时清空；普通源文件不受影响）。"""
     from godot_qa_toolkit.gutexec import exec_slot
 
     src = tmp_path / "src"
-    (src / "gherkin" / "generated" / ".gqt-run-live1").mkdir(parents=True)
-    (src / "gherkin" / "generated" / ".gqt-run-live1" / "a.json").write_text("{}", encoding="utf-8")
+    live = src / "gherkin" / "generated" / ".gqt-run-live1"
+    live.mkdir(parents=True)
+    (live / "a.json").write_text("{}", encoding="utf-8")
     (src / "game").mkdir()
     (src / "game" / "ok.gd").write_text("extends Node\n", encoding="utf-8")
-    slot = tmp_path / "slot"
-    exec_slot.sync_slot_tree(str(src), str(slot))
-    assert (slot / "game" / "ok.gd").is_file(), "普通源文件仍正常同步"
-    assert not (slot / "gherkin" / "generated" / ".gqt-run-live1").exists(), \
-        "一次性私有套件目录不得同步进槽"
+    with exec_slot.acquire_exec_slot(str(src), group="test-resid",
+                                     pool_size_override=1) as slot:
+        slot_root = Path(slot.root)
+        exec_slot.sync_slot_tree(str(src), str(slot_root))
+        # 租约内本轮套件同步进槽可用（旧链路契约不破坏）
+        assert (slot_root / "gherkin" / "generated" / ".gqt-run-live1" / "a.json").is_file()
+        assert (slot_root / "game" / "ok.gd").is_file()
+        # 租约内槽内自生的套件目录也在释放时被清
+        own = slot_root / "gherkin" / "generated" / ".gqt-run-inlease"
+        own.mkdir(parents=True)
+        (own / "t.gd").write_text("extends GutTest\n", encoding="utf-8")
+    gen = slot_root / "gherkin" / "generated"
+    leftovers = sorted(p.name for p in gen.glob(".gqt-run-*")) if gen.is_dir() else []
+    assert leftovers == [], f"租约释放后槽内不得残留 .gqt-run-*: {leftovers}"
+    assert (slot_root / "game" / "ok.gd").is_file(), "普通源文件保留"
 
 
-def test_sync_slot_cleans_stale_suite_dirs_in_slot(tmp_path):
-    """持久槽里上次已死进程遗留的 `.gqt-run-*` 目录在下次同步时回收。"""
+def test_slot_lease_acquire_cleans_prior_stale_suite_dirs(tmp_path):
+    """上次已死进程遗留的 `.gqt-run-*` 目录在下一次槽租约获得时即回收。"""
     from godot_qa_toolkit.gutexec import exec_slot
 
     src = tmp_path / "src"
     src.mkdir()
-    slot = tmp_path / "slot"
-    stale = slot / "gherkin" / "generated" / ".gqt-run-dead99"
+    stale = (src / ".qa-cache" / "gqt-exec-slots" / "test-stale"
+             / "slot-0" / "gherkin" / "generated" / ".gqt-run-dead99")
     stale.mkdir(parents=True)
     (stale / "old.gd").write_text("extends GutTest\n", encoding="utf-8")
-    exec_slot.sync_slot_tree(str(src), str(slot))
-    assert not stale.exists(), "槽内陈旧一次性套件目录必须在同步时清理"
+    with exec_slot.acquire_exec_slot(str(src), group="test-stale",
+                                     pool_size_override=1) as slot:
+        assert Path(slot.root) == stale.parents[2]
+        assert not stale.exists(), "获得租约时槽内陈旧 .gqt-run-* 必须已清理"

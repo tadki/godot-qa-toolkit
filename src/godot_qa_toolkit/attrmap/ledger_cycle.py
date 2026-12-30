@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import inspect
 import json
 import os
 import resource
@@ -25,6 +24,7 @@ from godot_qa_toolkit.map_errors import MapContractError
 from godot_qa_toolkit.attrmap import ledger_key as lk
 from godot_qa_toolkit.attrmap import ledger_select as lsel
 from godot_qa_toolkit.attrmap import ledger_store as ls
+from godot_qa_toolkit.measurement import renew_exec
 from godot_qa_toolkit.attrmap import ledger_writeback as lwb
 
 __all__ = [
@@ -87,9 +87,6 @@ def _default_runner():
     from godot_qa_toolkit.measurement import ledger_legs
 
     return ledger_legs.LedgerLegRunner()
-
-
-# ───────────────── 1. 单一分流原语（B-2） ─────────────────
 
 
 def _is_gut_item(s: str) -> bool:
@@ -370,18 +367,6 @@ def _csv_log_paths_of(fg, default_path) -> list:
     return _default_csv_log_list(default_path)
 
 
-def _accepted_kwargs(fn, extra: dict) -> dict:
-    """只向接受对应参数（或 **kw）的 runner 方法传新增可选参数——既有
-    窄签名假 runner 不受新可选参数影响。"""
-    try:
-        params = inspect.signature(fn).parameters
-    except (TypeError, ValueError):
-        return dict(extra)
-    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
-        return dict(extra)
-    return {k: v for k, v in extra.items() if k in params}
-
-
 def _run_gut_parts(root: str, runner, split: dict, inst_targets: list, timeout_s,
                    gut_dirs: list, recipe: dict, tmp_dir: str, *,
                    workers=None, budget=None, no_timeout=False, stall_s=60.0,
@@ -391,7 +376,7 @@ def _run_gut_parts(root: str, runner, split: dict, inst_targets: list, timeout_s
     names = [Path(s).name for s in gut_scripts]
     csv_log_path = str(Path(tmp_dir) / "csv_reads.jsonl")
     uuid = run_uuid or f"lc{time.time_ns():x}"
-    common_extra = _accepted_kwargs(
+    common_extra = renew_exec.accepted_kwargs(
         runner.measure_gut_instrumented if names and inst_targets else runner.measure_gut_uninstrumented,
         {"no_timeout": no_timeout, "stall_s": stall_s, "templates": templates,
          "num_batches": num_batches, "leg_checkpoint": leg_checkpoint})
@@ -427,7 +412,7 @@ def _run_gh_part(root: str, runner, feature_keys: list, inst_targets: list,
         run_uuid=(run_uuid or f"lgh{time.time_ns():x}"), recipe=recipe,
         shards=shards,
         renew_budget_s=(budget.left("gherkin") if budget else None),
-        **_accepted_kwargs(runner.measure_gherkin, {
+        **renew_exec.accepted_kwargs(runner.measure_gherkin, {
             "no_timeout": no_timeout, "stall_s": stall_s, "templates": templates,
             "num_batches": num_batches, "leg_checkpoint": leg_checkpoint}))
     _assert_leg_not_run(gh, "gherkin")
@@ -532,40 +517,60 @@ def _slots_pair() -> tuple:
 
 def _parallelism_out(shard_width, gherkin_shards, gut_eff=None, gh_eff=None) -> dict:
     """§SPEC-034：宽度解析与 ``map_contract`` 同源（参数 > env > 默认 6/4）；
-    ``gut_parallelism``/``gherkin_parallelism`` 汇报执行适配器实收的生效值
-    （RP-G4：真实消费而非只进展示）。"""
+    ``gut_parallelism``/``gherkin_parallelism`` 汇报执行适配器实收的生效值。"""
     from godot_qa_toolkit.attrmap.map_contract import (
         resolve_map_gherkin_shards, resolve_map_shard_width)
 
     sw, sw_s = resolve_map_shard_width(shard_width)
     gh, gh_s = resolve_map_gherkin_shards(gherkin_shards)
     sl, sl_s = _slots_pair()
-    return {"shard_width": sw, "shard_width_source": sw_s,
-            "gherkin_shards": gh, "gherkin_shards_source": gh_s,
-            "gut_parallelism": int(gut_eff if gut_eff is not None else sw),
-            "gherkin_parallelism": int(gh_eff if gh_eff is not None else gh),
-            "global_godot_slots": sl, "global_godot_slots_source": sl_s}
+    return renew_exec.parallelism_out(sw, sw_s, gh, gh_s, sl, sl_s, gut_eff, gh_eff)
 
 
-def _executor_out(channel: str, full_flag: bool) -> dict:
-    return {"channel": channel,
-            "full_arms": ({"gut_full": "all_stale"} if full_flag else {}),
-            "threshold": 30}
+def _make_checkpoint(root: str, *, env_p, sel_full, split, inst_targets,
+                     files, plan_info):
+    """建续跑断点：指纹含环境快照、选测集、插桩目标源摘要（不含并发数）。"""
+    env_snap = {}
+    if _l(split.get("gut_scripts")):
+        env_snap["gut_full/test"] = env_p(root, "gut_full", "test")
+    if _l(split.get("feature_keys")) and _gherkin_on():
+        env_snap["gherkin/test"] = env_p(root, "gherkin", "test")
+    payload = {"env": env_snap, "scripts": sorted(_l(sel_full.get("scripts"))),
+               "features": sorted(_l(split.get("feature_keys"))),
+               "inst": sorted(inst_targets),
+               "files": (sorted(_l(files)) if files is not None else None),
+               "source_digest": renew_exec.source_digest(root, inst_targets)}
+    path = Path(root) / ls.LEDGER_DIR_REL / "renew-progress.json"
+    return renew_exec.make_checkpoint(path, payload,
+                                      run_seed=f"ck{time.time_ns():x}")
 
 
-def _outcome(*, fresh: bool, already_fresh: bool, channel: str, full_flag: bool,
-             parallelism: dict, selected_scripts=None, instrumented_files=None,
-             extra_executor: dict | None = None) -> dict:
-    executor = _executor_out(channel, full_flag)
-    if extra_executor:
-        executor.update(extra_executor)
-    return {
-        "fresh": bool(fresh), "already_fresh": bool(already_fresh),
-        "parallelism": parallelism,
-        "executor": executor,
-        "selected_scripts": sorted(_l(selected_scripts)),
-        "instrumented_files": sorted(_l(instrumented_files)),
-    }
+def _parallelism_block(shard_width, gherkin_shards, fg, fgh, plan_info, gut_workers, gh_shards) -> dict:
+    par_base = _parallelism_out(shard_width, gherkin_shards)
+    return renew_exec.parallelism_block(par_base, plan_info, gut_workers, gh_shards, fg, fgh)
+
+
+def _make_checkpoint(root: str, *, env_p, sel_full, split, inst_targets,
+                     files, plan_info):
+    """建续跑断点：指纹含环境快照、选测集、插桩目标源摘要（不含并发数）。"""
+    env_snap = {}
+    if _l(split.get("gut_scripts")):
+        env_snap["gut_full/test"] = env_p(root, "gut_full", "test")
+    if _l(split.get("feature_keys")) and _gherkin_on():
+        env_snap["gherkin/test"] = env_p(root, "gherkin", "test")
+    payload = {"env": env_snap, "scripts": sorted(_l(sel_full.get("scripts"))),
+               "features": sorted(_l(split.get("feature_keys"))),
+               "inst": sorted(inst_targets),
+               "files": (sorted(_l(files)) if files is not None else None),
+               "source_digest": renew_exec.source_digest(root, inst_targets)}
+    path = Path(root) / ls.LEDGER_DIR_REL / "renew-progress.json"
+    return renew_exec.make_checkpoint(path, payload,
+                                      run_seed=f"ck{time.time_ns():x}")
+
+
+def _parallelism_block(shard_width, gherkin_shards, fg, fgh, plan_info, gut_workers, gh_shards) -> dict:
+    par_base = _parallelism_out(shard_width, gherkin_shards)
+    return renew_exec.parallelism_block(par_base, plan_info, gut_workers, gh_shards, fg, fgh)
 
 
 class _CycleBudget:
@@ -587,29 +592,6 @@ class _CycleBudget:
         return left
 
 
-def _has_explicit_width(shard_width, gherkin_shards) -> bool:
-    if shard_width is not None or gherkin_shards is not None:
-        return True
-    return bool(os.environ.get("GQT_MAP_SHARD_WIDTH")) or bool(
-        os.environ.get("GQT_MAP_GHERKIN_SHARDS"))
-
-
-def _measured_machine_for_plan(root: str, prior_costs: dict) -> dict:
-    from godot_qa_toolkit.gutexec import engine
-    from godot_qa_toolkit.measurement.renew_runtime import measure_machine_snapshot
-
-    machine = measure_machine_snapshot(
-        godot_bin=engine.godot_command(), project_root=root)
-    prior_rss = prior_costs.get("peak_child_rss_mib")
-    if prior_rss:
-        bare_rss = machine.get("engine_rss_mib")
-        machine["engine_rss_mib"] = prior_rss
-        machine["sources"]["engine_rss_mib"] = (
-            f"prior-run child peak RSS via RUSAGE_CHILDREN.ru_maxrss "
-            f"(real runs; bare-boot VmHWM was {bare_rss} MiB)")
-    return machine
-
-
 def _map_contract_concurrency(shard_width, gherkin_shards) -> tuple:
     from godot_qa_toolkit.attrmap.map_contract import (
         resolve_map_gherkin_shards, resolve_map_shard_width)
@@ -628,181 +610,21 @@ def _measured_concurrency(root: str, shard_width, gherkin_shards, runner,
     默认真实执行路径由实测机器容量与实测单位成本算出两臂并发与批数。"""
     from godot_qa_toolkit.runplan.budget import optimal_renew_plan
 
-    prior_costs = _prior_unit_costs(root)
-    has_explicit = _has_explicit_width(shard_width, gherkin_shards)
+    prior_costs = renew_exec.prior_unit_costs(root)
+    has_explicit = renew_exec.has_explicit_width(shard_width, gherkin_shards)
     auto_path = (not has_explicit) and (runner is None)
-    machine = _measured_machine_for_plan(root, prior_costs) if auto_path else {}
+    machine = renew_exec.measured_machine_for_plan(root, prior_costs) if auto_path else {}
     plan = optimal_renew_plan(
         machine=machine, unit_costs=prior_costs, n_gut=n_gut, n_gh=n_gh)
     if not auto_path:
         return _map_contract_concurrency(shard_width, gherkin_shards)
-    rss_wall = plan_info_num(machine, "rss_measure_wall_s")
+    rss_wall = renew_exec.plan_info_num(machine, "rss_measure_wall_s")
     plan["mode"] = "measured_budget"
     plan["stall_s"] = round(max(15.0, 20.0 * rss_wall), 1)
     plan["stall_s_source"] = "max(15s, 20x measured godot boot wall)"
     plan["machine"] = machine
     plan["prior_unit_costs"] = prior_costs
     return plan["gut_parallelism"], plan["gherkin_parallelism"], plan
-
-
-def plan_info_num(d: dict, key: str) -> float:
-    v = d.get(key)
-    return float(v) if v is not None else 0.5
-
-
-def _prior_unit_costs(root: str) -> dict:
-    p = Path(root) / ls.LEDGER_DIR_REL / "renew-unit-costs.json"
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-
-
-def _save_unit_costs(root: str, gut_s: float, gh_s: float, n_gut: int,
-                     n_gh: int) -> None:
-    if n_gut <= 0 and n_gh <= 0:
-        return
-    doc = {"source": "measured arm exec wall (minus prep) / units this run",
-           "gut_unit_s": round(gut_s / max(1, n_gut), 4) if n_gut else None,
-           "gh_unit_s": round(gh_s / max(1, n_gh), 4) if n_gh else None,
-           "peak_child_rss_mib": round(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024.0, 1)}
-    p = Path(root) / ls.LEDGER_DIR_REL / "renew-unit-costs.json"
-    try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-    except OSError:
-        pass
-
-
-def _shared_templates_once(root: str, inst_targets: list, recipe: dict) -> dict:
-    """一次建账/续新内两臂共用同一份插桩模板（插桩模板准备不逐腿/逐臂重做）。"""
-    if not inst_targets:
-        return {}
-    from godot_qa_toolkit.measurement import increment_runner as ir
-
-    abs_targets = [str(Path(root) / r.removeprefix("res://")) for r in inst_targets]
-    return ir.prepare_attr_templates(root, abs_targets, recipe, False)
-
-
-def _run_arms_parallel(gut_call, gh_call, run_gh: bool) -> tuple:
-    """两臂按预算并行（都有活时并发两路执行；单臂有活直接跑）。"""
-    if not run_gh:
-        return gut_call(), None
-    import concurrent.futures as cf
-
-    with cf.ThreadPoolExecutor(max_workers=2) as pool:
-        f_gut = pool.submit(gut_call)
-        f_gh = pool.submit(gh_call)
-        fg, csv_paths = f_gut.result()
-        fgh = f_gh.result()
-        return (fg, csv_paths), fgh
-
-
-def _source_digest_for_ckpt(root: str, inst_targets: list) -> str:
-    import hashlib
-
-    h = hashlib.sha256()
-    for rel in sorted(inst_targets):
-        p = Path(root) / rel.removeprefix("res://")
-        h.update(rel.encode("utf-8"))
-        try:
-            h.update(hashlib.sha256(p.read_bytes()).hexdigest().encode("ascii"))
-        except OSError:
-            h.update(b"missing")
-    return h.hexdigest()
-
-
-def _make_checkpoint(root: str, *, env_p, sel_full, split, inst_targets,
-                     files, plan_info):
-    """建续跑断点：指纹含环境快照摘要、选测集、插桩目标与其源内容摘要、并发批计划。"""
-    from godot_qa_toolkit.measurement.renew_runtime import RenewCheckpoint
-
-    env_snap = {}
-    if _l(split.get("gut_scripts")):
-        env_snap["gut_full/test"] = env_p(root, "gut_full", "test")
-    if _l(split.get("feature_keys")) and _gherkin_on():
-        env_snap["gherkin/test"] = env_p(root, "gherkin", "test")
-    payload = {"env": env_snap, "scripts": sorted(_l(sel_full.get("scripts"))),
-               "features": sorted(_l(split.get("feature_keys"))),
-               "inst": sorted(inst_targets),
-               "files": (sorted(_l(files)) if files is not None else None),
-               "source_digest": _source_digest_for_ckpt(root, inst_targets)}
-    path = Path(root) / ls.LEDGER_DIR_REL / "renew-progress.json"
-    run_seed = f"ck{time.time_ns():x}"
-    return RenewCheckpoint(path, fingerprint=canonical_sha256(payload),
-                           run_uuid=run_seed, enabled=True)
-
-
-def _exec_cycle_legs(root, split, inst_targets, timeout_s, gut_dirs, recipe,
-                     runner_eff, gh_keys, budget, gut_workers, gh_shards,
-                     plan_info, no_to, stall_s, templates, ckpt, run_uuid,
-                     gut_tmp: str) -> tuple:
-    """GUT 臂与 feature 臂并发执行并计时。返回 (fg, csv_paths, fgh, arm_times)。"""
-    common = {"no_timeout": no_to, "stall_s": stall_s, "templates": templates}
-    ckpt_gut = ckpt.namespaced("gut")
-    ckpt_gh = ckpt.namespaced("gh")
-    is_plan = plan_info["mode"] == "measured_budget"
-    g_num = plan_info.get("gut_batches") if is_plan else None
-    h_num = plan_info.get("gherkin_batches") if is_plan else None
-    arm_times: dict = {}
-
-    def _gut_call():
-        t = time.monotonic()
-        try:
-            return _run_gut_parts(
-                root, runner_eff, split, inst_targets, timeout_s, gut_dirs,
-                recipe, gut_tmp, workers=gut_workers, budget=budget,
-                num_batches=g_num,
-                **dict(common, run_uuid=run_uuid, leg_checkpoint=ckpt_gut))
-        finally:
-            arm_times["gut_arm_s"] = round(time.monotonic() - t, 3)
-
-    def _gh_call():
-        t = time.monotonic()
-        try:
-            return _run_gh_part(
-                root, runner_eff, gh_keys, inst_targets, timeout_s, recipe,
-                shards=gh_shards, budget=budget, num_batches=h_num,
-                **dict(common, run_uuid=run_uuid, leg_checkpoint=ckpt_gh))
-        finally:
-            arm_times["gh_arm_s"] = round(time.monotonic() - t, 3)
-
-    (fg, csv_paths), fgh = _run_arms_parallel(_gut_call, _gh_call, bool(gh_keys))
-    arm_times["gut_prep_s"] = float(_d(fg).get("prep_s") or 0.0) if isinstance(fg, dict) else 0.0
-    arm_times["gh_prep_s"] = float(_d(fgh).get("prep_s") or 0.0) if isinstance(fgh, dict) else 0.0
-    return fg, csv_paths, fgh, arm_times
-
-
-def _parallelism_block(shard_width, gherkin_shards, fg, fgh, plan_info, gut_workers, gh_shards) -> dict:
-    par = _parallelism_out(shard_width, gherkin_shards,
-                           gut_eff=_facts_int(fg, "parallelism"),
-                           gh_eff=_facts_int(fgh, "parallelism"))
-    par["gut_requested_workers"] = gut_workers
-    par["gherkin_requested_shards"] = gh_shards
-    par["budget_plan"] = plan_info
-    if plan_info.get("mode") == "measured_budget":
-        par["shard_width"] = gut_workers
-        par["shard_width_source"] = "measured_budget(optimal_renew_plan)"
-        par["gherkin_shards"] = gh_shards
-        par["gherkin_shards_source"] = "measured_budget(optimal_renew_plan)"
-    return par
-
-
-def _limits_block(timeout_s, renew_budget_s, budget, no_to: bool, stall_s: float) -> dict:
-    has_b = budget._deadline is not None
-    if has_b:
-        bsrc = "explicit renew_budget_s"
-    elif not no_to:
-        bsrc = "runplan derived max(60, 4*timeout_s)"
-    else:
-        bsrc = "none (explicit only)"
-    return {"timeout_enabled": not no_to,
-            "timeout_s": (None if no_to else timeout_s),
-            "budget_enabled": (has_b or not no_to),
-            "renew_budget_s": (int(renew_budget_s) if has_b else None),
-            "budget_source": bsrc,
-            "hang_stall_guard_s": (stall_s if no_to else None),
-            "source": ("explicit_only" if no_to else "explicit timeout_s passed")}
 
 
 def _cycle_run_and_commit(root, sel_full, files, *, timeout_s, renew_budget_s,
@@ -818,21 +640,23 @@ def _cycle_run_and_commit(root, sel_full, files, *, timeout_s, renew_budget_s,
     gut_workers, gh_shards, plan_info = _measured_concurrency(
         root, shard_width, gherkin_shards, runner, len(split["gut_scripts"]), len(gh_keys))
     no_to = timeout_s is None
-    stall_s = plan_info_num(plan_info, "stall_s") if plan_info.get("stall_s") else 60.0
+    stall_s = float(plan_info["stall_s"]) if plan_info.get("stall_s") else 60.0
     ckpt = _make_checkpoint(root, env_p=env_p, sel_full=sel_full, split=split,
                             inst_targets=inst_targets, files=files, plan_info=plan_info)
     t_tpl = time.monotonic()
-    templates = _shared_templates_once(root, inst_targets, recipe) if runner is None else None
+    templates = (renew_exec.shared_templates_once(root, inst_targets, recipe)
+                 if runner is None else None)
     tpl_s = round(time.monotonic() - t_tpl, 3) if runner is None else 0.0
     budget = _CycleBudget(renew_budget_s)
     gut_tmp = tempfile.mkdtemp(prefix="gqt-ledger-cycle-")
     try:
-        fg, csv_paths, fgh, arm_times = _exec_cycle_legs(
+        fg, csv_paths, fgh, arm_times = renew_exec.exec_cycle_legs(
             root, split, inst_targets, timeout_s, gut_dirs=_gut_dirs(root),
             recipe=recipe, runner_eff=runner_eff, gh_keys=gh_keys, budget=budget,
             gut_workers=gut_workers, gh_shards=gh_shards, plan_info=plan_info,
             no_to=no_to, stall_s=stall_s, templates=templates, ckpt=ckpt,
-            run_uuid=ckpt.run_uuid, gut_tmp=gut_tmp)
+            run_uuid=ckpt.run_uuid, gut_tmp=gut_tmp,
+            gut_part_fn=_run_gut_parts, gh_part_fn=_run_gh_part)
         t_wb = time.monotonic()
         _write_and_commit(root, fg, fgh, inst_targets, files, pre_state,
                           heads_before, split, csv_paths, env_p)
@@ -845,9 +669,11 @@ def _cycle_run_and_commit(root, sel_full, files, *, timeout_s, renew_budget_s,
     finally:
         shutil.rmtree(gut_tmp, ignore_errors=True)
     ckpt.clear()
-    _save_unit_costs(root, arm_times.get("gut_arm_s", 0.0) - arm_times.get("gut_prep_s", 0.0),
-                     arm_times.get("gh_arm_s", 0.0) - arm_times.get("gh_prep_s", 0.0),
-                     len(split["gut_scripts"]), len(gh_keys))
+    renew_exec.save_unit_costs(
+        arm_times.get("gut_arm_s", 0.0) - arm_times.get("gut_prep_s", 0.0),
+        arm_times.get("gh_arm_s", 0.0) - arm_times.get("gh_prep_s", 0.0),
+        len(split["gut_scripts"]), len(gh_keys),
+        Path(root) / ls.LEDGER_DIR_REL)
     return {"split": split, "full_flag": full_flag, "inst_targets": inst_targets,
             "fg": fg, "fgh": fgh, "arm_times": arm_times, "writeback_s": writeback_s,
             "recheck_s": recheck_s, "tpl_s": tpl_s, "plan_info": plan_info,
@@ -875,8 +701,8 @@ def _run_cycle(root: str, sel_full: dict, files, *, timeout_s, renew_budget_s,
     ckpt = c["ckpt"]
     extra_ex = {
         "stages_s": stages_s, "total_wall_s": total_wall,
-        "limits": _limits_block(c["timeout_s"], c["renew_budget_s"], c["budget"],
-                               c["no_to"], c["stall_s"]),
+        "limits": renew_exec.limits_block(c["timeout_s"], c["renew_budget_s"],
+                               c["budget"]._deadline is not None, c["no_to"], c["stall_s"]),
         "resume": {"checkpoint_path": str(ckpt.path),
                    "resumed_prior_progress": bool(ckpt.reused and ckpt.prior_done),
                    "completed_legs_restored": len(ckpt.prior_done)},
@@ -885,7 +711,7 @@ def _run_cycle(root: str, sel_full: dict, files, *, timeout_s, renew_budget_s,
     parallelism = _parallelism_block(c["shard_width"], c["gherkin_shards"],
                                      c["fg"], c["fgh"], c["plan_info"],
                                      c["gut_workers"], c["gh_shards"])
-    return _outcome(
+    return renew_exec.outcome(
         fresh=True, already_fresh=False,
         channel=("full_measurement" if c["full_flag"] else "incremental"),
         full_flag=c["full_flag"], parallelism=parallelism,
@@ -932,9 +758,9 @@ def refresh_cycle(project_root, files=None, timeout_s=None, renew_budget_s=None,
     heads_before, records_before, pre_state = _load_state(root, env_p)
     parallelism = _parallelism_out(shard_width, gherkin_shards)
     if heads_before is not None and pre_state.get("fresh") and selection is None and files is None:
-        return _outcome(fresh=True, already_fresh=True, channel="noop", full_flag=False,
+        return renew_exec.outcome(fresh=True, already_fresh=True, channel="noop", full_flag=False,
                         parallelism=parallelism,
-                        extra_executor={"limits": _limits_block(
+                        extra_executor={"limits": renew_exec.limits_block(
                             timeout_s, renew_budget_s, _CycleBudget(renew_budget_s),
                             timeout_s is None, 0.0)})
     t_sel = time.monotonic()

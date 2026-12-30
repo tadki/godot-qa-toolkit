@@ -12,7 +12,12 @@ from __future__ import annotations
 import re
 
 from godot_qa_toolkit.gutexec.parse import strip_ansi
+from godot_qa_toolkit.measurement import increment_runner as increment_runner
 from godot_qa_toolkit.measurement import ledger_gherkin_leg, ledger_gut_leg
+from godot_qa_toolkit.measurement.renew_runtime import (
+    RenewCheckpoint as RenewCheckpoint,
+    measure_machine_snapshot as measure_machine_snapshot,
+)
 
 __all__ = [
     "LedgerLegRunner",
@@ -80,7 +85,7 @@ class LedgerLegRunner:
                         timeout_s, *, run_uuid=None, recipe=None, shards=None,
                         renew_budget_s=None, machine_snapshot=None,
                         no_timeout=False, stall_s=60.0, templates=None,
-                        num_batches=None, leg_checkpoint=None):
+                        num_batches=None, leg_checkpoint=None, leg_executor=None):
         """Gherkin 腿（薄适配 runplan）：默认共享套件一次编译一次插桩按批并发，
         判定按 feature 精确归属（§SPEC-033）；注入假 runner 时走既有分 feature 口。"""
         return ledger_gherkin_leg.run_gherkin_legs(
@@ -88,4 +93,5 @@ class LedgerLegRunner:
             run_uuid=run_uuid, recipe=recipe, shards=shards,
             renew_budget_s=renew_budget_s, machine_snapshot=machine_snapshot,
             no_timeout=no_timeout, stall_s=stall_s, templates=templates,
-            num_batches=num_batches, leg_checkpoint=leg_checkpoint)
+            num_batches=num_batches, leg_checkpoint=leg_checkpoint,
+            leg_executor=leg_executor)

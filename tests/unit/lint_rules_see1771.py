@@ -68,7 +68,7 @@ _MAP_TRIGGER_HOLDER = "src/godot_qa_toolkit/attrmap/map_generate.py"
 # 语句数（from-import 一句多条名字仍计 1）。
 _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/arch/collector.py|complexity.convert_errors": 1,
-    "src/godot_qa_toolkit/attrmap/ledger_cycle.py|measurement": 1,
+    "src/godot_qa_toolkit/attrmap/ledger_cycle.py|measurement": 2,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.recipe": 1,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.toolchain": 1,
     "src/godot_qa_toolkit/complexity/parity.py|registry.functions": 1,
@@ -100,6 +100,12 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/measurement/increment_runner.py|gherkin.run": 1,
     "src/godot_qa_toolkit/measurement/increment_runner.py|gherkin.suite": 1,
     "src/godot_qa_toolkit/measurement/increment_runner.py|registry.functions": 1,
+    # D-013 第②步新增（Owner 2026-12-30 裁决规则 4 按新语义改基线）：
+    # GherkinBatchSuiteAdapter 在 measurement 内复用 gherkin 域既有套件编译/
+    # 创建/清理函数（gherkin 顶层 3 条）与预检/校验器函数（gherkin.addon 1 条），
+    # 与 increment_runner 既有 gherkin 跨域依赖同性质。
+    "src/godot_qa_toolkit/measurement/ledger_gherkin_leg.py|gherkin": 3,
+    "src/godot_qa_toolkit/measurement/ledger_gherkin_leg.py|gherkin.addon": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|coverage.runner": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|registry.functions": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|registry.manifest": 1,

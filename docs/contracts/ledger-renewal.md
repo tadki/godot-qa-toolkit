@@ -131,7 +131,7 @@
 - **续跑指纹**：`canonical_sha256({env: 本轮实际要跑臂的环境子键快照, scripts, features, inst, files, source_digest: 插桩目标文件内容 sha256 摘要})`（不含并发数值与预算参数）。指纹一致才沿用旧断点（`reused=True`）并沿用断点内保存的 `run_uuid` 使旧探针 sink 可被读回；指纹不一致直接丢弃旧进度另起存档。
 - **只认「上轮已完成」快照**：`get_done` 只读实例加载时的 `prior_done` 快照，本轮运行中刚 `mark_done` 的条目对本轮 `get_done` 不可见（防跨线程/自跳过）。只持久化 `results` 非空且 `not_run` 为空的批次；恢复时也拒绝 `repaired.not_run` 非空的条目。
 - **完成判定与清理**：成功续跑最终 `records_state` 全 fresh 后删除断点文件（`clear()`）。续跑跳过批次时恢复其缓存 `repaired` 结果与适配器状态（含旧 xdg 路径），与本轮新跑批次合并做一次探针读回与一次写回，最终全 fresh 复检。
-- **SIGKILL 后槽清理**：槽租约获取并 `sync_slot_tree` 后先对槽根执行 `_recover_stale_backups` 回收上进程遗留的陈旧备份；`sync_slot_tree` 不同步主根 `.gqt-run-*` 一次性套件目录，并在同步前清理槽内 `gherkin/generated/` 下已存的 `.gqt-run-*` 目录。`GherkinBatchSuiteAdapter` 的私有套件目录直接建在槽内并在 teardown 回收，主根零套件目录污染。
+- **SIGKILL 后槽清理**：槽租约获取并 `sync_slot_tree` 后先对槽根执行 `_recover_stale_backups` 回收上进程遗留的陈旧备份；`sync_slot_tree` 保持纯同步语义（本轮套件文件照常同步进槽，供单 feature 腿在槽内 `res://` 运行），`.gqt-run-*` 清理归槽租约生命周期（`gutexec/exec_slot.py` 在租约获得后 yield 前与租约释放前各清理一次槽内 `gherkin/generated/` 下的 `.gqt-run-*`，持久槽结束时零残留且不打断租约内套件同步）。`GherkinBatchSuiteAdapter` 的私有套件目录直接建在槽内并在 teardown 回收，主根零套件目录污染。
 
 ### 6.4 实测预算规划与两臂并行（§SPEC-044）
 

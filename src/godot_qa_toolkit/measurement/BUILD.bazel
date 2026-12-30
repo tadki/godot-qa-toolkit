@@ -362,8 +362,10 @@ py_library(
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
     deps = [
+        ":increment_runner",
         ":ledger_gherkin_leg",
         ":ledger_gut_leg",
+        ":renew_runtime",
         "//src/godot_qa_toolkit/gutexec",
     ],
 )
@@ -409,4 +411,19 @@ py_library(
     srcs = ["renew_runtime.py"],
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/gutexec"],
+)
+
+py_library(
+    name = "renew_exec",
+    srcs = ["renew_exec.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":increment_runner",
+        ":renew_runtime",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/runplan:budget",
+    ],
 )

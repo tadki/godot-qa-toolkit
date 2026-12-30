@@ -500,18 +500,18 @@ def test_ledger_legs_gherkin_runner_branches(env_stub, tmp_path, monkeypatch):
     }
     gh_calls = []
 
-    def _fake_leg(*a, **kw):
-        gh_calls.append({"key": a[1], "timeout_s": a[6] if len(a) > 6 else kw.get("timeout_s")})
+    def _fake_exec(root, key, templates, recipe, timeout_s, leg_id):
+        gh_calls.append({"key": key, "timeout_s": timeout_s})
         return (fresh, [{"rc": 1, "failing_tests": ["sc_a"]}], None)
 
     # 场景一：一红一绿（sc_a 在 failing_tests，sc_b 不在 → sc_b green、sc_a red；
     # B06d-1 精确归属：单 feature 腿内失败名结构上只属于该 feature）
-    _patch_syms(monkeypatch, increment_runner, {
-        "prepare_attr_templates": lambda *a, **k: {},
-        "run_gherkin_increment_leg": _fake_leg,
-    })
+    # D-013 第②步适配：默认路径退役「每 feature 调 run_gherkin_increment_leg」，
+    # 本测试盯的单 feature 精确归属/not_run/timeout 语义改经公开测试缝
+    # `leg_executor(root, key, templates, recipe, timeout_s, leg_id)` 注入，断言不变。
     out1 = runner.measure_gherkin(str(tmp_path), ["demo"], [], 30,
-                                  shards=3, machine_snapshot=_ROOMY)
+                                  shards=3, machine_snapshot=_ROOMY,
+                                  leg_executor=_fake_exec)
     assert out1["verdicts"]["gherkin://feature/demo::sc_a"]["verdict"] == "red"
     assert out1["verdicts"]["gherkin://feature/demo::sc_a"]["classification"] == "new"
     assert out1["verdicts"]["gherkin://feature/demo::sc_b"]["verdict"] == "green"
@@ -521,17 +521,15 @@ def test_ledger_legs_gherkin_runner_branches(env_stub, tmp_path, monkeypatch):
 
     # 场景二（R-8/G-24）：腿 rc!=0 且零可归因失败名 → 不再一律判红；
     # 身份进 not_run（含 gherkin:// 全身份），verdicts 不伪造
-    _patch_syms(monkeypatch, increment_runner, {
-        "run_gherkin_increment_leg": lambda *a, **k: (fresh, [{"rc": 1, "failing_tests": []}], None),
-    })
-    out2 = runner.measure_gherkin(str(tmp_path), ["demo"], [], 30, machine_snapshot=_ROOMY)
+    out2 = runner.measure_gherkin(
+        str(tmp_path), ["demo"], [], 30, machine_snapshot=_ROOMY,
+        leg_executor=lambda *a, **k: (fresh, [{"rc": 1, "failing_tests": []}], None))
     assert out2["verdicts"] == {}
     assert sorted(out2["not_run"]) == ["gherkin://feature/demo::sc_a",
                                        "gherkin://feature/demo::sc_b"]
-    _patch_syms(monkeypatch, increment_runner, {
-        "run_gherkin_increment_leg": lambda *a, **k: (fresh, [], None),
-    })
-    out3 = runner.measure_gherkin(str(tmp_path), ["demo"], [], 30, machine_snapshot=_ROOMY)
+    out3 = runner.measure_gherkin(
+        str(tmp_path), ["demo"], [], 30, machine_snapshot=_ROOMY,
+        leg_executor=lambda *a, **k: (fresh, [], None))
     assert out3["not_run"] == ["gherkin://feature/demo::sc_a",
                                "gherkin://feature/demo::sc_b"]
 

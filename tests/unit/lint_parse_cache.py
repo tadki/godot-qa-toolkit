@@ -20,12 +20,16 @@ _tree_cache: "dict[tuple, ast.AST]" = {}
 _tree_text: "dict[int, str]" = {}
 _line_count_cache: "dict[tuple, int]" = {}
 _derived_cache: "dict[tuple, object]" = {}
+_frozen = False
 
 
 def _cache_key(path) -> tuple:
     path = Path(path)
     st = path.stat()
-    return (str(path.resolve()), st.st_mtime_ns, st.st_size)
+    # 不做 resolve()：沙箱 runfiles 树的符号链接逐文件解析是可测量
+    # 开销（SEE-1831 §SPEC-004）；同一扫描面内路径形态一致，按原样
+    # 字符串 + (mtime_ns, size) 键控即可。
+    return (str(path), st.st_mtime_ns, st.st_size)
 
 
 def file_text(path) -> str:
@@ -64,6 +68,17 @@ def line_count(path) -> int:
     return n
 
 
+def freeze_once():
+    """首批全树解析完成后冻结 GC 代际（幂等）：缓存持有的 AST 不再被
+    后续每次回收扫描。纯 GC 优化，判定语义不变（SEE-1831 §SPEC-004）。"""
+    global _frozen
+    if not _frozen:
+        import gc
+        gc.collect()
+        gc.freeze()
+        _frozen = True
+
+
 def derived(key, files, compute):
     """(key, id(files)) 键的全树派生结果共享（详见模块说明）。"""
     k = (key, id(files))
@@ -71,6 +86,7 @@ def derived(key, files, compute):
     if hit is None:
         hit = (files, compute())
         _derived_cache[k] = hit
+        freeze_once()
     return hit[1]
 
 
@@ -84,3 +100,25 @@ def import_node_lists(files):
                 for _rel, tree in files]
 
     return derived("import_node_lists", files, compute)
+
+
+EMPTY_TREE = ast.parse("", filename="<lint-scan-skip>")
+_tree_text[id(EMPTY_TREE)] = ""
+
+
+def scoped_src_files(key, iter_fn, needed):
+    """``[(rel, tree)]``：``needed(rel, text)`` 为真的文件解析真树，其余
+    条目挂共享空模块 AST 占位（解析省略）。**契约**：调用方每条消费该
+    列表的规则必须先做路径/子串预筛——预筛判据须覆盖占位条件（占位 ⇔
+    所有预筛都不可能命中），占位树为空、遍历即零命中，语义与真树一致；
+    新增全树遍历规则前须先扩 ``needed``。"""
+
+    def compute():
+        out = []
+        for rel, p in iter_fn():
+            text = file_text(p)
+            out.append((rel, parse_file(p) if needed(rel, text)
+                        else EMPTY_TREE))
+        return out
+
+    return derived(key, iter_fn, compute)

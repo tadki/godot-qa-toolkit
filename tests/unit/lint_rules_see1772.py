@@ -79,12 +79,13 @@ def iter_src_py():
 
 
 def src_files():
-    """[(rel, tree)]：src/ 全树已解析 AST（L1 扫描域；进程内解析一次
-    共享，SEE-1831 §SPEC-004）。"""
-    return _CACHE.derived(
+    """[(rel, tree)]：src/ 全树（L1 扫描域；进程内解析一次共享；
+    树只解析 L1/L2 扫描域文件，其余挂共享空模块占位——契约见
+    ``lint_parse_cache.scoped_src_files``）。"""
+    return _CACHE.scoped_src_files(
         "src_files", iter_src_py,
-        lambda: [(rel, _CACHE.parse_file(p, rel))
-                 for rel, p in iter_src_py()])
+        lambda rel, text: rel.startswith("src/godot_qa_toolkit/mutation/")
+        or rel == _L2_SHARED_MODULE or "__all__" in text)
 
 
 def mutation_src_files():

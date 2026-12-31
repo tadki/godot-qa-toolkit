@@ -162,7 +162,7 @@ def src_files():
     """[(rel, tree)]：src/ 全树已解析 AST（进程内解析一次共享，
     SEE-1831 §SPEC-004；同一列表对象供各规则共享派生缓存）。"""
     return _CACHE.derived(
-        "src_files", iter_src_py(),
+        "src_files", iter_src_py,
         lambda: [(rel, _CACHE.parse_file(p)) for rel, p in iter_src_py()])
 
 
@@ -496,12 +496,6 @@ MAP_DOMAIN_PREFIXES = ("src/godot_qa_toolkit/attrmap/",
 
 def _is_map_domain(rel: str) -> bool:
     return rel.startswith(MAP_DOMAIN_PREFIXES)
-
-
-def _file_level_imports_all(tree):
-    """全部 import 语句（含函数内延迟）——文件级依赖图判据。"""
-    return [n for n in ast.walk(tree)
-            if isinstance(n, (ast.ImportFrom, ast.Import))]
 
 
 def _fm_key(dotted: str) -> str:

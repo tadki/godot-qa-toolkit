@@ -18,7 +18,7 @@ from pathlib import Path
 REPO = Path(__file__).parents[3]
 
 from tests.unit.lint_rules_see1771 import (  # noqa: E402
-    _file_map, _file_level_imports_all, _from_targets,
+    _file_map, _from_targets,
     _import_names_targets, src_files,
 )
 from tests.unit import lint_parse_cache as _CACHE  # noqa: E402
@@ -26,10 +26,11 @@ from tests.unit import lint_parse_cache as _CACHE  # noqa: E402
 GRAPH_SCHEMA = "see1771-scc-graph/1"
 
 
-def _resolved_statements(rel: str, my_pkg: str, tree, fm: dict):
-    """单文件 → [(import 语句节点, 解析目标文件列表)]（统一解析）。"""
+def _resolved_statements(rel: str, my_pkg: str, nodes, fm: dict):
+    """单文件 → [(import 语句节点, 解析目标文件列表)]（统一解析；
+    nodes 为共享 import 节点索引表，免整树重走）。"""
     out = []
-    for node in _file_level_imports_all(tree):
+    for node in nodes:
         targets: list = []
         if isinstance(node, ast.ImportFrom):
             targets = _from_targets(rel, node, fm)
@@ -64,12 +65,12 @@ def _build_graph(files) -> dict:
     file_rels = {rel for rel, _t in files}
     edge_stmts: dict = {}
     stmt_index: dict = {}
-    for rel, tree in files:
+    for (rel, _tree), nodes in zip(files, _CACHE.import_node_lists(files)):
         if rel not in fm.values():
             continue
         my_parts = rel.split("/")[2:]
         my_pkg = ".".join(my_parts[:-1])
-        for node, targets in _resolved_statements(rel, my_pkg, tree, fm):
+        for node, targets in _resolved_statements(rel, my_pkg, nodes, fm):
             key = (rel, getattr(node, "lineno", 0))
             stmt_index.setdefault(key, {
                 "file": rel, "line": getattr(node, "lineno", 0),

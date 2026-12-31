@@ -361,8 +361,10 @@ def _acquire_second_scan(root, now_fn, u_mib):
 def _acquire_maybe_grant(request, plan, tickets, ticket_id, committed, now,
                          root, pid, now_fn, deadline, wait_s, started):
     k = int(plan["effective"]["granted"])
-    if k < 1 or not _fair_to_grant(tickets, ticket_id, committed, now,
-                                   _ticket_need_mem(request)):
+    # 补额短租约（topup_bypass=True）不排普通大租约队首：其「让路」仍由 k<1（预算不足）决定；
+    # 普通请求仍走严格 FIFO + 有界小单旁路（D-002 与 SEE-1802 契约不变）。
+    if k < 1 or (not request.get("topup_bypass") and not _fair_to_grant(
+            tickets, ticket_id, committed, now, _ticket_need_mem(request))):
         return None, ticket_id
     # ④ 批准临界区内复查期限（复核 N5：票可能停在查完期限之后被对端清理，绝不越过期限成交）
     if now_fn() >= deadline:

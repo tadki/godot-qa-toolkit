@@ -189,7 +189,7 @@ def _independent_extra_slot():
         from .perf import ask
         plan = ask({"entry": "extra_engine", "units": {"extra_engine": 1},
                     "requested_jobs": 1, "timeout_s": 600,
-                    "wait_cap_s": wait_s})
+                    "wait_cap_s": wait_s, "topup_bypass": True})
     except (BudgetUnavailableError, BudgetWaitTimeoutError) as e:
         raise EngineSlotDenied(f"extra top-up unavailable (short-wait "
                                f"denied, D-002): {e}") from e

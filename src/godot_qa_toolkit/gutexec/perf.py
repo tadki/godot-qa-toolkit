@@ -701,7 +701,8 @@ class _ExtraEngineSlot:
         wait_s = min(wait_s, float(POLICY["extra_engine_wait_s"]))
         req = {"entry": "extra_engine",
                "units": {"extra_engine": 1},
-               "timeout_s": 600}
+               "timeout_s": 600,
+               "topup_bypass": True}
         # B06e-1（ADR-0034）：补额显式沿用宿主 Hold 计划里的实测参数（跨线程有效，
         # 不读线程本地 token/env/文件），使补额与宿主租约同一把尺。
         outer_params = (self._hold._plan.get("_perf_request") or {}).get("measured_budget_params")

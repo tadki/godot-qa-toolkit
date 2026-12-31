@@ -374,7 +374,9 @@ def ask(request: dict) -> dict:
                              "timeout_s": timeout_s,
                              "wait_cap_s": wait_cap,
                              "prior_prices": dict(
-                                 request.get("prior_prices") or {})}
+                                 request.get("prior_prices") or {}),
+                             "measured_budget_params": dict(
+                                 request.get("measured_budget_params") or {})}
     validate_plan(plan)
     return plan
 
@@ -700,6 +702,11 @@ class _ExtraEngineSlot:
         req = {"entry": "extra_engine",
                "units": {"extra_engine": 1},
                "timeout_s": 600}
+        # B06e-1（ADR-0034）：补额显式沿用宿主 Hold 计划里的实测参数（跨线程有效，
+        # 不读线程本地 token/env/文件），使补额与宿主租约同一把尺。
+        outer_params = (self._hold._plan.get("_perf_request") or {}).get("measured_budget_params")
+        if outer_params:
+            req["measured_budget_params"] = outer_params
         snap_sampler = self._hold._sampler or sample_snapshot
         try:
             result = _acquire(req, snap_sampler, wait_s,

@@ -52,7 +52,7 @@ MID_GUT_N = 48  # pin: implementation-behavior: MID_GUT_N 中等夹具 GUT 文�
 MID_FEATURE_N = 16  # pin: implementation-behavior: MID_FEATURE_N 中等夹具特性文件构造规模 16
 CSV_REL = "data/table_a.csv"
 CSV_ROWS = ("r1", "r2", "r3")
-KILL_AFTER_GUT_DONE = 1
+KILL_AFTER_GUT_DONE = 2
 
 _CSV_TAP_GD = """extends Node
 
@@ -187,12 +187,15 @@ def _run_drill_child(root: str, journal: str, kill_after: int) -> int:
         gut_done_count = 0
 
         def mark_done(self, leg_id, entry):
-            super().mark_done(leg_id, entry)
+            # 在落盘锁内先判阈值再落盘：避免并发下两批都落盘后才发现到阈值被杀、
+            # 断点含全部批次导致重启零批可补；当前第 kill_after 批未落盘（在飞丢失）。
             if str(leg_id).startswith("gut:"):
-                _KillAfterGutDone.gut_done_count += 1
-                if _KillAfterGutDone.gut_done_count >= int(kill_after):
-                    _journal_append(journal, {"kind": "kill", "t": time.time()})
-                    os.killpg(os.getpgrp(), signal.SIGKILL)
+                with self._lock:
+                    _KillAfterGutDone.gut_done_count += 1
+                    if _KillAfterGutDone.gut_done_count >= int(kill_after):
+                        _journal_append(journal, {"kind": "kill", "t": time.time()})
+                        os.killpg(os.getpgrp(), signal.SIGKILL)
+            super().mark_done(leg_id, entry)
 
     rr.RenewCheckpoint = _KillAfterGutDone
     le.refresh_ledger(root, files=None)

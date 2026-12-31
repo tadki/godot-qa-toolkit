@@ -123,7 +123,7 @@ def limit_cores_from_machine(machine: dict) -> tuple[float, str]:
     return 1.0, "fallback 1.0 core (machine snapshot missing cores)"
 
 
-BUSY_SAMPLE_WINDOWS = 3  # pin: policy-value: BUSY_SAMPLE_WINDOWS 基线 busy 多窗口数 3（ADR-0034 §4：取多窗最小值滤自身余波尖峰）
+BUSY_SAMPLE_WINDOWS = 3  # 策略值：基线 busy 多窗口数 3（ADR-0034 §4：取多窗最小值滤自身余波尖峰）
 
 
 def measure_cpu_busy_cores(sample_window_s: float = CPU_SAMPLE_WINDOW_S,
@@ -151,77 +151,68 @@ def measure_cpu_busy_cores(sample_window_s: float = CPU_SAMPLE_WINDOW_S,
             f"measured /proc/stat cpu jiffies delta, min over {windows}x{sample_window_s}s windows (all processes)")
 
 
+def _resolve_cpu_busy(m: dict, ms: dict, sample_cpu: bool, limit_c: float,
+                      est: list[str]) -> tuple[float, str]:
+    if m.get("cpu_busy_cores") is not None:
+        return float(m["cpu_busy_cores"]), (ms.get("cpu_busy_cores") or "machine.cpu_busy_cores (measured CPU busy cores)")
+    if m.get("current_cpu_cores") is not None:
+        return float(m["current_cpu_cores"]), (ms.get("current_cpu_cores") or "machine.current_cpu_cores (explicit/measured)")
+    if sample_cpu:
+        return measure_cpu_busy_cores(limit_cores=limit_c)
+    est.append("current_cpu_cores")
+    return 0.0, "estimated fallback 0 busy cores (no cpu_busy_cores and sample_cpu=False)"
+
+
+def _resolve_lane_mem(m: dict, ms: dict, est: list[str]) -> tuple[float, str]:
+    if m.get("lane_mem_mib") is not None:
+        return float(m["lane_mem_mib"]), (ms.get("lane_mem_mib") or "machine.lane_mem_mib (measured exclusive memory)")
+    rss = float(m.get("engine_rss_mib") or 0.0)
+    rss_src_lbl = str(_d(m.get("sources")).get("engine_rss_mib") or "")
+    if rss > 0 and "prior-run" in rss_src_lbl:
+        return rss, f"measured prior-run child peak RSS {rss} MiB (engine_rss_mib)"
+    est.append("lane_mem_mib")
+    return STATIC_PRIOR_LANE_MEM_MIB, (
+        f"estimated fallback per-lane memory = static prior engine_shard price "
+        f"{STATIC_PRIOR_LANE_MEM_MIB} MiB (no measured lane USS or prior peak yet; avoids bare-boot "
+        f"RSS under-estimate {rss} MiB)")
+
+
+def _resolve_extra_margin(m: dict, ms: dict, est: list[str]) -> tuple[float, str]:
+    if m.get("reserve_mem_mib") is not None:
+        return float(m["reserve_mem_mib"]), (ms.get("reserve_mem_mib") or "machine.reserve_mem_mib (explicit extra safety margin)")
+    # §SPEC-065②（Owner D-012/Leader T1）：内核可用内存已净扣其它进程占用，
+    # 保留只能是可用内存内额外安全余量，不能再扣 mem_total−avail。
+    est.append("reserve_mem_mib")
+    return 0.0, ("estimated fallback extra reserve 0 MiB (kernel available memory already nets out "
+                 "other-process usage; no extra safety margin given; avoids double counting)")
+
+
 def resolve_machine_inputs(machine: dict, *, sample_cpu: bool = False) -> dict:
     """把 `machine` 字典解析为 §SPEC-065 公式输入并逐项标注来源/估计回退。"""
     m = _d(machine)
     ms = _d(m.get("measured_sources"))
     limit_c, limit_src = limit_cores_from_machine(m)
-
     est_fields: list[str] = []
-    if m.get("cpu_busy_cores") is not None:
-        cur_c = float(m["cpu_busy_cores"])
-        cur_src = ms.get("cpu_busy_cores") or "machine.cpu_busy_cores (measured CPU busy cores)"
-    elif m.get("current_cpu_cores") is not None:
-        cur_c = float(m["current_cpu_cores"])
-        cur_src = ms.get("current_cpu_cores") or "machine.current_cpu_cores (explicit/measured)"
-    elif sample_cpu:
-        cur_c, cur_src = measure_cpu_busy_cores(limit_cores=limit_c)
-    else:
-        cur_c = 0.0
-        cur_src = "estimated fallback 0 busy cores (no cpu_busy_cores and sample_cpu=False)"
-        est_fields.append("current_cpu_cores")
-
+    cur_c, cur_src = _resolve_cpu_busy(m, ms, sample_cpu, limit_c, est_fields)
     if m.get("lane_cpu_cores") is not None:
-        per_c = float(m["lane_cpu_cores"])
-        per_c_src = ms.get("lane_cpu_cores") or "machine.lane_cpu_cores (measured)"
+        per_c, per_c_src = float(m["lane_cpu_cores"]), (ms.get("lane_cpu_cores") or "machine.lane_cpu_cores (measured)")
     else:
-        per_c = FALLBACK_PER_LANE_CPU_CORES
-        per_c_src = f"estimated fallback {per_c} core/lane (single-core baseline; no measured lane_cpu_cores)"
+        per_c, per_c_src = FALLBACK_PER_LANE_CPU_CORES, (
+            f"estimated fallback {FALLBACK_PER_LANE_CPU_CORES} core/lane (single-core baseline; no measured lane_cpu_cores)")
         est_fields.append("lane_cpu_cores")
-
     avail_raw = float(m.get("mem_available_mib") or 0.0)
     headroom = m.get("cgroup_headroom_mib")
     avail_mib = min(avail_raw, float(headroom)) if headroom is not None else avail_raw
     avail_src = ms.get("mem_available_mib") or "machine.mem_available_mib (kernel available memory, capped by cgroup headroom if set)"
-
-    if m.get("reserve_mem_mib") is not None:
-        res_mib = float(m["reserve_mem_mib"])
-        res_src = ms.get("reserve_mem_mib") or "machine.reserve_mem_mib (measured system/non-gqt reserve)"
-    else:
-        tot = float(m.get("mem_total_mib") or 0.0)
-        res_mib = max(0.0, tot - avail_raw) if tot > 0 else 0.0
-        res_src = (f"measured system working set (mem_total {tot} - mem_available {avail_raw})"
-                   if tot > 0 else "estimated fallback reserve 0 MiB (mem_total missing)")
-        if tot <= 0:
-            est_fields.append("reserve_mem_mib")
-
+    res_mib, res_src = _resolve_extra_margin(m, ms, est_fields)
     if m.get("base_mem_mib") is not None:
-        base_mib = float(m["base_mem_mib"])
-        base_src = ms.get("base_mem_mib") or "machine.base_mem_mib (measured orchestrator memory)"
+        base_mib, base_src = float(m["base_mem_mib"]), (ms.get("base_mem_mib") or "machine.base_mem_mib (measured orchestrator memory)")
     else:
-        base_mib = 0.0
-        base_src = ("estimated fallback base 0 MiB (orchestrator base not separately measured; "
-                    "avoids unprovenanced 1920 MiB constant)")
+        base_mib, base_src = 0.0, ("estimated fallback base 0 MiB (orchestrator base not separately measured; "
+                                   "avoids unprovenanced 1920 MiB constant)")
         est_fields.append("base_mem_mib")
-
-    if m.get("lane_mem_mib") is not None:
-        per_m = float(m["lane_mem_mib"])
-        per_m_src = ms.get("lane_mem_mib") or "machine.lane_mem_mib (measured exclusive memory)"
-    else:
-        rss = float(m.get("engine_rss_mib") or 0.0)
-        rss_src_lbl = str(_d(m.get("sources")).get("engine_rss_mib") or "")
-        if rss > 0 and "prior-run" in rss_src_lbl:
-            per_m = rss
-            per_m_src = f"measured prior-run child peak RSS {rss} MiB (engine_rss_mib)"
-        else:
-            per_m = STATIC_PRIOR_LANE_MEM_MIB
-            per_m_src = (f"estimated fallback per-lane memory = static prior engine_shard price "
-                         f"{per_m} MiB (no measured lane USS or prior peak yet; avoids bare-boot "
-                         f"RSS under-estimate {rss} MiB)")
-            est_fields.append("lane_mem_mib")
-
-    cpu_in = {"limit_cores": limit_c, "current_cpu_cores": cur_c,
-              "per_lane_cpu_cores": per_c,
+    per_m, per_m_src = _resolve_lane_mem(m, ms, est_fields)
+    cpu_in = {"limit_cores": limit_c, "current_cpu_cores": cur_c, "per_lane_cpu_cores": per_c,
               "sources": {"limit_cores": limit_src, "current_cpu_cores": cur_src,
                           "per_lane_cpu_cores": per_c_src}}
     mem_in = {"avail_mib": avail_mib, "reserve_mib": res_mib, "base_mib": base_mib,

@@ -71,18 +71,54 @@ def _records_state_summary(root: Path) -> dict:
             "missing_count": len(st.get("missing") or []), "mismatch_kinds": kinds}
 
 
+def _referenced_prod_counts(root: Path) -> dict[str, tuple[int, int]]:
+    """统计生产文件分别被 GUT 与 Gherkin 账本记录引用的次数（T3：只选确实被引用文件）。"""
+    from godot_qa_toolkit.attrmap import ledger_key as lk
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+
+    heads = ls.read_heads(str(root))
+    if not heads:
+        return {}
+    try:
+        records = lk.load_ledger_records(str(root), heads)
+    except Exception:  # noqa: BLE001 — 读失败退化目录兜底
+        return {}
+    sys_rels = [p.relative_to(root).as_posix() for p in root.glob("systems/*/*.gd")]
+    sys_rels += [p.relative_to(root).as_posix() for p in root.glob("systems/*/*/*.gd")]
+    out: dict[str, tuple[int, int]] = {}
+    items = records.values() if isinstance(records, dict) else (records or [])
+    for rec in items:
+        if not isinstance(rec, dict):
+            continue
+        ident = str(rec.get("identity") or rec.get("id") or "")
+        is_gh = ident.startswith("gherkin://") or "gherkin://" in blob.lower()[:600]
+        blob = json.dumps(rec, ensure_ascii=False, default=str)
+        for rel in sys_rels:
+            if rel in blob:
+                g_g, g_h = out.get(rel, (0, 0))
+                out[rel] = (g_g + (0 if is_gh else 1), g_h + (1 if is_gh else 0))
+    return out
+
+
+def _candidate_prod_rels(root: Path) -> list[str]:
+    """候选生产文件列表：优先账本引用里同时命中 GUT 与 Gherkin 的文件，其次高引用文件。"""
+    sys_files = sorted(root.glob("systems/*/*.gd")) + sorted(root.glob("systems/*/*/*.gd"))
+    if not sys_files:
+        sys_files = sorted(p for p in root.glob("scripts/*.gd") if p.name != "probe.gd")
+    counts = _referenced_prod_counts(root)
+    ranked = []
+    for p in sys_files:
+        rel = p.relative_to(root).as_posix()
+        g_cnt, h_cnt = counts.get(rel, (0, 0))
+        both = (g_cnt > 0 and h_cnt > 0)
+        ranked.append((1 if both else 0, min(g_cnt, h_cnt), g_cnt + h_cnt, -p.stat().st_size, rel))
+    ranked.sort(reverse=True)
+    return [r[4] for r in ranked]
+
+
 def _pick_prod_rel(root: Path) -> str:
-    scripts = sorted((root / "scripts").glob("*.gd")) if (root / "scripts").is_dir() else []
-    for base in (scripts, sorted(root.glob("*.gd"))):
-        for p in base:
-            if p.name != "probe.gd" and p.stat().st_size > 0:
-                return p.relative_to(root).as_posix()
-    cands = [p for p in sorted(root.rglob("*.gd"))
-             if "addons/" not in p.relative_to(root).as_posix()
-             and "tests/" not in p.relative_to(root).as_posix()]
-    if not cands:
-        return ""
-    return cands[0].relative_to(root).as_posix()
+    cands = _candidate_prod_rels(root)
+    return cands[0] if cands else ""
 
 
 def _run_full_build(root: Path, report: dict) -> tuple[dict | None, str]:
@@ -143,6 +179,8 @@ def _run_block(run: dict, state_root: Path) -> dict:
     ex = (out.get("executor") or {})
     return {
         "fresh": bool(out.get("fresh")),
+        "already_fresh": bool(out.get("already_fresh")),
+        "executed_scripts": len(out.get("selected_scripts") or []),
         "records_after": _records_state_summary(state_root),
         "stages_s": ex.get("stages_s"),
         "total_wall_s": ex.get("total_wall_s"),
@@ -213,27 +251,50 @@ def main() -> int:
         return _fail(report, "preflight",
                      f"records not fresh before start (带病不跑): {pre['mismatch_kinds']}")
 
-    prod_rel = _pick_prod_rel(root)
-    if not prod_rel:
+    cands = _candidate_prod_rels(root)[:6]
+    if not cands:
         return _fail(report, "guard", "no production .gd found for incremental touch", rc=2)
-    report["incremental_target"] = prod_rel
+    report["incremental_candidates"] = cands
 
     full, err = _run_full_build(root, report)
     if full is None:
         return _fail(report, "full_build", err)
     report["full_build"] = _run_block(full, Path(full["copy"]))
     fb_records = report["full_build"]["records_after"]
-    inc, err = _run_incremental(root, prod_rel, report)
-    if inc is None:
-        return _fail(report, "incremental", err)
-    report["incremental"] = _run_block(inc, root)
+    # T3：增量必须真实触发两臂重跑（两臂批数均 >0、执行脚本数 >0）；若某候选只命中
+    # 单臂，本轮已提交回 fresh，继续试下一个候选（尝试全程如实入报告）。
+    inc_block = None
+    attempts = []
+    for rel in cands:
+        report["incremental_target"] = rel
+        inc, err = _run_incremental(root, rel, report)
+        if inc is None:
+            return _fail(report, "incremental", err)
+        b = _run_block(inc, root)
+        d = b["budget_plan_disclosure"]
+        attempts.append({"file": rel, "gut_batches": d.get("gut_batches"),
+                         "gherkin_batches": d.get("gherkin_batches"),
+                         "executed_scripts": b["executed_scripts"]})
+        inc_block = b
+        if (int(d.get("gut_batches") or 0) > 0 and int(d.get("gherkin_batches") or 0) > 0
+                and b["executed_scripts"] > 0):
+            break
+    report["incremental_attempts"] = attempts
+    report["incremental"] = inc_block
 
+    inc_disc = report["incremental"]["budget_plan_disclosure"]
+    inc_g = int(inc_disc.get("gut_batches") or 0)
+    inc_h = int(inc_disc.get("gherkin_batches") or 0)
+    inc_b_sum = inc_g + inc_h
     checks = {
         "preflight_fresh": pre["fresh"],
         "full_build_fresh": report["full_build"]["fresh"] and fb_records["fresh"],
         "full_build_zero_missing": fb_records["missing_count"] == 0,
         "incremental_fresh": report["incremental"]["fresh"] and report["incremental"]["records_after"]["fresh"],
         "incremental_zero_missing": report["incremental"]["records_after"]["missing_count"] == 0,
+        "incremental_batches_positive": inc_b_sum > 0,
+        "incremental_both_arms_batches_positive": inc_g > 0 and inc_h > 0,
+        "incremental_executed_scripts_positive": report["incremental"]["executed_scripts"] > 0,
         "cpu_within_limit_full": not report["full_build"]["cpu_over_limit_windows"],
         "cpu_within_limit_incremental": not report["incremental"]["cpu_over_limit_windows"],
         "memory_not_exhausted": (report["full_build"]["mem_available_min_mib"] > 512

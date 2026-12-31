@@ -7011,6 +7011,10 @@ pytest_test(
     name = "test_see1825_budget_measured_formula",
     srcs = ["test_see1825_budget_measured_formula.py"],
     deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:renew_runtime",
+        "//src/godot_qa_toolkit/runplan:batch_policy",
         "//src/godot_qa_toolkit/runplan:budget",
         "//src/godot_qa_toolkit/runplan:measured_capacity",
         "//tests:conftest",

@@ -19,7 +19,8 @@ from pathlib import Path
 EXTRA_ENGINE_RESERVE_CORES = 2.0
 
 _FIELDS = ("limit_cores", "baseline_busy_cores", "lease_baseline_busy_cores",
-           "per_lane_cpu_cores", "per_lane_mem_mib", "reserve_mib", "base_mib")
+           "per_lane_cpu_cores", "per_lane_mem_mib", "reserve_mib", "base_mib",
+           "per_lane_cpu_p95_cores")
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,14 @@ class MeasuredBudgetParams:
     per_lane_mem_mib: float | None = None
     reserve_mib: float | None = None
     base_mib: float | None = None
+    per_lane_cpu_p95_cores: float | None = None
+    lease_weight_per_lane: float | None = None
     source: str = "measured"
+
+    @property
+    def base_mem_mib(self) -> float | None:
+        """基础额别名（与校准文件 `base_mem_mib` 键名一致，供参数读取器消费方读）。"""
+        return self.base_mib
 
     def as_request_dict(self) -> dict:
         """放进 ``perf_req["measured_budget_params"]`` 的可 JSON 形态。"""
@@ -55,8 +63,11 @@ def from_machine(machine: dict) -> MeasuredBudgetParams:
         lease_baseline_busy_cores=(float(cur) - EXTRA_ENGINE_RESERVE_CORES
                                    if cur is not None else None),
         per_lane_cpu_cores=_f("lane_cpu_cores"),
+        per_lane_cpu_p95_cores=_f("lane_cpu_p95_cores"),
+        lease_weight_per_lane=_f("lease_weight_per_lane"),
         per_lane_mem_mib=_f("lane_mem_mib"),
-        reserve_mib=_f("reserve_mem_mib"),
+        reserve_mib=(_f("lease_reserve_mem_mib")
+                     if _f("lease_reserve_mem_mib") is not None else _f("reserve_mem_mib")),
         base_mib=_f("base_mem_mib"),
         source=str((m.get("measured_sources") or {}).get("lease_runtime_snapshot")
                    or "measured machine snapshot"),
@@ -64,12 +75,25 @@ def from_machine(machine: dict) -> MeasuredBudgetParams:
 
 
 def read_calibration_file(path: str) -> MeasuredBudgetParams:
-    """显式路径读 §SPEC-066 校准 JSON（唯一文件入口；无 env、无缓存）。"""
+    """显式路径读 §SPEC-066 校准 JSON（唯一文件入口；无 env、无缓存）。
+
+    与 §SPEC-066 产出统一键名：`lane_cpu_cores`/`per_lane_mem_mib`/`reserve_mem_mib`/
+    `base_mem_mib`（T2 修复：原先读 `per_lane_cpu_cores`/`per_lane_mem_mib` 等错名）。"""
     doc = json.loads(Path(path).read_text(encoding="utf-8"))
     inputs = doc.get("formula_inputs", doc) if isinstance(doc, dict) else {}
-    vals = {k: (float(inputs[k]) if isinstance(inputs.get(k), (int, float)) else None)
-            for k in _FIELDS}
-    return MeasuredBudgetParams(source=f"calibration file {path}", **vals)
+
+    def _num(k):
+        v = inputs.get(k)
+        return float(v) if isinstance(v, (int, float)) else None
+
+    return MeasuredBudgetParams(
+        limit_cores=_num("limit_cores"),
+        per_lane_cpu_cores=_num("lane_cpu_cores"),
+        per_lane_mem_mib=_num("per_lane_mem_mib"),
+        reserve_mib=_num("reserve_mem_mib"),
+        base_mib=_num("base_mem_mib"),
+        source=f"calibration file {path}",
+    )
 
 
 def _coerce(params) -> MeasuredBudgetParams | None:
@@ -103,6 +127,17 @@ def cpu_total_weight_budget(params, committed: dict) -> int:
     return max(1, int(math.floor(float(params.limit_cores) - float(base))))
 
 
+def _override_unit(u: dict, params: MeasuredBudgetParams) -> dict:
+    nu = dict(u)
+    if params.per_lane_mem_mib:
+        nu["mib"] = max(1, int(math.ceil(float(params.per_lane_mem_mib))))
+    w_fixed = params.lease_weight_per_lane
+    w_cores = params.per_lane_cpu_p95_cores or params.per_lane_cpu_cores
+    if w_fixed or w_cores:
+        nu["weight"] = max(1, int(math.ceil(float(w_fixed if w_fixed else w_cores))))
+    return nu
+
+
 def apply_profile_overrides(profile: dict, prior_prices, params):
     """不可变返回带实测单价/每路核数/基础额的 (profile, prior_prices)。
 
@@ -110,14 +145,7 @@ def apply_profile_overrides(profile: dict, prior_prices, params):
     params = _coerce(params)
     if params is None:
         return profile, prior_prices
-    units = {}
-    for name, u in (profile.get("units") or {}).items():
-        nu = dict(u)
-        if params.per_lane_mem_mib:
-            nu["mib"] = max(1, int(math.ceil(float(params.per_lane_mem_mib))))
-        if params.per_lane_cpu_cores:
-            nu["weight"] = max(1, int(math.ceil(float(params.per_lane_cpu_cores))))
-        units[name] = nu
+    units = {name: _override_unit(u, params) for name, u in (profile.get("units") or {}).items()}
     out_p = dict(profile)
     out_p["units"] = units
     if params.base_mib:

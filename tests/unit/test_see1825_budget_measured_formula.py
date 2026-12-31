@@ -151,3 +151,151 @@ def test_fallback_when_no_measured_lane_inputs_marks_estimated():
     assert info["estimated_fields"], "回退项必须列入 estimated_fields"
     assert "lane_cpu_cores" in info["estimated_fields"] or "cpu_per_lane" in str(info["estimated_fields"])
     assert info["cpu"]["per_lane_cpu_cores"] != 2.0, "不得回退到拍脑袋权重 2.0"
+
+
+def test_t1_other_process_usage_not_double_counted():
+    """T1（§SPEC-065②）：内核可用内存已净扣其它进程占用，不再重复扣作 reserve。
+
+    新旧对照：总内存 32000、可用 16000（其它进程占 16000），每路 2688、基础 521.2
+    → 新公式内存路数 = floor((16000−0−521.2)/2688) = 5；旧口径把 mem_total−avail
+    再扣一次得 (16000−16000−521.2)/2688 → 0 路（区分新旧）。"""
+    mc = _mod()
+    m = {"cpu_effective_cores": 16, "cpu_busy_cores": 3.44,
+         "mem_total_mib": 32000.0, "mem_available_mib": 16000.0,
+         "lane_cpu_cores": 0.96, "lane_mem_mib": 2688.0, "base_mem_mib": 521.2}
+    inp = mc.resolve_machine_inputs(m)
+    cap = mc.machine_capacity(cpu_input=inp["cpu"], mem_input=inp["mem"])
+    assert cap["mem"]["lanes"] == 5 and cap["capacity_slots"] == 5
+    old_mem_lanes = int((16000.0 - (32000.0 - 16000.0) - 521.2) // 2688.0)
+    assert cap["mem"]["lanes"] != max(0, old_mem_lanes), "未区分旧重复扣减公式"
+    assert "reserve_mem_mib" in inp["estimated_fields"]
+
+
+def test_t2_calibration_keys_reach_formula_and_params(tmp_path, monkeypatch):
+    """T2：校准文件键名 lane_cpu_cores/per_lane_mem_mib/reserve_mem_mib/base_mem_mib
+    在参数读取器与规划侧 machine_for_plan 都到达公式并标 measured calibration。"""
+    import json as _json
+
+    from godot_qa_toolkit.attrmap import measured_plan
+    from godot_qa_toolkit.gutexec import engine, measured_budget
+    from godot_qa_toolkit.measurement import renew_runtime
+
+    doc = {"lane_cpu_cores": 0.9, "per_lane_mem_mib": 2000.0, "reserve_mem_mib": 0.0,
+           "base_mem_mib": 500.0, "reserve_semantics": "extra_margin"}
+    (tmp_path / ".gqt-measured-budget.json").write_text(_json.dumps(doc), encoding="utf-8")
+    p = measured_budget.read_calibration_file(str(tmp_path / ".gqt-measured-budget.json"))
+    assert (p.per_lane_cpu_cores, p.per_lane_mem_mib, p.reserve_mib, p.base_mib) == (0.9, 2000.0, 0.0, 500.0)
+    monkeypatch.setattr(engine, "godot_command", lambda *a, **k: "godot")
+    monkeypatch.setattr(renew_runtime, "measure_machine_snapshot",
+                        lambda **k: {"cpu_effective_cores": 16, "mem_total_mib": 32000.0,
+                                     "mem_available_mib": 20000.0, "sources": {}})
+    monkeypatch.setattr(_mod(), "measure_cpu_busy_cores", lambda **k: (3.5, "test synthetic"))
+    machine = measured_plan.machine_for_plan(str(tmp_path), {})
+    assert machine["lane_mem_mib"] == 2000.0
+    assert machine["measured_sources"]["lane_mem_mib"].startswith("measured calibration file")
+    assert machine["measured_sources"]["lane_cpu_cores"].startswith("measured calibration file")
+    inp = _mod().resolve_machine_inputs(machine)
+    assert "lane_mem_mib" not in inp["estimated_fields"]
+    # 内存路数 = floor((20000 − (0+2*2000) − 500)/2000) = 7（不重复扣非 gqt 占用）
+    assert _mod().mem_capacity_lanes(**{k: inp["mem"][k] for k in
+                                    ("avail_mib", "reserve_mib", "base_mib", "per_lane_mem_mib")})["lanes"] == 7
+
+
+def test_t1_params_coerce_override_and_budget_lanes():
+    from godot_qa_toolkit.gutexec import measured_budget as mb
+
+    assert mb._coerce(None) is None
+    assert mb._coerce("bad") is None
+    p1 = mb.MeasuredBudgetParams(limit_cores=16.0, baseline_busy_cores=5.0,
+                                 per_lane_cpu_cores=0.4, per_lane_mem_mib=1800.0,
+                                 reserve_mib=100.0, base_mib=50.0)
+    assert mb._coerce(p1) is p1
+    p2 = mb._coerce({"limit_cores": 16.0, "baseline_busy_cores": 6.0,
+                     "per_lane_cpu_cores": 0.4, "source": "s"})
+    assert p2.baseline_busy_cores == 6.0 and p2.source == "s"
+    assert mb.cpu_total_weight_budget(None, {}) == 1
+    assert mb.cpu_total_weight_budget(p2, {}) == 10  # floor(16 - 6)
+    assert mb.cpu_total_weight_budget({"limit_cores": None}, {}) == 1
+    assert mb.cpu_total_weight_budget(p1, {}) == 11  # lease_baseline 缺省退 baseline 5 -> floor(16-5)
+    prof = {"base_mib": 1920, "units": {"shard": {"mib": 2688, "weight": 2}}}
+    out, prior = mb.apply_profile_overrides(prof, {"shard": 999}, p1)
+    assert out["base_mib"] == 50 and out["units"]["shard"]["mib"] == 1800 and prior["shard"] == 1800
+    assert out["units"]["shard"]["weight"] == 1
+    assert prof["units"]["shard"]["mib"] == 2688  # 不可变
+    out2, prior2 = mb.apply_profile_overrides(prof, None, {"base_mib": 0})
+    assert out2["base_mib"] == 1920 and prior2 is None
+
+
+def test_t2_stabilize_checkpoint_and_resume_der(tmp_path):
+    import json as _json
+
+    from godot_qa_toolkit.attrmap import measured_plan
+    from godot_qa_toolkit.runplan import batch_policy as bp
+
+    ldir = tmp_path / ".qa-cache" / "ledger-v1"
+    ldir.mkdir(parents=True)
+    plan = {"batch_derivation": {"gut": {"n": 6, "workers": 3, "cold_start_s": 1.0, "unit_s": 0.5},
+                                 "gh": {"n": 4, "workers": 2, "cold_start_s": 1.0, "unit_s": 0.4}},
+            "gut_batches": 2, "gherkin_batches": 2}
+    assert measured_plan.stabilize_plan_for_checkpoint(str(tmp_path), plan)["gut_batches"] == 2
+    (ldir / "renew-progress.json").write_text(_json.dumps({"done": {"a": {}}}), encoding="utf-8")
+    (ldir / "renew-batch-plan.json").write_text(
+        _json.dumps({"gut_batch_sizes": [2, 4], "gut_parallelism": 2,
+                     "gh_batch_sizes": [2, 2], "gh_shards": 2}), encoding="utf-8")
+    out = measured_plan.stabilize_plan_for_checkpoint(str(tmp_path), dict(plan))
+    assert out["resumed_checkpoint_batches"] is True and out["gut_batches"] == 2
+    r_der = bp.resume_der_from_sizes([], 2, {"unit_s": 0.5, "cold_start_s": 1.0})
+    assert r_der["loss_share"] == 0.0 and r_der["batches"] == 0
+    assert bp.uniform_sizes_plan(5, 2) == [3, 2]
+    assert bp._resume_loss_fields(10, 2, 5, 2)["loss_share"] == 0.4
+
+
+def test_t3_measure_cpu_busy_windows_and_stall_coverage(monkeypatch):
+    mc = _mod()
+    orig_stat = mc._read_proc_stat_total_busy
+    seq = iter([(1000, 400), (1100, 460), (1200, 480), (1300, 510),
+                (1400, 550), (1500, 610), (1600, 630), (1700, 660)])
+    monkeypatch.setattr(mc, "_read_proc_stat_total_busy", lambda: next(seq))
+    monkeypatch.setattr(mc.time, "sleep", lambda s: None)
+    busy, src = mc.measure_cpu_busy_cores(sample_window_s=0.01, limit_cores=16, windows=3)
+    # 三窗差分比例：60/100=0.6、20/100=0.2、30/100=0.3 → min=0.2 → 3.2 核
+    assert abs(busy - 3.2) < 1e-3 and "min over 3" in src
+    assert mc._resolve_cpu_busy({"current_cpu_cores": 4.0}, {}, True, 16, [])[0] == 4.0
+    assert mc._resolve_cpu_busy({}, {}, True, 16, [])[0] == 3.2
+    monkeypatch.setattr(mc, "_read_proc_stat_total_busy", orig_stat)
+    tot, bs = orig_stat()
+    assert tot >= bs >= 0
+
+
+def test_t4_remaining_new_module_branches_full_coverage():
+    import json as _json
+
+    from godot_qa_toolkit.attrmap import measured_plan
+    from godot_qa_toolkit.gutexec import measured_budget as mb
+    from godot_qa_toolkit.runplan import batch_policy as bp
+
+    m1 = mb.from_machine({"limit_cores": 16, "cpu_busy_cores": 4.0, "lane_cpu_cores": 0.5,
+                          "lane_cpu_p95_cores": 1.2, "lane_mem_mib": 1800.0,
+                          "reserve_mem_mib": 10.0, "base_mem_mib": 20.0, "measured_sources": {}})
+    assert m1.lease_baseline_busy_cores == 2.0 and m1.per_lane_cpu_p95_cores == 1.2
+    m2 = mb.from_machine(None)
+    assert m2.limit_cores is None and m2.baseline_busy_cores is None and m2.lease_weight_per_lane is None
+    m3 = mb.from_machine({"cpu_busy_cores": 4.0})
+    assert m3.lease_baseline_busy_cores == 2.0
+    # overhead_bound_ok 全分支：预算超限、ideal=0、占比<=1%、占比>1%
+    d0 = {"startup_overhead_s": 10.0, "startup_budget_s": 1.0, "ideal_work_s": 1000.0}
+    assert not bp.overhead_bound_ok(d0, ratio_r=100.0)
+    d1 = {"startup_overhead_s": 0.5, "startup_budget_s": 1.0, "ideal_work_s": 0.0}
+    assert bp.overhead_bound_ok(d1, ratio_r=100000.0)
+    d2 = {"startup_overhead_s": 5.0, "startup_budget_s": 10.0, "ideal_work_s": 1000.0}
+    assert bp.overhead_bound_ok(d2, ratio_r=20000.0)
+    assert bp.overhead_bound_ok(d2, ratio_r=1.0)  # 低比值不限 1%
+    assert not bp.overhead_bound_ok({"startup_overhead_s": 20.0, "startup_budget_s": 30.0, "ideal_work_s": 1000.0},
+                                    ratio_r=20000.0)
+    # _apply_calibration_overrides 空校准与旧口径（非 extra_margin）
+    m = {"measured_sources": {}}
+    assert measured_plan._apply_calibration_overrides(m, {}, "") == (0.0, None)
+    m2d = {"measured_sources": {}}
+    res0, p95_0 = measured_plan._apply_calibration_overrides(
+        m2d, {"formula_inputs": {"lane_cpu_p95_cores": 1.4, "reserve_mem_mib": 999.0}}, "/tmp/c.json")
+    assert res0 == 0.0 and p95_0 == 1.4 and m2d["lane_cpu_p95_cores"] == 1.4

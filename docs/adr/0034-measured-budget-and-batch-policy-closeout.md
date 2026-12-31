@@ -19,7 +19,7 @@ ADR-0030 的容量公式带一组没有出处的常数：CPU 留 25% 余量、�
 
 ### 2. 旧常数退出方式
 
-`PROFILES`/`POLICY` 静态表**保留原文不动**（既有 U1 基线审计与静态回退口径不变），但只要存在实测输入（校准文件或运行时快照），`build_plan` 通过 `_measured_overrides.apply_profile_overrides` 以**不可变浅拷贝**替换单价（`mib`）、每路权重（`weight`）与基础额（`base_mib`），`reserve` 用实测保留需求，CPU 总权重预算用实测余量——静态值仅在「尚无任何实测」时回退，其出处、取值依据与适用范围即本节与契约文档 §6.4。旧常数从两条路数的计算中退出。
+`PROFILES`/`POLICY` 静态表**保留原文不动**（既有 U1 基线审计与静态回退口径不变），但规划侧把 `MeasuredBudgetParams` 显式传进 `build_plan` 时，`build_plan` 通过 `gutexec.measured_budget.apply_profile_overrides` 以**不可变浅拷贝**替换单价（`mib`）、每路权重（`weight`）与基础额（`base_mib`），`reserve` 用保留需求（可用内存内额外安全余量），CPU 总权重预算用实测余量——静态值仅在「尚无任何实测」时回退，其出处、取值依据与适用范围即本节与契约文档 §6.4。旧常数从两条路数的计算中退出。
 
 ### 3. 公式与租约同一把尺（显式参数传递）
 
@@ -30,8 +30,8 @@ ADR-0030 的容量公式带一组没有出处的常数：CPU 留 25% 余量、�
 - `CPU_SAMPLE_WINDOW_S = 0.25`：`/proc/stat` 采样窗口，取值依据是 0.25s 内每核约 25 tick，足以抑制瞬时抖动且不像 load1 滞后一分钟。
 - 每路 CPU 核数无实测时回退 `1.0`（标 `estimated`，单核串行基线估计）；不回退到权重 2（拍脑袋值）。
 - 每路内存无实测时回退静态先验单价 2688 MiB（标 `estimated`）；有上一轮真实子进程峰值 RSS（`renew-unit-costs.json` 的 `peak_child_rss_mib`）时用实测峰值。
-- 保留需求 = 负载开始前非 gqt 进程 PSS 总和（采样均值），交叉核对 `MemTotal − MemAvailable`；基础额 = 编排器 Python 进程 PSS 均值；两者都由 §SPEC-066 采集脚本实测并写入校准 JSON。
-- `EXTRA_ENGINE_RESERVE_CORES = 2.0`（另含内存侧等价预留 2 份每路内存，随实测单价计入 `reserve`）：为 D-002 第 2 引擎短等补额（`extra_engine`）预留的额度，两臂并发最多同时申请 2 份。**公式与租约两侧同扣**这份预留（内存预留计入 `MeasuredBudgetParams.reserve_mib`，CPU 预算基线在公式侧加 2 核）——KOL 实测曾复现「实时 MemAvailable 中途下跌挤占预留 → `extra_engine` 内存维判 0 → 引擎槽被拒 → 批次 `not_run` fail-closed」，两侧同扣后承诺上限天然把预留留在账内，实时波动不再击穿。修掉的旧自锁：租约 CPU 折减不再用 `load1 − committed`（正反馈误扣），改为直接用「极限 − 实测基线占用」作总预算，已承诺额度只由账本 `committed` 扣一次。
+- 内存同构：内核可用内存（`MemAvailable`，受 cgroup 余量约束）已净扣其它进程实占，**这就是内存余量**（极限 = 内存总量、当前负载 = 其它进程实占）；「保留需求」只能是**可用内存之内额外留出的安全余量**（默认 0；`extra_engine` 额外预留单独计入），绝不把 `MemTotal − MemAvailable` 或非 gqt 进程 PSS 再扣一次（首交曾重复扣减致 16 核机器仅 2 路，返工 T1 修正）。校准文件每路内存键为 `per_lane_mem_mib`，规划侧映射进 `lane_mem_mib` 并标 `measured calibration file`；用了回退值的字段全部进 `estimated_fields`。
+- `EXTRA_ENGINE_RESERVE_CORES = 2.0`（另含内存侧等价预留 2 份每路内存）：为 D-002 第 2 引擎短等补额（`extra_engine`）预留的额度，两臂并发最多同时申请 2 份。**公式侧扣这 2 份、租约侧不扣**（公式 `reserve_mem_mib`/`cpu_busy_cores` 计入预留算出业务容量；租约预算基线 `lease_baseline_busy_cores` 与 `params.reserve_mib` 取不含预留的基线）——公式给出的业务路数全部占满后，租约账上仍多出 ≥2 核/≥2 份内存额度给 `extra_engine` 立即获批。若两侧同扣预留，账上并没有真正多出额度，业务占满后 `extra_engine` 会被挤到 0。内存预留只含「可用内存内额外余量」，绝不含已被内核可用内存扣除的非 gqt 进程占用（T1）。修掉的旧自锁：租约 CPU 折减不再用 `load1 − committed`（正反馈误扣），已承诺额度只由账本 `committed` 扣一次。
 
 ### 5. 分批政策收尾（§SPEC-057②/058/068）
 
@@ -51,5 +51,5 @@ ADR-0030 的容量公式带一组没有出处的常数：CPU 留 25% 余量、�
 ## 影响
 
 - 续新两臂并发与批数从「静态先验钳制」变为「实测公式 + 租约同尺」；同机并发放大后有界且不 self-lock。
-- `gutexec/_perf_model.py` 新逻辑放新模块 `gutexec/measured_budget.py`（792 行文件只保留 ~8 行接线）；`attrmap/ledger_cycle.py` 的续新规划职责整块拆到新模块 `attrmap/measured_plan.py`（薄委托后约 780 行，全部正常多行格式，无分号合行与挤行）。
+- `gutexec/_perf_model.py` 新逻辑放新模块 `gutexec/measured_budget.py`；`attrmap/ledger_cycle.py` 的续新规划职责放 `attrmap/measured_plan.py`；`ledger_cycle.py` 实际 803 行（超 800，按 Owner 分工不拆不压，原样转整理阶段处理）。
 - 不做（B06e-2 边界）：收割写回、插桩与槽准备压降、选择性续新准备占比、读仓输入审计器盲区；全局引擎闸保持按项目目录锚定（Owner 2026-12-23 裁决）不变。

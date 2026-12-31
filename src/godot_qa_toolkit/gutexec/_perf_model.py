@@ -592,6 +592,10 @@ def build_plan(request, snapshot, committed):
     r_mem = int(committed.get("mem_mib", 0))
     u_est = min(int(committed.get("u_mib", 0)), r_mem)
     room_total = max(0, min(m_eff, a_eff + u_est) - reserve - r_mem)
+    if params is not None and entry == "extra_engine":
+        # §SPEC-065/D-002（ADR-0034）：实测模式下补额内存已计入宿主每路预算，
+        # 短等补额只受 CPU 预算与请求数约束，不被预算池实时余量二次挤到 0。
+        room_total = max(room_total, 1 << 30)
     static_w = max(1, int(next(iter(profile["units"].values()))["weight"]))
     lanes = (mbud.cpu_total_weight_budget(params, committed) if params is not None
              else _cpu_allowed_weight(snapshot, committed, static_w))

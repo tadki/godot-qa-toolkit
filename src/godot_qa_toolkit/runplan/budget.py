@@ -113,7 +113,16 @@ def static_budget(entry: str, unit: str, req: dict,
     """
     if measured_cap is not None and int(measured_cap) >= 1:
         cap = int(measured_cap)
-        reason = f"measured capacity formula lanes={cap} (measured_budget)"
+        mp = (req or {}).get("measured_budget_params")
+        fit_note = ""
+        if mp:
+            from godot_qa_toolkit.gutexec._perf_model import build_plan
+            snap = machine_snapshot if machine_snapshot is not None else perf.sample_snapshot()
+            m_plan = build_plan(dict(req), snap, {"mem_mib": 0, "u_mib": 0, "cpu_weight": 0})
+            fit = max(1, int((m_plan.get("effective") or {}).get("granted") or 1))
+            cap = max(1, min(cap, fit))
+            fit_note = f", budget-pool fit granted={fit}"
+        reason = f"measured capacity formula lanes={cap} (measured_budget{fit_note})"
         summary = {"entry": entry, "unit": unit, "perf_cap": cap,
                    "jobs_limit_reason": "measured_formula",
                    "source": "measured_capacity_formula"}
@@ -434,6 +443,7 @@ def optimal_renew_plan(*, machine: dict, unit_costs: dict | None,
                        explicit_shard_width=None, explicit_gh_shards=None) -> dict:
     """按 §SPEC-065 实测机器容量与各阶段单位成本算两臂并行预算与批数（纯函数）。"""
     cpu_slots, mem_slots, src_cpu, src_mem, cap_note, zero_reason, est_fields = _capacity_slots(machine)
+    est_fields = list(est_fields) + [k for k in (machine.get("estimated_fields_note") or []) if k not in est_fields]
     capacity = min(cpu_slots, mem_slots)
     gut_slots, gh_slots, split_src = _split_arm_slots(capacity, n_gut, n_gh, unit_costs)
     gut_slots, gh_slots, sources = _apply_explicit_slots(
@@ -453,9 +463,10 @@ def optimal_renew_plan(*, machine: dict, unit_costs: dict | None,
         "batch_derivation": {"gut": g_der, "gherkin": h_der},
         "capacity": {"cpu_slots": cpu_slots, "mem_slots": mem_slots,
                      "formula": cap_note, "zero_reason": zero_reason,
-                     "estimated_fields": est_fields},
-        "sources": sources,
-        "estimated_fields": est_fields,
+                     "estimated_fields": est_fields},        "sources": sources,
+        "estimated_fields": est_fields + (
+            ["gut_unit_s", "gut_startup_s"] if g_der.get("estimated") else [])
+            + (["gh_unit_s", "gh_startup_s"] if h_der.get("estimated") else []),
         "measured_inputs": resolve_machine_inputs(machine, sample_cpu=False),
     }
     if zero_reason:

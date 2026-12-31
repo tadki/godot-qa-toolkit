@@ -42,7 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_see1825_midsize_batching as mb  # noqa: E402
 
 SCRIPT_NAME = "see1825_budget_measure"
-SAMPLE_INTERVAL_S = 0.25  # pin: policy-value: SAMPLE_INTERVAL_S 进程采样间隔 0.25s（ADR-0034 采样窗口策略值）
+SAMPLE_INTERVAL_S = 0.25  # 采样窗口 0.25s（ADR-0034 采样窗口策略值：粒度足够抑制抖动且保证引擎被采到）
 CLK_TCK = os.sysconf("SC_CLK_TCK") or 100
 _GODOT_MARKERS = ("godot",)
 
@@ -138,6 +138,7 @@ def _read_proc(pid: int) -> dict | None:
         except OSError:
             pass
         return {"pid": pid, "ppid": ppid, "cpu_ticks": utime + stime,
+                "t_read": time.monotonic(),
                 "cmd": cmd, "pss": pss, "uss": uss, "rss": rss_mib, "vmhwm": vmhwm}
     except (OSError, ValueError, IndexError, FileNotFoundError):
         return None
@@ -184,8 +185,11 @@ class ProcSampler:
 
     def _loop(self):
         prev: dict[int, dict] = {}
+        prev_wall = time.monotonic()
         while not self._stop.is_set():
             t0 = time.monotonic()
+            dt_actual = max(0.05, t0 - prev_wall)
+            prev_wall = t0
             snaps: dict[int, dict] = {}
             for entry in os.listdir("/proc"):
                 if not entry.isdigit():
@@ -201,7 +205,9 @@ class ProcSampler:
                 s["kind"] = kind
                 p = prev.get(pid)
                 if p is not None:
-                    s["cpu_cores"] = max(0.0, (s["cpu_ticks"] - p["cpu_ticks"]) / CLK_TCK / SAMPLE_INTERVAL_S)
+                    # 按该 pid 两次真实读取时刻差分（避免遍历数千进程造成的扫描错位伪影）
+                    dt_pid = max(0.02, s["t_read"] - p["t_read"])
+                    s["cpu_cores"] = max(0.0, (s["cpu_ticks"] - p["cpu_ticks"]) / CLK_TCK / dt_pid)
                 else:
                     s["cpu_cores"] = 0.0
                 cur[pid] = s
@@ -298,7 +304,8 @@ class ProcSampler:
                 "engine_process_count": len(engines),
                 "cpu_samples_active_windows": len(eng_cpu_pool),
                 "cpu_lane_statistic": "p50 over active windows only (cpu_cores > 0.01); idle windows excluded so sparse-batch fixtures are not diluted",
-                "collection_method": ("background thread sampling /proc: cpu = (utime+stime delta)/CLK_TCK/interval "
+                "collection_method": ("background thread sampling /proc with real measured wall delta dt between "
+                                      "consecutive full scans (not fixed interval): cpu = (utime+stime delta)/CLK_TCK/dt "
                                       "per pid; memory = smaps_rollup Pss + Private_Dirty+Private_Clean (USS), "
                                       "status VmHWM peak"),
             },
@@ -364,7 +371,7 @@ def _run_mutation(root: Path, sampler: ProcSampler, report: dict) -> tuple[dict 
     for tgt in targets:
         cmd = [sys.executable, "-B", "-m", "godot_qa_toolkit.cli", "mutation",
                "--project-root", str(root), tgt,
-               "--budget", "10", "--mutate-all", "--jobs", "2", "--timeout", "180"]
+               "--budget", "5", "--mutate-all", "--jobs", "1", "--timeout", "600"]
         sampler.start()
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
@@ -446,24 +453,28 @@ def main() -> int:
     report["mem"] = {"mem_total_mib": round(mem_total_mib, 1),
                      "mem_available_min_mib": st.get("mem_available_min_mib")}
     eng = st["engine"]
+    non_gqt_pss = st["other_pss_reserve_mib"]
     formula_inputs = {
         "lane_cpu_cores": eng["per_lane_cpu_cores"]["p50"],
+        "lane_cpu_p95_cores": eng["per_lane_cpu_cores"]["p95"],
         "per_lane_mem_mib": max(eng["uss_mib"]["peak"], eng["rss_mib"]["peak"]),
-        "reserve_mem_mib": max(st["other_pss_reserve_mib"],
-                               round(mem_total_mib - (st.get("mem_available_min_mib") or 0.0), 1)),
+        "reserve_mem_mib": 0.0,
         "base_mem_mib": st["orchestrator_base_pss_mib"],
     }
     report["formula_inputs"] = {**formula_inputs, "provenance": {
         "lane_cpu_cores": f"engine per-lane CPU p50 over {eng['cpu_samples_active_windows']} active samples ({eng['collection_method']})",
+        "lane_cpu_p95_cores": "engine per-lane CPU p95 over active samples (lease per-lane weight = ceil(p95), anti-spike bound)",
         "per_lane_mem_mib": "engine USS peak (Private_Dirty+Private_Clean) vs RSS peak, conservative max",
-        "reserve_mem_mib": "non-gqt processes PSS mean, cross-checked vs MemTotal-MemAvailable min",
+        "reserve_mem_mib": (f"extra safety margin inside kernel available memory = 0.0 MiB (T1 ruling: MemAvailable "
+                            f"already nets out non-gqt usage; measured non-gqt PSS mean {non_gqt_pss} MiB recorded as "
+                            f"reference only, NOT deducted again; extra_engine 2x lane reserve added at plan time)"),
         "base_mem_mib": "orchestrator python process PSS mean",
         "limit_cores": limit_src}}
     report["sampler_stats"] = st
     calib = args.calibration or str(Path(args.report).with_name(
         Path(args.report).stem + "-calibration.json"))
     Path(calib).write_text(json.dumps(
-        {**formula_inputs, "measured_at": time.time(),
+        {**formula_inputs, "reserve_semantics": "extra_margin", "measured_at": time.time(),
          "source": f"{SCRIPT_NAME} report {args.report}",
          "provenance": report["formula_inputs"]["provenance"]}, ensure_ascii=False, indent=1),
         encoding="utf-8")

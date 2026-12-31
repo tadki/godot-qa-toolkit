@@ -17,6 +17,11 @@ from godot_qa_toolkit.gutexec import measured_budget as mbud
 CALIBRATION_FILENAME = ".gqt-measured-budget.json"
 
 
+def math_ceil(v: float) -> int:
+    import math
+    return max(1, int(math.ceil(float(v))))
+
+
 def read_calibration(root: str) -> tuple[dict, str]:
     """读项目根固定位置的 §SPEC-066 校准文件；缺失/非法返回空 dict。"""
     path = Path(root) / CALIBRATION_FILENAME
@@ -25,6 +30,37 @@ def read_calibration(root: str) -> tuple[dict, str]:
     except (OSError, ValueError):
         return {}, ""
     return (doc, str(path)) if isinstance(doc, dict) and doc else ({}, "")
+
+
+def _apply_calibration_overrides(machine: dict, calib: dict, calib_path: str) -> tuple[float, float | None]:
+    """把校准文件实测值按统一键名写入 `machine` 并标 `measured calibration file`。"""
+    if not calib:
+        return 0.0, None
+    inputs = calib.get("formula_inputs", calib)
+    for ck, mk in (("lane_cpu_cores", "lane_cpu_cores"),
+                   ("per_lane_mem_mib", "lane_mem_mib"),
+                   ("reserve_mem_mib", "reserve_mem_mib"),
+                   ("base_mem_mib", "base_mem_mib")):
+        if inputs.get(ck) is not None:
+            machine[mk] = float(inputs[ck])
+            machine["measured_sources"][mk] = (
+                f"measured calibration file {calib_path} (§SPEC-066 measured report, key {ck})")
+    calib_p95 = float(inputs["lane_cpu_p95_cores"]) if inputs.get("lane_cpu_p95_cores") is not None else None
+    if calib_p95 is not None:
+        machine["lane_cpu_p95_cores"] = calib_p95
+        machine["measured_sources"]["lane_cpu_p95_cores"] = (
+            f"measured calibration file {calib_path} (§SPEC-066 lane_cpu_p95_cores)")
+    extra_res = float(inputs.get("reserve_mem_mib") or 0.0) if calib.get("reserve_semantics") == "extra_margin" else 0.0
+    return extra_res, calib_p95
+
+
+def _reserve_source_label(calib_extra_reserve: float, extra_mem_reserve: float, per_lane_mem: float) -> str:
+    if calib_extra_reserve > 0:
+        return (f"calibration extra safety margin {calib_extra_reserve} MiB + extra_engine reserve "
+                f"{extra_mem_reserve:.1f} MiB (2x per-lane memory, policy value ADR-0034; kernel "
+                f"kernel available memory already nets out other processes)")
+    return (f"extra_engine reserve {extra_mem_reserve:.1f} MiB (2x per-lane memory {per_lane_mem:.1f}, "
+            f"policy value ADR-0034; extra margin 0, kernel available memory already nets out others)")
 
 
 def machine_for_plan(root: str, prior_costs: dict) -> dict:
@@ -47,81 +83,87 @@ def machine_for_plan(root: str, prior_costs: dict) -> dict:
     busy_c, busy_src = measure_cpu_busy_cores(limit_cores=lim_c)
     machine["cpu_busy_cores"] = busy_c
     machine.setdefault("measured_sources", {})["cpu_busy_cores"] = busy_src
-    machine["measured_sources"]["mem_available_mib"] = (
-        "measured kernel available memory (perf.sample_snapshot)")
-
+    machine["measured_sources"]["mem_available_mib"] = "measured kernel available memory (perf.sample_snapshot)"
     calib, calib_path = read_calibration(root)
-    if calib:
-        inputs = calib.get("formula_inputs", calib)
-        for key in ("lane_cpu_cores", "lane_mem_mib", "reserve_mem_mib", "base_mem_mib"):
-            if inputs.get(key) is not None:
-                machine[key] = inputs[key]
-                machine["measured_sources"][key] = (
-                    f"measured calibration file {calib_path} (§SPEC-066 measured report)")
-
-    # extra_engine 预留（政策值）加进公式侧基线占用；租约侧预算基线不含预留，
-    # 两臂第 2 引擎补额即批即得（ADR-0034 §4）。
+    calib_extra_reserve, calib_p95 = _apply_calibration_overrides(machine, calib, calib_path)
     inp = resolve_machine_inputs(machine, sample_cpu=False)
     cur_c = float(inp["cpu"]["current_cpu_cores"])
-    budget_busy = round(cur_c + mbud.EXTRA_ENGINE_RESERVE_CORES, 4)
+    per_lane_mem = float(inp["mem"]["per_lane_mem_mib"])
+    extra_mem_reserve = 2.0 * per_lane_mem
     machine["limit_cores"] = float(inp["cpu"]["limit_cores"])
-    machine["cpu_busy_cores"] = budget_busy
+    machine["cpu_busy_cores"] = round(cur_c + mbud.EXTRA_ENGINE_RESERVE_CORES, 4)
     machine["lane_cpu_cores"] = float(inp["cpu"]["per_lane_cpu_cores"])
-    machine["lane_mem_mib"] = float(inp["mem"]["per_lane_mem_mib"])
-    # 内存侧 extra_engine 预留与 CPU 侧同构（ADR-0034 §4）：公式侧保留需求加
-    # 2 份每路内存，租约侧 params.reserve_mib 仍用实测值不扣——账上恒留 2 份
-    # 给两臂第 2 引擎补额，不再被两臂承诺挤到 0。
-    extra_mem_reserve = 2.0 * float(inp["mem"]["per_lane_mem_mib"])
-    machine["reserve_mem_mib"] = round(float(inp["mem"]["reserve_mib"]) + extra_mem_reserve, 1)
+    machine["lane_mem_mib"] = per_lane_mem
+    machine["lease_weight_per_lane"] = math_ceil(calib_p95) if calib_p95 is not None else 2.0
+    machine["reserve_mem_mib"] = round(calib_extra_reserve + extra_mem_reserve, 1)
+    machine["lease_reserve_mem_mib"] = round(calib_extra_reserve, 1)
     machine["base_mem_mib"] = float(inp["mem"]["base_mib"])
-    machine.setdefault("measured_sources", {}).update({
+    ms = machine["measured_sources"]
+    ms.update({
         "limit_cores": inp["cpu"]["sources"]["limit_cores"],
         "cpu_busy_cores": (f"measured /proc/stat busy {cur_c} cores + extra_engine reserve "
                            f"{mbud.EXTRA_ENGINE_RESERVE_CORES} cores (policy value, ADR-0034)"),
         "lane_cpu_cores": inp["cpu"]["sources"]["per_lane_cpu_cores"],
         "lane_mem_mib": inp["mem"]["sources"]["per_lane_mem_mib"],
-        "reserve_mem_mib": inp["mem"]["sources"]["reserve_mib"],
+        "reserve_mem_mib": _reserve_source_label(calib_extra_reserve, extra_mem_reserve, per_lane_mem),
         "base_mem_mib": inp["mem"]["sources"]["base_mib"],
+        "lease_weight_per_lane": (f"measured calibration p95 ceil ({calib_p95})" if calib_p95 is not None
+                                  else "lease-only static prior weight fallback 2 (ADR-0030, conservative engine concurrency)"),
     })
     machine["estimated_fields_note"] = sorted(set(inp["estimated_fields"]))
     return machine
 
 
+def _read_json_obj(path: Path) -> dict:
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _arm_resume_ready(der: dict, sizes: list, slots: int) -> bool:
+    if not sizes:
+        return False
+    if slots <= 0:
+        return False
+    return int(der.get("n") or 0) == sum(int(s) for s in sizes)
+
+
+def _resume_arm_plan(plan: dict, bd: dict, prev: dict, arm: str, key_sizes: str,
+                     key_slots: str, key_batches: str, key_bs: str) -> bool:
+    from godot_qa_toolkit.runplan.batch_policy import resume_der_from_sizes
+
+    der = bd.get(arm) or {}
+    sizes = prev.get(key_sizes) or []
+    slots = int(prev.get(key_slots) or 0)
+    if not _arm_resume_ready(der, sizes, slots):
+        return False
+    new_der = resume_der_from_sizes(sizes, min(slots, int(der.get("workers") or slots)), der)
+    bd[arm] = new_der
+    plan[key_batches] = new_der["batches"]
+    plan[key_bs] = new_der["batch_size"]
+    plan[key_slots] = new_der["workers"]
+    return bool(new_der.get("resumed_checkpoint_plan"))
+
+
 def stabilize_plan_for_checkpoint(root: str, plan: dict) -> dict:
     """断点未清（含已完成腿）时沿用上一轮批大小划分与并发宽，保证
     `_leg_ck_key`（单元集合哈希）精确命中已完成批，不漂移重跑。"""
-    from godot_qa_toolkit.runplan.batch_policy import resume_der_from_sizes
-
     ledger_dir = Path(root) / ".qa-cache" / "ledger-v1"
-    try:
-        prog = json.loads((ledger_dir / "renew-progress.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return plan
-    done = prog.get("done") if isinstance(prog, dict) else None
+    prog = _read_json_obj(ledger_dir / "renew-progress.json")
+    done = prog.get("done")
     if not isinstance(done, dict) or not done:
         return plan
-    try:
-        prev = json.loads((ledger_dir / "renew-batch-plan.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    prev = _read_json_obj(ledger_dir / "renew-batch-plan.json")
+    if not prev:
         return plan
-    bd = plan.get("batch_derivation") or {}
-    resumed_any = False
-    for arm, key_sizes, key_slots, key_batches, key_bs in (
-            ("gut", "gut_batch_sizes", "gut_parallelism", "gut_batches", "gut_batch_size"),
-            ("gh", "gh_batch_sizes", "gh_shards", "gherkin_batches", "gherkin_batch_size")):
-        der = bd.get(arm) or {}
-        sizes = prev.get(key_sizes) or []
-        slots = int(prev.get(key_slots) or 0)
-        if not sizes or slots <= 0 or int(der.get("n") or 0) != sum(int(s) for s in sizes):
-            continue
-        new_der = resume_der_from_sizes(
-            sizes, min(slots, int(der.get("workers") or slots)), der)
-        bd[arm] = new_der
-        plan[key_batches] = new_der["batches"]
-        plan[key_bs] = new_der["batch_size"]
-        plan[key_slots] = new_der["workers"]
-        resumed_any = resumed_any or bool(new_der.get("resumed_checkpoint_plan"))
-    if resumed_any:
+    bd = dict(plan.get("batch_derivation") or {})
+    resumed_any = _resume_arm_plan(plan, bd, prev, "gut", "gut_batch_sizes",
+                                   "gut_parallelism", "gut_batches", "gut_batch_size")
+    resumed_gh = _resume_arm_plan(plan, bd, prev, "gh", "gh_batch_sizes",
+                                  "gh_shards", "gherkin_batches", "gherkin_batch_size")
+    if resumed_any or resumed_gh:
         plan["resumed_checkpoint_batches"] = True
         plan["batch_derivation"] = bd
     return plan

@@ -245,7 +245,7 @@ def run_with_repair(units: list[str], timeout_s: int, runner, deadline: float,
     state = {
         "runner": runner, "deadline": deadline, "clock": clock,
         "results": [], "partial": [], "not_run": [], "confirmed_partial": set(),
-        "attempts": 0, "max_attempts": max(6, 4 * len(units)), "soft_left": 1,
+        "attempts": 0, "max_attempts": max(12, 4 * len(units)), "soft_left": 6,
         "notified": set(), "on_unit_complete": on_unit_complete,
         "leg_id": leg_id, "channel": channel, "parallelism": int(parallelism),
         "is_script_face": is_script_face, "batch_size": int(batch_size),

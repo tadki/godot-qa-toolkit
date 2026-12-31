@@ -14,6 +14,14 @@ def uniform_sizes_plan(n: int, b: int) -> list[int]:
     return [q + 1 if i < r else q for i in range(b)]
 
 
+def _resume_loss_fields(n: int, w: int, b_count: int, bs: int) -> dict:
+    if not n:
+        return {"loss_share": 0.0, "loss_share_worst": 0.0, "loss_share_single_batch": 0.0}
+    worst = round(min(n, min(w, b_count) * bs) / n, 6)
+    return {"loss_share": worst, "loss_share_worst": worst,
+            "loss_share_single_batch": round(bs / n, 6)}
+
+
 def resume_der_from_sizes(sizes: list, width: int, der_prev: dict) -> dict:
     """按断点所属轮的原批大小列表构造恢复轮 `der`（保持成本出处与估计标记）。"""
     sizes = [int(s) for s in sizes if int(s) > 0]
@@ -29,14 +37,12 @@ def resume_der_from_sizes(sizes: list, width: int, der_prev: dict) -> dict:
         "n": n, "workers": w, "batches": b_count, "batch_size": bs,
         "waves": waves, "ideal_work_s": round(u * n / w, 4),
         "startup_overhead_s": round(max(0, waves - 1) * c, 4),
-        "loss_share": round(min(n, min(w, b_count) * bs) / n, 6) if n else 0.0,
-        "loss_share_worst": round(min(n, min(w, b_count) * bs) / n, 6) if n else 0.0,
-        "loss_share_single_batch": round(bs / n, 6) if n else 0.0,
         "min_batch_work_over_c": round((n // max(1, b_count)) * u / max(c, 1e-9), 4) if c else 0.0,
         "batch_sizes_plan": sizes,
         "resumed_checkpoint_plan": True,
         "fit_status_note": "resumed checkpoint: reuse prior round's batch partition so completed legs skip by exact unit set",
     })
+    out.update(_resume_loss_fields(n, w, b_count, bs))
     return out
 
 

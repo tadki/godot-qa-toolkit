@@ -149,6 +149,47 @@ from godot_qa_toolkit.measurement.increment_rerun import (  # noqa: F401 — SEE
 # 增量仍 ≤ ~140s，保住 ≥38% 节省且留出噪声带余量）。
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 def run_attribution_increment(project_root: "str | Path",
                               target_files: list[str], recipe: dict,
                               baseline_path: str | Path,
@@ -244,6 +285,16 @@ def _group_fresh_edges(inc_arm: dict) -> dict:
                     if key in _LINE_KEYS else list(v)
                     for k, v in (inc_arm.get(key) or {}).items()}
     return out
+
+
+
+
+
+
+
+
+
+
 
 
 def _run_attribution_increment_locked(
@@ -353,6 +404,71 @@ def _run_attribution_increment_locked(
                            invalidation, arm_exec_s, t0)
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 def _rerun_error_disclosure(executions: "list[dict] | None") -> "list[dict]":
     """C3-R25（N6）/C3-R26（D2）披露键：执行异常与不可归因账的具名披露
     （超时 / 拉起失败 / rc 缺失 / rc=0 且零执行证据）。§SPEC-047 起对应
@@ -375,6 +491,12 @@ def _rerun_error_disclosure(executions: "list[dict] | None") -> "list[dict]":
                                  "execution evidence (no script headers, "
                                  "no failure pairs, no failing names)"})
     return out
+
+
+
+
+
+
 
 
 def _build_increment_artifact(baseline: dict, merged: dict, recipe: dict,
@@ -549,6 +671,7 @@ def _merged_production_content(root: Path, baseline: dict,
         if rel not in on_disk:
             face.pop(rel, None)
     return face
+
 
 
 def _merged_file_sha(root: Path, baseline: dict,

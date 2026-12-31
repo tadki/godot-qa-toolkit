@@ -341,12 +341,18 @@ def _run_load(root: Path, sampler: ProcSampler, report: dict) -> tuple[dict | No
 def _run_mutation(root: Path, sampler: ProcSampler, report: dict) -> tuple[dict | None, str]:
     targets = [str(p) for p in sorted(root.glob("scripts/prod_*.gd"))]
     if not targets:
+        # KOL 等真实项目：生产业务域优先（systems/ 有引用密度，不触发
+        # zero_ref_short_circuit；autoload/resources 零引用或装配层不适合）
+        sys_cands = sorted(root.glob("systems/*/*.gd")) + sorted(root.glob("systems/*/*/*.gd"))
+        targets = [str(p) for p in sys_cands[:2]]
+    if not targets:
         # 通用项目（如 KOL 副本）：递归取小体积生产 .gd——避开插件、测试树、
         # 记录器与 .dev 开发目录（scope universe 之外，变异无法绑定归因映射）
         cands = [p for p in sorted(root.rglob("*.gd"))
                  if "addons/" not in p.relative_to(root).as_posix()
                  and "tests/" not in p.relative_to(root).as_posix()
                  and ".dev/" not in p.relative_to(root).as_posix()
+                 and ".qa-cache/" not in p.relative_to(root).as_posix()
                  and "utils/" not in p.relative_to(root).as_posix()
                  and p.stat().st_size < 20000]
         targets = [str(p) for p in cands[:2]]

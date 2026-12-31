@@ -237,6 +237,7 @@ pytest_test(
     srcs = ["test_btidy_char_arm_execute.py"],
     deps = [
         "//src/godot_qa_toolkit/measurement:arms",
+        "//src/godot_qa_toolkit/measurement:arms_exec",
         "//tests:conftest",
         "@pypi//pytest",
     ],
@@ -247,6 +248,7 @@ pytest_test(
     srcs = ["test_btidy_char_arm_result.py"],
     deps = [
         "//src/godot_qa_toolkit/measurement:arms",
+        "//src/godot_qa_toolkit/measurement:arms_exec",
         "//src/godot_qa_toolkit/measurement:arms_stage",
         "//tests:conftest",
         "@pypi//pytest",

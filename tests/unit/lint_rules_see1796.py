@@ -52,7 +52,8 @@ _PROBE_BASELINE = {
 }
 
 _POOL_BASELINE = {
-    ("src/godot_qa_toolkit/measurement/arms.py", "ThreadPoolExecutor"): 2,
+    ("src/godot_qa_toolkit/measurement/arms.py", "ThreadPoolExecutor"): 1,
+    ("src/godot_qa_toolkit/measurement/arms_exec.py", "ThreadPoolExecutor"): 1,
 }
 
 

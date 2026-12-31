@@ -20,6 +20,8 @@ py_library(
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
     deps = [
+        ":arms_exec",  # keep
+        ":arms_gate",  # keep
         ":arms_stage",
         ":attribution",
         ":backup",
@@ -27,7 +29,6 @@ py_library(
         ":crapbuild",
         ":errors",
         ":exclusion_face",
-        ":instrument",
         ":probe_templates",
         ":shadowio",
         "//src/godot_qa_toolkit/coverage:evidence",
@@ -423,4 +424,27 @@ py_library(
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
     deps = [":crapbuild"],
+)
+
+py_library(
+    name = "arms_exec",
+    srcs = ["arms_exec.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":arms_stage",
+        ":attribution",
+        ":baseline",
+        ":instrument",
+        ":probe_templates",
+        ":shadowio",
+    ],
+)
+
+py_library(
+    name = "arms_gate",
+    srcs = ["arms_gate.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [":baseline"],
 )

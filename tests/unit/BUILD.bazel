@@ -6592,3 +6592,24 @@ pytest_test(
         "@pypi//pytest",
     ],
 )
+
+py_library(
+    name = "lint_rules_see1831",
+    srcs = ["lint_rules_see1831.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":lint_parse_cache",
+        ":lint_rules_see1773_seam",
+    ],
+)
+
+pytest_test(
+    name = "test_see1831_patch_gate_cases",
+    srcs = ["test_see1831_patch_gate_cases.py"],
+    deps = [
+        ":lint_rules_see1773_seam",
+        ":lint_rules_see1831",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)

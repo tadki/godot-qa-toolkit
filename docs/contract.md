@@ -86,7 +86,7 @@ gqt
 | 测试引用 `src` 的私有名 | 只减不增。先改走公开入口（`<域>_entry.py` 门面、公开函数、`tests/support/` 夹具）；确需直接引用时登记基线，在交付说明里逐条列出，经 Leader 复核 | `tests/unit/seam_baseline_see1773.json`（E4a；键 = 测试文件、src 模块、符号，值 = 引用处数） |
 | unit 引用 integration 车道的驱动内部 | 只减不增，不得新增；跨文件共享的夹具放 `tests/support/` | `tests/unit/lint_rules_see1773_seam.py` 的 `_LANE_ISOLATION_ALLOW`（E4b） |
 | pytest 收集面内插入 `sys.path` | 不得新增：`tests/conftest.py` 已全局插入 `tests/unit` | 同文件的 `_LANE_SYSPATH_ALLOW`（E4c，空集） |
-| 公开门面的命名 | 放 `<域>_entry.py`，函数体运行时委托到定义模块（调用时才读模块属性），测试照旧在定义模块的私有名上打补丁。现有 `mutation/runner_entry.py` | 入口层不得导入业务域私有名（L9，基线为空） |
+| 公开门面的命名 | 放 `<域>_entry.py`，函数体运行时委托到定义模块（调用时才读模块属性），测试补丁的查找处与目标模块以 SEE-1831 §SPEC-007 补丁重绑门基线为准（只减不增；接缝登记表初值：`engine.py` 的 `spawn_godot`/`run_godot`/`spawn_resident_worker`/`spawn_worker_engine` 与 `cold.run_once`；登记名只在定义点免判）。现有 `mutation/runner_entry.py` | 入口层不得导入业务域私有名（L9，基线为空） |
 | 旧位置的同名再导出 | 与定义模块是同一对象；补丁点迁走后再考虑删除 | `tests/unit/test_see1772_cli_split_pins.py`（`CLI_SPLIT_MAP`）与 L7 |
 
 **退役别名与墓碑的保留条件。** 退役别名同时满足四条才保留，最后一条不再成立时同一提交删除名字并摘登记：

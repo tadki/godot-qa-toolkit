@@ -9,6 +9,8 @@ PH2/PI2/PI4/PF3/PF4/PJ1~PJ4 存活）。本文件只加测试，不弱化任何
 
 
 from __future__ import annotations
+
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
 from godot_qa_toolkit.attrmap import map_build as amb, map_source as ams
 
 import types
@@ -364,10 +366,10 @@ def test_run_mutation_dry_run_timeout_flag(tmp_path, monkeypatch):
     _pin_cold(monkeypatch)
     proj, target = _write_pin_project(tmp_path, NULL_TARGET_SRC)
     glob = "res://.gqt-attr-select/testsel/"
-    r = mrunner.run_mutation(str(target), str(proj), budget=10,
+    r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                              timeout_s=3, tests_glob=glob, dry_run=True)
     assert r["summary"].get("timeout_below_default") is True
-    r2 = mrunner.run_mutation(str(target), str(proj), budget=10,
+    r2 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                               timeout_s=600, tests_glob=glob, dry_run=True)
     assert "timeout_below_default" not in r2["summary"]
 
@@ -380,7 +382,7 @@ def test_run_mutation_dry_run_operator_filter(tmp_path, monkeypatch):
     _pin_cold(monkeypatch)
     proj, target = _write_pin_project(tmp_path, NULL_TARGET_SRC)
     glob = "res://.gqt-attr-select/testsel/"
-    r = mrunner.run_mutation(str(target), str(proj), budget=50,
+    r = runner_batch.run_mutation(str(target), str(proj), budget=50,
                              tests_glob=glob, dry_run=True)
     s = r["summary"]
     # SEE-1756 B1 改钉：operator_type_filter 形态保留（dict 计数），计数

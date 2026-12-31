@@ -8,6 +8,8 @@
 - 与报告完备性兼容：零引用目标完整入报告（settled 记录，零静默缺失）。
 """
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import sys
 from pathlib import Path
 
@@ -169,7 +171,7 @@ class TestSerialFace:
             runner_mod, "_run_gut_on_project",
             lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
         # run_mutation 本体不加门（门在编排层）——直接调用验证既有契约
-        out = runner_mod.run_mutation(target, proj, budget=5,
+        out = runner_batch.run_mutation(target, proj, budget=5,
                                       tests_glob="res://tests/")
         assert "zero_ref_short_circuit" not in out["summary"]
         assert out["summary"]["mutants"] > 0

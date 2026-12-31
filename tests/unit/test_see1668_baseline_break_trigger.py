@@ -8,6 +8,8 @@
 自包含：快车道（_run_mutant_loop 打桩抛基线脏异常，零 GUT）。
 """
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import sys
 import types
 from pathlib import Path
@@ -35,12 +37,12 @@ class TestExplicitTriggerThreading:
     @staticmethod
     def _abort_result(trigger_kwarg) -> dict:
         """打桩 _run_mutant_loop 抛基线脏异常，走中止出口转统一 JSON。"""
-        real_loop = runner_mod._run_mutant_loop
+        real_loop = runner_plan._run_mutant_loop
 
         def raise_dirty(*args, **kwargs):
             raise _BaselineDirtyFailure(["tests/test_x.gd::test_red"])
 
-        runner_mod._run_mutant_loop = raise_dirty
+        runner_plan._run_mutant_loop = raise_dirty
         try:
             kwargs = {
                 "path": None, "project_root": ".", "original_src": "",
@@ -51,7 +53,7 @@ class TestExplicitTriggerThreading:
                 kwargs["baseline_break_trigger"] = trigger_kwarg
             return runner_mod._run_mutant_loop_with_aborts(**kwargs)
         finally:
-            runner_mod._run_mutant_loop = real_loop
+            runner_plan._run_mutant_loop = real_loop
 
     def test_explicit_trigger_names_real_flag(self):
         """显式传入 `--fail-on-red-baseline`：中止文案指向真实触发者。"""

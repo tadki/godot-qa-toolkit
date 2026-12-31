@@ -388,7 +388,9 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
     },
     "src/godot_qa_toolkit/mutation/identity.py": {
         "_SCENE_REF_CACHE": "场景引用缓存；写扫描回填",
-        "_last_body_reason": "owner identity.py；写 :631（global）；读 body 判定披露",
+    },
+    "src/godot_qa_toolkit/mutation/identity_certificate.py": {
+        "_last_body_reason": "owner identity_certificate.py；写 :631（global）；读 body 判定披露",
     },
     "src/godot_qa_toolkit/gutexec/version_probe.py": {
         "_VERSION_CACHE": "版本缓存；写探测回填；tests clear test_see1674_spec010_version_cache.py（SEE-1771 r5 自 identity 中立化迁入）",
@@ -436,11 +438,13 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
             "shadowio.GUT_DIAGNOSTICS_LEDGER）由 E3 登记管",
     },
     "src/godot_qa_toolkit/gutexec/engine.py": {
-        "_atexit_registered": "临时文件 atexit 钩子登记；写 :754（global，只升不降）；读 atexit 回调",
         "_BINARY_KIND_CACHE": "二进制 kind 缓存；写 :420/:442；重置钩子 reset_binary_kind_cache；tests patch 8 处/5 文件",
         "_warned_no_fcntl": "once-warn 旗标；写 :846/:931/:939；重置钩子 reset_warn_state",
-        "_TEMP_FILES": "临时文件登记；写 :754（global）；读 atexit 清理 + tests",
         "_PDEATHSIG_DISCLOSED": "once-warn 旗标；写 :154",
+    },
+    "src/godot_qa_toolkit/gutexec/isolation.py": {
+        "_atexit_registered": "临时文件 atexit 钩子登记（自 engine.py 键迁移）；写 atexit 注册（global）；读 atexit 回调",
+        "_TEMP_FILES": "临时文件登记（自 engine.py 键迁移）；写 register/forget/cleanup；读 atexit 清理 + tests",
     },
     "src/godot_qa_toolkit/gutexec/resident.py": {
         "_channel_ns": "接缝命名空间（worker_channel 导入时注册）；写 :53 bind_channel_namespace；tests patch 2 处",

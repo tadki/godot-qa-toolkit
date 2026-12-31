@@ -49,7 +49,7 @@ flowchart LR
 |---|---|---|---|
 | `gutexec/perf.py` 与 `_perf_*.py` | 标准库、同包相对导入 | 业务域模块；`gutexec/` 之外的 import | `test_d1_real_tree_gutexec_boundary`（D1，见 [testing-lint.md](../engineering/testing-lint.md)） |
 | 负载探针代码（读 `/proc` 的内存与负载） | `gutexec/_perf_probe.py`、`gutexec/_perf_run.py` 与存量例外基线 `stagetiming.py` | 其它模块新增 | `tests/unit/test_atomization_lint_see1796.py`（规则 `tests/unit/lint_rules_see1796.py`；基线只摘不增） |
-| 进程池 / 线程池直接构造 | perf 执行器 `gutexec/_perf_run.py` 与存量例外基线 `measurement/arms.py` | 其它模块新增 | 同上 |
+| 进程池 / 线程池直接构造 | perf 执行器 `gutexec/_perf_run.py` 与存量例外基线 `measurement/arms.py`、`measurement/arms_exec.py` | 其它模块新增 | 同上 |
 | 计划 JSON | `gqt-perf-plan/1` 的顶层键集 | 缺键、错型、非法枚举值 | `tests/unit/test_see1796_perf_api.py` |
 | 业务路径的预算获取 | `perf.resolve_entry_plan` / `perf.thread_window_plan` | 直连 `perf.ask`（入口门、只读预览与引擎补额除外） | 未守卫（判据为 `/usr/bin/grep` 枚举 `ask(`） |
 | 命令处理器（`cli_*.py` 的 `cmd_*`、`gutrun.cmd_gut_run`） | — | 申请或持有租约、手工拼 `summary.perf` | 未守卫（以 `/usr/bin/grep` 枚举核对） |

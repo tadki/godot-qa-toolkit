@@ -9,6 +9,8 @@ linux-kind key 写入 win64 引擎产 run_error 毒条目，后续 --resume 误�
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -142,7 +144,7 @@ class TestPoisonEntryGuard:
         try:
             # SEE-1420：落盘面迁移到 resume v2 store（per-id 条目）。
             store = ResumeStoreV2(str(root), str(target), None)
-            result = mrunner.run_mutation(
+            result = runner_batch.run_mutation(
                 file_path=str(target), project_root=str(root), budget=4,
                 resume2_store=store)
         finally:

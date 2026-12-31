@@ -6,6 +6,8 @@
 - --mutation-warning / --timeout-factor 绝不进 resume key（定案 D6 负面清单）。
 """
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import sys
 from pathlib import Path
 
@@ -54,7 +56,7 @@ class TestMutationWarningThreshold:
         proj, target = _write_project(tmp_path)
         calls = {"n": 0}
         monkeypatch.setattr(mrunner, "_run_gut_on_project", _fake_gut(calls))
-        r = mrunner.run_mutation(str(target), str(proj), budget=50,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=50,
                                  tests_glob="res://tests/",
                                  mutation_warning=2)
         assert _site_count() > 2
@@ -67,7 +69,7 @@ class TestMutationWarningThreshold:
         proj, target = _write_project(tmp_path)
         calls = {"n": 0}
         monkeypatch.setattr(mrunner, "_run_gut_on_project", _fake_gut(calls))
-        r = mrunner.run_mutation(str(target), str(proj), budget=50,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=50,
                                  tests_glob="res://tests/",
                                  mutation_warning=50)
         assert "attention" not in r["summary"]
@@ -77,7 +79,7 @@ class TestMutationWarningThreshold:
         proj, target = _write_project(tmp_path)
         calls = {"n": 0}
         monkeypatch.setattr(mrunner, "_run_gut_on_project", _fake_gut(calls))
-        r = mrunner.run_mutation(str(target), str(proj), budget=2,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob="res://tests/",
                                  mutation_warning=2)
         assert _site_count() == 6
@@ -88,7 +90,7 @@ class TestMutationWarningThreshold:
         calls = {"n": 0}
         monkeypatch.setattr(mrunner, "_run_gut_on_project", _fake_gut(calls))
         # 6 位点 < 50（默认阈值）→ 无告警；阈值语义不依赖显式传参
-        r = mrunner.run_mutation(str(target), str(proj), budget=50,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=50,
                                  tests_glob="res://tests/")
         assert "attention" not in r["summary"]
 
@@ -99,7 +101,7 @@ class TestTruncationDisclosure:
         proj, target = _write_project(tmp_path)
         calls = {"n": 0}
         monkeypatch.setattr(mrunner, "_run_gut_on_project", _fake_gut(calls))
-        r = mrunner.run_mutation(str(target), str(proj), budget=2,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob="res://tests/")
         assert r["summary"]["total_sites"] == 6
         assert r["summary"]["executed"] == 2
@@ -110,14 +112,14 @@ class TestTruncationDisclosure:
         proj, target = _write_project(tmp_path)
         calls = {"n": 0}
         monkeypatch.setattr(mrunner, "_run_gut_on_project", _fake_gut(calls))
-        r = mrunner.run_mutation(str(target), str(proj), budget=50,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=50,
                                  tests_glob="res://tests/")
         assert "total_sites" not in r["summary"]
         assert "executed" not in r["summary"]
 
     def test_dry_run_discloses_total_sites(self, tmp_path):
         proj, target = _write_project(tmp_path)
-        r = mrunner.run_mutation(str(target), str(proj), budget=2,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob="res://tests/", dry_run=True)
         assert r["summary"]["total_sites"] == 6
         assert r["summary"]["mutants"] == 2  # 既有 dry-run 语义：budget 截断面

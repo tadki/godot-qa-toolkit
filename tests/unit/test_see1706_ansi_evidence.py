@@ -17,6 +17,13 @@ blob 到 ``parse_gut_totals`` 会先剥 ANSI——GUT 测试行带颜色前缀
 
 from __future__ import annotations
 
+from godot_qa_toolkit.gutexec import paths  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.measurement import arms_exec  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.measurement import arms_gate  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.mutation import runner_plan  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.mutation import runner_batch  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+
+
 import sys
 from pathlib import Path
 
@@ -61,7 +68,7 @@ def _run_once(proj, monkeypatch, stdout, returncode=0):
         lambda argv, **k: FakeCompleted(stdout=stdout, stderr="",
                                         returncode=returncode))
     monkeypatch.setattr(gengine, "godot_command", lambda: "stub-godot")
-    monkeypatch.setattr(gengine, "godot_project_path", lambda p, k=None: p)
+    monkeypatch.setattr(paths, "godot_project_path", lambda p, k=None: p)
     monkeypatch.setattr(gengine, "GlobalGodotGate", RecordingGate)
     from godot_qa_toolkit.gutexec import RunRequest, Selection
     return run_once(RunRequest(project_root=str(proj), timeout_s=30,

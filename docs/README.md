@@ -47,7 +47,7 @@
 
 | 文档 | 讲什么 |
 |---|---|
-| [`docs/architecture/overview.md`](architecture/overview.md) | 全局分层、五个一级入口到源码包的映射、主数据流、设计原则 |
+| [`docs/architecture/overview.md`](architecture/overview.md) | 全局分层、五个一级入口到源码包的映射、主数据流、业务包内按职责拆出的模块、设计原则 |
 | [`docs/architecture/module-map.md`](architecture/module-map.md) | 实测依赖矩阵、依赖红线、共享叶模块、延迟导入、未接线模块登记 |
 | [`docs/architecture/artifacts-and-cache.md`](architecture/artifacts-and-cache.md) | `.qa-cache/` 与项目外制品的读写矩阵、写入纪律 |
 | [`docs/architecture/gutexec.md`](architecture/gutexec.md) | 执行层三个入口、选面投影、通道路由、隔离与槽位闸 |

@@ -5,6 +5,9 @@
 （timeout≠killed）。F 不进 resume key（定案 D6 负面清单）。
 """
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import sys
 from pathlib import Path
 
@@ -61,11 +64,11 @@ class TestTimeoutFactorEndToEnd:
             captured["timeouts"].append(timeout_s)
             return (0, "all passed")
 
-        monkeypatch.setattr(mrunner, "_run_baseline", fake_baseline)
+        monkeypatch.setattr(runner_plan, "_run_baseline", fake_baseline)
         monkeypatch.setattr(mrunner, "_run_gut_on_project", fake_gut)
         # timeout_s 显式给 60：本用例验 factor 推导，不依赖 CLI 默认值
         # （SEE-1606 起 mutation 默认 600）。
-        r = mrunner.run_mutation(str(target), str(proj), budget=4,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=4,
                                  timeout_s=60,
                                  tests_glob="res://tests/",
                                  timeout_factor=3.0)
@@ -77,13 +80,13 @@ class TestTimeoutFactorEndToEnd:
     def test_default_behavior_unchanged_without_flag(self, tmp_path,
                                                      monkeypatch):
         proj, target = _write_project(tmp_path)
-        monkeypatch.setattr(mrunner, "_run_baseline",
+        monkeypatch.setattr(runner_plan, "_run_baseline",
                             lambda root, tests_glob, timeout_s:
                             (0, "baseline ok", 50.0))
         monkeypatch.setattr(mrunner, "_run_gut_on_project",
                             lambda root, timeout_s=60, tests_glob=None:
                             (0, "all passed"))
-        r = mrunner.run_mutation(str(target), str(proj), budget=4,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=4,
                                  timeout_s=60,
                                  tests_glob="res://tests/")
         # factor 默认 2.0 不动：max(60, 50×2.0+1) = 101（timeout_s 显式 60，

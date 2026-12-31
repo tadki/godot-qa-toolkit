@@ -8,6 +8,8 @@
 - 读阶段分解不再低估真实耗时（attributed + unexplained == wall）。
 """
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import sys
 from pathlib import Path
 
@@ -63,7 +65,7 @@ def _install_fakes(monkeypatch):
     monkeypatch.setattr(runner_mod, "_run_gut_on_project",
                         lambda root, timeout_s=60, tests_glob=None:
                             (1, "* test_killed_by_probe\n\t[Failed]\n"))
-    monkeypatch.setattr(runner_mod, "_run_baseline",
+    monkeypatch.setattr(runner_plan, "_run_baseline",
                         lambda root, glob, timeout_s:
                             (0, "OK. All tests passed", 1.5))
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)

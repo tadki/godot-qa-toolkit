@@ -10,6 +10,9 @@ worker boot 收割三态（正常/respawn/drift 重收割去重）、coverage �
 本文件只新增判别力，不改动任何既有断言语义。
 """
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import itertools
 import json
 import sys
@@ -217,7 +220,7 @@ def _install_fakes(monkeypatch):
     monkeypatch.setattr(runner_mod, "_run_gut_on_project",
                         lambda root, timeout_s=60, tests_glob=None:
                             (1, KILL_TAIL))
-    monkeypatch.setattr(runner_mod, "_run_baseline",
+    monkeypatch.setattr(runner_plan, "_run_baseline",
                         lambda root, glob, timeout_s:
                             (0, "OK. All tests passed", 1.5))
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
@@ -296,7 +299,7 @@ def test_run_mutation_wraps_counted_deterministic_clock(tmp_path,
                         lambda path, root: "res://tests/unit/save/")
     monkeypatch.setattr(runner_mod, "_run_cold_legs", _fake_cold_legs)
     proj, target = _write_project(tmp_path)
-    result = runner_mod.run_mutation(target, proj, budget=10, timeout_s=60,
+    result = runner_batch.run_mutation(target, proj, budget=10, timeout_s=60,
                                      tests_glob=None)
     s = result["summary"]
     # SEE-1769 ①g（§SPEC-010）：runtime-mapping 选面（resolve_selection）

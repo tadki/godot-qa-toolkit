@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 
 from pathlib import Path
 
@@ -45,7 +47,7 @@ def make_gut_project(
 
 
 def run_mutation(state: dict) -> dict:
-    return mrunner.run_mutation(
+    return runner_batch.run_mutation(
         str(state["target"]),
         str(state["root"]),
         budget=4,

@@ -1,9 +1,9 @@
 # mutation 的耗时估算 ETA（架构现状）
 
-> **源码边界**：`src/godot_qa_toolkit/mutation/`（`eta.py`、`eta_online.py`、`progress.py`）及其宿主 `cli.py`、`runner.py`、`runner_dryrun.py`、`executor.py`
+> **源码边界**：`src/godot_qa_toolkit/mutation/`（`eta.py`、`eta_online.py`、`progress.py`）及其宿主 `cli.py`、`runner.py`（含 `runner_plan.py`、`runner_batch.py`）、`runner_dryrun.py`、`executor.py`
 > **关联契约**：字段与口径见 [mutation-disclosures.md](../contracts/mutation-disclosures.md)「耗时估算（ETA）」条，串并行仲裁见 [mutation-selection.md](../contracts/mutation-selection.md)「成本感知串/并行仲裁」条；制品的读写矩阵见 [artifacts-and-cache.md](artifacts-and-cache.md)
 > **关联决策**：[ADR-0023](../adr/0023-mutation-eta-online-and-read-side-fold.md)；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-19，源码 `34c430f`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2027-01-01，源码 `b1b77255`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -98,17 +98,17 @@ sequenceDiagram
 
 | 模块 | 放什么 | 谁引用 |
 |---|---|---|
-| `eta.py` | 静态 ETA、校准样本的读写与锁、尾段先验 | `cli.py`（`plan_only` 形态）、`runner_dryrun.py`、`runner.py`、`executor.py`、`progress.py`、`caliper_parallel.py`、`eta_online.py` |
+| `eta.py` | 静态 ETA、校准样本的读写与锁、尾段先验 | `cli.py`（`plan_only` 形态）、`runner_dryrun.py`、`runner_batch.py`、`executor.py`、`progress.py`、`caliper_parallel.py`、`eta_online.py` |
 | `eta_online.py` | 分片内跟踪器、run 级首跨重建、读侧折叠、信封级 ETA 聚合 | `progress.py`、`merging.py`；`executor.py` 重导出聚合并保持原引用面 |
 | `progress.py` | 进度 reporter（stderr 行、分片落盘、内建跟踪器）与读侧 `read_progress` | `runner.py`、`runhelp.py`、`executor.py`、`executor_impl.py`、`caliper_parallel.py` |
 | `executor.py` | 编排门面：`run_mutation_files`、信封收尾、单文件投影里的 ETA 投影与校准回填编排、各道门与并行信封 | `cli.py` |
 | `executor_impl.py` | impl 编排支撑：零引用门、单文件串行门、impl 快路径、settled 记录、结果注入簇、分片构建与诊断合并 | 经 `executor.py` 重导出 |
-| `runner.py` | 单文件入口 `run_mutation`、mutant 循环、`_record_eta_actual` 回填 | `cli.py`、`executor.py`、`executor_impl.py`、`planning.py` 等 |
+| `runner.py`、`runner_plan.py`、`runner_batch.py` | 单文件入口 `run_mutation`、mutant 循环、`_record_eta_actual` 回填：计划与 mutant 循环在 `runner_plan.py`，`run_mutation` 与 `_record_eta_actual` 在 `runner_batch.py`，`runner` 经模块级 `__getattr__` 转发两者的名 | `cli.py`、`executor.py`、`executor_impl.py`、`planning.py` 等 |
 | `runner_support.py` | runner 支撑层：腿诊断与资源上限、超时披露、复检与挂起面、baseline-skip 决策、地图 parity 门 | 经 `runner.py` 重导出 |
 | `runner_dryrun.py` | 前置探测与 dry-run 静态门、setup 与卡尺段、dry-run 的静态 ETA 计算、卡尺并行入口 | 经 `runner.py` 与 `runner_support.py` 重导出 |
-| `test_identity.py` | 测试身份的键形归一，供 `equivalent.py` 与 `verdict_source.py` 共用 | `equivalent.py`、`verdict_source.py` |
+| `test_identity.py` | 测试身份的键形归一，供 `equivalent_ledger.py` 与 `verdict_source.py` 共用 | `equivalent_ledger.py`、`verdict_source.py` |
 
-引用面约定：支撑模块经门面重导出，`executor.*` 与 `runner.*` 的既有引用与测试替身缝保持有效；支撑模块回引门面时用函数内导入，读门面的可变全局时经 `runner.xxx` / `executor.xxx` 活绑定取值。各模块的文件头注释写明自己的边界。依据：各模块的模块级导入与重导出清单（2026-12-19，`34c430f`）。
+引用面约定：支撑模块经门面重导出，`executor.*` 与 `runner.*` 的既有引用与测试替身缝保持有效；支撑模块回引门面时用函数内导入，读门面的可变全局时经 `runner.xxx` / `executor.xxx` 活绑定取值。各模块的文件头注释写明自己的边界。依据：各模块的模块级导入与重导出清单（2027-01-01，`b1b77255`）。
 
 `runner.py` 的模块级可变状态与跨文件读写方（SEE-1768 A4）；跨文件读取一律经 `runner` 模块对象取值，模块级常量不在此表：
 
@@ -116,13 +116,13 @@ sequenceDiagram
 |---|---|---|
 | `_LAST_RUN_STATUS` | `runner.py::_run_gut_on_project`，每腿记一次最近一次的具名状态 | `src/` 内没有读点，只有测试读取与打桩 |
 | `_ACTIVE_ENV`、`_ACTIVE_SCRIPT`、`_ACTIVE_GATE_ROOT` | `runner.py::_run_single_mutant`，腿内切换、`finally` 复位 | `runner.py::_run_gut_on_project` 读出并经 `RunRequest` 注入执行层；测试直接打桩这三个名字 |
-| `_ACTIVE_ALLOW_TESTS`、`_ACTIVE_ALLOW_SCOPE` | `runner.py::_activate_allow_tests` | `runhelp.py`、`reporting.py`、`runner_support.py` |
+| `_ACTIVE_ALLOW_TESTS`、`_ACTIVE_ALLOW_SCOPE` | `runner.py::_activate_allow_tests` | `runhelp.py`、`reporting_worker.py`、`runner_support.py` |
 | `_adaptive_timeout` | `runner.py::_loop_baseline` | `runhelp.py`、`worker_channel.py` |
-| `_BASELINE_RED_MAP` | `runner.py::_loop_baseline` 整体重赋值；`executor_impl.py::_build_chunks` 原地并入快照红集 | `reporting.py` |
-| `_FACE_SCRIPT_BY_BASENAME` | `runner_dryrun.py::_core_setup` 整体重赋值 | `reporting.py` |
+| `_BASELINE_RED_MAP` | `runner.py::_loop_baseline` 整体重赋值；`executor_impl.py::_build_chunks` 原地并入快照红集 | `reporting.py`、`runner_plan.py`、`runner_batch.py` |
+| `_FACE_SCRIPT_BY_BASENAME` | `runner_dryrun.py::_core_setup` 整体重赋值 | `reporting.py`、`reporting_worker.py` |
 | `_LAST_LEG_TAIL` | `runner.py::_run_single_mutant`，腿收尾时写 | `runner_support.py`（挂起标记与进度解析） |
 
-依据：对各状态名在 `src/` 的全文检索（2026-12-19，`371fd597`）。
+依据：对各状态名在 `src/` 的全文检索（2027-01-01，`b1b77255`）。
 
 ## 7. 已知限制
 

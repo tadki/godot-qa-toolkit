@@ -68,29 +68,6 @@ from godot_qa_toolkit.gutexec.engine import (GateWaitTimeoutError, GlobalGodotGa
                               resolve_gate_wait_s)
 
 
-def _mutated_ir(ir: dict, mutant: Mutant) -> dict:
-    """深拷贝 IR 并应用单 mutant（原 IR 原地不动——变异落临时副本）。"""
-    m = json.loads(json.dumps(ir, ensure_ascii=False))
-    for case in m.get("cases", []):
-        if case.get("test_name") != mutant.case_test_name:
-            continue
-        if mutant.kind == "unchanged":
-            # DEF-1：unchanged mutant 把目标槽标进 mutated_unchanged——
-            # 生成测试/worker 对该槽取污染基线，比对必失配（比对块在位
-            # 则必挂；被剥离则 survived 打回）。
-            mutated: list = case.setdefault("mutated_unchanged", [])
-            if mutant.target not in mutated:
-                mutated.append(mutant.target)
-        elif mutant.kind == "not_contains_flip":
-            # F1：语义翻转与 DEF-1 同构——载荷不动，翻转极性走 case 内
-            # 侧通道，harness check_expectations 按契约反转该 cell 断言
-            # （通道被剥离则 mutant survived 打回，fail-loud 不静默）。
-            flipped: list = case.setdefault("mutated_not_contains", [])
-            if mutant.target not in flipped:
-                flipped.append(mutant.target)
-        else:
-            case.setdefault("values", {})[mutant.target] = mutant.mutated
-    return m
 
 
 # §SPEC-010（工作项 G）：当次 mutate 的工况诊断（逐轮累积、跨轮同文本
@@ -193,32 +170,32 @@ def _run_gut(root: Path, timeout_s: int, feature_key: str,
 # 不变。
 from godot_qa_toolkit.gutexec.parse import TEST_STREAM_LINE_RE_M as _TEST_STREAM_RE
 
+from godot_qa_toolkit.gherkin.mutate_worker import (  # noqa: F401 — SEE-1831② 拆分迁移绑定（保持既有导入路径与补丁面）
+    _WorkerDead,
+    _readline_with_timeout,
+    _verdict_of,
+    _verdict_run_error,
+    _worker_kill_attribution_error,
+)
+from godot_qa_toolkit.gherkin.mutate_ir import (  # noqa: F401 — SEE-1831② 拆分迁移绑定（保持既有导入路径与补丁面）
+    MUTATE_SCRATCH_PREFIX,
+    _baseline_failed_contract,
+    _count_test_stream,
+    _exempt_accounting,
+    _exempt_only_contract,
+    _exempt_scenario_count,
+    _kill_attribution_error,
+    _mutant_round_error,
+    _mutated_ir,
+    _sweep_stale_mutate_scratch,
+    _test_stream_names,
+)
 
-def _test_stream_names(output: str) -> set[str]:
-    """GUT 运行流的测试名集合（统一剥除 ANSI 转义——F3' 同款纪律：
-    真机输出带颜色前缀时 `^` 锚定永不命中，会把"有测试流"误判为无）。"""
-    return set(_TEST_STREAM_RE.findall(_strip_ansi(output)))
 
 
-def _count_test_stream(output: str) -> int:
-    # F3' 同款纪律：GUT 输出带 ANSI 颜色前缀时 `^` 锚定永不命中——统一
-    # 剥除转义序列后再计数（run.py 的 _strip_ansi 为同一实现）。
-    return len(_test_stream_names(output))
 
 
-def _mutant_round_error(mutant: Mutant, output: str) -> str | None:
-    """mutant 轮的执行链失真检查：返回 run_error reason 或 None（可判定）。
 
-    哨兵核对②：GUT 输出必须证明测试真的在跑（有运行流证据）；零测试流 =
-    执行链失真 → 整轮 run_error（不产 verdict）。
-    """
-    if _looks_like_godot_launch_failure(output):
-        return (f"godot launch failed on mutant round: "
-                f"{' / '.join(output.splitlines()[-3:])}")
-    if _count_test_stream(output) == 0:
-        return ("sentinel check failed — no test stream in GUT "
-                "output; execution chain untrusted")
-    return None
 
 
 def _land_mutate_diagnostics(summary: dict) -> None:
@@ -305,11 +282,6 @@ def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 1
 
 # ---------- /2 基线轮（exempt ≠ skip + F-C 基线绿哨兵） ----------
 
-def _exempt_scenario_count(ir: dict) -> int:
-    """豁免 scenario 数 == 源 .feature 内 `# mutation: exempt` 指令行数
-    （V4 机器判据：每 scenario 恰好一行，重复行 parse 期已拒）。"""
-    return len({c.get("scenario_line")
-                for c in ir.get("cases", []) if c.get("mutation_exempt")})
 
 
 def _run_baseline_round(root: Path, ir: dict, exempt: list[dict],
@@ -489,92 +461,14 @@ def _worker_exempt_baseline(root: Path, ir: dict, exempt: list[dict],
     return failing, set()
 
 
-def _exempt_accounting(ir: dict, exempt: list[dict],
-                       failing: set[str], executed: set[str],
-                       worker_count_guard: bool = False,
-                       ) -> tuple[list[dict], list[dict]]:
-    """基线轮逐 case 记账（V4 具名披露）。batch 通道 executed 为实测
-    测试名集合（逐 case 校验在场）；worker 通道以计数守卫代之（上游
-    executed==total 校验已确保全量执行，worker_count_guard=True 跳过
-    逐 case 在场检查）。返回 (exempt_results, baseline_failed)。"""
-    results: list[dict] = []
-    for c in exempt:
-        name = c.get("test_name", "?")
-        if name in failing:
-            status = "run_error: exempt case failed the unmutated baseline"
-        elif not worker_count_guard and name not in executed:
-            status = "run_error: exempt case absent from executed test stream"
-        else:
-            status = "exempt_verified"
-        results.append({"test_name": name, "scenario": c.get("scenario"),
-                        "status": status})
-    baseline_failed = [
-        {"mutant_id": "exempt_baseline",
-         "reason": f"unmutated baseline round failed on case {name!r} — "
-                   f"mutant rounds skipped (feature red before mutation)"}
-        for name in sorted(failing)
-    ]
-    return results, baseline_failed
 
 
-def _exempt_only_contract(manifest: dict, exempt_count: int,
-                          exempt_results: list[dict],
-                          baseline_failed: list[dict],
-                          use_worker: bool) -> dict:
-    """纯豁免特性（零 mutants）：豁免基线执行收口。"""
-    run_errors = [
-        {"mutant_id": "exempt_baseline", "reason": r["status"]}
-        for r in exempt_results if r["status"] != "exempt_verified"
-    ] + baseline_failed
-    ok = not run_errors
-    return {
-        "tool": "gherkin",
-        "ok": ok,
-        "summary": {
-            "feature": manifest["feature"],
-            "feature_key": manifest["feature_key"],
-            "ops_version": OPS_VERSION,
-            "mutants": 0, "killed": 0, "survived": 0,
-            "run_errors": len(run_errors),
-            "full_matrix": True, "worker": use_worker,
-            "exempt_cases": exempt_count,
-            "exempt_results": exempt_results,
-        },
-        "failures": run_errors,
-    }
 
 
-def _baseline_failed_contract(manifest: dict, mutants: list[Mutant],
-                              exempt_count: int, exempt_results: list[dict],
-                              baseline_failed: list[dict],
-                              use_worker: bool) -> dict:
-    """未变异基线红 → fail-fast：mutant 轮不跑，run_errors 计入门禁。"""
-    return {
-        "tool": "gherkin",
-        "ok": False,
-        "summary": {
-            "feature": manifest["feature"],
-            "feature_key": manifest["feature_key"],
-            "ops_version": OPS_VERSION,
-            "mutants": len(mutants), "killed": 0, "survived": 0,
-            "run_errors": len(baseline_failed),
-            "full_matrix": False, "worker": use_worker,
-            "exempt_cases": exempt_count,
-            "exempt_results": exempt_results,
-            "exempt_baseline_failed": True,
-        },
-        "failures": baseline_failed,
-    }
 
 
-MUTATE_SCRATCH_PREFIX = "gqt-gherkin-mutate"
 
 
-def _sweep_stale_mutate_scratch(root: Path) -> None:
-    """启动清扫（SEE-1665 §SPEC-005）：回收 pid 已死的陈旧 mutate scratch
-    （`<root>/.qa-cache/gqt-gherkin-mutate-<pid>-<token>/`）；命名与不动
-    语义见共用实现 isolation._sweep_pid_tagged_dirs。"""
-    _sweep_pid_tagged_dirs(Path(root) / ".qa-cache", MUTATE_SCRATCH_PREFIX)
 
 
 def _run_batch_channel(root: Path, ir: dict,
@@ -667,30 +561,12 @@ def _aggregate_verdicts(manifest: dict, mutants: list[Mutant],
     }
 
 
-def _kill_attribution_error(mutant: Mutant, output: str) -> str | None:
-    """DEF-2：rc≠0 时核对失败集合确含该 mutant 的 case 测试名。
-
-    与 gqt mutation 的 kill=失败差集语义同构——恒挂毒测试（失败集合不
-    含 case 测试）不能替 mutant 顶罪，归执行链失真 → run_error。
-    """
-    failing = _parse_failing_tests(output)
-    if mutant.case_test_name in failing:
-        return None
-    return (f"kill attribution failed — failing set {sorted(failing)} does not "
-            f"name the mutated case test {mutant.case_test_name!r}; execution "
-            f"chain untrusted")
 
 
-def _verdict_of(round_error: str | None, rc: int) -> str:
-    if round_error is not None:
-        return "run_error"
-    return "killed" if rc != 0 else "survived"
 
 
 # ---------- 真常驻 worker 通道（披露③，§SPEC-1426-14） ----------
 
-class _WorkerDead(Exception):
-    """worker 进程意外退出 / verdict 流中断——通道级 run_error。"""
 
 
 def _run_worker_channel(root: Path, ir: dict, mutants: list[Mutant],
@@ -761,24 +637,6 @@ def _run_worker_channel(root: Path, ir: dict, mutants: list[Mutant],
     return verdicts
 
 
-def _readline_with_timeout(proc, timeout_s: float) -> str:  # noqa: ANN001
-    """带超时的行读（MEDIUM-1）：select/poll 不可用的假 fd 直接走阻塞
-    readline（测试 fake 恒即时回包，不受影响）；真进程超时抛
-    _WorkerDead——挂死是通道级失败，不是可等待的慢。"""
-    fd = proc.stdout
-    raw = getattr(fd, "fileno", None)
-    if raw is None:
-        return fd.readline()  # 测试 fake：StringIO 无 fileno
-    try:
-        selectable = raw()
-        ready, _, _ = select.select([selectable], [], [], timeout_s)
-    except (OSError, ValueError, AttributeError):
-        return fd.readline()  # fd 不可 select（重定向等）：诚实降级阻塞
-    if not ready:
-        raise _WorkerDead(
-            f"worker verdict timeout after {timeout_s}s — hung mutant "
-            f"round (harness deadlock?), execution chain untrusted")
-    return fd.readline()
 
 
 def _worker_round(proc, ir_file: Path,  # noqa: ANN001 — Popen/fake 双形态
@@ -817,32 +675,8 @@ def _worker_round(proc, ir_file: Path,  # noqa: ANN001 — Popen/fake 双形态
     return mutant, _verdict_of(err, rc), err or ""
 
 
-def _verdict_run_error(verdict: dict) -> str | None:
-    """worker verdict 的执行链失真检查：显式 run_error / 哨兵② / 版本。"""
-    err = verdict.get("run_error")
-    if err is not None:
-        return str(err)
-    if int(verdict.get("executed", 0)) == 0:
-        return ("sentinel check failed — worker executed 0 cases; "
-                "execution chain untrusted")
-    if verdict.get("ops_version") != OPS_VERSION:
-        return (f"worker ops_version mismatch: "
-                f"{verdict.get('ops_version')!r} != {OPS_VERSION!r}")
-    return None
 
 
-def _worker_kill_attribution_error(verdict: dict, rc: int,
-                                   mutant: Mutant) -> str | None:
-    """DEF-2 worker 侧：failing 集合必须含该 mutant 的 case 测试名。"""
-    if rc == 0:
-        return None
-    failing = [str(x) for x in verdict.get("failing", [])]
-    if mutant.case_test_name in failing:
-        return None
-    return (f"kill attribution failed — worker failing set "
-            f"{sorted(failing)} does not name the mutated case "
-            f"test {mutant.case_test_name!r}; execution chain "
-            f"untrusted")
 
 
 def _shutdown_worker(proc) -> None:  # noqa: ANN001

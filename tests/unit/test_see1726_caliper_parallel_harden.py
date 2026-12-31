@@ -27,6 +27,8 @@
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import subprocess
 
 import pytest
@@ -224,9 +226,9 @@ def test_gate_single_effective_slice_returns_none(tmp_path, monkeypatch):
 
 def test_shared_baseline_precomputed_returned_verbatim(monkeypatch):
     snap = {"rc": 0, "tail": "", "elapsed": 0.0, "source": "map"}
-    monkeypatch.setattr(runner, "_synthesized_map_baseline",
+    monkeypatch.setattr(runner_plan, "_synthesized_map_baseline",
                         lambda *a: pytest.fail("合成不应被调用"))
-    monkeypatch.setattr(runner, "_run_baseline",
+    monkeypatch.setattr(runner_plan, "_run_baseline",
                         lambda *a: pytest.fail("冷源不应被调用"))
 
     assert caliper_parallel._shared_baseline("p", "/r", "g", 60, snap) is snap
@@ -234,8 +236,8 @@ def test_shared_baseline_precomputed_returned_verbatim(monkeypatch):
 
 def test_shared_baseline_prefers_map_snapshot_over_cold(monkeypatch):
     snap = {"rc": 0, "tail": "", "elapsed": 0.0, "source": "map"}
-    monkeypatch.setattr(runner, "_synthesized_map_baseline", lambda *a: snap)
-    monkeypatch.setattr(runner, "_run_baseline",
+    monkeypatch.setattr(runner_plan, "_synthesized_map_baseline", lambda *a: snap)
+    monkeypatch.setattr(runner_plan, "_run_baseline",
                         lambda *a: pytest.fail("有 map 快照时不应实测冷源"))
 
     assert caliper_parallel._shared_baseline("p", "/r", "g", 60, None) is snap
@@ -245,16 +247,16 @@ def test_shared_baseline_synth_error_returns_none(monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("synth exploded")
 
-    monkeypatch.setattr(runner, "_synthesized_map_baseline", boom)
-    monkeypatch.setattr(runner, "_run_baseline",
+    monkeypatch.setattr(runner_plan, "_synthesized_map_baseline", boom)
+    monkeypatch.setattr(runner_plan, "_run_baseline",
                         lambda *a: pytest.fail("合成异常后不应再实测"))
 
     assert caliper_parallel._shared_baseline("p", "/r", "g", 60, None) is None
 
 
 def test_shared_baseline_cold_measured_once(monkeypatch):
-    monkeypatch.setattr(runner, "_synthesized_map_baseline", lambda *a: None)
-    monkeypatch.setattr(runner, "_run_baseline",
+    monkeypatch.setattr(runner_plan, "_synthesized_map_baseline", lambda *a: None)
+    monkeypatch.setattr(runner_plan, "_run_baseline",
                         lambda *a: (0, "ok", 1.25))
 
     assert caliper_parallel._shared_baseline("p", "/r", "g", 30, None) == {
@@ -262,12 +264,12 @@ def test_shared_baseline_cold_measured_once(monkeypatch):
 
 
 def test_shared_baseline_cold_error_returns_none(monkeypatch):
-    monkeypatch.setattr(runner, "_synthesized_map_baseline", lambda *a: None)
+    monkeypatch.setattr(runner_plan, "_synthesized_map_baseline", lambda *a: None)
 
     def boom(*a, **k):
         raise subprocess.TimeoutExpired("godot", 30)
 
-    monkeypatch.setattr(runner, "_run_baseline", boom)
+    monkeypatch.setattr(runner_plan, "_run_baseline", boom)
 
     assert caliper_parallel._shared_baseline("p", "/r", "g", 30, None) is None
 

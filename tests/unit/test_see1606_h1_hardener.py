@@ -18,6 +18,9 @@ Round1 变异矩阵 28 存活点的补强判据，按缺口簇组织：
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -245,7 +248,7 @@ class TestWorkerHostDirtyExemption:
         proj, target = _write_project(tmp_path, with_gut=True)
         _pin_scheme(monkeypatch, WORKER_SCHEME)
         monkeypatch.setattr(
-            mrunner, "_run_baseline",
+            runner_plan, "_run_baseline",
             lambda root, tests_glob, timeout_s:
             (1, "res://tests/x/test_red.gd\n* test_red\n[Failed]\n", 1.0))
 
@@ -254,7 +257,7 @@ class TestWorkerHostDirtyExemption:
 
         monkeypatch.setattr(mrunner, "_loop_slot", slot_sentinel)
         with pytest.raises(RuntimeError, match="slot-sentinel-reached"):
-            mrunner.run_mutation(str(target), str(proj), budget=2,
+            runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob="res://tests/")
 
 
@@ -312,13 +315,13 @@ class TestBaselineRedMapContract:
                          "* test_red\n[Failed]\n"
                          "---- Run Summary ----\n- test_red\n"
                          "  [Failed]: echo\n")
-        monkeypatch.setattr(mrunner, "_run_baseline",
+        monkeypatch.setattr(runner_plan, "_run_baseline",
                             lambda root, tests_glob, timeout_s:
                             (1, baseline_tail, 1.0))
         monkeypatch.setattr(mrunner, "_run_gut_on_project",
                             lambda root, timeout_s=600, tests_glob=None:
                             (0, "all passed"))
-        mrunner.run_mutation(str(target), str(proj), budget=1,
+        runner_batch.run_mutation(str(target), str(proj), budget=1,
                              tests_glob=glob)
         assert mrunner._BASELINE_RED_MAP == {
             ("res://.gqt-attr-select/sel/a.gd", "test_red")}, \

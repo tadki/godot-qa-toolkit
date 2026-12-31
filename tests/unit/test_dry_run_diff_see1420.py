@@ -4,6 +4,8 @@
 dry-run 输出差分后的 retry 计数预估；仍保持零 GUT 调用契约（SPEC-009）。
 """
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import sys
 from pathlib import Path
 
@@ -60,7 +62,7 @@ def _write_project(tmp_path, src=SRC):
 class TestDryRunDiffEstimate:
     def test_no_manifest_estimates_all_sites(self, tmp_path):
         proj, target = _write_project(tmp_path)
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob=_materialize_selection(proj, ["test_a.gd"]), dry_run=True)
         s = r["summary"]
         assert s["dry_run"] is True
@@ -78,15 +80,15 @@ class TestDryRunDiffEstimate:
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
         glob = _materialize_selection(proj, ["test_a.gd"])
-        mrunner.run_mutation(str(target), str(proj), budget=10,
+        runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob=glob)
         # 二轮同 stub：suspect 条目复用（SKIP_VERDICTS）→ resumed == 3
-        r2 = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r2 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob=glob)
         assert r2["summary"].get("resumed") == 6, \
             f"resumed={r2['summary'].get('resumed')}"
         # 三轮 dry-run：全复用 → retry_estimate 0
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob=glob, dry_run=True)
         s = r["summary"]
         assert s["diff_available"] is True
@@ -101,11 +103,11 @@ class TestDryRunDiffEstimate:
             return (1, KILL_TAIL)
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
-        mrunner.run_mutation(str(target), str(proj), budget=10,
+        runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob=_materialize_selection(proj, ["test_a.gd"]))
         # 等位点数改写（b - a：仍单 `-`，3 位点）——scope 内容变 → 全 scope 重跑
         target.write_text(SRC.replace("return a - b", "return b - a"))
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob=_materialize_selection(proj, ["test_a.gd"]), dry_run=True)
         s = r["summary"]
         assert s["diff_available"] is True
@@ -120,10 +122,10 @@ class TestDryRunDiffEstimate:
             return (1, KILL_TAIL)
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
-        mrunner.run_mutation(str(target), str(proj), budget=10,
+        runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob=_materialize_selection(proj, ["test_a.gd"]))
         target.write_text(SRC.replace("return a - b", "return b - a"))
-        r = mrunner.run_mutation(str(target), str(proj), budget=2,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob=_materialize_selection(proj, ["test_a.gd"]), dry_run=True)
         s = r["summary"]
         assert s["retry_estimate"] == 3
@@ -136,5 +138,5 @@ class TestDryRunDiffEstimate:
             raise AssertionError("dry-run must not invoke GUT")
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", fail_loud)
-        mrunner.run_mutation(str(target), str(proj), budget=10,
+        runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob=_materialize_selection(proj, ["test_a.gd"]), dry_run=True)

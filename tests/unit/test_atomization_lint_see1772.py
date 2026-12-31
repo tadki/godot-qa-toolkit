@@ -221,7 +221,7 @@ def test_l3_real_tree_gate_with_baseline():
     """交付树正门：基线恰好覆盖当前真实超线集合，零违规、零陈旧条目。"""
     pairs = py_line_counts()
     assert FILE_LINE_LIMIT == 800
-    assert _FILE_LENGTH_BASELINE, "基线不得为空（存量超线文件必须登记）"
+    # 基线可空（存量已全部降线＝零超线）；下方两道核对门不变（SEE-1831②）
     problems = file_length_offenders_all(pairs)
     assert not problems, "L3 违规：\n" + "\n".join(problems)
 

@@ -341,10 +341,13 @@ def _run_load(root: Path, sampler: ProcSampler, report: dict) -> tuple[dict | No
 def _run_mutation(root: Path, sampler: ProcSampler, report: dict) -> tuple[dict | None, str]:
     targets = [str(p) for p in sorted(root.glob("scripts/prod_*.gd"))]
     if not targets:
-        # 通用项目（如 KOL 副本）：递归取小体积生产 .gd，避开插件与测试树
+        # 通用项目（如 KOL 副本）：递归取小体积生产 .gd——避开插件、测试树、
+        # 记录器与 .dev 开发目录（scope universe 之外，变异无法绑定归因映射）
         cands = [p for p in sorted(root.rglob("*.gd"))
                  if "addons/" not in p.relative_to(root).as_posix()
                  and "tests/" not in p.relative_to(root).as_posix()
+                 and ".dev/" not in p.relative_to(root).as_posix()
+                 and "utils/" not in p.relative_to(root).as_posix()
                  and p.stat().st_size < 20000]
         targets = [str(p) for p in cands[:2]]
     if not targets:

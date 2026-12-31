@@ -277,9 +277,10 @@ _MUTATING_METHODS = {
 
 _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
     "src/godot_qa_toolkit/attrmap/ledger_store.py": {
-        "_DEFERRED_TL": ("owner ledger_store.py；写 deferred_publish.__enter__/__exit__"
-                         "（threading.local 批量发布语境挂/摘，SEE-1825 实现批 A）；"
-                         "读 write_object 判批内/批外；退出即摘，零跨请求残留"),
+        "_BATCH_STATE": ("owner ledger_store.py；写 deferred_publish.__enter__/__exit__"
+                         "（按线程键的批量发布语境挂/摘，Subscript Store 写点，"
+                         "SEE-1825 实现批 A）；读 write_object 判批内/批外；"
+                         "退出即摘，零跨请求残留"),
     },
     "src/godot_qa_toolkit/measurement/increment_runner.py": {
         "_TEMPLATE_EXECUTOR_FACTORY": ("owner increment_runner.py；写 "

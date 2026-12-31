@@ -34,7 +34,7 @@ from tests.support.budget_measure_guards import (
     split_python_workers_by_sample_count,
 )
 
-GODOT_EXE = "/home/jerry/gqt-probe-bin/Godot_v4.6.2-stable_linux.x86_64"
+GODOT_EXE = "/opt/gqt-test-engines/godot_engine_under_test"
 PY_EXE = "/usr/bin/python3.12"
 
 

@@ -270,7 +270,9 @@ def main():
     report["load_at_start"] = _load1()
     ws_root = Path(tempfile.mkdtemp(prefix="b06e2_speeddown_ws_"))
     report["workspace"] = str(ws_root)
-    godot = os.environ.get("GQT_GODOT_BIN") or "/home/jerry/gqt-probe-bin/godot"
+    godot = os.environ.get("GQT_GODOT_BIN") or ""
+    if not godot:
+        return _fail(report, "guard", "GQT_GODOT_BIN not set — engine path must come from env (no machine-local default)", 2)
     try:
         warm = _run_round(0, "treated", tsrc, args.scenario, source, ws_root, godot, tcommit,
                           small_fixture=args.small_fixture)

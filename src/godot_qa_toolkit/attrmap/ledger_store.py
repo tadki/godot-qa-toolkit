@@ -257,7 +257,7 @@ def _publish_object(root: str, dst: Path, tmp: str) -> Path:
     return _publish_object_locked(str(root), dst, tmp)
 
 
-_DEFERRED_TL = threading.local()
+_BATCH_STATE: "dict" = {}
 
 
 def _sync_fs(path: str) -> None:
@@ -296,12 +296,17 @@ class deferred_publish:
         return len(self.pending)
 
     def __enter__(self):
-        self._prev = getattr(_DEFERRED_TL, "pending", None)
-        _DEFERRED_TL.pending = (self.root, self.pending)
+        ident = threading.get_ident()
+        self._prev = _BATCH_STATE.get(ident)
+        _BATCH_STATE[ident] = (self.root, self.pending)
         return self
 
     def __exit__(self, exc_type, exc, tb):
-        _DEFERRED_TL.pending = self._prev
+        ident = threading.get_ident()
+        if self._prev is None:
+            _BATCH_STATE.pop(ident, None)
+        else:
+            _BATCH_STATE[ident] = self._prev
         if exc_type is None:
             _sync_fs(self.root)
             for dst, tmp in self.pending:
@@ -355,7 +360,7 @@ def write_object(project_root: str, record: dict) -> Path:
     if dst.is_file():
         return dst
     payload = json.dumps(record, ensure_ascii=False, sort_keys=True)
-    defer = getattr(_DEFERRED_TL, "pending", None)
+    defer = _BATCH_STATE.get(threading.get_ident())
     if defer is not None and defer[0] == root_s:
         defer[1].append((dst, _write_tmp(dst, payload, durable=False)))
         return dst

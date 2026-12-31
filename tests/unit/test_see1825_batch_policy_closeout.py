@@ -183,3 +183,21 @@ def test_068_3_subsequent_round_uses_measured_fit_and_unfit_reason_kept():
     note = str(der_bad.get("fit_status_note") or "") + str(der_bad.get("estimate_sources") or "")
     assert "too close" in note or "拟合" in note or "fit" in note.lower(), (
         f"拟合未成立时须披露原因: {der_bad}")
+
+
+def test_058_bs1_full_truth_table_and_first_run_worst_share():
+    # §SPEC-017 注入变异 M8/M9 补漏：bs1_respects_boundary 四条真值全组合
+    from godot_qa_toolkit.runplan import batch_policy as bp
+
+    der = {"bs": 1}
+    assert bp.bs1_respects_boundary(10, 4, 5.0, 2.0, 1, der) is True   # n>w 且 u>=c 正例（靠 u>=c 分支）
+    assert bp.bs1_respects_boundary(10, 4, 1.0, 2.0, 1, der) is False  # n>w 且 u<c 反例
+    assert bp.bs1_respects_boundary(2, 4, 1.0, 2.0, 1, der) is True    # n<=w
+    assert bp.bs1_respects_boundary(10, 4, 1.0, 2.0, 2, der) is True   # bs!=1
+    # M9：首轮分支最坏损失份额与单批份额必须分开且等于 min(n, min(w,b)*bs)/n
+    uc = {"gut_unit_s": 0.5, "gut_startup_s": 2.0, "gut_cost_source": "first-run estimate from measured bare-boot wall"}
+    b, bs, _, d_first = budget_mod.derive_renew_batches(200, 3, uc, "gut")
+    exp_worst = round(min(200, min(3, b) * bs) / 200, 6)
+    assert d_first["loss_share_worst"] == exp_worst and d_first["loss_share"] == exp_worst
+    assert d_first["loss_share_single_batch"] == round(bs / 200, 6)
+    assert d_first["loss_share_worst"] != d_first["loss_share_single_batch"]

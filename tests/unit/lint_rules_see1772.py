@@ -278,16 +278,13 @@ FILE_LINE_LIMIT = 800
 # （仍 ≥800）不红（棘轮 max_seen 口径：登记值即历史最高，允许回落
 # 后再回升到登记值以内）。
 _FILE_LENGTH_BASELINE = {
-    "src/godot_qa_toolkit/measurement/increment.py": 2672,
-    "tests/unit/test_canonical_report_see1546.py": 1729,
     "src/godot_qa_toolkit/measurement/arms.py": 1606,
+    "tests/unit/test_canonical_report_see1546.py": 1729,
     "tests/unit/test_final_review_r25.py": 1517,
     "src/godot_qa_toolkit/mutation/runner.py": 1359,
     "tests/unit/test_c3_integration_see1631.py": 1284,
-    "src/godot_qa_toolkit/measurement/attribution.py": 1240,
     "src/godot_qa_toolkit/mutation/reporting.py": 1071,
     "src/godot_qa_toolkit/gutexec/engine.py": 1063,
-    "src/godot_qa_toolkit/measurement/orchestrator.py": 1041,
     "src/godot_qa_toolkit/mutation/planning.py": 999,
     "tests/unit/test_gherkin_v2_see1468.py": 985,
     "tests/unit/test_see1666_cli_envelope.py": 952,

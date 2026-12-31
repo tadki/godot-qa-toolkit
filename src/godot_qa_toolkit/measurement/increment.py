@@ -69,6 +69,79 @@ from godot_qa_toolkit.measurement.orchestrator import (
     run_measurement,
 )
 
+from godot_qa_toolkit.measurement.increment_baseline import (
+    _deleted_family_state,  # noqa: F401 — SEE-1831② 拆分迁移绑定（保持既有导入路径与补丁面）
+    IncrementError,
+    _baseline_gherkin_dropped,
+    _full_face_failure_cause,
+    _gherkin_arm_out,
+    _gherkin_facts_by_identity,
+    _gherkin_scenarios_of_kept,
+    _gherkin_views_from_lines,
+    _identity_script_segment,
+    _legacy_family_state,
+    _line_to_features_view,
+    _load_baseline_with_conservation,
+    _merge_arm,
+    _merge_gherkin_arm,
+    _merged_identities,
+    _merged_line_facts,
+    _purge_removed_rels,
+    _replace_surface_and_dead,
+    load_baseline,
+)
+from godot_qa_toolkit.measurement.increment_verdict import (  # noqa: F401 — SEE-1831② 拆分迁移绑定（保持既有导入路径与补丁面）
+    _RERUN_NOT_RUN_DETAIL,
+    _canonical_verdict_dedup,
+    _canonicalize_deleted_families,
+    _canonicalize_one_family_entry,
+    _disclose_unresolvable_legacy,
+    _drop_gherkin_dropped,
+    _drop_removed_test_identities,
+    _gherkin_comparison_sets,
+    _gherkin_failing_tests,
+    _gherkin_leg_exec_source,
+    _gherkin_rerun_all_passed,
+    _gherkin_rerun_red_record,
+    _is_rerun_timeout,
+    _merge_plan_verdicts,
+    _merged_test_verdicts,
+    _merged_tests_face,
+    _partition_rerun_executions,
+    _rerun_evidence,
+    _rerun_launch_failure,
+    _rerun_not_run_shape,
+    _script_scoped_failed,
+    _strip_fresh_for_excluded,
+    _verdict_add_new_identities,
+    _verdict_case_a_concrete,
+    _verdict_case_a_failures,
+    _verdict_drop_removed,
+    _verdict_gherkin_rerun,
+    _verdict_identity_index,
+    _verdict_per_script,
+    _verdict_recompute_rerun,
+)
+from godot_qa_toolkit.measurement.increment_rerun import (  # noqa: F401 — SEE-1831② 拆分迁移绑定（保持既有导入路径与补丁面）
+    _FWD_KEYS,
+    _LINE_KEYS,
+    _carried_gherkin_arm,
+    _effective_targets,
+    _increment_arms_block,
+    _dropping_empty,
+    _file_lists_dropping_empty,
+    _gherkin_carry_and_state,
+    _gherkin_leg_run,
+    _gherkin_renewal_section,
+    _gherkin_rerun_surface,
+    _gut_leg_uninstrumented,
+    _rel_keyed_dropping_removed,
+    _resolve_merged_none_arm,
+    _strip_fids_by_rel,
+    _strip_lines_by_rel,
+    diff_artifacts,
+)
+
 # SEE-1610 §SPEC-TH1 实测校准（KOL 824 文件/285 脚本 warm 副本）：增量墙钟
 # ≈ 16s + 8.9s×重跑脚本数（S1 1.75%/5 脚本 → 60.5s，S2 37.5%/107 → 966s，
 # S3 44.9%/128 → 1162s），暖全脸 223-227s——交叉点 ≈ 23.6 脚本（~8.3% 占比）。
@@ -76,454 +149,43 @@ from godot_qa_toolkit.measurement.orchestrator import (
 # 增量仍 ≤ ~140s，保住 ≥38% 节省且留出噪声带余量）。
 
 
-def _full_face_failure_cause(report: dict) -> "str | None":
-    """L-A2：从失败全量重建的 report 提取**主测臂**（gut_full）的
-    臂门原因——gherkin 臂 invalid 不构成全量失败（其 invalid 态在产物
-    中照常披露，消费方按 §SPEC-039/015 容忍）。None = 主测臂健康。"""
-    for arm in report.get("arms") or []:
-        if isinstance(arm, dict) and arm.get("arm") == "gut_full" \
-                and arm.get("state") not in ("valid", "disabled", None):
-            return f"gut_full: {arm.get('invalid_reason')}"
-    return None
-# SEE-1631 §SPEC-016：gherkin 臂自身的重跑比例上限（与 gut_full 同语义的
-# 经济性闸——重跑面超过基线 feature 数 × cap 时，整臂全脸回退更便宜）。
-# 校准基准待 KOL 复测由 Owner 判定；初值沿用 gut 侧实测口径。
-_FWD_KEYS = ("test_to_files", "test_to_functions",
-             "script_to_files", "script_to_functions")
-_LINE_KEYS = ("test_to_lines", "script_to_lines")
-
-class IncrementError(Exception):
-    """增量入参/基线违例（CLI 转领域 JSON）。"""
-
-def load_baseline(path: str | Path) -> dict:
-    try:
-        baseline = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        raise IncrementError(f"baseline load failed: {e}") from e
-    if baseline.get("schema_version") != ATTRIBUTION_SCHEMA:
-        raise IncrementError(
-            f"baseline schema {baseline.get('schema_version')!r} != "
-            f"{ATTRIBUTION_SCHEMA!r}")
-    arm = (baseline.get("arms") or {}).get("gut_full")
-    if not isinstance(arm, dict) or "test_to_files" not in arm:
-        raise IncrementError("baseline missing arms.gut_full edge maps")
-    return baseline
 
 
-def _baseline_gherkin_dropped(baseline: dict,
-                              classes: dict[str, list[str]]) -> set[str]:
-    """SEE-1631 §SPEC-016：删除 feature 键集（边剔除、无重跑）。"""
-    from godot_qa_toolkit.gherkin.addon import normalize_feature_key
-
-    out: set[str] = set()
-    for rel in classes.get("feature_removed", []):
-        out.add(normalize_feature_key(Path(rel).stem))
-    return out
-
-def _gherkin_facts_by_identity(facts: "dict | None",
-                               skip_feature_keys: set[str]) -> dict:
-    """按 feature key 过滤拷贝行事实（身份 → {rel: [lines] } 浅拷贝，
-    行列表独立复制；skip 命中身份所属 feature 的整身份剔除）。"""
-    from godot_qa_toolkit.map_facts import gherkin_feature_of
-
-    out: dict = {}
-    for i, by_rel in (facts or {}).items():
-        if gherkin_feature_of(str(i)) in skip_feature_keys:
-            continue
-        out[i] = {r: list(ls) for r, ls in by_rel.items()}
-    return out
 
 
-def _merged_line_facts(sources: "list[dict]",
-                       removed_rels: set[str]) -> "dict[str, dict[str, set]]":
-    """多源行事实同键合并（先到先建槽位，removed_rels 的边剔除）。"""
-    merged: dict[str, dict[str, set]] = {}
-    for src in sources:
-        for i, by_rel in src.items():
-            slot = merged.setdefault(i, {})
-            for r, ls in by_rel.items():
-                if r in removed_rels:
-                    continue
-                slot.setdefault(r, set()).update(ls)
-    return merged
 
 
-def _gherkin_scenarios_of_kept(scenarios: "dict | None",
-                               skip_feature_keys: set[str]) -> dict:
-    """按 feature key 过滤 scenario 视图（skip 命中身份所属 feature 的
-    整条剔除；值原样保留引用——与全量产物同口径）。"""
-    from godot_qa_toolkit.map_facts import gherkin_feature_of
-
-    return {i: v for i, v in (scenarios or {}).items()
-            if gherkin_feature_of(str(i)) not in skip_feature_keys}
 
 
-def _merge_gherkin_arm(baseline_gherkin: "dict | None",
-                       fresh: "dict | None",
-                       rerun_keys: set[str],
-                       dropped_keys: set[str],
-                       removed_rels: set[str]) -> "dict | None":
-    """SEE-1631 §SPEC-016：gherkin 臂增量合并（与 gut_full 同口径）。
-
-    重跑 feature 的身份整体替换为 fresh；删除 feature 与被删除生产文件
-    触达的边剔除；其余 feature 原样继承（行事实逐位不变）。行事实是主
-    真值——feature/scenario 视图与计数从合并后行事实单源重算。基线无
-    gherkin 臂 → fresh 原样（无重跑键时 None）。"""
-    keep_skip = rerun_keys | dropped_keys
-    base_facts = _gherkin_facts_by_identity(
-        (baseline_gherkin or {}).get("test_to_lines"), keep_skip)
-    base_script_facts = _gherkin_facts_by_identity(
-        (baseline_gherkin or {}).get("script_to_lines"), keep_skip)
-    fresh_facts = _gherkin_facts_by_identity(
-        (fresh or {}).get("test_to_lines"), set())
-    fresh_script_facts = _gherkin_facts_by_identity(
-        (fresh or {}).get("script_to_lines"), set())
-    test_to_lines = _merged_line_facts([base_facts, fresh_facts],
-                                       removed_rels)
-    script_to_lines = _merged_line_facts([base_script_facts,
-                                          fresh_script_facts], removed_rels)
-    if not test_to_lines and not script_to_lines:
-        return None
-    from godot_qa_toolkit.measurement.attribution import (
-        _derive_views_from_line_facts,
-        _line_pair_counts,
-    )
-
-    derived = _derive_views_from_line_facts(test_to_lines, script_to_lines,
-                                            None)
-    scenarios = _gherkin_scenarios_of_kept(
-        (baseline_gherkin or {}).get("gherkin_scenarios"), keep_skip)
-    scenarios.update({i: v for i, v in ((fresh or {}).get(
-        "gherkin_scenarios") or {}).items()})
-    line_pairs, script_line_pairs = _line_pair_counts(test_to_lines,
-                                                      script_to_lines)
-    unmapped = int(((fresh if fresh is not None else baseline_gherkin)
-                    or {}).get("gherkin_unmapped_identities") or 0)
-    return _gherkin_arm_out(derived, test_to_lines, script_to_lines,
-                            scenarios, unmapped, line_pairs,
-                            script_line_pairs)
 
 
-def _gherkin_arm_out(derived: dict, test_to_lines: dict, script_to_lines: dict,
-                     scenarios: dict, unmapped: int, line_pairs: int,
-                     script_line_pairs: int) -> dict:
-    """合并后派生数据 → gherkin 臂 payload（与全量相同的序列化出口：
-    derived 内是 set 形态，直接落盘会 JSON 爆炸——SEE-1587 口径：视图
-    永不裸奔）。"""
-    from godot_qa_toolkit.measurement.attribution import (
-        _attribution_view_block,
-        _line_facts_views,
-    )
-
-    return {
-        **_attribution_view_block(derived),
-        **_line_facts_views(test_to_lines, script_to_lines,
-                            derived["line_to_tests"]),
-        "feature_to_lines": _gherkin_views_from_lines(test_to_lines),
-        "line_to_features": _line_to_features_view(test_to_lines),
-        "gherkin_scenarios": scenarios,
-        "gherkin_unmapped_identities": unmapped,
-        "tests": len(derived["test_to_files"]),
-        "scripts": len(derived["script_to_files"]),
-        "files": len(derived["file_to_tests"]),
-        "pairs": sum(len(v) for v in derived["test_to_files"].values()),
-        "script_pairs": sum(len(v) for v in derived["script_to_files"]
-                            .values()),
-        "function_pairs": sum(len(v) for v in derived["test_to_functions"]
-                              .values()),
-        "line_pairs": line_pairs,
-        "script_line_pairs": script_line_pairs,
-    }
 
 
-def _gherkin_views_from_lines(test_to_lines: dict) -> dict:
-    """合并后行事实 → feature_to_lines（单源重算，与全量口径一致）。"""
-    from godot_qa_toolkit.measurement.attribution import _gherkin_views
-
-    return _gherkin_views(test_to_lines)["feature_to_lines"]
 
 
-def _line_to_features_view(test_to_lines: dict) -> dict:
-    from godot_qa_toolkit.measurement.attribution import _gherkin_views
-
-    return _gherkin_views(test_to_lines)["line_to_features"]
 
 
-def _identity_script_segment(identity) -> str:
-    """身份 → 脚本段（test 身份取 `::` 前段；script 车道键无 `::` 时取
-    整键）。"""
-    return str(identity).partition("::")[0]
 
 
-def _legacy_family_state(dropped_rels: "set[str] | None",
-                         tests_face: "dict | None") -> dict:
-    """C3-R24（N1/§SPEC-038⑤）：删除面的升级过渡家族态——basename →
-    (族是否全删, 幸存 rel 列表)。旧 basename 形态身份无法按路径定向：
-    唯一幸存者可改写规范形态，多幸存者无法消歧只能披露，整族全删才可
-    剔除。`tests_face` 兼容基线面与删除后合并面两种口径（幸存者按
-    `rel not in dropped_rels` 判定，两口径同结果）。"""
-    out: dict[str, tuple] = {}
-    for rel in dropped_rels or ():
-        base = Path(rel).name
-        if base in out:
-            continue
-        survivors = [r for r in (tests_face or {})
-                     if Path(r).name == base and r not in dropped_rels]
-        out[base] = (not survivors, survivors)
-    return out
 
 
-def _merged_identities(key: str, arm: dict, fresh: dict, dropped: set[str],
-                       replace_segments: set[str], replace_bases: set[str],
-                       legacy_dead_bases: "set[str] | None") -> dict:
-    """同语义合并：dropped 删边（完整路径身份精确匹配；升级过渡旧
-    basename 键仅整族已删才剔除）+ replace 整体替换（规范键按完整路径、
-    旧键按 basename——D4 升级过渡语义不回退）+ 其余身份原样保留 +
-    fresh 注入。C3-R24（N1/决策 16）：basename 只是「选哪些脚本来跑」
-    的入口，不得反向放大到边面。"""
-    base = {}
-    for identity, value in (arm.get(key) or {}).items():
-        sc = _identity_script_segment(identity)
-        if sc.startswith("res://"):
-            if sc[len("res://"):] in dropped or sc in replace_segments:
-                continue
-        elif Path(sc).name in replace_bases \
-                or (legacy_dead_bases
-                    and Path(sc).name in legacy_dead_bases):
-            continue
-        base[identity] = value
-    for identity, value in (fresh.get(key) or {}).items():
-        base[identity] = value
-    return base
 
 
-def _canonicalize_one_family_entry(merged: dict, ident: str, nm: str,
-                                   fam: tuple, collisions:
-                                   "list[dict] | None") -> None:
-    """单个旧 basename 条目的删除家族处置（原样搬动的三分支）——唯一
-    幸存者改写规范形态（幸存者判定保留、产物单一形态）；多幸存者无法
-    消歧原样保留 + 具名披露；整族已删兜底剔除。"""
-    _dead, survivors = fam
-    full_survivors = [f"res://{r}" for r in survivors]
-    if len(full_survivors) == 1:
-        canon = f"{full_survivors[0]}::{nm}"
-        if canon not in merged and ident in merged:
-            merged[canon] = merged.pop(ident)
-            if collisions is not None:
-                collisions.append({
-                    "basename_key": ident,
-                    "candidates": sorted({ident, canon}),
-                    "resolved": canon,
-                    "reason": "legacy_basename_identity_"
-                              "canonicalized_after_delete",
-                })
-    elif len(full_survivors) > 1:
-        if collisions is not None:
-            collisions.append({
-                "basename_key": ident,
-                "candidates": sorted(full_survivors),
-                "resolved": "",
-                "reason": "legacy_basename_identity_ambiguous_after_delete",
-            })
-    elif ident in merged:
-        merged.pop(ident, None)
-        if collisions is not None:
-            collisions.append({
-                "basename_key": ident,
-                "candidates": sorted({ident}),
-                "resolved": "",
-                "reason": "legacy_basename_identity_dropped_with_family",
-            })
 
 
-def _canonicalize_deleted_families(merged: dict, families: dict,
-                                   collisions: "list[dict] | None") -> None:
-    """C3-R24（N1/§SPEC-038⑤）：删除家族的旧 basename 条目处置——唯一
-    幸存者改写规范形态（幸存者判定保留、产物单一形态）；多幸存者无法
-    消歧原样保留 + 具名披露；整族已删兜底剔除（_verdict_drop_removed
-    已删时此处为空转）。"""
-    for ident in list(merged):
-        sc, _, nm = str(ident).partition("::")
-        if not nm or sc.startswith("res://") \
-                or sc.startswith("gherkin://"):
-            continue
-        fam = families.get(Path(sc).name)
-        if fam is None:
-            continue
-        _canonicalize_one_family_entry(merged, ident, nm, fam, collisions)
 
 
-def _disclose_unresolvable_legacy(merged: dict, tests_by_base: dict,
-                                  collisions: "list[dict] | None") -> None:
-    """tests_face/宇宙都恢复不出规范路径的旧 basename 条目原样保留并具名
-    披露（不静默丢证据，C3-R22 D4/QA-R2）。C3-R25（N8）：gherkin://
-    身份不属于旧 basename 形态，不得进披露。"""
-    for ident in list(merged):
-        sc, _, nm = str(ident).partition("::")
-        if not nm or sc.startswith("res://") \
-                or sc.startswith("gherkin://"):
-            continue
-        if not (tests_by_base.get(Path(sc).name) or []):
-            if collisions is not None:
-                collisions.append({
-                    "basename_key": ident,
-                    "candidates": [],
-                    "resolved": "",
-                    "reason": "legacy_basename_identity_kept_no_canonical_path",
-                })
 
 
-def _canonical_verdict_dedup(merged: dict, tests_face: "dict[str, str] | None",
-                             arm_identities: "list[str] | None",
-                             collisions: "list[dict] | None",
-                             legacy_families: "dict | None" = None) -> None:
-    """C3-R22（D4/QA-R2）：按规范身份（完整 res:// 路径）去重——升级
-    过渡（旧 basename 形态基线 × 新 res:// 形态钩子）的增量合并会把同
-    一物理测试的两种身份键并存。同 basename::name 的旧 basename 条目
-    在规范条目在场时剔除（守恒：重跑重算应替换）；tests_face/宇宙都
-    恢复不出规范路径的旧条目原样保留并具名披露（不静默丢证据）。
-    两目录同名测试的规范身份互异，不受影响（D2 不回退）。
-    C3-R24（N1/§SPEC-038⑤）：删除家族——唯一幸存者的旧 basename 条目
-    改写规范形态（幸存者判定保留、产物单一形态）；多幸存者无法消歧
-    原样保留 + 具名披露；整族已删兜底剔除。"""
-    tests_by_base, _idents_by_base = _verdict_identity_index(tests_face,
-                                                             arm_identities)
-    replaced: list[tuple[str, str]] = []
-    for ident in list(merged):
-        sc, _, nm = str(ident).partition("::")
-        if not nm or sc.startswith("res://") \
-                or sc.startswith("gherkin://"):
-            continue  # 已是规范形态 / gherkin 身份
-        base = Path(sc).name
-        twin = next((f"{full}::{nm}" for full in tests_by_base.get(base, [])
-                     if f"{full}::{nm}" in merged and full != sc), None)
-        if twin is not None:
-            merged.pop(ident, None)
-            replaced.append((ident, twin))
-    if collisions is not None:
-        for legacy, twin in replaced:
-            collisions.append({
-                "basename_key": legacy,
-                "candidates": sorted({legacy, twin}),
-                "resolved": twin,
-                "reason": "legacy_basename_identity_replaced_by_canonical",
-            })
-        _disclose_unresolvable_legacy(merged, tests_by_base, collisions)
-    _canonicalize_deleted_families(merged,
-                                   legacy_families
-                                   if legacy_families is not None else {},
-                                   collisions)
-
-def _purge_removed_rels(test_to_lines: dict, script_to_lines: dict,
-                        removed_rels: set[str]) -> tuple[dict, dict]:
-    """SEE-1610 §SPEC-N1：从合并后行事实剔除已删除生产文件的全部边
-    （触达身份已整体替换，purge 是死边兜底）。"""
-    def strip(by_ident: dict) -> dict:
-        return {i: {r: ls for r, ls in by_rel.items()
-                    if r not in removed_rels}
-                for i, by_rel in by_ident.items()}
-    return strip(test_to_lines), strip(script_to_lines)
-
-def _replace_surface_and_dead(fresh: dict,
-                              legacy_families: "dict | None"
-                              ) -> "tuple[set[str], set[str], set[str] | None]":
-    """替换面与升级过渡死族（C3-R24/N1/决策 16）：规范 res:// 键按完整
-    路径替换；旧 basename 键沿用 basename 口径——D4 升级过渡语义不回退；
-    整族已删的 basename 集来自删除家族态（basename 只是「选哪些脚本」
-    入口，不得反向放大到边面）。"""
-    replace_segments = {_identity_script_segment(i) for i in
-                        (fresh.get("test_to_files") or {})}
-    replace_segments |= {_identity_script_segment(k) for k in
-                         (fresh.get("script_to_files") or {})}
-    replace_bases = {Path(s).name for s in replace_segments}
-    dead_bases = {base for base, (dead, _surv)
-                  in (legacy_families or {}).items() if dead} or None
-    return replace_segments, replace_bases, dead_bases
 
 
-def _merge_arm(arm: dict, fresh: dict, dropped: set[str],
-               fid_by_line_by_rel: "dict[str, dict[int, str]] | None" = None,
-               removed_rels: "set[str] | None" = None,
-               legacy_families: "dict | None" = None) -> dict:
-    """按身份替换/删边合并一张臂级映射；行事实同语义合并（重跑脚本
-    整体替换、删除脚本删边、其余身份原样保留），file/function 视图与
-    line→tests 反查从合并后行事实单源重算（SEE-1587：视图永不独立拼接）。
-    `removed_rels`（SEE-1610 §SPEC-N1）＝已删除生产文件：从合并后行事实
-    purge 该文件的全部边（触达身份已整体替换，purge 是死边兜底）。
-    `legacy_families`（C3-R24/§SPEC-038⑤）＝删除面升级过渡家族态。
-    结构性统计精确重算。"""
-    replace_segments, replace_bases, dead_bases = \
-        _replace_surface_and_dead(fresh, legacy_families)
-    test_to_lines = _merged_identities(
-        "test_to_lines", arm, fresh, dropped, replace_segments,
-        replace_bases, dead_bases)
-    script_to_lines = _merged_identities(
-        "script_to_lines", arm, fresh, dropped, replace_segments,
-        replace_bases, dead_bases)
-    if removed_rels:
-        test_to_lines, script_to_lines = _purge_removed_rels(
-            test_to_lines, script_to_lines, removed_rels)
-    # file/function 边不再独立合并：从合并后行事实派生（行事实是主真值）。
-    derived = _derive_views_from_line_facts(test_to_lines, script_to_lines,
-                                            fid_by_line_by_rel)
-    test_to_files = derived["test_to_files"]
-    script_to_files = derived["script_to_files"]
-    test_to_functions = derived["test_to_functions"]
-    script_to_functions = derived["script_to_functions"]
-    file_to_tests = derived["file_to_tests"]
-    file_to_scripts = derived["file_to_scripts"]
-    line_to_tests = derived["line_to_tests"]
-    line_pairs, script_line_pairs = _line_pair_counts(test_to_lines,
-                                                      script_to_lines)
-    return {
-        "tests": len(test_to_files),
-        "scripts": len(script_to_files),
-        "files": len(file_to_tests),
-        "pairs": sum(len(v) for v in test_to_files.values()),
-        "script_pairs": sum(len(v) for v in script_to_files.values()),
-        "function_pairs": sum(len(v) for v in test_to_functions.values()),
-        "line_pairs": line_pairs,
-        "script_line_pairs": script_line_pairs,
-        "test_to_files": {k: sorted(v)
-                          for k, v in sorted(test_to_files.items())},
-        "test_to_functions": {k: sorted(v)
-                              for k, v in sorted(test_to_functions.items())},
-        "script_to_files": {k: sorted(v)
-                            for k, v in sorted(script_to_files.items())},
-        "script_to_functions": {k: sorted(v)
-                                for k, v in sorted(script_to_functions.items())},
-        "file_to_tests": {k: sorted(v)
-                          for k, v in sorted(file_to_tests.items())},
-        "file_to_scripts": {k: sorted(v)
-                            for k, v in sorted(file_to_scripts.items())},
-        **_line_facts_views(test_to_lines, script_to_lines, line_to_tests),
-    }
 
 
-def _increment_emit(root: Path, out_path, artifact: dict, merged: dict,
-                    classes: dict, rerun: set, invalidation: dict,
-                    arm_exec_s, t0: float) -> dict:
-    """产物落盘（父目录自建）+ 增量报告组装（provenance/merged_stats）。"""
-    out_p = Path(out_path)
-    out_p.parent.mkdir(parents=True, exist_ok=True)
-    out_p.write_text(json.dumps(artifact, ensure_ascii=False, indent=2),
-                     encoding="utf-8")
-    return {
-        "mode": "incremental",
-        "artifact": str(out_p),
-        "changed": classes,
-        "rerun_scripts": sorted(rerun),
-        "dropped": sorted(invalidation["dropped"]),
-        "rerun_sources": {k: v for k, v in
-                          invalidation["sources"].items()
-                          if k in set(rerun)},
-        "merged_stats": {k: merged[k] for k in
-                         ("tests", "scripts", "files", "pairs",
-                          "function_pairs")},
-        "event_counts_stale": True,
-        "wall_s": round(time.monotonic() - t0, 3),
-        "arm_exec_s": arm_exec_s,
-    }
+
+
+
+
+
 
 
 def _deleted_family_state(baseline: dict, dropped_rels: "set[str]") -> dict:
@@ -586,176 +248,58 @@ def run_attribution_increment(project_root: "str | Path",
             current_env_hashes=current_env_hashes)
 
 
-def _load_baseline_with_conservation(baseline_path: str | Path) -> dict:
-    """C3-R14（§SPEC-025）表守恒入口检查：基线缺 `test_verdicts` 键 →
-    增量会补出空表冒充守恒（MapView 的"表在场"检查反而通过）。
-    具名拒绝，走全量。（C3-R32 决策表 §3 的「两处入口预检」核对结论：
-    两处文案各有既有测试钉住（test_c3r14），按派单约束两处都保留。）"""
-    baseline = load_baseline(baseline_path)
-    if "test_verdicts" not in (baseline or {}):
-        raise IncrementError(
-            "incremental rebuild refused: baseline map is missing "
-            "`test_verdicts` (§SPEC-025 table conservation) — rebuild "
-            "the attribution map from scratch")
-    return baseline
+def _run_increment_arm(root: Path, target_files: list[str], recipe: dict,
+                       rerun: set[str], timeout_s: int,
+                       causal: bool) -> tuple[float, dict, list[dict],
+                                              dict[str, dict[int, str]]]:
+    """在插桩副本上只跑 rerun 脚本，读回归属证据并聚合成臂级映射。
+    返回 (读回+聚合秒数, fresh 边/行事实集, 逐脚本执行结果, fid_by_line_by_rel)
+    ——fid 行映射覆盖全部目标文件（模板面），供合并侧派生视图单源重算。"""
+    templates = prepare_attr_templates(root, target_files, recipe, causal)
+    gut_dirs = list(recipe["gut_face"].get("dirs") or [])
+    run_uuid = make_run_uuid()
+    results, xdg_homes = execute_rerun_scripts(
+        root, gut_dirs, sorted(rerun), timeout_s, templates, causal,
+        run_uuid)
+    t0 = time.monotonic()
+    attr_by_rel = {
+        rel: _read_attr_merged(root, run_uuid, rel, xdg_homes)
+        for rel in templates}
+    registries = _read_registries(root, run_uuid, xdg_homes)
+    fid_by_line_by_rel = {rel: _fid_by_line_from_registry(it["registry"])
+                          for rel, it in templates.items()}
+    arm_map = build_attribution_map(
+        "increment", attr_by_rel, registries,
+        probe_lines_by_rel={rel: it["probe_lines"]
+                            for rel, it in templates.items()},
+        block_map_by_rel={rel: it["block_map"]
+                          for rel, it in templates.items()},
+        fid_by_line_by_rel=fid_by_line_by_rel)
+    from godot_qa_toolkit.measurement.shadowio import force_rmtree
+
+    for xdg in xdg_homes:
+        force_rmtree(Path(xdg), "increment gut xdg")
+    return (round(time.monotonic() - t0, 3), _group_fresh_edges(arm_map),
+            results, fid_by_line_by_rel)
 
 
-def _gherkin_rerun_surface(root: Path, invalidation: dict,
-                           arm_full_reason: "str | None") -> "set[str]":
-    """gherkin 重跑面（零行为拆分）：失效面；臂级全量 = 全部盘上
-    feature（同一盘上检测源）。"""
-    if not arm_full_reason:
-        return set(invalidation.get("feature_rerun") or [])
-    from godot_qa_toolkit.map_facts import features_disk_sha256
-
-    return set(features_disk_sha256(root))
+def _group_fresh_edges(inc_arm: dict) -> dict:
+    out = {}
+    for key in _FWD_KEYS + _LINE_KEYS:
+        out[key] = {k: {r: list(ls) for r, ls in v.items()}
+                    if key in _LINE_KEYS else list(v)
+                    for k, v in (inc_arm.get(key) or {}).items()}
+    return out
 
 
-def _gherkin_leg_run(root: Path, gherkin_rerun: "set[str]", templates: dict,
-                     recipe: dict, causal: bool, timeout_s: int
-                     ) -> "tuple[dict | None, list[dict], float, str | None, dict | None]":
-    """gherkin 腿调用。C3-R31（决策 25/§SPEC-039）：腿失败（预检 / 编译 /
-    适配器 / suite 一族——全量重建会记该臂 invalid 的同一族；
-    C3-R32/C-4：补 `MeasurementError`）不抛出、不降级——返回该臂
-    invalid 的具名原因，由调用方把 feature 臂记为 invalid + 原因
-    （GUT 臂原样继承、命令成功、地图回到新鲜）；其余异常原样抛出
-    （fail-loud）。"""
-    if not gherkin_rerun:
-        return None, [], 0.0, None, None
-    from godot_qa_toolkit.measurement.increment_runner import run_gherkin_increment_leg
-    from godot_qa_toolkit.coverage.evidence import make_run_uuid
-    from godot_qa_toolkit.gherkin.addon import AddonError
-    from godot_qa_toolkit.gherkin.run import GherkinRunError
-    from godot_qa_toolkit.gherkin.suite import SuiteError
-    from godot_qa_toolkit.measurement.errors import MeasurementError
-
-    t_gh = time.monotonic()
-    try:
-        fresh_gherkin, gh_executions, gh_comparison = \
-            run_gherkin_increment_leg(
-                root, sorted(gherkin_rerun), templates, recipe, causal,
-                make_run_uuid(), timeout_s)
-    except (GherkinRunError, SuiteError, AddonError, MeasurementError) as e:
-        reason = f"feature arm rebuild failed: {type(e).__name__}: {e}"
-        print(f"measure: feature arm invalid — {reason}; GUT arm "
-              f"results kept (decision 25: arms decoupled)", file=sys.stderr)
-        return None, [], 0.0, reason, None
-    if gh_comparison is not None:
-        # 台账/产物 JSON 可序列化：对照集合转排序列表（成员判定 `in`
-        # 语义不变）
-        gh_comparison = {k: (sorted(v) if isinstance(v, (set, frozenset))
-                             else v)
-                         for k, v in gh_comparison.items()}
-    return fresh_gherkin, gh_executions, \
-        round(time.monotonic() - t_gh, 3), None, gh_comparison
 
 
-def _gherkin_renewal_section(
-        baseline: dict, root: Path, arm_targets: "list[str]",
-        recipe: dict, classes: dict, invalidation: dict,
-        removed: "set[str]", plan: "object",
-        timeout_s: int, causal: bool
-        ) -> "tuple[dict, set[str], set[str], dict | None, list[dict], float, dict | None, str | None, dict | None]":
-    """gherkin 臂段（C3-R32：按计划执行 feature 臂动作）：
-
-    - full：整臂替换——重跑面 = 全部盘上 feature（腿成功即整臂替换，
-      I8 键集 = 盘上键集；基线有盘上无的键补记 dropped，O-8）
-    - rerun：按计划重跑面部分合并
-    - clean：零进程只清（删除键剔除，R9/O-3(a)）
-    - keep：零进程原样继承
-    腿失败（L2）仍返回计划重跑面（C-11：失败轮台账不丢审计面）与臂
-    invalid 具名原因。"""
-    action = plan.feature.action
-    if action == "full":
-        gherkin_rerun = _gherkin_rerun_surface(root, invalidation,
-                                               plan.feature.reason)
-        from godot_qa_toolkit.map_facts import features_disk_sha256
-
-        gherkin_dropped = sorted(
-            set(baseline_gherkin_feature_keys(baseline))
-            - set(features_disk_sha256(root)))
-    elif action == "clean":
-        gherkin_rerun = set()
-        gherkin_dropped = set(plan.inputs.feature_dropped)
-    elif action == "rerun":
-        gherkin_rerun = set(plan.inputs.feature_rerun)
-        gherkin_dropped = _baseline_gherkin_dropped(baseline, classes)
-    else:
-        gherkin_rerun = set()
-        gherkin_dropped = _baseline_gherkin_dropped(baseline, classes)
-    templates = prepare_attr_templates(root, arm_targets, recipe, causal)
-    fresh_gherkin, gh_executions, gh_exec_s, arm_invalid_reason, \
-        gh_comparison = _gherkin_leg_run(
-            root, gherkin_rerun, templates, recipe, causal, timeout_s)
-    if arm_invalid_reason:
-        # C-11：失败轮台账记计划键（`gherkin_rerun` 原样返回）。
-        # §SPEC-059e（FR-5）：早退前同样把两个计划键并进 `invalidation`
-        # ——`_increment_ledger` 从 invalidation 取
-        # `gherkin_rerun` / `gherkin_dropped`（此前只在成功路径并键，
-        # 失败轮的落盘台账是 `[]`，C-11 的审计面只在返回值上成立）。
-        invalidation = {**invalidation,
-                        "gherkin_rerun": sorted(gherkin_rerun),
-                        "gherkin_dropped": sorted(gherkin_dropped)}
-        return (invalidation, gherkin_rerun, gherkin_dropped, None, [],
-                0.0, None, arm_invalid_reason, gh_comparison)
-    baseline_gherkin = (baseline.get("arms") or {}).get("gherkin")
-    if action == "full" and fresh_gherkin is not None:
-        # I8：整臂替换——产物 feature 键集 = 盘上键集（腿账逐名重算的
-        # 行事实整臂进场，基线键不残留）
-        merged_gherkin = fresh_gherkin
-    elif isinstance(baseline_gherkin, dict) and baseline_gherkin or \
-            fresh_gherkin:
-        merged_gherkin = _merge_gherkin_arm(
-            baseline_gherkin, fresh_gherkin,
-            rerun_keys=gherkin_rerun, dropped_keys=gherkin_dropped,
-            removed_rels=removed)
-    else:
-        merged_gherkin = None
-    invalidation = {**invalidation,
-                    "gherkin_rerun": sorted(gherkin_rerun),
-                    "gherkin_dropped": sorted(gherkin_dropped)}
-    return (invalidation, gherkin_rerun, gherkin_dropped, fresh_gherkin,
-            gh_executions, gh_exec_s, merged_gherkin, None, gh_comparison)
 
 
-def _merge_plan_verdicts(baseline: dict, root: Path, classes: dict,
-                         executions: "list[dict] | None", rerun: set,
-                         dropped: set, removed: set,
-                         fresh_gherkin: "dict | None",
-                         gh_executions: "list[dict] | None",
-                         gherkin_rerun: set, gherkin_dropped: set,
-                         merged: dict, merged_gherkin: "dict | None",
-                         legacy_families: dict,
-                         arm_invalid_reason: "str | None",
-                         gh_comparison: "dict | None" = None
-                         ) -> "tuple[dict | None, list, dict]":
-    """§SPEC-025 verdict 合并（零行为搬动）：重跑身份按新执行结果重算
-    （脚本级执行账 out 解析失败名），未重跑身份原样继承，删除剔除。
-    C3-R6：新测试身份补表需要**合并后**的 tests_face（新文件的完整
-    路径只在合并面里——基线面没有新文件）。返回 (merged_verdicts,
-    merge_collisions)。"""
-    face_after = _merged_tests_face(root, baseline, classes)
-    merge_collisions: list = []
-    gh_disclosure: dict = {}
-    merged_verdicts = _merged_test_verdicts(
-        baseline, executions or [], rerun, dropped, removed,
-        _gherkin_leg_exec_source(fresh_gherkin, gh_executions),
-        gherkin_rerun, gherkin_dropped,
-        tests_face=face_after,
-        arm_identities=sorted((merged.get("test_to_lines") or {}).keys()),
-        collisions=merge_collisions,
-        legacy_families=legacy_families,
-        gherkin_identities=sorted(
-            k for k in ((merged_gherkin or {}).get("test_to_lines") or {})
-            if gherkin_feature_of(str(k)) in gherkin_rerun),
-        gh_comparison=gh_comparison, gh_disclosure_out=gh_disclosure)
-    if arm_invalid_reason:
-        # C3-R31（决策 25/§SPEC-039）：feature 臂 invalid——其判定行
-        # 不出场（GUT 臂判定与 arms_state 原样继承）。
-        merged_verdicts = {
-            k: v for k, v in (merged_verdicts or {}).items()
-            if not str(k).startswith("gherkin://")}
-    return merged_verdicts, merge_collisions, gh_disclosure
+
+
+
+
 
 
 def _run_attribution_increment_locked(
@@ -865,735 +409,69 @@ def _run_attribution_increment_locked(
                            invalidation, arm_exec_s, t0)
 
 
-def _run_increment_arm(root: Path, target_files: list[str], recipe: dict,
-                       rerun: set[str], timeout_s: int,
-                       causal: bool) -> tuple[float, dict, list[dict],
-                                              dict[str, dict[int, str]]]:
-    """在插桩副本上只跑 rerun 脚本，读回归属证据并聚合成臂级映射。
-    返回 (读回+聚合秒数, fresh 边/行事实集, 逐脚本执行结果, fid_by_line_by_rel)
-    ——fid 行映射覆盖全部目标文件（模板面），供合并侧派生视图单源重算。"""
-    templates = prepare_attr_templates(root, target_files, recipe, causal)
-    gut_dirs = list(recipe["gut_face"].get("dirs") or [])
-    run_uuid = make_run_uuid()
-    results, xdg_homes = execute_rerun_scripts(
-        root, gut_dirs, sorted(rerun), timeout_s, templates, causal,
-        run_uuid)
-    t0 = time.monotonic()
-    attr_by_rel = {
-        rel: _read_attr_merged(root, run_uuid, rel, xdg_homes)
-        for rel in templates}
-    registries = _read_registries(root, run_uuid, xdg_homes)
-    fid_by_line_by_rel = {rel: _fid_by_line_from_registry(it["registry"])
-                          for rel, it in templates.items()}
-    arm_map = build_attribution_map(
-        "increment", attr_by_rel, registries,
-        probe_lines_by_rel={rel: it["probe_lines"]
-                            for rel, it in templates.items()},
-        block_map_by_rel={rel: it["block_map"]
-                          for rel, it in templates.items()},
-        fid_by_line_by_rel=fid_by_line_by_rel)
-    from godot_qa_toolkit.measurement.shadowio import force_rmtree
-
-    for xdg in xdg_homes:
-        force_rmtree(Path(xdg), "increment gut xdg")
-    return (round(time.monotonic() - t0, 3), _group_fresh_edges(arm_map),
-            results, fid_by_line_by_rel)
-
-
-def _group_fresh_edges(inc_arm: dict) -> dict:
-    out = {}
-    for key in _FWD_KEYS + _LINE_KEYS:
-        out[key] = {k: {r: list(ls) for r, ls in v.items()}
-                    if key in _LINE_KEYS else list(v)
-                    for k, v in (inc_arm.get(key) or {}).items()}
-    return out
-
-def _strip_lines_by_rel(by_ident: "dict | None",
-                        removed_rels: set[str]) -> dict:
-    """行事实剔除已删除生产文件的边（行列表 sorted 拷贝，身份原序保留）。"""
-    return {i: {r: sorted(ls) for r, ls in by_rel.items()
-                if r not in removed_rels}
-            for i, by_rel in (by_ident or {}).items()}
-
-
-def _strip_fids_by_rel(by_ident: "dict | None",
-                       removed_rels: set[str]) -> dict:
-    """fn 视图剔除已删除生产文件的 fid（fid 列表 sorted 拷贝）。"""
-    return {i: sorted(f for f in (fids or [])
-                      if fid_file_of(f) not in removed_rels)
-            for i, fids in (by_ident or {}).items()}
-
-
-def _dropping_empty(mapping: dict) -> dict:
-    """丢弃空值条目（列表/字典视图共用的收尾过滤，顺序保留）。"""
-    return {k: v for k, v in mapping.items() if v}
-
-
-def _file_lists_dropping_empty(by_ident: "dict | None",
-                               removed_rels: set[str]) -> dict:
-    """file 列表剔除已删除生产文件并丢弃空列表身份（与既有全量口径一致）。"""
-    stripped = {i: sorted(f for f in (files or [])
-                          if f not in removed_rels)
-                for i, files in (by_ident or {}).items()}
-    return _dropping_empty(stripped)
-
-
-def _rel_keyed_dropping_removed(mapping: "dict | None",
-                                removed_rels: set[str]) -> dict:
-    """rel 键视图（file_to_* / line_to_*）剔除已删除生产文件的键。"""
-    return {r: v for r, v in (mapping or {}).items()
-            if r not in removed_rels}
-
-
-def _carried_gherkin_arm(baseline: dict,
-                         removed_rels: set[str]) -> "dict | None":
-    """SEE-1631 §SPEC-004：增量产物的 gherkin 臂继承（无 feature 失效面）。
-
-    身份稳定原样继承；已删除生产文件的边全视图剔除（行事实/file 反查/
-    fn 视图/feature 视图/计数），不残留死边。基线无 gherkin 臂 → None
-    （arms.gherkin 键不出场，X56：不凭空造臂）；基线 disabled 占位
-    （空 dict）→ {} 原样保留（R8c：E+ 但为 {}，状态保持 disabled 9 键）。"""
-    garm = (baseline.get("arms") or {}).get("gherkin")
-    if not isinstance(garm, dict):
-        return None
-    if not garm:
-        # R8c/X24：disabled 占位臂原样保留空 dict（不做剔除加工）
-        return {}
-    out = {k: v for k, v in garm.items()
-           if k not in ("test_to_lines", "script_to_lines", "line_to_tests",
-                        "test_to_files", "script_to_files", "file_to_tests",
-                        "file_to_scripts", "test_to_functions",
-                        "script_to_functions", "feature_to_lines",
-                        "line_to_features")}
-
-    test_to_lines = _strip_lines_by_rel(garm.get("test_to_lines"),
-                                        removed_rels)
-    script_to_lines = _strip_lines_by_rel(garm.get("script_to_lines"),
-                                          removed_rels)
-    test_to_files = _file_lists_dropping_empty(garm.get("test_to_files"),
-                                               removed_rels)
-    script_to_files = _file_lists_dropping_empty(garm.get("script_to_files"),
-                                                 removed_rels)
-    file_to_tests = _rel_keyed_dropping_removed(garm.get("file_to_tests"),
-                                                removed_rels)
-    file_to_scripts = _rel_keyed_dropping_removed(garm.get("file_to_scripts"),
-                                                  removed_rels)
-    test_to_functions = _dropping_empty(
-        _strip_fids_by_rel(garm.get("test_to_functions"), removed_rels))
-    script_to_functions = _dropping_empty(
-        _strip_fids_by_rel(garm.get("script_to_functions"), removed_rels))
-    line_to_tests = _rel_keyed_dropping_removed(garm.get("line_to_tests"),
-                                                removed_rels)
-    feature_to_lines = _dropping_empty(
-        _strip_lines_by_rel(garm.get("feature_to_lines"), removed_rels))
-    line_to_features = _rel_keyed_dropping_removed(
-        garm.get("line_to_features"), removed_rels)
-    out.update({
-        "test_to_lines": test_to_lines, "script_to_lines": script_to_lines,
-        "line_to_tests": line_to_tests,
-        "test_to_files": test_to_files, "script_to_files": script_to_files,
-        "file_to_tests": file_to_tests, "file_to_scripts": file_to_scripts,
-        "test_to_functions": test_to_functions,
-        "script_to_functions": script_to_functions,
-        "feature_to_lines": feature_to_lines,
-        "line_to_features": line_to_features,
-        "pairs": sum(len(v) for v in test_to_files.values()),
-        "script_pairs": sum(len(v) for v in script_to_files.values()),
-        "function_pairs": sum(len(v) for v in test_to_functions.values()),
-        "line_pairs": sum(len(ls) for by_rel in test_to_lines.values()
-                          for ls in by_rel.values()),
-        "script_line_pairs": sum(len(ls) for by_rel in script_to_lines.values()
-                                 for ls in by_rel.values()),
-    })
-    return out
-
-
-def _effective_targets(baseline: dict, root: Path,
-                       removed: set[str]) -> list[str]:
-    """SEE-1610 §SPEC-N1：target 面剔除已删除文件（abs/rel 双形态匹配——
-    target_files 存储格式随入口不同）。"""
-    removed_abs = {str((root / r).resolve()) for r in removed}
-    return [t for t in (baseline.get("target_files")
-                        or sorted((baseline.get("file_sha256") or {})))
-            if t not in removed and str(Path(t).resolve()) not in removed_abs]
-
-
-def _increment_arms_block(baseline: dict, merged: dict, classes: dict,
-                          carried_gherkin: "dict | None") -> dict:
-    """arms 块：gut_full 保守并集 + gherkin 臂按存在性出场。
-
-    SEE-1610 D1：增量产物无法重测未归属事件——保守并集（基线名单
-    ∪ 本轮变更/新增文件）供 test 筛选闭包整文件面判定。
-    SEE-1631 §SPEC-016：gherkin 臂 feature 粒度增量——重跑键整体替换、
-    其余原样继承（不因增量被静默清空）；超比例上限才具名整臂回退
-    （行事实由全脸重建重绑）。"""
-    arms: dict = {"gut_full": {
-        **merged,
-        "unattributed_files": sorted(
-            set((baseline.get("arms", {}).get("gut_full") or {})
-                .get("unattributed_files") or [])
-            | set(classes.get("prod_changed") or [])
-            | set(classes.get("prod_new") or []))}}
-    if carried_gherkin is not None:
-        # C3-R32（R8c/X24）：disabled 占位臂 = 空 dict 原样出场（None =
-        # 基线无臂，键不出场）；部分合并/整臂替换/纯继承按各自档出场。
-        arms["gherkin"] = carried_gherkin
-    return arms
-
-def _drop_removed_test_identities(merged: dict, dropped_rels: set,
-                                  dead_bases: "set[str] | None") -> None:
-    """C3-R24（N1）：删除测试脚本按完整路径身份剔除；升级过渡旧 basename
-    键仅整族已删才剔除（幸存在场保留，改写/披露归
-    _canonical_verdict_dedup）。"""
-    for ident in list(merged):
-        sc = str(ident).partition("::")[0]
-        if sc.startswith("gherkin://"):
-            continue
-        if sc.startswith("res://"):
-            if sc[len("res://"):] in dropped_rels:
-                del merged[ident]
-        elif dead_bases and Path(sc).name in dead_bases:
-            del merged[ident]
-
-
-def _verdict_drop_removed(merged: dict, dropped_scripts: set,
-                          removed_rels: set,
-                          legacy_families: "dict | None" = None) -> None:
-    """§SPEC-025：删除剔除——删除测试脚本按**完整路径身份**精确生效
-    （C3-R24/N1：同名幸存者不受牵连）；删除生产文件（res:// rel）触达
-    的身份从表中删除。"""
-    dropped_rels = set(dropped_scripts or set())
-    dead_bases = {base for base, (dead, _surv)
-                  in (legacy_families or {}).items() if dead} or None
-    _drop_removed_test_identities(merged, dropped_rels, dead_bases)
-    for rel in removed_rels or set():
-        for ident in list(merged):
-            sc = str(ident).split("::", 1)[0]
-            if sc.startswith("res://") and sc[len("res://"):] == rel:
-                del merged[ident]
-
-
-def _is_rerun_timeout(r: dict) -> bool:
-    """§SPEC-047：超时是另一种语义（按名排除、旧行判定继承），与「没
-    跑成」分流。L-P：只看结构化 `error_kind`（产品内唯一生产者
-    `_rerun_one`）；「error 文本含 timed out」的旧分支无产品生产者，
-    已清理。"""
-    return r.get("error_kind") == "timeout"
-
-
-def _rerun_launch_failure(r: dict) -> "dict | None":
-    """「没跑成」形态 (i)：引擎拉起失败 / rc 缺失 / 执行异常（超时除外
-    ——已在调用方按名排除）。None = 不是拉起失败。"""
-    err = r.get("error")
-    if err or r.get("rc") is None:
-        return {"shape": "launch_or_rc_missing",
-                "detail": str(err or "rc missing")}
-    return None
-
-
-def _rerun_evidence(r: dict) -> "tuple[set, set, set]":
-    """执行证据三元组 (failing, pairs, executed)：新形态账读 `evidence`
-    键；旧形态账（无 evidence 键）与 `_verdict_per_script` 同源，从完
-    整输出尾部解析。"""
-    ev = r.get("evidence")
-    if isinstance(ev, dict):
-        return ({str(x) for x in ev.get("failing") or []},
-                {(str(s), str(n)) for s, n in (ev.get("pairs") or [])},
-                {str(x) for x in ev.get("executed") or []})
-    from godot_qa_toolkit.gutexec.parse import (
-        _parse_failing_tests,
-        executed_script_headers,
-        parse_failures_with_scripts,
-    )
-
-    text = r.get("out") or ""
-    return (_parse_failing_tests(text), parse_failures_with_scripts(text),
-            executed_script_headers(text))
-
-
-# 「没跑成」形态 (ii)/(iii) 的披露文案（键 = shape 值）
-_RERUN_NOT_RUN_DETAIL = {
-    "rc_nonzero_no_failing_names":
-        "rc!=0 with no parsable failing names",
-    "zero_execution_evidence":
-        "rc=0 with no execution evidence",
-}
-
-
-def _rerun_not_run_shape(rc: int, failing: set, pairs: set,
-                         executed: set) -> "str | None":
-    """「没跑成」形态 (ii)/(iii) 判定：rc≠0 且解析不出任何失败名、rc=0
-    且零执行证据（无脚本头、无失败对、无失败名）。None = 跑成了（rc=0
-    有证据，或 rc≠0 且有失败名——照旧逐名记红、分类沿基线）。"""
-    if rc != 0 and not failing:
-        return "rc_nonzero_no_failing_names"
-    if rc == 0 and not executed and not pairs and not failing:
-        return "zero_execution_evidence"
-    return None
-
-
-def _partition_rerun_executions(
-        executions: "list[dict] | None") -> "tuple[list[dict], list[str], list[dict]]":
-    """§SPEC-047：重跑脚本执行账三分离类——(ran, 超时脚本名, 没跑成账)。
-
-    「没跑成」（续新作废）三种形态：
-    - (i) launch_or_rc_missing：引擎拉起失败 / rc 缺失 / 执行异常（超时
-      除外——超时是另一种语义，按名排除）；
-    - (ii) rc_nonzero_no_failing_names：rc≠0 且解析不出任何失败名（含
-      `Failed to load script … Parse error`）；
-    - (iii) zero_execution_evidence：rc=0 且零执行证据（无脚本头、无
-      失败对、无失败名）。
-    「跑成了」（ran）= 其余：rc=0 有证据，或 rc≠0 且有失败名（照旧逐名
-    记红、分类沿基线）。超时 → 按名排除（旧行事实与判定原样继承、
-    `partial` + `excluded_tests` 披露、命令成功）。
-    「没跑成」不出判定行——调用方在合并前把整轮续新作废（具名失败、
-    地图字节不变）。"""
-    ran: list[dict] = []
-    timed_out: list[str] = []
-    not_run: list[dict] = []
-    for r in executions or []:
-        script = str(r.get("script") or "")
-        if not script:
-            continue
-        if _is_rerun_timeout(r):
-            timed_out.append(Path(script).name)
-            continue
-        launch = _rerun_launch_failure(r)
-        if launch is not None:
-            not_run.append({"script": script, **launch})
-            continue
-        rc = int(r.get("rc"))
-        failing, pairs, executed = _rerun_evidence(r)
-        shape = _rerun_not_run_shape(rc, failing, pairs, executed)
-        if shape is not None:
-            not_run.append({"script": script, "shape": shape,
-                            "detail": _RERUN_NOT_RUN_DETAIL[shape]})
-            continue
-        ran.append(r)
-    return ran, timed_out, not_run
-
-
-def _strip_fresh_for_excluded(fresh: dict,
-                              excluded_bases: "set[str]") -> dict:
-    """超时脚本（按 basename）的 fresh 身份不参与合并——旧行事实与判定
-    原样继承（§SPEC-047）。`-gselect` 按名可能选中多个物理脚本：超时账
-    覆盖该名的全部物理脚本，同名身份一并剥离。"""
-    if not excluded_bases:
-        return fresh
-    out: dict = {}
-    for key, view in (fresh or {}).items():
-        if isinstance(view, dict):
-            out[key] = {i: v for i, v in view.items()
-                        if Path(str(i).split("::", 1)[0]).name
-                        not in excluded_bases}
-        else:
-            out[key] = view
-    return out
-
-
-def _verdict_per_script(executions: list[dict]) -> dict:
-    """重跑脚本执行账：脚本 basename → (rc, 解析失败名集, 脚本限定失败对,
-    实际执行脚本头集)。C3-R23（V1）：同名碰撞下 `-gselect` 按 basename
-    可能选中多个物理脚本——账必须携带脚本级证据（失败对 + 执行头）才能
-    逐脚本归因，不能只按名字并集。C3-R24（N2/§SPEC-038⑥）：证据在
-    截断之前从完整输出提取并随执行账保存（evidence 键），此处优先消费；
-    out 允许截断只作披露，不再从尾部重解析——部分截断不得把本轮转红
-    的同名前脚本记成绿。旧形态账（无 evidence 键）回退解析 out。
-    §SPEC-047 前置条件：入参只含「跑成了」的账（没跑成/超时已在
-    `_partition_rerun_executions` 分离——超时按名排除继承、没跑成整轮
-    作废；不再把 rc 缺失/异常折成 1 保守记红）。"""
-    from godot_qa_toolkit.gutexec.parse import (
-        _parse_failing_tests,
-        executed_script_headers,
-        parse_failures_with_scripts,
-    )
-
-    per_script: dict[str, tuple] = {}
-    for r in executions or []:
-        script = str(r.get("script") or "")
-        if not script:
-            continue
-        b = Path(script).name
-        ev = r.get("evidence")
-        if isinstance(ev, dict):
-            failing = {str(x) for x in ev.get("failing") or []}
-            pairs = {(str(s), str(n)) for s, n in (ev.get("pairs") or [])}
-            executed = {str(x) for x in ev.get("executed") or []}
-        else:
-            out = r.get("out") or ""
-            failing = _parse_failing_tests(out)
-            pairs = parse_failures_with_scripts(out)
-            executed = executed_script_headers(out)
-        rc_raw = r.get("rc")
-        rc = int(rc_raw) if rc_raw is not None else 1
-        per_script[b] = (rc, failing, pairs, executed)
-    return per_script
-
-
-def _script_scoped_failed(script: str, name: str, rc: int,
-                          failing: "set[str]", pairs: set,
-                          executed: set) -> bool:
-    """C3-R23（V1）：单身份失败判定按脚本级证据归因。
-
-    §SPEC-047 前置条件：只消费「跑成了」的账（没跑成三形态与超时已在
-    `_partition_rerun_executions` 分离——没跑成整轮续新作废、不出判定
-    行；超时按名排除继承原判定）。原 N6 保守判红落点（第五形态 rc=0
-    零执行证据、rc≠0 无失败名的 `(rc != 0)` 兜底）随该语义退役。
-
-    - script 是完整 `res://` 路径且运行流带脚本头：只有它自己的失败对
-      判红；Run Summary 通配仅在无任何具体脚本证据时按失败名集判红
-      （摘要段是运行流的复制，具体证据在场时不得外溢到同名脚本）；有
-      失败对但该名字无任何失败对时取保守方向——失败名集在场即红
-      （C3-R24/N4：两套解析器不一致不得记绿）；其余 → 绿；
-    - 无脚本头（旧形态/输出截断只剩摘要）或裸 basename 身份（升级过渡
-      无法定向）：按失败名集判定（跑成了的账必有失败名或 rc=0）。"""
-    if script.startswith("res://") and executed:
-        if (script, name) in pairs:
-            return True
-        if ("*", name) in pairs:
-            concrete = {n for (s, n) in pairs if s != "*"}
-            return name not in concrete
-        if pairs:
-            return name in failing
-        return name in failing
-    return name in failing
-
-
-def _verdict_recompute_rerun(merged: dict, per_script: dict) -> None:
-    """重跑身份按脚本执行账**逐测试**重算（§SPEC-025/D8，R4）：
-    失败名可解析时按名判定——通过的测试不得随脚本级 rc 整体标红；
-    失败名空且 rc!=0 = 不可归因（输出不可解析/崩溃）保守整脚本红
-    （不得无证据放绿）；red 分类沿基线（pre_existing 不被无依据改写
-    为 new）；基线绿而本轮失败 = new。
-    C3-R23（V1）：同名碰撞下按脚本头证据逐脚本归因——重跑腿未执行的
-    物理脚本基线判定原样继承，不被同名脚本的执行账改写。"""
-    for ident in list(merged):
-        sc = str(ident).split("::", 1)[0]
-        b = Path(sc).name
-        acct = per_script.get(b)
-        if acct is None:
-            continue
-        rc, failing, pairs, executed = acct
-        if executed and sc.startswith("res://") and sc not in executed:
-            continue
-        name = str(ident).split("::", 1)[1]
-        failed = _script_scoped_failed(sc, name, rc, failing, pairs,
-                                       executed)
-        if not failed:
-            merged[ident] = {"verdict": "green"}
-            continue
-        prior = merged.get(ident) or {}
-        cls = (prior.get("classification")
-               if prior.get("verdict") == "red" else None) \
-            or "new"
-        merged[ident] = {"verdict": "red", "classification": cls,
-                         "script": prior.get("script") or sc}
-
-
-def _drop_gherkin_dropped(merged: dict, gherkin_dropped: set) -> None:
-    """§SPEC-028：gherkin_dropped 的 feature 身份从表剔除（零行为拆分）。"""
-    if not gherkin_dropped:
-        return
-    from godot_qa_toolkit.map_facts import gherkin_feature_of
-
-    for ident in list(merged):
-        if gherkin_feature_of(str(ident)) in gherkin_dropped:
-            del merged[ident]
-
-
-def _gherkin_rerun_all_passed(fresh_gherkin: dict) -> bool:
-    """§SPEC-028：重跑腿**全部**执行账判定——任一 rc!=0 都算失败
-    （多分片/多 rep 各算一账）；零执行账 = 失败（不落 green）。
-    C3-R26（D2）第五形态：rc=0 且零 scenario 执行证据（执行脚本头
-    空集——GUT 空收集/解析失败零测试执行）= 不可归因，不得按 rc==0
-    放绿；缺 `executed_scripts` 键的旧形态账按既有 rc 口径（不回溯）。"""
-    execs = fresh_gherkin.get("executions") or []
-    # rc=0 是合法成功值——falsy 陷阱（`0 or 1`）会把成功当失败
-    return bool(execs) and all(
-        int(r.get("rc") if r.get("rc") is not None else 1) == 0
-        for r in execs) and all(
-        r.get("executed_scripts") is None or r.get("executed_scripts")
-        for r in execs)
-
-
-def _gherkin_failing_tests(fresh_gherkin: dict) -> "set[str] | None":
-    """§SPEC-025/D8（R4）·C3-R27（D3）：重跑腿逐名失败名集合——与规范
-    身份第二段**同一命名空间**（编译测试名；全部执行账并集——多分片/
-    多 rep 任一失败都算）。执行账带 `failing_tests`（截断前
-    `_parse_failing_tests` 提取）时返回该集合；缺席（旧形态账）返回
-    None = 无法归因，调用方保守整键处理。执行账的 `failing_scenarios`
-    是 scenario 名（`scenario_of_test` 桥回写），与身份段不同命名空间
-    ——不得在此比对（D3 根因：两空间永不相等，失败场景被强制 green
-    且增量路径无法恢复）。"""
-    failing: set[str] = set()
-    seen = False
-    for r in (fresh_gherkin.get("executions") or []):
-        ft = r.get("failing_tests")
-        if ft is None:
-            continue
-        seen = True
-        failing |= {str(x) for x in ft}
-    return failing if seen else None
-
-
-def _gherkin_leg_exec_source(fresh_gherkin: "dict | None",
-                             gh_executions: "list[dict] | None"
-                             ) -> "dict | None":
-    """§SPEC-028/D14（R5）：gherkin 腿执行账来源（failing_scenarios 所在
-    ——fresh_gherkin 臂字典无 executions 键，真实 map-update 路径此前整
-    腿保守红）。"""
-    gh_leg_execs = list(gh_executions or [])
-    if fresh_gherkin is not None and not gh_leg_execs:
-        gh_leg_execs = list(fresh_gherkin.get("executions") or [])
-    if gh_leg_execs or fresh_gherkin is not None:
-        return {"executions": gh_leg_execs}
-    return None
-
-def _verdict_gherkin_rerun(merged: dict, fresh_gherkin: dict,
-                           gherkin_rerun: set,
-                           identities: "list[str] | None" = None,
-                           comparison: "dict | None" = None
-                           ) -> "dict | None":
-    """gherkin 重跑键（feature_changed/new）：**逐名**按重跑腿**全部**
-    执行账判定（多分片/多 rep 任一失败都算失败）——失败名与身份第二段
-    **同一命名空间**（编译测试名 `failing_tests`，C3-R27/D3；执行账的
-    `failing_scenarios` 是 scenario 名命名空间，不在此比对）：通过身份
-    green（不得随 feature 级 rc 整体标红）；失败或不一致 → red，分类沿
-    基线（pre_existing/suspected_intolerant 保持 §SPEC-017 车道，基线绿
-    而失败 = new）。失败名缺失（旧形态账）**或空集**（腿失败但零可归因
-    名——不可归因）保守整键红（N6）。`gherkin_dropped` 的剔除由
-    `_merged_test_verdicts` 无条件消费（D9）。`identities`（C3-R28/D5）：
-    重跑臂的规范身份清单——新 feature 的身份不在基线表，按腿账补表
-    （§SPEC-025 语义完备性：新增 feature 的判定必须进表）。"""
-    from godot_qa_toolkit.map_facts import gherkin_feature_of
-
-    gh_ok = _gherkin_rerun_all_passed(fresh_gherkin)
-    failing_tests = _gherkin_failing_tests(fresh_gherkin)
-    # §SPEC-050：对照结果三路路由——green → suspected_intolerant +
-    # 声明草稿；red → 保持红、分类沿基线；no_evidence → 保持红 + 具名披露
-    cmp_green, cmp_no_ev = _gherkin_comparison_sets(comparison)
-    disclosure: dict = {"draft": [], "no_evidence": sorted(cmp_no_ev)}
-    idents = [i for i in (identities or []) if i not in merged] \
-        + list(merged)
-    for ident in idents:
-        key = gherkin_feature_of(str(ident))
-        if key is None or key not in gherkin_rerun:
-            continue
-        if gh_ok:
-            merged[ident] = {"verdict": "green"}
-            continue
-        # 失败腿：编译测试名（身份第二段，`failing_tests` 同命名空间）
-        # 逐名判定（通过的测试名不标红）；失败名缺失（旧形态账）**或
-        # 空集**（腿失败但零可归因名——不可归因）都保守整键红（C3-R25/N6：
-        # 不得按空集逐名放绿，与 gut 腿「rc!=0 无失败名 = 保守红」对齐）。
-        test_name = str(ident).split("::", 1)[1] \
-            if "::" in str(ident) else ""
-        failed = (not failing_tests) or test_name in failing_tests
-        if not failed:
-            merged[ident] = {"verdict": "green"}
-            continue
-        prior = merged.get(ident) or {}
-        merged[ident] = _gherkin_rerun_red_record(
-            str(ident), test_name, prior, key, cmp_green, disclosure)
-    return disclosure
-
-
-def _gherkin_comparison_sets(comparison: "dict | None") -> "tuple[set, set]":
-    """§SPEC-050 对照结果集——green（疑似不耐受）与 no_evidence（具名
-    披露）；对照账缺席/键缺席按空集。"""
-    return (set((comparison or {}).get("green") or ()),
-            set((comparison or {}).get("no_evidence") or ()))
-
-
-def _gherkin_rerun_red_record(ident: str, test_name: str, prior: dict,
-                              key: str, cmp_green: set,
-                              disclosure: dict) -> dict:
-    """失败身份的判定行构造（`_verdict_gherkin_rerun` 的红档单源）：
-    对照绿 → `suspected_intolerant` + 声明草稿（§SPEC-050：不插桩对照
-    绿 = 疑似插桩不耐受，具名车道）；其余分类沿基线（pre_existing /
-    suspected_intolerant 保持既有车道，基线绿而失败 = new）。"""
-    script = prior.get("script") or str(ident).split("::", 1)[0]
-    if key in cmp_green:
-        disclosure["draft"].append({
-            "script": str(ident).split("::", 1)[0], "name": test_name,
-            "reason": "uninstrumented comparison green while "
-                      "attribution-instrumented red (feature "
-                      "increment leg)"})
-        return {"verdict": "red",
-                "classification": "suspected_intolerant",
-                "script": script}
-    cls = (prior.get("classification")
-           if prior.get("verdict") == "red" else None) or "new"
-    return {"verdict": "red", "classification": cls, "script": script}
-
-
-def _verdict_identity_index(
-        tests_face: "dict[str, str] | None",
-        arm_identities: "list[str] | None") -> "tuple[dict, dict]":
-    """脚本 basename → res:// 完整路径表 与 basename → 宇宙身份表。"""
-    tests_by_base: dict[str, list[str]] = {}
-    for rel in (tests_face or {}):
-        base = Path(rel).name
-        tests_by_base.setdefault(base, []).append("res://" + rel)
-    idents_by_base: dict[str, list[str]] = {}
-    for ident in arm_identities or []:
-        sc, _, nm = str(ident).partition("::")
-        if nm:
-            idents_by_base.setdefault(Path(sc).name,
-                                      []).append(str(ident))
-    return tests_by_base, idents_by_base
-
-
-def _verdict_case_a_concrete(merged: dict, full_paths: "list[str]",
-                             pairs: set) -> "set[str]":
-    """Case A 具体归因腿：脚本头证据在场时按 (script, name) 建规范形态
-    red；摘要通配（无具体证据的失败名）保守全路径红。返回已归因名集。"""
-    concrete = sorted({(s, n) for (s, n) in pairs if s != "*"})
-    concrete_names = {n for _s, n in concrete}
-    wild = sorted({n for (s, n) in pairs if s == "*"} - concrete_names)
-    for (s, n) in concrete:
-        ident = f"{s}::{n}"
-        if ident not in merged:
-            merged[ident] = {"verdict": "red", "classification": "new",
-                             "script": s}
-    for n in wild:
-        for fp in full_paths:
-            ident = f"{Path(fp).name}::{n}"
-            if ident not in merged:
-                merged[ident] = {"verdict": "red", "classification": "new",
-                                 "script": fp}
-    return concrete_names | set(wild)
-
-
-def _verdict_case_a_failures(merged: dict, full_paths: "list[str]",
-                             failing: "set[str]", pairs: set,
-                             executed: set) -> None:
-    """Case A：执行账失败名（宇宙外身份）→ red 进表。C3-R23（V1）：有
-    脚本头证据按 (script, name) 具体归因——同名碰撞下不再给未失败的
-    另一目录同名脚本凭空建红；Run Summary 通配（无具体证据）与无头
-    （旧输出形态）失败名保守全路径红。"""
-    if executed and pairs:
-        attributed = _verdict_case_a_concrete(merged, full_paths, pairs)
-        residual = [n for n in sorted(failing) if n not in attributed]
-    else:
-        residual = sorted(failing)
-    for fp in full_paths:
-        base = Path(fp).name
-        for name in residual:
-            ident = f"{base}::{name}"
-            if ident not in merged:
-                merged[ident] = {"verdict": "red",
-                                 "classification": "new",
-                                 "script": fp}
-
-
-def _verdict_add_new_identities(merged: dict, per_script: dict,
-                                rerun_scripts: "set[str]",
-                                tests_face: "dict[str, str] | None",
-                                arm_identities: "list[str] | None") -> None:
-    """重跑脚本里的新身份进判定表（§SPEC-025 宇宙覆盖 + C3-R6 Case A/B）。
-
-    绿：行事实宇宙（merged.test_to_lines）里基线表没有的新身份 →
-    `{"verdict": "green"}`（C3-R7：判定表必须覆盖行事实宇宙——通过测试
-    不得从产物消失；51de7e3 行为恢复）。红：执行账（per_script 解析的
-    失败名）→ red——不触达产品代码的测试没有归属事实（Case A）也要进表；
-    `script` 字段 = `res://` 完整路径（`tests_face` 按 basename 反查——
-    与全量建图条目同形态，物理跳过按完整路径命中；C3-R6 Case B）。"""
-    tests_by_base, idents_by_base = _verdict_identity_index(
-        tests_face, arm_identities)
-
-    for script_base, (rc, failing, pairs, executed) in per_script.items():
-        if script_base not in rerun_scripts:
-            continue
-        full_paths = tests_by_base.get(script_base, [])
-        full = full_paths[0] if full_paths else None
-        # 宇宙新身份：逐测试判定（与 _verdict_recompute_rerun 同口径——
-        # 失败名可解析时只看 name in failing，脚本内其余通过测试记 green；
-        # 全部不可解析（无失败名且 rc!=0）才整脚本保守红。C3-R8 退回2：
-        # 此前 rc!=0 把同脚本其余新身份全记红 → mutation 把可杀的 mutant
-        # 报成存活。C3-R23（V1）：同名碰撞按脚本级证据归因；重跑腿未
-        # 执行的物理脚本不凭空补表（基线继承面负责）
-        for ident in idents_by_base.get(script_base, []):
-            if ident in merged:
-                continue
-            sc = str(ident).partition("::")[0]
-            name = str(ident).partition("::")[2]
-            if executed and sc.startswith("res://") and sc not in executed:
-                continue
-            failed = _script_scoped_failed(sc, name, rc, failing, pairs,
-                                           executed)
-            if not failed:
-                merged[ident] = {"verdict": "green"}
-            else:
-                # script 字段 = 身份自己的完整路径（V1：同名碰撞下
-                # full_paths[0] 是另一个目录的脚本，不得张冠李戴）
-                merged[ident] = {"verdict": "red",
-                                 "classification": "new",
-                                 "script": (sc if sc.startswith("res://")
-                                            else (full or sc))}
-        # 执行账失败名（宇宙外身份，Case A）→ red（归因见
-        # _verdict_case_a_failures）
-        _verdict_case_a_failures(merged, full_paths, failing, pairs,
-                                 executed)
-
-
-def _merged_test_verdicts(baseline: dict, executions: list[dict],
-                          rerun_scripts: set[str],
-                          dropped_scripts: set[str],
-                          removed_rels: set[str],
-                          fresh_gherkin: "dict | None",
-                          gherkin_rerun: set[str],
-                          gherkin_dropped: set[str],
-                          tests_face: "dict[str, str] | None" = None,
-                          arm_identities: "list[str] | None" = None,
-                          collisions: "list[dict] | None" = None,
-                          legacy_families: "dict | None" = None,
-                          gherkin_identities: "list[str] | None" = None,
-                          gh_comparison: "dict | None" = None,
-                          gh_disclosure_out: "dict | None" = None
-                          ) -> "dict | None":
-    """§SPEC-025：增量 verdict 表合并（重跑重算 / 未重跑继承 / 删除剔除）。
-
-    - 基线表原样继承（未重跑身份逐位不变）；
-    - 重跑脚本的身份按脚本执行账重算：rc==0 且无解析失败名 → green；
-      有失败名 → red/new（增量形态新树的失败如实记 new）；
-    - gherkin 重跑键（feature_changed/new）随重跑腿执行账逐名重算
-      （C3-R27/D3：按与身份段同命名空间的编译测试名 `failing_tests`——
-      通过 green，失败 red 分类沿基线，失败名缺失或空集保守整键红 N6）；
-    - 删除测试脚本（完整路径身份，C3-R24/N1）与删除生产文件触达的
-      身份剔除。
-    C3-R22（D4）：规范身份去重——升级过渡（旧 basename 形态基线 × 新
-    res:// 形态身份）的同物理测试双键并存剔除（删旧留新 + 具名披露）。
-    `legacy_families`（C3-R24/§SPEC-038⑤）＝删除面升级过渡家族态；
-    缺省时按 (dropped_scripts, tests_face) 现算。
-    基线无表（旧产物）→ None（消费方按缺表具名 fail-loud）。"""
-    base = baseline.get("test_verdicts")
-    if not isinstance(base, dict):
-        return None
-    families = legacy_families
-    if families is None:
-        families = _legacy_family_state(dropped_scripts, tests_face)
-    merged = dict(base)
-    _verdict_drop_removed(merged, dropped_scripts, removed_rels, families)
-    # §SPEC-028/D9（R4）：gherkin_dropped 剔除无条件消费——只删不重跑的
-    # 轮次（fresh_gherkin=None）同样必须剔除（C2-R3 曾把它锁在
-    # fresh_gherkin 门内，真实 map-update 端到端未生效）。
-    _drop_gherkin_dropped(merged, gherkin_dropped)
-    per_script = _verdict_per_script(executions)
-    _verdict_recompute_rerun(merged, per_script)
-    _verdict_add_new_identities(merged, per_script, rerun_scripts,
-                               tests_face, arm_identities)
-    if fresh_gherkin is not None:
-        gh_disclosure = _verdict_gherkin_rerun(
-            merged, fresh_gherkin, gherkin_rerun,
-            identities=gherkin_identities, comparison=gh_comparison)
-        if gh_disclosure_out is not None:
-            # §SPEC-057：对照绿 feature 的红场景声明草稿经此接上产物
-            # （此前调用点丢弃返回值 → suspected_intolerance_draft 缺席）
-            gh_disclosure_out.update(gh_disclosure)
-    _canonical_verdict_dedup(merged, tests_face, arm_identities, collisions,
-                             legacy_families=families)
-    return merged
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 def _rerun_error_disclosure(executions: "list[dict] | None") -> "list[dict]":
@@ -1620,115 +498,10 @@ def _rerun_error_disclosure(executions: "list[dict] | None") -> "list[dict]":
     return out
 
 
-def _resolve_merged_none_arm(baseline: dict, removed: set,
-                             gherkin_dropped: "set | None"
-                             ) -> "dict | None":
-    """§SPEC-059f（FR-6）：merged_gherkin 为 None 时的继承解析（tidy 先例
-    的零行为拆分——`_gherkin_carry_and_state` 的合并为空分支独立成函数）。
-
-    基线有真值臂而合并结果为空时，回落与否由「删除键是否触及基线臂
-    feature 键」判定——触及（删光全部 feature 等）= 合并已判定臂出场
-    （决策表 R9：删除键移除、0 行），不得回落继承基线臂（已删 feature
-    的幽灵臂会留到下一次全量重建）；未触及（纯重跑/继承轮腿未产出行
-    事实——重跑键的旧行事实全被换出面）→ §SPEC-004 原样继承不变。
-    基线无臂 / disabled 占位（真值 dict 之外）回落语义照旧（X56 不凭空
-    造臂 / R8c 占位原样保留）。"""
-    base_arm = (baseline.get("arms") or {}).get("gherkin")
-    if not (isinstance(base_arm, dict) and base_arm):
-        return _carried_gherkin_arm(baseline, removed)
-    dropped = set(gherkin_dropped or ())
-    arm_keys = set(base_arm.get("feature_to_lines") or {})
-    if dropped & arm_keys:
-        return None
-    return _carried_gherkin_arm(baseline, removed)
 
 
-def _gherkin_carry_and_state(baseline: dict, removed: set,
-                             merged_gherkin: "dict | None",
-                             merged_verdicts: "dict | None",
-                             gherkin_arm_full_reason: "str | None",
-                             gherkin_arm_invalid_reason: "str | None",
-                             gherkin_dropped: "set | None" = None
-                             ) -> "tuple[dict | None, dict | None, dict]":
-    """feature 臂继承解析 + arms_state 单源装配（原样搬动的三段）：
-    carried 解析（invalid 臂行事实不出场）、判定表 gherkin 行剥离、
-    I1 四档装配（整臂替换的证据键从腿账取出——`leg_evidence` 由腿内
-    同一读回函数现算，随整臂进场、装配期剥离，不进产物 arms 块）。"""
-    # SEE-1631 §SPEC-016：gherkin 臂继承（merged_gherkin None = 基线无
-    # gherkin 臂，arms.gherkin 键不出场）；删除生产文件触达的 gherkin 边
-    # 同步 purge。
-    # C3-R31（决策 25/§SPEC-039）：feature 臂本轮 invalid → 行事实不出场
-    # （arms.gherkin 缺省、判定表无 gherkin:// 行），GUT 臂原样继承。
-    # §SPEC-059f（FR-6）：合并为空的回落解析单点在
-    # `_resolve_merged_none_arm`（删除键触及基线臂 → 臂出场不回落；
-    # 未触及 → §SPEC-004 原样继承；基线无臂/占位照旧）。
-    carried_gherkin = merged_gherkin
-    if carried_gherkin is None:
-        carried_gherkin = _resolve_merged_none_arm(baseline, removed,
-                                                   gherkin_dropped)
-    if gherkin_arm_invalid_reason:
-        carried_gherkin = None
-    # C3-R31（§SPEC-039）：判定表无 gherkin:// 行——invalid 臂的判定
-    # 不出场（装配点保证产物形态，任一调用方一致）。
-    merged_verdicts = merged_verdicts if merged_verdicts is not None else \
-        dict(baseline.get("test_verdicts") or {})
-    if gherkin_arm_invalid_reason:
-        merged_verdicts = {k: v for k, v in merged_verdicts.items()
-                           if not str(k).startswith("gherkin://")}
-    # C3-R32（I1/C-3）：arms_state.gherkin 单源装配（§2.4 四档）。
-    leg_evidence = None
-    if gherkin_arm_full_reason and not gherkin_arm_invalid_reason and \
-            isinstance(carried_gherkin, dict):
-        leg_evidence = carried_gherkin.pop("leg_evidence", None)
-    gh_state_out = _assemble_gherkin_arm_state(
-        baseline, carried_gherkin, invalid_reason=gherkin_arm_invalid_reason,
-        leg_evidence=leg_evidence,
-        whole_arm=bool(gherkin_arm_full_reason and not gherkin_arm_invalid_reason
-                       and carried_gherkin))
-    return carried_gherkin, merged_verdicts, gh_state_out
 
 
-def _gut_leg_uninstrumented(root: Path, recipe: dict, merged_verdicts: dict,
-                            baseline: dict, rerun: set, timeout_s: int
-                            ) -> "tuple[dict, list]":
-    """§SPEC-050 GUT 增量腿对照：重跑后出现「基线绿、本轮红」的测试的
-    脚本，多跑一次不插桩 GUT；不插桩通过的新红测试记
-    `suspected_intolerant`（附声明草稿），其余沿基线或记 new；没有新红的
-    脚本零额外 GUT 进程。返回 (对照结果, 声明草稿)。
-
-    §SPEC-056（QA-R13b HIGH-N1）：候选只取本轮 GUT 重跑面里的 **GUT
-    脚本身份**（决策 16：完整 `res://` 路径）——`gherkin://` 等其他车道的
-    红行不进对照、也不被对照结果改写（feature 腿的判定与声明草稿在
-    GUT 对照之后保持不变）。"""
-    from godot_qa_toolkit.measurement.increment_runner import (
-        _apply_gut_uninstrumented, run_uninstrumented_gut_scripts,
-    )
-
-    baseline_verdicts = baseline.get("test_verdicts") or {}
-    new_red_scripts: set[str] = set()
-    for ident, entry in (merged_verdicts or {}).items():
-        script = str(ident).split("::", 1)[0]
-        if not script.startswith("res://"):
-            continue  # 非 GUT 车道（feature 等）——不进 GUT 对照
-        if Path(script).name not in (rerun or set()):
-            continue  # 不在本轮 GUT 重跑面内
-        if entry.get("verdict") != "red":
-            continue
-        base = baseline_verdicts.get(ident) or {}
-        if base.get("verdict") == "red":
-            continue
-        new_red_scripts.add(Path(script).name)
-    if not new_red_scripts:
-        return {}, []
-    gut_dirs = list(recipe.get("gut_face", {}).get("dirs") or [])
-    scripts = sorted(new_red_scripts)
-    comparison = run_uninstrumented_gut_scripts(root, gut_dirs, scripts,
-                                                timeout_s)
-    applied = _apply_gut_uninstrumented(merged_verdicts, baseline_verdicts,
-                                        comparison)
-    comparison["suspected"] = applied["suspected"]
-    comparison["no_execution_evidence"] = applied["no_execution_evidence"]
-    return comparison, applied["draft"]
 
 
 def _build_increment_artifact(baseline: dict, merged: dict, recipe: dict,
@@ -1905,20 +678,6 @@ def _merged_production_content(root: Path, baseline: dict,
     return face
 
 
-def _merged_tests_face(root: Path, baseline: dict,
-                       classes: dict) -> dict:
-    """测试面内容绑定继承 + 变更/新增测试脚本按当前内容重算、删除剔除。
-    §SPEC-052：面内非 GUT 执行脚本（辅助 / mock）的修改 / 新增走
-    `test_face_changed`——只刷新绑定（零重跑），删除走 `test_removed`。"""
-    face = dict(baseline.get("tests_face") or {})
-    for rel in (classes.get("test_changed", []) + classes.get("test_new", [])
-                + classes.get("test_face_changed", [])):
-        p = Path(root) / rel
-        if p.is_file():
-            face[rel] = sha256_file(p)
-    for rel in classes.get("test_removed", []):
-        face.pop(rel, None)
-    return face
 
 def _merged_file_sha(root: Path, baseline: dict,
                      classes: dict) -> dict:
@@ -2012,40 +771,28 @@ def fallback_full_face(root: Path, target_files: list[str], recipe: dict,
         "wall_s": round(time.monotonic() - t0, 3),
     }
 
-def diff_artifacts(a_doc: dict, b_doc: dict) -> dict:
-    """两张归属产物的逐边差分（file/function 边 + 行事实三元组）。
 
-    返回每张边的 {added_count, removed_count, added_edges(截断 200),
-    removed_edges(截断 200)}——added = 仅 b 有，removed = 仅 a 有。
-    行事实边按 (identity, rel, line) 三元组粒度差分。"""
-    def edges(doc: dict, key: str) -> dict[str, set[str]]:
-        arm = (doc.get("arms") or {}).get("gut_full") or {}
-        return {k: set(v) for k, v in (arm.get(key) or {}).items()}
-
-    def line_edges(doc: dict, key: str) -> dict[str, set[str]]:
-        arm = (doc.get("arms") or {}).get("gut_full") or {}
-        out: dict[str, set[str]] = {}
-        for identity, by_rel in (arm.get(key) or {}).items():
-            for rel, lines in by_rel.items():
-                edge = f"{identity} -> {rel}"
-                out.setdefault(edge, set()).update(
-                    str(ln) for ln in lines)
-        return out
-
-    def _diff(a: dict, b: dict) -> dict:
-        added = sorted(f"{k} -> {x}" for k, v in b.items()
-                       for x in v - a.get(k, set()))
-        removed = sorted(f"{k} -> {x}" for k, v in a.items()
-                         for x in v - b.get(k, set()))
-        return {
-            "added_count": len(added), "removed_count": len(removed),
-            "added_edges": added[:200], "removed_edges": removed[:200],
-        }
-
-    out = {}
-    for key in _FWD_KEYS:
-        out[key] = _diff(edges(a_doc, key), edges(b_doc, key))
-    for key in _LINE_KEYS:
-        out[key] = _diff(line_edges(a_doc, key), line_edges(b_doc, key))
-    return out
-
+def _increment_emit(root: Path, out_path, artifact: dict, merged: dict,
+                    classes: dict, rerun: set, invalidation: dict,
+                    arm_exec_s, t0: float) -> dict:
+    """产物落盘（父目录自建）+ 增量报告组装（provenance/merged_stats）。"""
+    out_p = Path(out_path)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out_p.write_text(json.dumps(artifact, ensure_ascii=False, indent=2),
+                     encoding="utf-8")
+    return {
+        "mode": "incremental",
+        "artifact": str(out_p),
+        "changed": classes,
+        "rerun_scripts": sorted(rerun),
+        "dropped": sorted(invalidation["dropped"]),
+        "rerun_sources": {k: v for k, v in
+                          invalidation["sources"].items()
+                          if k in set(rerun)},
+        "merged_stats": {k: merged[k] for k in
+                         ("tests", "scripts", "files", "pairs",
+                          "function_pairs")},
+        "event_counts_stale": True,
+        "wall_s": round(time.monotonic() - t0, 3),
+        "arm_exec_s": arm_exec_s,
+    }

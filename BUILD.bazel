@@ -26,6 +26,9 @@ repo_category_targets()
 # gazelle:resolve py grammar_override //src/godot_qa_toolkit:grammar_override
 # gazelle:resolve py _pytest @pypi//pytest
 # gazelle:resolve py _pytest.fixtures @pypi//pytest
+# gazelle:resolve py tools //tools/lint:scan_input_decl_audit
+# gazelle:resolve py tools.lint //tools/lint:scan_input_decl_audit
+# gazelle:resolve py tools.lint.scan_input_decl_audit //tools/lint:scan_input_decl_audit
 
 gazelle_binary(
     name = "gazelle_bin",

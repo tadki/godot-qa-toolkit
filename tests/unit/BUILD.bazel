@@ -7110,5 +7110,6 @@ pytest_test(
         "//:cat_src_all_info",
         "//:cat_tools_all_info",
         "//tests:conftest",
+        "//tools/lint:scan_input_decl_audit",
     ],
 )

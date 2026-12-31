@@ -1,5 +1,13 @@
 exports_files(["see1819_cap_rule.py"], visibility = ["//:__subpackages__"])
 
+# keep_reason: §SPEC-072④ 盲区判别单测 import 本审计器（tools/ 被 gazelle
+# exclude，目标手写维护；audit 仅依赖标准库）
+py_library(
+    name = "scan_input_decl_audit",
+    srcs = ["scan_input_decl_audit.py"],
+    visibility = ["//:__subpackages__"],
+)
+
 load("@rules_python//python:defs.bzl", "py_binary")
 
 package(default_visibility = ["//:__subpackages__"])

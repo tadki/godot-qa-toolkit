@@ -7073,9 +7073,21 @@ pytest_test(
     name = "test_see1825_template_parallel",
     srcs = ["test_see1825_template_parallel.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:increment_runner",
+        "//src/godot_qa_toolkit/measurement:renew_exec",
         "//tests:conftest",
         "@pypi//pytest",
+    ],
+)
+
+# keep_reason: §SPEC-071② 离群判定判别单测（纯函数，Gazelle 未生成）
+pytest_test(
+    name = "test_see1825_speeddown_guards",
+    srcs = ["test_see1825_speeddown_guards.py"],
+    deps = [
+        "//tests:conftest",
+        "//tests/support:phase_profile",
     ],
 )
 

@@ -152,8 +152,8 @@ def test_bad_env_value_falls_back_serial(tmp_path, monkeypatch):
 
 
 def test_shared_templates_once_wires_perf_pool_factory(tmp_path, monkeypatch):
-    from godot_qa_toolkit.gutexec import _perf_run
-    from godot_qa_toolkit.measurement import renew_exec
+    import godot_qa_toolkit.gutexec._perf_run as _perf_run
+    import godot_qa_toolkit.measurement.renew_exec as renew_exec
 
     seen = {}
     monkeypatch.setattr(ir, "set_template_executor_factory",

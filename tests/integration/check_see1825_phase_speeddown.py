@@ -125,6 +125,7 @@ def _run_round(idx, version, version_src, scenario, source, ws_root, godot, comm
     rd = json.loads(report_p.read_text(encoding="utf-8")) if report_p.is_file() else {}
     sums = rd.get("sums") or {}
     r = {"idx": idx, "version": version, "commit": commit, "rc": proc.returncode,
+         "args": args,
          "process_wall_s": wall, "outer_wall_s": (rd.get("walls_s") or {}).get("outer_wall_s"),
          "three_stage_total_s": sums.get("three_stage_total_s"),
          "root": rd.get("project_root") or str(root),

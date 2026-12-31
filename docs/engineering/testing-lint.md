@@ -105,7 +105,7 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 # D1–D5 / D3-M1 真树正门：全部 passed，退出码 0（纯 AST 扫描，不需要 Godot）
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_atomization_lint_see1771.py -q
 
-# D4 同源图工具的独立现扫与重放：跨域 SCC=0 时两条命令均退出码 0
+# D4 同源图工具的独立现扫与重放：跨域 SCC=0 时两条命令均退出码 0（2027-01-01 源码 `b1b77255` 现扫 210 节点 / 954 边 / 1389 语句）
 PYTHONPATH="$PWD" python3 tests/arch/see1771_scc/graph_scan.py --out /tmp/archi-see1782-g.json
 python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/archi-see1782-g.json --require-clean
 ```

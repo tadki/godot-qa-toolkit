@@ -39,7 +39,7 @@ MEASUREMENT --> LEAF; COVERAGE --> LEAF; PROOT -.-> GUTEXEC
 TIMING -.-> GUTEXEC; FSPROBE["fsprobe.py（未接线）"] -.-> GUTEXEC; MUTATION --> GDSELF; GDSELF["gdself.py"] -.-> GUTEXEC; GDSELF -.-> MEASUREMENT; ATTRMAP -.-> GDSELF
 ```
 
-读图：实线为模块级 import，虚线为仅函数内延迟 import；分组节点（H7、STATIC、LEAF）内部逐模块归属以 §2.1 矩阵为准。`run_switches.py` 为跨单元边全部延迟的中立叶（§3.1、§4.1）；`map_facts`/`toolchain_face`/`coverlink` 不属于 §3.1 中立叶；`projectroot.py`/`timing.py`/`fsprobe.py` 为准叶，其中 `fsprobe.py` 零 importer（§3.3）；`gutexec/diagnostics_ledger.py` 的读写边并入 `gutexec/`。
+读图：实线为模块级 import，虚线为仅函数内延迟 import；分组节点（H7、STATIC、LEAF）内部逐模块归属以 §2.1 矩阵为准。`run_switches.py` 为跨单元边全部延迟的中立叶（§3.1、§4.1）；`map_facts`/`toolchain_face`/`coverlink` 不属于 §3.1 中立叶；`projectroot.py`/`timing.py`/`fsprobe.py` 为准叶，其中 `fsprobe.py` 零 importer（§3.3）；`gutexec/diagnostics_ledger.py` 的读写边并入 `gutexec/`。包内子模块不进本图；业务包内按职责拆出的模块登记在 [overview.md](overview.md) 第 2.3 节。
 
 ### 2.1 依赖矩阵
 
@@ -128,7 +128,7 @@ M、D 皆空的 15 个顶层模块：`digest.py`、`fileops.py`、`gd_ast_utils.
 
 L1–L10、D1–D5、E1–E4 与 S1–S8 的逐条判定、扫描域与守卫测试统一登记在 [testing-lint.md](../engineering/testing-lint.md)（唯一事实来源，不另设副本）；测试 seam 与退役别名见[契约入口](../contract.md)第 3 节。豁免与基线增删与代码同一提交；函数长度不做 lint（Owner 2026-12-20 裁决）。
 
-图工具现扫与重放（图 JSON 写临时路径；命令见 [testing-lint.md](../engineering/testing-lint.md)「跨域依赖边界 lint 门」）：2027-01-01 源码 `b1b77255` 实测 rc=0：210 节点 / 954 边 / 1389 语句，`cross_domain_sccs=[]`。
+图工具现扫与重放（命令与实测尺寸见 [testing-lint.md](../engineering/testing-lint.md) D4）。
 
 ### 3.1 共享叶模块清单
 

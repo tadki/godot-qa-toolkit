@@ -388,7 +388,9 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
     },
     "src/godot_qa_toolkit/mutation/identity.py": {
         "_SCENE_REF_CACHE": "场景引用缓存；写扫描回填",
-        "_last_body_reason": "owner identity.py；写 :631（global）；读 body 判定披露",
+    },
+    "src/godot_qa_toolkit/mutation/identity_certificate.py": {
+        "_last_body_reason": "owner identity_certificate.py；写 :631（global）；读 body 判定披露",
     },
     "src/godot_qa_toolkit/gutexec/version_probe.py": {
         "_VERSION_CACHE": "版本缓存；写探测回填；tests clear test_see1674_spec010_version_cache.py（SEE-1771 r5 自 identity 中立化迁入）",

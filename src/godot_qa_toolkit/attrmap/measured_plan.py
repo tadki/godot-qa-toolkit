@@ -73,7 +73,6 @@ def machine_for_plan(root: str, prior_costs: dict) -> dict:
     # 给两臂第 2 引擎补额，不再被两臂承诺挤到 0。
     extra_mem_reserve = 2.0 * float(inp["mem"]["per_lane_mem_mib"])
     machine["reserve_mem_mib"] = round(float(inp["mem"]["reserve_mib"]) + extra_mem_reserve, 1)
-    machine["lease_reserve_mem_mib"] = round(float(inp["mem"]["reserve_mib"]), 1)
     machine["base_mem_mib"] = float(inp["mem"]["base_mib"])
     machine.setdefault("measured_sources", {}).update({
         "limit_cores": inp["cpu"]["sources"]["limit_cores"],

@@ -56,7 +56,7 @@ def from_machine(machine: dict) -> MeasuredBudgetParams:
                                    if cur is not None else None),
         per_lane_cpu_cores=_f("lane_cpu_cores"),
         per_lane_mem_mib=_f("lane_mem_mib"),
-        reserve_mib=(_f("lease_reserve_mem_mib") or _f("reserve_mem_mib")),
+        reserve_mib=_f("reserve_mem_mib"),
         base_mib=_f("base_mem_mib"),
         source=str((m.get("measured_sources") or {}).get("lease_runtime_snapshot")
                    or "measured machine snapshot"),

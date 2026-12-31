@@ -31,7 +31,7 @@ ADR-0030 的容量公式带一组没有出处的常数：CPU 留 25% 余量、�
 - 每路 CPU 核数无实测时回退 `1.0`（标 `estimated`，单核串行基线估计）；不回退到权重 2（拍脑袋值）。
 - 每路内存无实测时回退静态先验单价 2688 MiB（标 `estimated`）；有上一轮真实子进程峰值 RSS（`renew-unit-costs.json` 的 `peak_child_rss_mib`）时用实测峰值。
 - 保留需求 = 负载开始前非 gqt 进程 PSS 总和（采样均值），交叉核对 `MemTotal − MemAvailable`；基础额 = 编排器 Python 进程 PSS 均值；两者都由 §SPEC-066 采集脚本实测并写入校准 JSON。
-- `EXTRA_ENGINE_RESERVE_CORES = 2.0`：为 D-002 第 2 引擎短等补额（`extra_engine`，每份 weight 1）预留的核额度，两臂并发最多同时申请 2 份。**公式侧**把预留加进基线占用（两臂容量因此少算 2 核对应的路数），**租约侧**预算基线仍用不含预留的实测占用（`lease_baseline_busy_cores`）——租约账本因此天然多出 ≥2 个权重额度，两臂 validator/第 2 引擎立即获批，不再 15 秒饿死。修掉的旧自锁：租约 CPU 折减不再用 `load1 − committed`（正反馈误扣），改为直接用「极限 − 实测基线占用」作总预算，已承诺额度只由账本 `committed` 扣一次。
+- `EXTRA_ENGINE_RESERVE_CORES = 2.0`（另含内存侧等价预留 2 份每路内存，随实测单价计入 `reserve`）：为 D-002 第 2 引擎短等补额（`extra_engine`）预留的额度，两臂并发最多同时申请 2 份。**公式与租约两侧同扣**这份预留（内存预留计入 `MeasuredBudgetParams.reserve_mib`，CPU 预算基线在公式侧加 2 核）——KOL 实测曾复现「实时 MemAvailable 中途下跌挤占预留 → `extra_engine` 内存维判 0 → 引擎槽被拒 → 批次 `not_run` fail-closed」，两侧同扣后承诺上限天然把预留留在账内，实时波动不再击穿。修掉的旧自锁：租约 CPU 折减不再用 `load1 − committed`（正反馈误扣），改为直接用「极限 − 实测基线占用」作总预算，已承诺额度只由账本 `committed` 扣一次。
 
 ### 5. 分批政策收尾（§SPEC-057②/058/068）
 

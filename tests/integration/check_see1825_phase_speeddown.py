@@ -20,6 +20,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from pathlib import Path
@@ -86,7 +87,7 @@ def _guard_source(source: Path, baseline_src: Path, scenario: str) -> str:
         return "read-only source contains hardlinked files"
     return ""
 def _run_round(idx, version, version_src, scenario, source, ws_root, godot, commit,
-               small_fixture=False):
+               small_fixture="", expect_commit=""):
     ws = ws_root / f"round{idx}_{version}"
     ws.mkdir(parents=True, exist_ok=True)
     prof = ws / "check_see1825_phase_profile.py"
@@ -99,28 +100,12 @@ def _run_round(idx, version, version_src, scenario, source, ws_root, godot, comm
         root = ws / "small_fixture"
         args = ["--project-root", str(root), "--scenario", "small", "--small-root", str(root)]
     elif small_fixture:
-        # 停点 B 前置 3：小夹具上的三场景前后对比——夹具统一由受验侧脚本
-        # 构建（两侧同一夹具），轮内按场景选择性/全量建账。
+        # §SPEC-075①②：夹具档轮——profiler 每轮在独占根上确定性重建
+        # 夹具（同参数内容一致）并按场景选择性/全量建账；根留工作目录
+        # 内供等价比对，随工作目录整体清理。
         root = ws / "fixture"
-        build_env = dict(os.environ)
-        build_env["PYTHONPATH"] = str(_REPO_ROOT / "src")
-        build_env["GQT_GODOT_BIN"] = godot
-        build_env["GQT_PERF_BUDGET_DIR"] = str(ws / "budget_build")
-        build = subprocess.run(
-            [sys.executable, str(_HERE.parent / "check_see1825_phase_profile.py"),
-             "--project-root", str(root), "--scenario", "small",
-             "--small-root", str(root),
-             "--report", str(ws / "build_report.json"), "--commit", commit],
-            capture_output=True, text=True, timeout=1800, env=build_env, cwd=str(ws))
-        if build.returncode != 0:
-            return {"idx": idx, "version": version, "commit": commit, "rc": build.returncode,
-                    "outer_wall_s": None, "three_stage_total_s": None, "root": str(root),
-                    "load_start": _load1(), "load_end": _load1(), "load_mean": _load1(),
-                    "round_report": {}, "stdout_tail": (build.stdout or "")[-400:],
-                    "stderr_tail": (build.stderr or "")[-400:],
-                    "gates_errors": [f"fixture build rc={build.returncode}: "
-                                     f"{(build.stderr or '')[-200:]}"]}
-        args = ["--project-root", str(root), "--scenario", scenario]
+        args = ["--project-root", str(root), "--fixture", small_fixture,
+                "--scenario", scenario, "--small-root", str(root)]
     else:
         root = ws / "copy"
         subprocess.run(["cp", "-a", str(source) + "/.", str(root) + "/"], check=True, timeout=900)
@@ -147,7 +132,7 @@ def _run_round(idx, version, version_src, scenario, source, ws_root, godot, comm
          "load_mean": round((l_start + l_end) / 2.0, 3),
          "round_report": {"sums": sums, "loads": rd.get("loads") or {}, "commit": rd.get("commit")},
          "stdout_tail": (proc.stdout or "")[-400:], "stderr_tail": (proc.stderr or "")[-400:]}
-    r["gates_errors"] = pp.validate_round(r)
+    r["gates_errors"] = pp.validate_round(r, expect_commit=expect_commit)
     return r
 def _clean_rounds(rounds):
     out = []
@@ -234,7 +219,7 @@ def _run_sweep(start_idx, scenario, source, ws_root, godot, bsrc, tsrc, bcommit,
     for k, (ver, vsrc, cm) in enumerate(order):
         idx = start_idx + k
         r = _run_round(idx, ver, vsrc, scenario, source, ws_root, godot, cm,
-                       small_fixture=small_fixture)
+                       small_fixture=small_fixture, expect_commit=cm)
         rds.append(r)
         if r["gates_errors"]:
             return rds, {"idx": idx, "version": ver, "reasons": r["gates_errors"]}
@@ -251,22 +236,56 @@ def main():
     ap.add_argument("--retry", action="store_true")
     ap.add_argument("--keep-ws", action="store_true")
     ap.add_argument("--small-fixture", action="store_true",
-                    help="full/gut/feature 在自建小夹具上跑前后对比（停点 B 前置 3）")
+                    help="full/gut/feature 在自建小夹具上跑前后对比（停点 B 前置 3）；与 --fixture 互斥的旧别名")
+    ap.add_argument("--fixture", default="", choices=("", "small", "mid"),
+                    help="§SPEC-075：full/gut/feature 在确定性夹具档上跑前后对比")
+    ap.add_argument("--same-code", action="store_true",
+                    help="§SPEC-075③ 真同码：基线侧=受验 HEAD 的导出副本（噪声带验证）")
     args = ap.parse_args()
     report = {"script": SCRIPT_NAME, "ok": False, "scenario": args.scenario}
     report["_report_path"] = str(Path(args.report).resolve())
     if not _negctl_selftest():
         return _fail(report, "negative_control", "negctl selftest failed", 1)
     report["negative_control"] = {"ran": True, "flagged": True}
-    bsrc = Path(args.baseline_src).resolve()
+    if args.fixture and args.small_fixture:
+        return _fail(report, "guard", "--fixture 与 --small-fixture 互斥", 2)
+    fixture_scale = args.fixture or ("small" if args.small_fixture else "")
+    tcommit = _git_head()
+    if args.same_code:
+        bcommit = tcommit
+    else:
+        bcommit = args.baseline_commit
+    sc = pp.same_code_guard(bcommit if args.same_code else args.baseline_commit, tcommit) \
+        if args.same_code else ""
+    if sc:
+        return _fail(report, "guard", sc, 2)
+    dirty = subprocess.run(["git", "-C", str(_REPO_ROOT), "status", "--porcelain"],
+                           capture_output=True, text=True)
+    dg = pp.dirty_tree_guard(len(dirty.stdout.splitlines()))
+    if dg:
+        return _fail(report, "guard", dg, 2)
+    if args.same_code:
+        ws_root0 = Path(tempfile.mkdtemp(prefix="b06e2_samecode_src_"))
+        tar_p = ws_root0 / "head.tar"
+        subprocess.run(["git", "-C", str(_REPO_ROOT), "archive", "--format=tar",
+                        "-o", str(tar_p), tcommit], check=True, timeout=300)
+        (ws_root0 / "src_out").mkdir()
+        with tarfile.open(str(tar_p)) as tf:
+            tf.extractall(str(ws_root0 / "src_out"))
+        bsrc = ws_root0 / "src_out" / "src"
+        report["same_code_export"] = str(ws_root0 / "src_out")
+    else:
+        bsrc = Path(args.baseline_src).resolve()
     source = Path(args.project_root).resolve()
-    gerr = _guard_source(source, bsrc, "small" if args.small_fixture else args.scenario)
+    gerr = _guard_source(source, bsrc, "small" if fixture_scale else args.scenario)
     if gerr:
         return _fail(report, "guard", gerr, 2)
     tsrc = str(_REPO_ROOT / "src")
     tcommit = _git_head()
-    report["versions"] = {"baseline_commit": args.baseline_commit, "treated_commit": tcommit,
-                          "baseline_src": str(bsrc), "treated_src": tsrc}
+    report["versions"] = {"baseline_commit": bcommit, "treated_commit": tcommit,
+                          "baseline_src": str(bsrc), "treated_src": tsrc,
+                          "same_code": bool(args.same_code),
+                          "fixture_scale": fixture_scale or "kol-copy"}
     report["load_at_start"] = _load1()
     ws_root = Path(tempfile.mkdtemp(prefix="b06e2_speeddown_ws_"))
     report["workspace"] = str(ws_root)
@@ -275,7 +294,7 @@ def main():
         return _fail(report, "guard", "GQT_GODOT_BIN not set — engine path must come from env (no machine-local default)", 2)
     try:
         warm = _run_round(0, "treated", tsrc, args.scenario, source, ws_root, godot, tcommit,
-                          small_fixture=args.small_fixture)
+                          small_fixture=fixture_scale, expect_commit=tcommit)
         report["warmup"] = {k: v for k, v in warm.items() if k != "round_report"}
         report["warmup"]["excluded"] = True
         if warm["gates_errors"]:
@@ -284,7 +303,7 @@ def main():
             report["checks"] = {"warmup_gate": False}
             return _fail(report, "warmup", "warmup round failed rc/fields gate", 1)
         rds, ferr = _run_sweep(1, args.scenario, source, ws_root, godot, str(bsrc), str(tsrc),
-                               args.baseline_commit, tcommit, small_fixture=args.small_fixture)
+                               bcommit, tcommit, small_fixture=fixture_scale)
         if ferr:
             report["failed_round"] = ferr
             report["rounds"] = _clean_rounds(rds)
@@ -293,9 +312,10 @@ def main():
         ev1 = _evaluate(rds, args.scenario)
         sweeps = [{"sweep": 1, **ev1}]
         all_rds = list(rds)
-        if pp.retry_allowed(args.retry, len(sweeps)) and not ev1["all_met"]:
+        if pp.outlier_retry_allowed(args.retry, len(sweeps), bool(ev1.get("outlier"))) \
+                and not ev1["all_met"]:
             rds2, ferr2 = _run_sweep(5, args.scenario, source, ws_root, godot, str(bsrc), str(tsrc),
-                                     args.baseline_commit, tcommit, small_fixture=args.small_fixture)
+                                     bcommit, tcommit, small_fixture=fixture_scale)
             if ferr2:
                 report["failed_round"] = ferr2
                 report["rounds"] = _clean_rounds(all_rds + rds2)

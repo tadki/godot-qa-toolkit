@@ -278,8 +278,9 @@ def guard_root_pure(root: str, exists: bool, is_dir: bool, has_git: bool,
 # ── 对比脚本机制纯函数 ──
 
 
-def validate_round(r: dict) -> list:
-    """每轮 rc 门：任一条件不满足即返回具名原因，调用方必须立即停止，绝不把 0 塞进中位数。"""
+def validate_round(r: dict, expect_commit: str = "") -> list:
+    """每轮 rc 门：任一条件不满足即返回具名原因，调用方必须立即停止，绝不把 0 塞进中位数。
+    ``expect_commit`` 非空时额外校验该轮报告提交号 == 实际预期运行提交（§SPEC-075④）。"""
     reasons = []
     if int(r.get("rc") or 0) != 0:
         reasons.append(f"round {r.get('idx')} rc={r.get('rc')} != 0")
@@ -289,6 +290,10 @@ def validate_round(r: dict) -> list:
         return reasons
     if not r.get("commit") or not str(r.get("commit")).strip():
         reasons.append(f"round {r.get('idx')} commit missing")
+    elif expect_commit:
+        cm = expected_commit_guard(str(r.get("commit")), expect_commit)
+        if cm:
+            reasons.append(f"round {r.get('idx')} {cm}")
     if r.get("outer_wall_s") is None or float(r.get("outer_wall_s") or 0) <= 0:
         reasons.append(f"round {r.get('idx')} outer_wall_s missing/non-positive")
     sums = rd.get("sums") or {}
@@ -314,6 +319,41 @@ def load_symmetry(baseline_loads: list, treated_loads: list, max_diff: float = 0
 def retry_allowed(explicit_retry_flag: bool, sweeps_done: int) -> bool:
     """复跑必须显式开启（--retry）且最多两组，默认（flag=False）恒不重跑。"""
     return bool(explicit_retry_flag) and int(sweeps_done) < 2
+
+
+def outlier_retry_allowed(explicit_retry_flag: bool, sweeps_done: int,
+                          outlier_present: bool) -> bool:
+    """§SPEC-075④：出现离群轮时禁止因 --retry 自动复跑——离群本身
+    就是停下报告的信号；无离群时沿用 retry_allowed。"""
+    if outlier_present:
+        return False
+    return retry_allowed(explicit_retry_flag, sweeps_done)
+
+
+def same_code_guard(baseline_commit: str, treated_commit: str) -> str:
+    """§SPEC-075③ 真同码：--same-code 时基线侧提交必须与受验侧一致，
+    否则给具名拒绝理由（那是前后对比不是噪声带）。"""
+    if str(baseline_commit or "").strip() != str(treated_commit or "").strip():
+        return (f"same-code requires baseline commit == treated commit "
+                f"({baseline_commit!r} != {treated_commit!r})")
+    return ""
+
+
+def dirty_tree_guard(porcelain_lines: int) -> str:
+    """§SPEC-075④ 证据守卫：受验工作区不干净（有未提交改动）时拒绝
+    出报告——报告里的受验提交号必须就是实际运行的代码所在提交。"""
+    if int(porcelain_lines or 0) != 0:
+        return (f"treated worktree dirty ({porcelain_lines} entries) — "
+                f"refusing to emit a report whose commit claim would not "
+                f"match the running code")
+    return ""
+
+
+def expected_commit_guard(actual: str, want: str) -> str:
+    """§SPEC-075④：报告里的受验提交号必须等于实际运行的代码所在提交。"""
+    if str(actual or "").strip() != str(want or "").strip():
+        return f"report commit {actual!r} != expected running commit {want!r}"
+    return ""
 
 
 def compare_rounds(baseline_s: float, treated_s: float) -> dict:

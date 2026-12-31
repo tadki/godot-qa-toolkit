@@ -76,7 +76,8 @@ def _stack():
 def _cnt():
     if not hasattr(TL, "d"):
         TL.d = {"fsync_calls": 0, "fsync_s": 0.0, "write_files": 0, "write_bytes": 0,
-                "copy_files": 0, "copy_bytes": 0, "process_spawns": 0, "json_parses": 0, "read_bytes": 0}
+                "copy_files": 0, "copy_bytes": 0, "process_spawns": 0, "json_parses": 0, "read_bytes": 0,
+                "file_reads": 0}
     return TL.d
 
 
@@ -169,6 +170,7 @@ def install_more_counters():
     def f_rt(self, *a, **k):
         r = orig_rt(self, *a, **k)
         _cnt()["read_bytes"] += len(str(r).encode("utf-8"))
+        _cnt()["file_reads"] += 1
         return r
 
     Path.read_text = f_rt
@@ -228,6 +230,25 @@ def install_seam_hooks():
     else:
         SKIPPED_HOOKS.append("wb:build_index")
     _set(ls, "merge_heads", make_leaf("wb:merge_heads_commit", ls.merge_heads))
+    # §SPEC-074①：写回逐条归因内层叶子（逐条构建 / 逐条落盘 / 索引与
+    # 摘要各建一次 / 逐条全表扫描计数——消除后应为 0 次）
+    _set(lwb, "_make_new_record", make_leaf("wb:make_new_record", lwb._make_new_record))
+    _set(lwb, "_store_built", make_leaf("wb:store_built", lwb._store_built))
+    _set(lwb, "_build_script_lane_index", make_leaf("wb:script_lane_index_build", lwb._build_script_lane_index))
+    _set(lwb, "_build_feature_rel_index", make_leaf("wb:feature_rel_index_build", lwb._build_feature_rel_index))
+    _set(lwb, "_old_script_lane_rec_impl", make_leaf("wb:script_lane_full_scan", lwb._old_script_lane_rec_impl))
+    orig_wt = ls._write_tmp
+
+    def f_wt(dst, payload, durable):
+        r = orig_wt(dst, payload, durable)
+        lv = make_leaf("wb:tmp_write", orig_wt)
+        lv(dst, payload, durable)
+        last = LEAVES[-1] if LEAVES else None
+        if last is not None and last.get("name") == "wb:tmp_write":
+            last["workload"]["write_bytes"] = len(payload)
+        return r
+
+    _set(ls, "_write_tmp", f_wt)
 SKIPPED_HOOKS = []
 
 
@@ -351,6 +372,52 @@ def build_small_fixture(root: Path, godot: str, gut_src: str, gh_src: str) -> di
             "wall_s": round(time.monotonic() - t0, 1)}
 
 
+MID_PROD_FILES = ("systems/prod/hot_a.gd", "systems/prod/bulk_a.gd",
+                  "systems/prod/bulk_b.gd", "systems/prod/bulk_c.gd",
+                  "systems/prod/bulk_d.gd", "systems/prod/bulk_e.gd",
+                  "systems/prod/bulk_f.gd")
+
+
+def build_mid_fixture(root: Path, godot: str, gut_src: str, gh_src: str) -> dict:
+    """§SPEC-075①：确定性中夹具——账本记录量级为 KOL 的一成到四成
+    （约 520～2100 条），含「同一脚本多条记录」形态；源内容全部由
+    常量模板生成，同参数两次生成文件清单与摘要一致；只读 KOL 源目录
+    addons 下两个目录作引擎侧来源，不写 KOL 源目录。"""
+    from godot_qa_toolkit.measurement.renew_runtime import (
+        isolated_probe_env, remove_isolated_probe_env)
+
+    t0 = time.monotonic()
+    pf._build_fixture(root, godot, gut_src, gh_src, {})
+    (root / "systems" / "prod").mkdir(parents=True, exist_ok=True)
+    (root / "systems" / "prod" / "hot_a.gd").write_text(_prod_src(7), encoding="utf-8")
+    for name in MID_PROD_FILES[1:]:
+        (root / name).write_text(_prod_src(len(name)), encoding="utf-8")
+    tests_dir = root / "tests" / "unit"
+    # 30 个脚本引用 hot_a（gut 选靶落在 20～40 区间）+ 60 个分摊 bulk
+    for i in range(30):
+        (tests_dir / f"test_hot_{i + 1:02d}.gd").write_text(
+            _gut_src("systems/prod/hot_a.gd"), encoding="utf-8")
+    bulk_cycle = MID_PROD_FILES[1:]
+    for i in range(60):
+        (tests_dir / f"test_bulk_{i + 1:02d}.gd").write_text(
+            _gut_src(bulk_cycle[i % len(bulk_cycle)]), encoding="utf-8")
+    feats_dir = root / "addons" / "gqt_gherkin" / "features"
+    for i in range(24):
+        name = f"m{i + 1:02d}"
+        (feats_dir / f"{name}.feature").write_text(pf._feature_src(name), encoding="utf-8")
+    env, iso_root = isolated_probe_env()
+    try:
+        r = subprocess.run([godot, "--headless", "--path", str(root), "--import"],
+                           capture_output=True, text=True, timeout=300, env={**env, "GQT_CSV_READ_LOG": ""})
+        if r.returncode != 0:
+            raise RuntimeError(f"mid fixture import rc={r.returncode}: {(r.stderr or '')[-300:]}")
+    finally:
+        remove_isolated_probe_env(iso_root)
+    return {"fixture_scale": "mid", "small_root": str(root),
+            "hot_prod": "systems/prod/hot_a.gd", "gut_scripts_written": 90,
+            "features_written": 24, "wall_s": round(time.monotonic() - t0, 1)}
+
+
 def _current_records(root: Path) -> list:
     from godot_qa_toolkit.attrmap import ledger_store as ls
 
@@ -386,19 +453,30 @@ def _guard_existing_root(root: Path):
 
 
 def _prepare_root(args, report):
-    if args.scenario == "small" or args.on_small_fixture:
+    if args.scenario == "small" or args.on_small_fixture or getattr(args, "fixture", "") in ("small", "mid"):
         godot, gut_src, gh_src, miss = _fixture_sources()
         if miss:
             return None, report, f"small fixture needs env sources, missing: {miss}", 2
+        scale = "small" if args.scenario == "small" else (getattr(args, "fixture", "") or "small")
         if args.scenario == "small" and args.small_root:
             sroot = Path(args.small_root).resolve()
         elif args.scenario == "small":
             sroot = Path(tempfile.mkdtemp(prefix="b06e2_small_"))
             report["_auto_fixture_root"] = str(sroot)
+        elif args.fixture == "mid" and args.small_root:
+            sroot = Path(args.small_root).resolve()
+        elif args.fixture == "mid":
+            sroot = Path(tempfile.mkdtemp(prefix="b06e2_mid_")) / "fixture"
+            report["_auto_fixture_root"] = str(sroot.parent)
         else:
             sroot = Path(tempfile.mkdtemp(prefix="b06e2_on_small_")) / "fixture"
             report["_auto_fixture_root"] = str(sroot.parent)
-        report["fixture"] = build_small_fixture(sroot, godot, gut_src, gh_src)
+        if scale == "mid":
+            report["fixture"] = build_mid_fixture(sroot, godot, gut_src, gh_src)
+            report["fixture_scale"] = "mid"
+        else:
+            report["fixture"] = build_small_fixture(sroot, godot, gut_src, gh_src)
+            report["fixture_scale"] = "small"
         report["project_root"] = str(sroot)
         report["root_mode"] = "small-fixture-exclusive"
         return sroot, report, "", 0
@@ -529,6 +607,8 @@ def main() -> int:
     ap.add_argument("--on-small-fixture", action="store_true")
     ap.add_argument("--commit", default="")
     ap.add_argument("--keep-fixture", action="store_true")
+    ap.add_argument("--fixture", default="", choices=("", "small", "mid"),
+                    help="§SPEC-075：按档位确定性生成夹具（mid 为 KOL 一成到四成量级）")
     args = ap.parse_args()
     report = {"script": SCRIPT_NAME, "ok": False, "scenario": args.scenario}
     report["_report_path"] = str(Path(args.report).resolve())

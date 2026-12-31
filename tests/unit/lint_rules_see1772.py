@@ -289,8 +289,7 @@ _FILE_LENGTH_BASELINE = {
     "tests/unit/test_mutation_eta_see1754.py": 931,
     "tests/unit/test_isolation_runner_gate.py": 903,
     "tests/unit/test_gut_run_exec_see1706.py": 885,
-    "src/godot_qa_toolkit/gherkin/mutate_runner.py": 871,
-    "tests/unit/test_see1728_k.py": 865,
+        "tests/unit/test_see1728_k.py": 865,
     "tests/unit/test_see1668_harden_threading.py": 862,
     "tests/unit/test_risk_see1546.py": 853,
 }

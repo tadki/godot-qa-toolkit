@@ -91,8 +91,8 @@ def _referenced_prod_counts(root: Path) -> dict[str, tuple[int, int]]:
         if not isinstance(rec, dict):
             continue
         ident = str(rec.get("identity") or rec.get("id") or "")
-        is_gh = ident.startswith("gherkin://") or "gherkin://" in blob.lower()[:600]
         blob = json.dumps(rec, ensure_ascii=False, default=str)
+        is_gh = ident.startswith("gherkin://") or "gherkin://" in blob.lower()[:600]
         for rel in sys_rels:
             if rel in blob:
                 g_g, g_h = out.get(rel, (0, 0))

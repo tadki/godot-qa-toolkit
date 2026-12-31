@@ -240,3 +240,9 @@ py_library(
     srcs = ["pin_scan.py"],
     visibility = ["//:__subpackages__"],
 )
+
+py_library(
+    name = "budget_measure_guards",
+    srcs = ["budget_measure_guards.py"],
+    visibility = ["//:__subpackages__"],
+)

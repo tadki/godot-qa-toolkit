@@ -7021,3 +7021,13 @@ pytest_test(
         "@pypi//pytest",
     ],
 )
+
+pytest_test(
+    name = "test_see1825_budget_measure_guards",
+    srcs = ["test_see1825_budget_measure_guards.py"],
+    deps = [
+        "//tests:conftest",
+        "//tests/support:budget_measure_guards",
+        "@pypi//pytest",
+    ],
+)

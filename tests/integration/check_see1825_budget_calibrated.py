@@ -31,9 +31,11 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_see1825_budget_measure as bm  # noqa: E402
+from tests.support import budget_measure_guards as bg  # noqa: E402
 
 SCRIPT_NAME = "see1825_budget_calibrated"
 
@@ -57,10 +59,25 @@ def _calibration_in_effect(block: dict, calib_expected: dict) -> bool:
     return lr is not None and abs(float(lr) - float(cr)) < 1e-6
 
 
+def _calibration_trace_check(calib_doc_raw: dict) -> dict:
+    rep_path = bg.calibration_source_report_path(calib_doc_raw)
+    src_doc = None
+    read_err = ""
+    if rep_path:
+        try:
+            src_doc = json.loads(Path(rep_path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            read_err = f"{type(exc).__name__}: {exc}"
+    tr = bg.check_calibration_traceability(calib_doc_raw, src_doc)
+    tr["source_report_read_error"] = read_err
+    return tr
+
+
 def _summary(report: dict) -> dict:
     keep = ("script", "ok", "stage", "error", "project_root", "checks", "failures",
             "preflight", "full_build", "incremental", "cpu_over_limit_windows",
-            "gqt_cpu_peak_cores", "mem", "walls_s", "calibration_used")
+            "gqt_cpu_peak_cores", "mem", "walls_s", "calibration_used",
+            "calibration_trace", "calibration_measured_at")
     return {k: report[k] for k in keep if k in report}
 
 
@@ -275,8 +292,21 @@ def main() -> int:
     (root / ".gqt-measured-budget.json").write_text(calib_doc, encoding="utf-8")
     report["calibration_used"] = calib
     report["calibration_installed_at"] = str(root / ".gqt-measured-budget.json")
-    calib_expected = json.loads(calib_doc)
-    calib_expected = calib_expected.get("formula_inputs", calib_expected)
+    calib_raw = json.loads(calib_doc)
+    calib_expected = calib_raw.get("formula_inputs", calib_raw)
+    trace = _calibration_trace_check(calib_raw)
+    report["calibration_trace"] = {
+        "ok": trace["ok"], "failures": trace["failures"],
+        "source": trace.get("source"), "source_report_path": trace.get("source_report_path"),
+        "calibration_measured_at": trace.get("measured_at"),
+        "source_report_read_error": trace.get("source_report_read_error", ""),
+    }
+    report["calibration_measured_at"] = trace.get("measured_at")
+    if not trace["ok"]:
+        report["checks"] = {"calibration_source_traceable": False}
+        report["failures"] = ["calibration_source_traceable"]
+        return _fail(report, "calibration_trace",
+                     f"calibration source/measured_at traceability failed: {trace['failures']}", rc=1)
 
     cands = _candidate_prod_rels(root)[:6]
     if not cands:
@@ -329,6 +359,7 @@ def main() -> int:
         "plan_sources_disclosed": bool(report["full_build"]["parallelism_sources"].get("shard_width_source")),
         "calibration_in_effect_full": _calibration_in_effect(report["full_build"], calib_expected),
         "calibration_in_effect_incremental": _calibration_in_effect(report["incremental"], calib_expected),
+        "calibration_source_traceable": True,
     }
     report["checks"] = checks
     report["failures"] = sorted(k for k, v in checks.items() if not v)

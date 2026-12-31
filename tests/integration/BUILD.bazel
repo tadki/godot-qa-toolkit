@@ -371,6 +371,7 @@ py_binary(
     deps = [
         ":check_see1825_budget_measure",
         "//src/godot_qa_toolkit/attrmap",
+        "//tests/support:budget_measure_guards",
     ],
 )
 
@@ -379,7 +380,9 @@ py_binary(
     srcs = ["check_see1825_budget_measure.py"],
     visibility = ["//:__subpackages__"],
     deps = [
-        ":check_see1825_midsize_batching",
+        ":check_see1825_renew_preflight",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:renew_runtime",
+        "//tests/support:budget_measure_guards",
     ],
 )

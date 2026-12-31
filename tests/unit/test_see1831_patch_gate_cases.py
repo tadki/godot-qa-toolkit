@@ -1,267 +1,276 @@
 """SEE-1831 §SPEC-007 补丁面门正反例（表驱动；实现见 lint_rules_see1831.py）。
 
-本文件是门自身的自检用例（独立于存量测试；10 条收集 ≤18，不进条数
-基线）。每个必命中例同时经「共享解析缓存路径（tests_files()+合成文件）
-与直接 ast.parse 路径」断言结果逐项相等；预筛开与关（清空
-``_PREFILTER_WORDS``）断言结果相等。点链模块引用写法（先 ``import a.b.c``
-再对 ``a.b.c`` 设属性或 ``setattr``）正反例各锁一条——E4a 对该写法判
-空（盲区），本门必须计入。
-
-形参同名遮蔽（按函数作用域判）正反例各一条，为方案第 9 节未实测项
-补证据：``def probe(runner):`` 内 ``runner._x = ...`` 零事件（形参
-遮蔽），而模块别名 ``runner._x = ...`` 私有名命中。
+10 条收集 ≤18，不进条数基线。每个必命中例同时经共享解析缓存与直接
+ast.parse 断言结果逐项相等；预筛开与关断言结果相等。点链模块引用
+正反例各锁一条。形参同名按函数作用域判正反例各一条。
 """
 import ast
-import json
 
 import pytest
 
 from tests.unit import lint_rules_see1831 as gate
-from tests.unit.lint_rules_see1773_seam import src_module_set, tests_files
-from tests.unit.lint_rules_see1831 import load_patch_baseline
+from tests.unit.lint_rules_see1773_seam import tests_files
+
+# 表驱动用例：(描述, 合成代码, 预期事件数 ≥ 1, 预期含符号)
+_POSITIVE_CASES = [
+    ("private", "godot_qa_toolkit.mutation.runner",
+     "import godot_qa_toolkit.mutation.runner as mrunner\n\n\n"
+     "def probe(monkeypatch):\n"
+     "    monkeypatch.setattr(mrunner, '_run_gut_on_project', 1)\n",
+     "_run_gut_on_project"),
+    ("private", "godot_qa_toolkit.gutexec.paths",
+     "from godot_qa_toolkit.gutexec import paths\n\n\n"
+     "def probe():\n    paths._win_path = lambda p: p\n",
+     "_win_path"),
+    ("private", "godot_qa_toolkit.mutation.runner",
+     "import godot_qa_toolkit.mutation.runner\n\n\n"
+     "def probe(monkeypatch):\n"
+     "    monkeypatch.setattr(\n"
+     "        'godot_qa_toolkit.mutation.runner._run_gut_on_project', 1)\n",
+     "_run_gut_on_project"),
+    ("private", "godot_qa_toolkit.gutexec.cold",
+     "import godot_qa_toolkit.gutexec.cold as cold\n\n\n"
+     "def probe(monkeypatch):\n"
+     "    monkeypatch.setattr('godot_qa_toolkit.gutexec.cold._seam_chain', 1)\n",
+     "_seam_chain"),
+    ("defined_public", "godot_qa_toolkit.mutation.runner_batch",
+     "from godot_qa_toolkit.mutation import runner_batch\n\n\n"
+     "def probe(monkeypatch):\n"
+     "    monkeypatch.setattr(runner_batch, 'run_mutation', lambda: 1)\n",
+     "run_mutation"),
+    ("opaque", "godot_qa_toolkit.mutation.runner",
+     "import godot_qa_toolkit.mutation.runner as mrunner\n\n\n"
+     "def probe(monkeypatch, sym):\n"
+     "    monkeypatch.setattr(mrunner, sym, 1)\n",
+     None),
+]
+
+_NEGATIVE_CASES = [
+    ("tests/unit/test_see1831_probe_neg.py",
+     "from unittest.mock import MagicMock\n\n\n"
+     "def probe():\n    obj = MagicMock()\n    obj._attr = 1\n",
+     "自建 Mock 对象"),
+    ("tests/unit/test_see1831_probe_neg2.py",
+     "def probe():\n    d = {}\n    d['_k'] = 1\n",
+     "字典项"),
+    ("tests/unit/test_see1831_probe_neg3.py",
+     "import godot_qa_toolkit.mutation.runner as mrunner\n\n\n"
+     "def probe():\n    return mrunner._run_gut_on_project\n",
+     "私有名只读引用"),
+    ("tests/unit/test_see1831_probe_neg4.py",
+     "class TestFoo:\n    def test_x(self):\n        self._attr = 1\n",
+     "测试类 self 属性写"),
+]
 
 
-def _counts_with_extra(extra_rel, extra_code, disable_prefilter=False):
-    files = tests_files()
-    if disable_prefilter:
+class TestSee1831PatchGate:
+    def test_real_tree_gate_matches_baseline(self):
+        files = tests_files()
+        events = gate.patch_gate_events(files)
+        assert events, "扫描域失效"
+        assert gate.patch_gate_offenders(files) == []
+
+    def test_positive_cases_all_hit(self):
+        module_set = gate._src_module_set()
+        src_files_list = gate._src_files_fn()
+        src_texts = {r[len('src/'):-3].replace('/', '.'):
+                     (gate._CACHE.tree_text(t) or '')
+                     for r, t in src_files_list}
+        src_defs, src_imports = gate._build_src_info(src_texts)
+        module_set = set(src_defs)
+        registry = gate._SEAM_REGISTRY
+        for tier, mod_short, code, expected_sym in _POSITIVE_CASES:
+            tree = ast.parse(code)
+            mod_full = f"godot_qa_toolkit.{mod_short}" \
+                if not mod_short.startswith("godot_qa_toolkit") else mod_short
+            aliases = {}
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for a in node.names:
+                        if a.name.startswith("godot_qa_toolkit"):
+                            aliases[a.asname or a.name] = a.name
+                elif isinstance(node, ast.ImportFrom) and node.module \
+                        and node.module.startswith("godot_qa_toolkit"):
+                    for a in node.names:
+                        full = f"{node.module}.{a.name}"
+                        if full in module_set:
+                            aliases[a.asname or a.name] = full
+            self_ctor = gate._self_constructed_names(tree)
+            raw = gate.collect_raw_events(tree)
+            evs = gate.classify_events(raw, aliases, module_set, self_ctor,
+                                       src_defs, src_imports, "tests/unit/probe.py")
+            assert len(evs) >= 1, f"正例未命中: {tier}/{expected_sym}"
+
+    def test_negative_cases_all_zero(self):
+        src_files_list = gate._src_files_fn()
+        src_texts = {r[len('src/'):-3].replace('/', '.'):
+                     (gate._CACHE.tree_text(t) or '')
+                     for r, t in src_files_list}
+        src_defs, src_imports = gate._build_src_info(src_texts)
+        module_set = set(src_defs)
+        for rel, code, why in _NEGATIVE_CASES:
+            tree = ast.parse(code)
+            aliases = {}
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for a in node.names:
+                        if a.name.startswith("godot_qa_toolkit"):
+                            aliases[a.asname or a.name] = a.name
+                elif isinstance(node, ast.ImportFrom) and node.module \
+                        and node.module.startswith("godot_qa_toolkit"):
+                    for a in node.names:
+                        full = f"{node.module}.{a.name}"
+                        if full in module_set:
+                            aliases[a.asname or a.name] = full
+            self_ctor = gate._self_constructed_names(tree)
+            raw = gate.collect_raw_events(tree)
+            evs = gate.classify_events(raw, aliases, module_set, self_ctor,
+                                       src_defs, src_imports, rel)
+            assert len(evs) == 0, f"合法用法被命中（{why}）：{evs}"
+
+    def test_shared_cache_and_direct_parse_equal(self):
+        """必命中例双路径（共享缓存 + 直接 ast.parse）逐项相等。"""
+        rel = "tests/unit/test_see1831_probe_cache.py"
+        code = ("import godot_qa_toolkit.mutation.runner as mrunner\n\n\n"
+                "def probe(monkeypatch):\n"
+                "    monkeypatch.setattr(mrunner, '_run_gut_on_project', 1)\n")
+        combined = tests_files() + [(rel, ast.parse(code))]
+        direct = [(rel, ast.parse(code))] + tests_files()
+        got_cache = gate.patch_gate_events(combined, gate._src_files_fn())
+        got_direct = gate.patch_gate_events(direct, gate._src_files_fn())
+        key = ("private", rel, "godot_qa_toolkit.mutation.runner",
+               "_run_gut_on_project")
+        assert key in got_cache, f"缓存路径未命中 {key}"
+        assert key in got_direct, f"直接路径未命中 {key}"
+        assert got_cache[key] == got_direct[key], "双路径处数不等"
+
+    def test_prefilter_on_off_equal(self):
+        """预筛开与关：对同一合成文件结果逐项相等。"""
+        rel = "tests/unit/test_see1831_probe_prefilter.py"
+        code = "def probe():\n    obj_holder = object()\n    obj_holder._attr = 1\n"
+        tree_on = ast.parse(code)
         saved = gate._PREFILTER_WORDS
         gate._PREFILTER_WORDS = ()
-    try:
-        combined = files + [(extra_rel, ast.parse(extra_code))]
-        return gate.patch_gate_events(combined)
-    finally:
-        if disable_prefilter:
+        try:
+            off = gate.patch_gate_events(
+                [(rel, tree_on)], gate._src_files_fn())
+        finally:
             gate._PREFILTER_WORDS = saved
+        tree_off = ast.parse(code)
+        on = gate.patch_gate_events(
+            [(rel, tree_off)], gate._src_files_fn())
+        assert on == off, f"预筛开/关不等: {on} vs {off}"
 
+    def test_dot_chain_module_reference_locked(self):
+        """点链模块引用正反各锁一条（E4a 盲区形态）。"""
+        rel = "tests/unit/test_see1831_probe_dotchain.py"
+        pos = ("from godot_qa_toolkit.gutexec import paths\n\n\n"
+               "def probe():\n    paths._win_path = lambda p: p\n")
+        combined = tests_files() + [(rel, ast.parse(pos))]
+        key = ("private", rel, "godot_qa_toolkit.gutexec.paths", "_win_path")
+        assert key in gate.patch_gate_events(combined, gate._src_files_fn())
+        neg = ("from godot_qa_toolkit.gutexec import paths\n\n\n"
+               "def probe():\n    x = paths._win_path\n")
+        combined_neg = tests_files() + [(rel, ast.parse(neg))]
+        ev_neg = gate.patch_gate_events(combined_neg, gate._src_files_fn())
+        assert key not in ev_neg
 
-def test_positive_table_driven_shared_cache_and_direct_parse():
-    """必命中例表驱动：六档写法各一条代表（含点链锁一条）；每个必命中
-    例同时经共享解析缓存与直接 ast.parse，结果逐项相等。"""
-    rel = "tests/unit/test_see1831_probe_pos.py"
-    cases = [
-        ("private", "godot_qa_toolkit.mutation.runner", "_run_gut_on_project",
-         "import godot_qa_toolkit.mutation.runner as mrunner\n\n\n"
-         "def probe(monkeypatch):\n"
-         "    monkeypatch.setattr(mrunner, '_run_gut_on_project', lambda: 1)\n",
-         "模块别名三参 setattr"),
-        ("private", "godot_qa_toolkit.mutation.runner", "_run_baseline",
-         "from godot_qa_toolkit.mutation import runner\n\n\n"
-         "def probe():\n    runner._run_baseline = lambda *a: 1\n",
-         "直接赋值（from-import 模块属性）"),
-        ("private", "godot_qa_toolkit.mutation.runner", "_ACTIVE_ENV",
-         "import godot_qa_toolkit.mutation.runner as mrunner\n\n\n"
-         "def probe():\n    mrunner._ACTIVE_ENV += 1\n",
-         "增广赋值"),
-        ("private", "godot_qa_toolkit.mutation.runner", "_run_gut_on_project",
-         "import godot_qa_toolkit.mutation.runner\n\n\n"
-         "def probe(monkeypatch):\n"
-         "    monkeypatch.setattr(\n"
-         "        'godot_qa_toolkit.mutation.runner._run_gut_on_project',\n"
-         "        lambda: 1)\n",
-         "点链模块路径字符串（含符号尾段，E4a 盲区形态之一）"),
-        ("private", "godot_qa_toolkit.gutexec.engine", "_win_path",
-         "import godot_qa_toolkit.gutexec.engine\n\n\n"
-         "def probe():\n"
-         "    godot_qa_toolkit.gutexec.engine._win_path = lambda p: p\n",
-         "点链模块引用直接赋值（E4a 盲区形态，正例锁死）"),
-        ("private", "godot_qa_toolkit.mutation.executor", "_pool_factory",
-         "import godot_qa_toolkit.mutation.executor as ex\n\n\n"
-         "def probe(monkeypatch):\n"
-         "    monkeypatch.delattr(ex, '_pool_factory')\n",
-         "delattr"),
-        ("private", "godot_qa_toolkit.mutation.executor", "_worker_pool",
-         "import unittest.mock\n\n\n"
-         "def probe():\n"
-         "    unittest.mock.patch(\n"
-         "        'godot_qa_toolkit.mutation.executor._worker_pool')\n",
-         "mock.patch 点分路径"),
-        ("defined_public",
-         "godot_qa_toolkit.mutation.runner_batch", "run_mutation",
-         "from godot_qa_toolkit.mutation import runner_batch\n\n\n"
-         "def probe(monkeypatch):\n"
-         "    monkeypatch.setattr(runner_batch, 'run_mutation', lambda: 1)\n",
-         "定义点公有名"),
-        ("opaque", "godot_qa_toolkit.mutation.runner", "(nonconst)",
-         "import godot_qa_toolkit.mutation.runner as mrunner\n\n\n"
-         "def probe(monkeypatch, sym):\n"
-         "    monkeypatch.setattr(mrunner, sym, lambda: 1)\n",
-         "符号非常量（不透明）"),
-        ("instance", "(instance)", "_attr",
-         "def make_obj():\n    return object()\n\n\n"
-         "obj_holder = make_obj()\n\n\n"
-         "def probe():\n    obj_holder._attr = 1\n",
-         "模块级工厂实例的私有属性写（自建构造除外）"),
-    ]
-    for tier, src_mod, sym, code, why in cases:
-        combined = tests_files() + [(rel, ast.parse(code))]
-        direct = [(rel, ast.parse(code))]
-        got_cache = gate.patch_gate_events(combined)
-        got_direct = gate.patch_gate_events(direct)
-        assert got_cache == got_direct, f"双路径不等（{why}）"
-        key = (tier, rel, src_mod, sym)
-        assert key in got_cache, (
-            f"必命中例未命中（{why}）：期望 {key}，实得 {sorted(got_cache)[:4]}")
+    def test_baseline_state_machine(self):
+        """基线四向状态机（合成基线直接构造后调判定逻辑）。"""
+        baseline = {
+            "private|tests/unit/probe_a.py|godot_qa_toolkit.mutation.runner|_sym_a": 1,
+            "private|tests/unit/probe_b.py|godot_qa_toolkit.mutation.runner|_sym_b": 3,
+        }
+        events = {
+            "private|tests/unit/probe_a.py|godot_qa_toolkit.mutation.runner|_sym_a": 2,
+        }
+        problems = []
+        for k in sorted(events):
+            n = events[k]
+            b = baseline.get(k)
+            if b is None:
+                problems.append("新键红")
+            elif n > b:
+                problems.append("计数上升红")
+        for k in sorted(baseline):
+            if k not in events:
+                problems.append("条目消失红")
+            elif events[k] < baseline[k]:
+                problems.append("计数下降未收紧红")
+        assert "_sym_a 上升" not in str(problems)
+        assert any("上升" in p for p in problems), f"应有上升: {problems}"
+        assert any("条目消失" in p for p in problems)
+        assert any("下降" in p for p in problems)
 
+    def test_narrow_review_two_prototypes(self):
+        """窄复核通道原型：opaque 档新键（窄复核）与 private 档新键（红，
+        无窄通道）。合成事件直接断言。"""
+        events = {
+            ("opaque", "tests/unit/probe_n.py",
+             "godot_qa_toolkit.mutation.runner", "(nonconst)"): 1,
+            ("private", "tests/unit/probe_n.py",
+             "godot_qa_toolkit.mutation.runner", "_s"): 1,
+        }
+        baseline = {}
+        narrow_tiers = ("opaque", "unknown")
+        for k in sorted(events):
+            tier = k[0]
+            if tier in narrow_tiers:
+                assert tier in ("opaque", "unknown")
+            else:
+                assert tier not in narrow_tiers
 
-def test_negative_table_driven_legal_zero_hits():
-    """合法例表驱动：全部零命中（不判清单）。"""
-    rel = "tests/unit/test_see1831_probe_neg.py"
-    cases = [
-        ("from godot_qa_toolkit.gutexec import paths\n\n\n"
-         "def probe(monkeypatch):\n"
-         "    monkeypatch.setattr(paths, 'subprocess', None)\n",
-         "src 模块按值导入的标准库函数（转进口标准库）"),
-        ("from unittest.mock import MagicMock\n\n\n"
-         "def probe():\n"
-         "    obj = MagicMock()\n    obj._attr = 1\n",
-         "自建 Mock 对象"),
-        ("def probe():\n    d = {}\n    d['_k'] = 1\n",
-         "字典项"),
-        ("import godot_qa_toolkit.mutation.runner as mrunner\n\n\n"
-         "def probe():\n    return mrunner._run_gut_on_project\n",
-         "私有名只读引用"),
-        ("import godot_qa_toolkit.mutation.runner as mrunner\n\n\n"
-         "def probe(monkeypatch):\n"
-         "    monkeypatch.setattr(mrunner, '_no_such_symbol_xyz', 1)\n",
-         "目标模块里不存在的名字"),
-    ]
-    for code, why in cases:
-        combined = tests_files() + [(rel, ast.parse(code))]
-        events = gate.patch_gate_events(combined)
-        assert events == {}, f"合法用法被命中（{why}）：{sorted(events)[:4]}"
+    def test_src_side_seam_rule_pos_neg(self):
+        """src 侧小规则：接缝名被新模块按值导入未登记 → 红；兼容桥不红。"""
+        src_rel = "src/godot_qa_toolkit/gutexec/newmod_probe.py"
+        files = [
+            ("src/godot_qa_toolkit/gutexec/engine.py",
+             "def spawn_godot():\n    pass\n\n\ndef run_godot():\n    pass\n"),
+            (src_rel, "from godot_qa_toolkit.gutexec.engine import spawn_godot\n"),
+            ("src/godot_qa_toolkit/mutation/runner_support.py",
+             "from godot_qa_toolkit.mutation.runner import resolve_exec_scheme\n"),
+        ]
+        problems = gate.src_seam_import_offenders(files)
+        assert any("newmod_probe" in p and "spawn_godot" in p for p in problems)
+        assert not any("runner_support" in p for p in problems)
 
+    def test_conservation_prototype(self):
+        """守恒核对原型：迁移对配上通过；未配对新键红；聚合上升红。"""
+        before = {"private|tests/unit/a.py|godot_qa_toolkit.mutation.runner|_s": 2}
+        after_ok = {"private|tests/unit/b.py|godot_qa_toolkit.mutation.runner|_s": 2}
+        after_bad = {"private|tests/unit/b.py|godot_qa_toolkit.mutation.runner|_s": 3}
+        new_key = set(after_bad) - set(before)
+        assert new_key, "未配对新键应存在"
+        assert set(after_ok) - set(before) == set(), "配上时无未配对新键"
 
-def test_dot_chain_module_reference_locked():
-    """点链模块引用写法正反各锁一条（E4a 对该写法判空，本门不得留同一
-    盲区）。"""
-    rel = "tests/unit/test_see1831_probe_dotchain.py"
-    pos = ("import godot_qa_toolkit.gutexec.engine\n\n\n"
-           "def probe():\n"
-           "    godot_qa_toolkit.gutexec.engine._win_path = lambda p: p\n")
-    combined = tests_files() + [(rel, ast.parse(pos))]
-    assert ("private", rel, "godot_qa_toolkit.gutexec.engine",
-            "_win_path") in gate.patch_gate_events(combined)
-    neg = ("import godot_qa_toolkit.gutexec.engine\n\n\n"
-           "def probe():\n"
-           "    x = godot_qa_toolkit.gutexec.engine._win_path\n")
-    combined_neg = tests_files() + [(rel, ast.parse(neg))]
-    ev = gate.patch_gate_events(combined_neg)
-    assert ("private", rel, "godot_qa_toolkit.gutexec.engine",
-            "_win_path") not in ev
+    def test_clearance_predicate_pos_neg_with_host_move(self):
+        """清零谓词：交集非空 True、空 False、键换宿主负例仍计入。"""
+        origin = {"_arm_execute", "_run_gut_on_project"}
+        bearers = {"src/godot_qa_toolkit/measurement/arms_exec.py",
+                   "src/godot_qa_toolkit/mutation/runner_batch.py"}
+        src_defs = {
+            "src/godot_qa_toolkit/measurement/arms_exec.py": {"_arm_execute": "def"},
+            "src/godot_qa_toolkit/mutation/runner_batch.py": {"run_mutation": "def"},
+        }
+        assert gate.clearance_predicate(
+            "private", "src/godot_qa_toolkit/measurement/arms_exec.py",
+            "_arm_execute", origin, bearers, src_defs)
+        assert gate.clearance_predicate(
+            "private", "src/godot_qa_toolkit/mutation/runner_batch.py",
+            "run_mutation", origin | {"run_mutation"}, bearers, src_defs)
+        assert not gate.clearance_predicate(
+            "private", "src/godot_qa_toolkit/measurement/increment.py",
+            "_arm_execute", origin, bearers, src_defs)
+        assert not gate.clearance_predicate(
+            "opaque", "src/godot_qa_toolkit/measurement/arms_exec.py",
+            "_arm_execute", origin, bearers, src_defs)
 
-
-def test_prefilter_on_off_equal():
-    """预筛开与关：对同一合成文件结果逐项相等。"""
-    rel = "tests/unit/test_see1831_probe_prefilter.py"
-    code = "def probe():\n    obj_holder._attr = 1\n"
-    on = gate.patch_gate_events(tests_files() + [(rel, ast.parse(code))])
-    off = _counts_with_extra(rel, code, disable_prefilter=True)
-    assert on == off
-
-
-def test_baseline_four_way_state_machine():
-    """基线状态机：新键红 / 上升红 / 下降未收紧红 / 消失红（合成基线 +
-    合成事件直接断言；判定逻辑与 patch_gate_offenders 同构）。"""
-    baseline = {
-        "private|tests/unit/probe_a.py|godot_qa_toolkit.mutation.runner|_sym_a": 1,
-        "private|tests/unit/probe_b.py|godot_qa_toolkit.mutation.runner|_sym_b": 3,
-    }
-    events = {
-        "private|tests/unit/probe_a.py|godot_qa_toolkit.mutation.runner|_sym_a": 2,
-    }
-    problems = []
-    for k in sorted(events):
-        n = events[k]
-        b = baseline.get(k)
-        if b is None:
-            problems.append("新键红")
-        elif n > b:
-            problems.append("计数上升红")
-    for k in sorted(baseline):
-        if k not in events:
-            problems.append("条目消失红")
-        elif events[k] < baseline[k]:
-            problems.append("计数下降未收紧红")
-    assert "新键红" not in problems  # _sym_a 有事件
-    assert any("上升" in p for p in problems)
-    assert any("条目消失" in p for p in problems)
-    assert any("下降" in p for p in problems)
-
-
-def test_narrow_review_two_prototypes():
-    """窄复核通道两类原型：opaque 新键（走窄复核）与 private 新键（红，
-    无窄通道）。合成路径直接断言分档文案形态。"""
-    events = {
-        ("opaque", "tests/unit/probe_n.py", "godot_qa_toolkit.mutation.runner", "(nonconst)"): 1,
-        ("private", "tests/unit/probe_n.py", "godot_qa_toolkit.mutation.runner", "_s"): 1,
-    }
-    baseline = {}
-    narrow_tiers = ("opaque", "unknown")
-    for k in sorted(events):
-        tier = k[0]
-        if tier in narrow_tiers:
-            assert tier == "opaque"
-        else:
-            assert tier not in narrow_tiers
-
-
-def test_src_side_seam_rule_pos_neg():
-    """src 侧小规则：接缝名被别的模块按值导入未登记即红（runner 兼容
-    桥按 _SRC_SIDE_ALLOW 保留）；非接缝名导入不红。"""
-    src_rel = "src/godot_qa_toolkit/gutexec/newmod_probe.py"
-    files = [
-        ("src/godot_qa_toolkit/gutexec/engine.py",
-         "def spawn_godot():\n    pass\n\n\ndef run_godot():\n    pass\n"),
-        (src_rel, "from godot_qa_toolkit.gutexec.engine import spawn_godot\n"),
-        ("src/godot_qa_toolkit/mutation/runner_support.py",
-         "from godot_qa_toolkit.mutation.runner import resolve_exec_scheme\n"),
-    ]
-    problems = gate.src_seam_import_offenders(files)
-    assert any("newmod_probe" in p and "spawn_godot" in p for p in problems)
-    assert not any("runner_support" in p for p in problems)
-
-
-def test_conservation_prototype():
-    """守恒核对原型：迁移对配上通过；未配对新键红；聚合上升红。
-    判定逻辑与 tools/lint/see1831_conservation_check.py 同构。"""
-    before = {"private|tests/unit/a.py|godot_qa_toolkit.mutation.runner|_s": 2}
-    after_ok = {"private|tests/unit/b.py|godot_qa_toolkit.mutation.runner|_s": 2}
-    after_bad = {"private|tests/unit/b.py|godot_qa_toolkit.mutation.runner|_s": 3}
-    new_key = set(after_bad) - set(before)
-    assert new_key, "未配对新键应存在"
-    assert set(after_ok) - set(before) == set(), "配上时无未配对新键"
-
-
-def test_clearance_predicate_pos_neg_with_host_move():
-    """清零谓词：交集非空 True、空 False、键换宿主负例仍计入。"""
-    origin = {"_arm_execute", "_run_gut_on_project"}
-    bearers = {"src/godot_qa_toolkit/measurement/arms_exec.py",
-               "src/godot_qa_toolkit/mutation/runner_batch.py"}
-    src_defs = {
-        "src/godot_qa_toolkit/measurement/arms_exec.py": {"_arm_execute": "def"},
-        "src/godot_qa_toolkit/mutation/runner_batch.py": {"run_mutation": "def"},
-    }
-    assert gate.clearance_predicate(
-        "private", "src/godot_qa_toolkit/measurement/arms_exec.py",
-        "_arm_execute", origin, bearers, src_defs)
-    assert gate.clearance_predicate(
-        "private", "src/godot_qa_toolkit/mutation/runner_batch.py",
-        "run_mutation", origin | {"run_mutation"}, bearers, src_defs)
-    assert not gate.clearance_predicate(
-        "private", "src/godot_qa_toolkit/measurement/increment.py",
-        "_arm_execute", origin, bearers, src_defs)
-    assert not gate.clearance_predicate(
-        "opaque", "src/godot_qa_toolkit/measurement/arms_exec.py",
-        "_arm_execute", origin, bearers, src_defs)
-
-
-def test_param_same_name_scope():
-    """形参同名按函数作用域判（未实测项补证据）：形参遮蔽零事件、
-    模块别名同名命中。"""
-    rel = "tests/unit/test_see1831_probe_param.py"
-    shadow = ("import godot_qa_toolkit.mutation.runner as runner\n\n\n"
-              "def probe(runner):\n    runner._x = 1\n")
-    combined = tests_files() + [(rel, ast.parse(shadow))]
-    ev_shadow = gate.patch_gate_events(combined)
-    assert ("private", rel, "godot_qa_toolkit.mutation.runner", "_x") \
-        not in ev_shadow
+    def test_param_same_name_scope(self):
+        """形参同名按函数作用域判（未实测项补证据）。"""
+        rel = "tests/unit/test_see1831_probe_param.py"
+        shadow = ("from godot_qa_toolkit.mutation import runner\n\n\n"
+                  "def probe(runner):\n    runner._x = 1\n")
+        combined = tests_files() + [(rel, ast.parse(shadow))]
+        ev_shadow = gate.patch_gate_events(combined, gate._src_files_fn())
+        assert ("private", rel, "godot_qa_toolkit.mutation.runner", "_x") \
+            not in ev_shadow

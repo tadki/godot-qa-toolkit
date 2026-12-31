@@ -6599,6 +6599,7 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         ":lint_parse_cache",
+        ":lint_rules_see1773",
         ":lint_rules_see1773_seam",
     ],
 )

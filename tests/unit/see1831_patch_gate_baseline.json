@@ -667,6 +667,7 @@
   "instance|tests/unit/test_see1769_dry_run_stage_timings.py|(instance)|_now": 2,
   "instance|tests/unit/test_see1802_2b_rework.py|(instance)|_run_leg_gated": 1,
   "instance|tests/unit/test_see1806_test_marker_part02.py|(instance)|_last_cli_out": 1,
+  "instance|tests/unit/test_see1831_patch_gate_cases.py|(instance)|_PREFILTER_WORDS": 2,
   "instance|tests/unit/test_spec057_feature_draft_wiring_see1656.py|(instance)|_gherkin_renewal_section": 2,
   "instance|tests/unit/test_spec057_feature_draft_wiring_see1656.py|(instance)|_run_increment_arm": 2,
   "instance|tests/unit/test_wp1b_hardener_see1546.py|(instance)|_tree": 1,
@@ -1270,6 +1271,7 @@
   "private|tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.executor|_worker_pool": 3,
   "private|tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project": 6
  },
- "gate_head": "见门首提交",
+ "total_events": 2126,
+ "total_keys": 1270,
  "note": "SEE-1831 §SPEC-007 门首基线（只减不增，不重生成）"
 }

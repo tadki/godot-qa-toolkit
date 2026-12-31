@@ -61,6 +61,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from tests.unit import lint_parse_cache as _CACHE
+from tests.unit.lint_rules_see1773 import src_files as _src_files
 from tests.unit.lint_rules_see1773_seam import (
     src_module_set as _src_module_set,
     tests_files as _tests_files,
@@ -520,31 +521,42 @@ def _classify_one(mod, sym, lineno, call_kind, test_rel, src_defs,
     return []
 
 
-def patch_gate_events(files) -> "dict[tuple[str, str, str, str], list[int]]":
+def patch_gate_events(files_t=None, files_s=None) -> "dict[tuple[str, str, str, str], list[int]]":
     """{(档, 测试文件, src 模块, 符号): [行号...]}（共享派生缓存；
-    含扫描域在场守卫）。"""
+    含扫描域在场守卫）。门内部自持 src + tests 两棵树。"""
+
+    if files_t is None:
+        files_t = _tests_files()
+    if files_s is None:
+        files_s = _src_files
 
     def compute():
-        if len(files) < MIN_TESTS_FILES:
+        if len(files_t) < MIN_TESTS_FILES:
             raise RuntimeError(
-                f"扫描域在场守卫失败：tests 文件数 {len(files)} < "
+                f"扫描域在场守卫失败：tests 文件数 {len(files_t)} < "
                 f"{MIN_TESTS_FILES}（SEE-1831 §SPEC-007）——扫描域意外塌缩，"
                 "判定拒绝输出")
         module_set = _src_module_set()
+        # src 信息从 src_files() 独立获取（不走 files_t 参数——files_t 只含 tests 树）
+        from tests.unit.lint_rules_see1773 import src_files as _get_src_files
         src_map = {}
-        for rel, tree in files:
+        for rel, tree in _get_src_files():
             if rel.startswith("src/godot_qa_toolkit"):
                 mod = rel[len("src/"):-3].replace("/", ".")
                 src_map[mod] = _CACHE.tree_text(tree) or ""
         src_defs = _src_top_defs(src_map)
         src_imports = _src_import_binds(src_map)
         out: "dict[tuple[str, str, str, str], list[int]]" = defaultdict(list)
-        for rel, tree in files:
+        for rel, tree in files_t:
             if not rel.startswith("tests/"):
                 continue
             text = _CACHE.tree_text(tree)
-            if text is None:
-                continue
+            # 合成样本（tree_text=None）跳过预筛但照常判定
+            if text is not None:
+                if not any(w in text for w in _PREFILTER_WORDS) \
+                        and not re.search(r"\.\w+\s*=[^=]", text) \
+                        and not re.search(r"\.\w+\s*\+=|\bdel\s+\w+\.\w+", text):
+                    continue
             if not any(w in text for w in _PREFILTER_WORDS) \
                     and not re.search(r"\.\w+\s*=[^=]", text) \
                     and not re.search(r"\.\w+\s*\+=|\bdel\s+\w+\.\w+", text):
@@ -569,7 +581,7 @@ def patch_gate_events(files) -> "dict[tuple[str, str, str, str], list[int]]":
                 out[(tier, rel, src_mod, sym)].append(lineno)
         return dict(out)
 
-    return _CACHE.derived("see1831.patch_events", files, compute)
+    return _CACHE.derived("see1831.patch_events", files_t, compute)
 
 
 # ─────────────────────────── 门与基线 ───────────────────────────

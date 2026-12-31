@@ -69,26 +69,6 @@ def _module_const_strs(tree) -> "dict[str, str]":
     return out
 
 
-def _os_environ_alias(tree) -> "str | None":
-    """``import os as <alias>`` 的别名；无别名导入返回 None。"""
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name == "os" and alias.asname:
-                    return alias.asname
-    return None
-
-
-def _is_os_environ_expr(node, os_alias: "str | None") -> bool:
-    """节点是否为 ``os.environ``（含 ``_os.environ`` 别名形态）。"""
-    if not (isinstance(node, ast.Attribute)
-            and node.attr == "environ"
-            and isinstance(node.value, ast.Name)):
-        return False
-    name = node.value.id
-    return name == "os" or (os_alias is not None and name == os_alias)
-
-
 def _resolve_key(node, consts: "dict[str, str]") -> "str | None":
     """写点键名：Str 常量直取；Name 经模块级字符串常量回溯。"""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -100,32 +80,54 @@ def _resolve_key(node, consts: "dict[str, str]") -> "str | None":
 
 def env_write_points(tree) -> "list[tuple[int, str]]":
     """[(lineno, key)]：os.environ 写点（Subscript Store 赋值 +
-    ``setdefault`` 调用）；只返回 ``GQT_`` 前缀键。子串预筛：写点必然
-    命中 ``environ[``（下标形态）或 ``environ.setdefault``（调用形态）
-    ——二者皆无的共享解析树直接跳过（预筛只对共享解析树生效，合成树
-    照常全查）。"""
+    ``setdefault`` 调用）；只返回 ``GQT_`` 前缀键。
+
+    子串预筛是**标识符级**条件：规则判定 ``os.environ`` 属性节点（含
+    ``import os as`` 别名与任意空白/括号/续行写法），该节点存在则源
+    文本必含 ``environ`` 标识符——预筛只允许这类必要标识符，不得依赖
+    标点相邻（复核②留痕：``environ[`` 形态判据因 ``os.environ ["X"]``、
+    ``(os.environ)["X"]``、续行三种合法写法漏判而复原为标识符级；
+    判定面与预筛面逐项对照见
+    test_e1_shared_cache_path_matches_direct_parse）。合成树照常全查。
+    实现：单遍扫描收集事件与 ``import os as`` 别名（别名可后于使用点
+    出现，故事件带接收者名、解释在收集后进行），命中序与原两遍版
+    一致；走查只发生在预筛命中的文件上。"""
     text = _CACHE.tree_text(tree)
-    if text is not None and not ("environ[" in text
-                                 or ("environ" in text
-                                     and "setdefault" in text)):
+    if text is not None and "environ" not in text:
         return []
-    os_alias = _os_environ_alias(tree)
-    consts = _module_const_strs(tree)
-    out: "list[tuple[int, str]]" = []
+    raw: "list[tuple[int, str, ast.expr]]" = []
+    os_alias: "str | None" = None
     for node in ast.walk(tree):
-        key = None
-        if (isinstance(node, ast.Subscript)
-                and isinstance(node.ctx, ast.Store)
-                and _is_os_environ_expr(node.value, os_alias)):
-            key = _resolve_key(node.slice, consts)
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "os" and alias.asname \
+                        and os_alias is None:
+                    os_alias = alias.asname
+        elif isinstance(node, ast.Subscript) \
+                and isinstance(node.ctx, ast.Store) \
+                and isinstance(node.value, ast.Attribute) \
+                and node.value.attr == "environ" \
+                and isinstance(node.value.value, ast.Name):
+            raw.append((getattr(node, "lineno", 0),
+                        node.value.value.id, node.slice))
         elif (isinstance(node, ast.Call)
               and isinstance(node.func, ast.Attribute)
-              and node.func.attr == "setdefault"
-              and _is_os_environ_expr(node.func.value, os_alias)
-              and node.args):
-            key = _resolve_key(node.args[0], consts)
+              and node.func.attr == "setdefault" and node.args
+              and isinstance(node.func.value, ast.Attribute)
+              and node.func.value.attr == "environ"
+              and isinstance(node.func.value.value, ast.Name)):
+            raw.append((getattr(node, "lineno", 0),
+                        node.func.value.value.id, node.args[0]))
+    if not raw:
+        return []
+    consts = _module_const_strs(tree)
+    out: "list[tuple[int, str]]" = []
+    for lineno, recv, key_node in raw:
+        if recv != "os" and recv != os_alias:
+            continue
+        key = _resolve_key(key_node, consts)
         if key is not None and key.startswith("GQT_"):
-            out.append((getattr(node, "lineno", 0), key))
+            out.append((lineno, key))
     return out
 
 

@@ -216,6 +216,7 @@ pytest_test(
     name = "test_atomization_lint_see1773",
     srcs = ["test_atomization_lint_see1773.py"],
     deps = [
+        ":lint_parse_cache",
         ":lint_rules_see1773",
         "//tests:conftest",
     ],

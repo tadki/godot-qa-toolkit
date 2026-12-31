@@ -288,11 +288,11 @@ def test_t4_remaining_new_module_branches_full_coverage(tmp_path, monkeypatch):
     m1 = mb.from_machine({"limit_cores": 16, "cpu_busy_cores": 4.0, "lane_cpu_cores": 0.5,
                           "lane_cpu_p95_cores": 1.2, "lane_mem_mib": 1800.0,
                           "reserve_mem_mib": 10.0, "base_mem_mib": 20.0, "measured_sources": {}})
-    assert m1.lease_baseline_busy_cores == 2.0 and m1.per_lane_cpu_p95_cores == 1.2
+    assert m1.lease_baseline_busy_cores == 4.0 and m1.per_lane_cpu_p95_cores == 1.2
     m2 = mb.from_machine(None)
     assert m2.limit_cores is None and m2.baseline_busy_cores is None and m2.lease_weight_per_lane is None
     m3 = mb.from_machine({"cpu_busy_cores": 4.0})
-    assert m3.lease_baseline_busy_cores == 2.0
+    assert m3.lease_baseline_busy_cores == 4.0
     # overhead_bound_ok 全分支（公开谓词）
     d0 = {"startup_overhead_s": 10.0, "startup_budget_s": 1.0, "ideal_work_s": 1000.0}
     assert not bp.overhead_bound_ok(d0, ratio_r=100.0)

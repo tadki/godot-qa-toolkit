@@ -60,8 +60,7 @@ def from_machine(machine: dict) -> MeasuredBudgetParams:
     return MeasuredBudgetParams(
         limit_cores=_f("limit_cores"),
         baseline_busy_cores=float(cur) if cur is not None else None,
-        lease_baseline_busy_cores=(float(cur) - EXTRA_ENGINE_RESERVE_CORES
-                                   if cur is not None else None),
+        lease_baseline_busy_cores=(float(cur) if cur is not None else None),
         per_lane_cpu_cores=_f("lane_cpu_cores"),
         per_lane_cpu_p95_cores=_f("lane_cpu_p95_cores"),
         lease_weight_per_lane=_f("lease_weight_per_lane"),

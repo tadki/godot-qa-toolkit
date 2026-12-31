@@ -91,7 +91,7 @@ def machine_for_plan(root: str, prior_costs: dict) -> dict:
     per_lane_mem = float(inp["mem"]["per_lane_mem_mib"])
     extra_mem_reserve = 2.0 * per_lane_mem
     machine["limit_cores"] = float(inp["cpu"]["limit_cores"])
-    machine["cpu_busy_cores"] = round(cur_c + mbud.EXTRA_ENGINE_RESERVE_CORES, 4)
+    machine["cpu_busy_cores"] = round(cur_c, 4)
     machine["lane_cpu_cores"] = float(inp["cpu"]["per_lane_cpu_cores"])
     machine["lane_mem_mib"] = per_lane_mem
     machine["lease_weight_per_lane"] = math_ceil(calib_p95) if calib_p95 is not None else 2.0
@@ -101,8 +101,7 @@ def machine_for_plan(root: str, prior_costs: dict) -> dict:
     ms = machine["measured_sources"]
     ms.update({
         "limit_cores": inp["cpu"]["sources"]["limit_cores"],
-        "cpu_busy_cores": (f"measured /proc/stat busy {cur_c} cores + extra_engine reserve "
-                           f"{mbud.EXTRA_ENGINE_RESERVE_CORES} cores (policy value, ADR-0034)"),
+        "cpu_busy_cores": inp["cpu"]["sources"]["current_cpu_cores"],
         "lane_cpu_cores": inp["cpu"]["sources"]["per_lane_cpu_cores"],
         "lane_mem_mib": inp["mem"]["sources"]["per_lane_mem_mib"],
         "reserve_mem_mib": _reserve_source_label(calib_extra_reserve, extra_mem_reserve, per_lane_mem),

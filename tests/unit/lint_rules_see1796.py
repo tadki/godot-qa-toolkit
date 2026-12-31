@@ -63,7 +63,7 @@ def iter_src_py():
 
 
 def src_files():
-    return _CACHE.derived(
+    return _CACHE.derived_tree(
         "src_files", iter_src_py,
         lambda: [(rel, _CACHE.parse_file(p, rel))
                  for rel, p in iter_src_py()])

@@ -37,7 +37,7 @@ def iter_src_py():
 def src_files():
     """[(rel, tree)]：src/ 全树已解析 AST（进程内解析一次共享，
     SEE-1831 §SPEC-004；同一列表对象供各规则共享派生缓存）。"""
-    return _CACHE.derived(
+    return _CACHE.derived_tree(
         "src_files", iter_src_py,
         lambda: [(rel, _CACHE.parse_file(p, rel))
                  for rel, p in iter_src_py()])
@@ -100,10 +100,14 @@ def _resolve_key(node, consts: "dict[str, str]") -> "str | None":
 
 def env_write_points(tree) -> "list[tuple[int, str]]":
     """[(lineno, key)]：os.environ 写点（Subscript Store 赋值 +
-    ``setdefault`` 调用）；只返回 ``GQT_`` 前缀键。子串预筛：源文本无
-    ``environ`` 不可能有写点（预筛只对共享解析树生效，合成树照常全查）。"""
+    ``setdefault`` 调用）；只返回 ``GQT_`` 前缀键。子串预筛：写点必然
+    命中 ``environ[``（下标形态）或 ``environ.setdefault``（调用形态）
+    ——二者皆无的共享解析树直接跳过（预筛只对共享解析树生效，合成树
+    照常全查）。"""
     text = _CACHE.tree_text(tree)
-    if text is not None and "environ" not in text:
+    if text is not None and not ("environ[" in text
+                                 or ("environ" in text
+                                     and "setdefault" in text)):
         return []
     os_alias = _os_environ_alias(tree)
     consts = _module_const_strs(tree)
@@ -531,7 +535,9 @@ def _file_write_facts(tree):
     Name / 原地变更方法调用的 Name（或容器桶 Subscript）载荷；跨模块
     事件 = Attribute 目标的 Assign/AugAssign/Subscript Store 与
     ``mod.attr.mutate()`` 原地变更——过滤在消费侧按目标名集与别名
-    解析进行（语义与逐名判定一致，见 module_state_candidates）。"""
+    解析进行（跨模块归属语义见 module_state_candidates 文档串；SEE-1831
+    复核留痕：归属按别名实际指向的唯一目标模块判定，系对原逐目标
+    枚举的收紧，真实树零差异，已登记《测试改钉/适配台账》）。"""
     global_names: "set[str]" = set()
     own_writes: "set[str]" = set()
     attr_events: "list[tuple[str, str]]" = []
@@ -594,7 +600,15 @@ def _aliases_from_imports(rel: str, imports,
 
 def module_state_candidates(files) -> "dict[tuple[str, str], int]":
     """{(rel, name): 行号}：模块级赋值名中存在任一 src 写点者（同一
-    files 列表重复调用共享派生结果；每文件单遍扫描写点事实）。"""
+    files 列表重复调用共享派生结果；每文件单遍扫描写点事实）。
+
+    跨模块归属语义（SEE-1831 复核收紧留痕，见《测试改钉/适配台账》
+    「规则语义收紧」条目）：属性写点按别名实际指向的唯一目标模块归属；
+    原实现会给「属性名恰为任一被导入目标模块的模块级名」的每个目标
+    各记一候选（文件同时导入 M1/M2、写指向 M1 的 ``a.attr`` 而 M2
+    也有模块级 ``attr`` 时会把 M2 误记）。真实树无同名并存写点，两版
+    零差异；负例见 test_e2_alias_attr_write_not_attributed_to_same_
+    named_module。"""
 
     def compute() -> "dict[tuple[str, str], int]":
         module_set = set()

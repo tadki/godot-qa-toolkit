@@ -1,7 +1,7 @@
 25 tests/bdd/test_migration_contract.py
 54 tests/unit/test_atomization_lint_see1771.py
 78 tests/unit/test_atomization_lint_see1772.py
-19 tests/unit/test_atomization_lint_see1773.py
+20 tests/unit/test_atomization_lint_see1773.py
 26 tests/unit/test_c2r4_qa_d7_d11_see1631.py
 28 tests/unit/test_c3_integration_see1631.py
 78 tests/unit/test_c3r32_plan_table_see1654.py

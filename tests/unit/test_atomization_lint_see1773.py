@@ -175,6 +175,26 @@ def test_e2_cross_module_attr_store_is_red_on_target():
     assert "fake_runner_x.py" in hits[0] and "_FACE_MAP" in hits[0]
 
 
+def test_e2_alias_attr_write_not_attributed_to_same_named_module():
+    """负例（SEE-1831 复核「规则语义收紧」，正例对照见上一条测试）：
+    别名指向 M1 的属性写只记 M1，不记到恰好同模块级名的 M2 头上——
+    原逐目标枚举会把 M2 一并误记；收紧判据与真实树零差异留痕见
+    《测试改钉/适配台账》。"""
+    target = ("src/godot_qa_toolkit/mutation/fake_m1.py",
+              ast.parse("_ATTR: dict = {}\n\n\ndef read():\n"
+                        "    return _ATTR\n"))
+    same_name = ("src/godot_qa_toolkit/measurement/fake_m2.py",
+                 ast.parse("_ATTR: dict = {}\n"))
+    writer = ("src/godot_qa_toolkit/mutation/fake_writer_y.py",
+              ast.parse("def bind():\n"
+                        "    from . import fake_m1 as _a\n"
+                        "    from ..measurement import fake_m2 as _b\n"
+                        "    _a._ATTR = {}\n"))
+    hits = mutable_state_offenders(src_files() + [target, same_name, writer])
+    assert len(hits) == 1, hits
+    assert "fake_m1.py" in hits[0] and "_ATTR" in hits[0]
+
+
 def test_e2_constant_containers_are_clean():
     """正例：无写点的模块级容器/常量（变异表、__all__、frozenset）不判。"""
     rel = "src/godot_qa_toolkit/mutation/newmod.py"

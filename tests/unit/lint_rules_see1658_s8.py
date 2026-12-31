@@ -58,7 +58,7 @@ def iter_src_py():
 def src_files():
     """[(rel, tree)]：src/ 全树的已解析 AST（S8 扫描域；进程内解析一次
     共享，SEE-1831 §SPEC-004）。"""
-    return _CACHE.derived(
+    return _CACHE.derived_tree(
         "src_files", iter_src_py,
         lambda: [(rel, _CACHE.parse_file(p, rel))
                  for rel, p in iter_src_py()])

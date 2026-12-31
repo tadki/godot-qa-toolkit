@@ -79,9 +79,9 @@ def iter_src_py():
 
 
 def src_files():
-    """[(rel, tree)]：src/ 全树（L1 扫描域；进程内解析一次共享；
-    树只解析 L1/L2 扫描域文件，其余挂共享空模块占位——契约见
-    ``lint_parse_cache.scoped_src_files``）。"""
+    """[(rel, tree)]：L1/L2 扫描域视图，**非全树**（树只解析 mutation/、
+    gdscan 与含 ``__all__`` 的文件，其余挂共享空模块占位；新增全树规则
+    须先扩 needed——契约见 ``lint_parse_cache.scoped_src_files``）。"""
     return _CACHE.scoped_src_files(
         "src_files", iter_src_py,
         lambda rel, text: rel.startswith("src/godot_qa_toolkit/mutation/")

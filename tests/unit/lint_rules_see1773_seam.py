@@ -81,7 +81,7 @@ def iter_tests_py():
 def tests_files():
     """[(rel, tree)]：tests/ 全树已解析 AST（进程内解析一次共享，
     SEE-1831 §SPEC-004；同一列表对象供各规则共享派生缓存）。"""
-    return _CACHE.derived(
+    return _CACHE.derived_tree(
         "tests_files", iter_tests_py,
         lambda: [(rel, _CACHE.parse_file(p, rel))
                  for rel, p in iter_tests_py()])

@@ -80,14 +80,31 @@ def freeze_once():
 
 
 def derived(key, files, compute):
-    """(key, id(files)) 键的全树派生结果共享（详见模块说明）。"""
+    """(key, id(files)) 键的全树派生结果共享（详见模块说明）。
+
+    **共享契约**：返回值（及 ``src_files``/``tests_files`` 返回的 files
+    列表本身）是跨规则共享的同一可变容器——调用方只读，不得就地修改；
+    就地修改会静默污染其他规则的缓存视图。需要自有副本时由调用方
+    自行浅拷贝。"""
     k = (key, id(files))
     hit = _derived_cache.get(k)
     if hit is None:
         hit = (files, compute())
         _derived_cache[k] = hit
-        freeze_once()
     return hit[1]
+
+
+def derived_tree(key, iter_fn, build):
+    """全树列表建表（``src_files``/``tests_files`` 形态）：建表结果共享
+    同 ``derived``；首次建表后显式 ``freeze_once``——GC 冻结只发生在
+    建表处，不在通用 ``derived`` 路径隐式触发。"""
+
+    def compute():
+        out = build()
+        freeze_once()
+        return out
+
+    return derived(key, iter_fn, compute)
 
 
 def import_node_lists(files):
@@ -119,6 +136,7 @@ def scoped_src_files(key, iter_fn, needed):
             text = file_text(p)
             out.append((rel, parse_file(p) if needed(rel, text)
                         else EMPTY_TREE))
+        freeze_once()
         return out
 
     return derived(key, iter_fn, compute)

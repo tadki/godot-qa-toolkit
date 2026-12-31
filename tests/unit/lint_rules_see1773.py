@@ -143,16 +143,22 @@ def restore_enum_keys(files) -> "tuple[str, ...] | None":
 
 
 def env_switch_registry_offenders(files) -> "list[str]":
-    """E1：src ``GQT_*`` 写点与恢复枚举的双向一致性。"""
+    """E1：src ``GQT_*`` 写点与恢复枚举的双向一致性（写点聚合经
+    共享派生缓存，同一 files 列表只算一次，SEE-1831 §SPEC-004）。"""
     problems: "list[str]" = []
     enum = restore_enum_keys(files)
     if enum is None:
         return [f"{_CLI_MODULE}: _CLI_PROC_ENV_KEYS 缺席或形态不符—— E1；"
                 "进程级恢复枚举必须为字符串元组常量"]
-    writes: "dict[str, list[tuple[str, int]]]" = {}
-    for rel, tree in files:
-        for lineno, key in env_write_points(tree):
-            writes.setdefault(key, []).append((rel, lineno))
+
+    def compute() -> "dict[str, list[tuple[str, int]]]":
+        writes: "dict[str, list[tuple[str, int]]]" = {}
+        for rel, tree in files:
+            for lineno, key in env_write_points(tree):
+                writes.setdefault(key, []).append((rel, lineno))
+        return writes
+
+    writes = _CACHE.derived("see1773.env_writes", files, compute)
     for key in sorted(writes):
         if key not in enum:
             sites = ", ".join(f"{rel}:L{n}" for rel, n in writes[key])

@@ -77,7 +77,7 @@ def _cnt():
     if not hasattr(TL, "d"):
         TL.d = {"fsync_calls": 0, "fsync_s": 0.0, "write_files": 0, "write_bytes": 0,
                 "copy_files": 0, "copy_bytes": 0, "process_spawns": 0, "json_parses": 0, "read_bytes": 0,
-                "file_reads": 0}
+                "file_reads": 0, "tmp_write_bytes": 0}
     return TL.d
 
 
@@ -241,11 +241,9 @@ def install_seam_hooks():
 
     def f_wt(dst, payload, durable):
         r = orig_wt(dst, payload, durable)
-        lv = make_leaf("wb:tmp_write", orig_wt)
-        lv(dst, payload, durable)
-        last = LEAVES[-1] if LEAVES else None
-        if last is not None and last.get("name") == "wb:tmp_write":
-            last["workload"]["write_bytes"] = len(payload)
+        # 落盘字节并入所在逐条落盘叶子的 workload（不单独成叶，避免嵌套
+        # 双计触发负控）
+        _cnt()["tmp_write_bytes"] += len(payload)
         return r
 
     _set(ls, "_write_tmp", f_wt)

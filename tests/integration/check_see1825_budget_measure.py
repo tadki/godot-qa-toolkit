@@ -234,7 +234,7 @@ def _read_status(pid: int) -> tuple[float | None, float | None]:
     return rss, vmhwm
 
 
-def _read_proc(pid: int) -> dict | None:
+def _basic_proc(pid: int) -> dict | None:
     try:
         raw = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
         fields = raw[raw.rindex(")") + 2:].split()
@@ -245,24 +245,41 @@ def _read_proc(pid: int) -> dict | None:
         exe = os.readlink(f"/proc/{pid}/exe")
     except OSError:
         exe = ""
+    return {"pid": pid, "ppid": ppid, "cpu_ticks": utime + stime,
+            "t_read": time.monotonic(), "exe": exe, "cmd": "", "comm": "",
+            "pss": None, "uss": None, "rss": None, "vmhwm": None,
+            "read_failures": [], "mem_sampled": False}
+
+
+def _enrich_proc(s: dict) -> None:
+    pid = s["pid"]
     try:
-        comm = Path(f"/proc/{pid}/comm").read_text(encoding="utf-8").strip()
+        s["comm"] = Path(f"/proc/{pid}/comm").read_text(encoding="utf-8").strip()
     except OSError:
-        comm = ""
+        s["comm"] = ""
     try:
-        cmd = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\x00", b" ").decode("utf-8", "replace")
+        s["cmd"] = (Path(f"/proc/{pid}/cmdline").read_bytes()
+                    .replace(b"\x00", b" ").decode("utf-8", "replace")[:512])
     except OSError:
-        cmd = ""
+        s["cmd"] = ""
     pss, uss = _read_smaps(pid)
     rss, vmhwm = _read_status(pid)
+    s["pss"], s["uss"], s["rss"], s["vmhwm"] = pss, uss, rss, vmhwm
+    s["mem_sampled"] = True
     rf = []
     if pss is None:
         rf.append("smaps_rollup")
     if rss is None:
         rf.append("status")
-    return {"pid": pid, "ppid": ppid, "cpu_ticks": utime + stime,
-            "t_read": time.monotonic(), "cmd": cmd, "exe": exe, "comm": comm,
-            "pss": pss, "uss": uss, "rss": rss, "vmhwm": vmhwm, "read_failures": rf}
+    s["read_failures"] = rf
+
+
+def _read_proc(pid: int) -> dict | None:
+    s = _basic_proc(pid)
+    if s is None:
+        return None
+    _enrich_proc(s)
+    return s
 
 class ProcSampler:
     """Background thread sampler with explicit segment label and exe-identity kinds."""
@@ -305,10 +322,14 @@ class ProcSampler:
             for entry in os.listdir("/proc"):
                 if not entry.isdigit():
                     continue
-                s = _read_proc(int(entry))
+                s = _basic_proc(int(entry))
                 if s is not None:
                     snaps[s["pid"]] = s
-            prev = self._absorb(t0, snaps, prev, self._descend(snaps))
+            tree = self._descend(snaps)
+            for pid, s in snaps.items():
+                if pid == self.self_pid or pid in tree or g.is_godot_executable(s["exe"], ""):
+                    _enrich_proc(s)
+            prev = self._absorb(t0, snaps, prev, tree)
             self._track_mem()
             self._stop.wait(max(0.02, SAMPLE_INTERVAL_S - (time.monotonic() - t0)))
 
@@ -332,7 +353,8 @@ class ProcSampler:
                     "vmhwm": s["vmhwm"], "read_failures": s["read_failures"]})
             elif kind == "other" and s["pss"] is not None:
                 other_pss += s["pss"]
-        self._other_pss_samples.append(other_pss)
+        if other_pss > 0.0:
+            self._other_pss_samples.append(other_pss)
         total = g.gqt_cpu_cores_sum(cpu_rows)
         self.gqt_cpu_series.append(round(total, 3))
         if total > self.limit + 1e-6:

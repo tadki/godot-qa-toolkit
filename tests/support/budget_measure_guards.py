@@ -367,9 +367,8 @@ def build_formula_inputs(normal_stats: dict, non_gqt_pss_mean: float | None = No
             f"p95 robust representative chosen per §SPEC-066 per-lane exclusive memory definition instead of "
             f"single global max {uss.get('peak')} (single max is not typical per-lane occupancy)"),
         "reserve_mem_mib": (
-            "extra safety margin inside kernel available memory = 0.0 MiB (T1 ruling: MemAvailable "
-            f"already nets out non-gqt usage; measured non-gqt PSS mean {non_gqt_pss_mean} MiB recorded as "
-            "reference only, NOT deducted again; extra_engine 2x lane reserve added at plan time)"),
+            "extra safety margin inside kernel available memory = 0.0 MiB (T1 ruling: kernel MemAvailable "
+            "already nets out non-gqt process memory; extra_engine 2x per-lane reserve added at plan time by budget formula)"),
         "base_mem_mib": (
             f"normal-load orchestrator Python process PSS mean ({round(base, 3)} MiB) from valid "
             "non-failed smaps_rollup samples only"),

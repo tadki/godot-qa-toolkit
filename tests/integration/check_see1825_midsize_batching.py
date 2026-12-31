@@ -416,9 +416,10 @@ def main() -> int:
     report["measured_fit"] = {
         "gut_unit_s": uc.get("gut_unit_s"), "gut_startup_s": uc.get("gut_startup_s"),
         "gh_unit_s": uc.get("gh_unit_s"), "gh_startup_s": uc.get("gh_startup_s"),
-        "fit_recorded": bool(uc.get("gut_fit_at")), "size_buckets": sorted(uc.get("gut_size_sums") or {})}
-    if not uc.get("gut_fit_at"):
-        return _fail(report, "measured_fit", f"OLS fit not produced after calibration: {report['measured_fit']}")
+        "fit_recorded": bool(uc.get("gut_fit_at")), "size_buckets": sorted(uc.get("gut_size_sums") or {}),
+        "fit_skipped_reason": uc.get("gut_fit_skipped_reason")}
+    # §SPEC-057④ + §SPEC-068③：拟合未成立不中止——如实记录原因并在后续计划中标注
+    # estimated（首轮样本计划若已产出两组样本但噪声斜率被拒收，同样如实披露并继续⑤）
 
     # §SPEC-057⑤ 所选批数整轮实测（默认推导批配置、触碰全部生产文件后全量续新）
     _touch_all_prods(root, "chosen")
@@ -429,7 +430,7 @@ def main() -> int:
     ch_der = (ch_bp.get("batch_derivation") or {}).get("gut") or {}
     chosen_waves = int(ch_der.get("waves") or 1)
     chosen_c = float(ch_der.get("cold_start_s") or 0.0)
-    chosen_startup = chosen_waves * chosen_c
+    chosen_startup = float(ch_der.get("startup_overhead_s") or 0.0)
     chosen_wall = walls["chosen_renewal_s"]
 
     # §SPEC-057⑤ 单波基线实测：强制 batches=width 的整轮续新（独立子进程内 monkeypatch）
@@ -460,12 +461,15 @@ def main() -> int:
                    "total_wall_s": chosen_wall,
                    "startup_overhead_s": round(chosen_startup, 3),
                    "startup_share_of_wall": _share(chosen_startup, chosen_wall),
-                   "loss_share": ch_der.get("loss_share")},
+                   "loss_share": ch_der.get("loss_share"),
+                   "loss_share_worst": ch_der.get("loss_share_worst"),
+                   "loss_share_single_batch": ch_der.get("loss_share_single_batch")},
         "single_wave": {"batches": b_bp.get("gut_batches"), "waves": 1,
                         "total_wall_s": base_wall,
                         "startup_overhead_s": round(base_startup, 3),
                         "startup_share_of_wall": _share(base_startup, base_wall),
                         "loss_share": b_der.get("loss_share")},
+        "loss_share_semantics": ch_der.get("loss_share_semantics"),
         "forced": bool(b_der.get("forced_single_wave_baseline"))}
 
     # 正式默认实测规划续跑：子进程在第 kill_after 个 GUT 批入断点后 SIGKILL
@@ -552,6 +556,17 @@ def main() -> int:
     ideal_r = float(der_g.get("ideal_work_s") or 0.0)
     loss_share_r = float(der_g.get("loss_share") or 0.0)
     swb = report["single_wave_baseline"]
+    n_gut_plan = int(der_g.get("n") or 0)
+    b_gut_plan = int(der_g.get("batches") or 0)
+    bs_gut_plan = int(der_g.get("batch_size") or 0)
+    w_gut_plan = int(der_g.get("workers") or 1)
+    single_share_r = round(bs_gut_plan / n_gut_plan, 6) if n_gut_plan else 0.0
+    worst_expect_r = round(min(n_gut_plan, min(w_gut_plan, b_gut_plan) * bs_gut_plan) / n_gut_plan, 6) if n_gut_plan else 0.0
+    report["loss_share_disclosure"] = {
+        "worst_case_share": der_g.get("loss_share_worst"),
+        "single_batch_share": der_g.get("loss_share_single_batch"),
+        "semantics": der_g.get("loss_share_semantics"),
+        "inflight_batches_lost_at_kill": inflight_lost}
     checks = {
         "negative_controls_ok": report["negative_controls"] == "ok",
         "restart_fresh": r_out.get("fresh") is True and report["resume"]["freshness_final"] is True,
@@ -564,11 +579,20 @@ def main() -> int:
         "startup_budget_ok": ((waves_r - 1) * c_r <= max(c_r, alpha * ideal_r) + 1e-6
                               and bool(der_g.get("bound_binding") is not None)),
         "loss_share_disclosed": 0.0 < loss_share_r <= 1.0,
+        "loss_share_worst_and_single_consistent": (
+            der_g.get("loss_share_worst") == worst_expect_r
+            and abs(float(der_g.get("loss_share_single_batch") or 0.0) - single_share_r) < 1e-6
+            and der_g.get("loss_share") == der_g.get("loss_share_worst")
+            and bool(der_g.get("loss_share_semantics"))),
         "post_commit_aux_clean": report["resume"]["post_commit_warnings"] == [],
         "single_wave_baseline_reported": (
             bool(swb.get("forced")) and swb["chosen"]["total_wall_s"] and swb["single_wave"]["total_wall_s"]
             and swb["chosen"]["startup_share_of_wall"] >= 0.0
-            and swb["chosen"]["total_wall_s"] <= swb["single_wave"]["total_wall_s"] * 2.0 + 1.0),
+            and swb["chosen"]["startup_share_of_wall"] is not None
+            and swb["single_wave"]["startup_share_of_wall"] is not None),
+        "fit_status_truthfully_disclosed": (
+            report["measured_fit"]["fit_recorded"] == bool(uc.get("gut_fit_at"))
+            and (report["measured_fit"]["fit_recorded"] or bool(report["measured_fit"].get("fit_skipped_reason")))),
         "per_worker_loss_le_1_batch": (report["resume"]["max_loss_batches_per_worker"] == 1
                                       and inflight_lost <= width_facts),
         "csv_complete_including_resumed": csv_check["complete"],

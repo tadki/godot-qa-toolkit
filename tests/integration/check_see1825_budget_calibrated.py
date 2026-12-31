@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""§SPEC-067：校准后在 KOL 规模上实跑校验（外层默认 HOME；复制件不带 .git）。
+
+机器命令：
+  PYTHONPATH="$PWD/src" python3 tests/integration/check_see1825_budget_calibrated.py \
+      --project-root <KOL 基底的全新普通普通复制件> --report <JSON 路径> \
+      [--calibration <§SPEC-066 校准 JSON>]
+
+rc：0 通过；1 判据不满足；2 守卫/环境拒绝。stdout 输出单 JSON 摘要。
+
+流程：
+① 起跑前 ``records_state`` 核对全部记录 fresh（不 fresh 停下查明，不带病跑）；
+②A 全量建账：把 ``--project-root`` 复制成不带账本（``.qa-cache``）与 ``.git``
+   的普通副本（shutil.copytree，无硬链），``refresh_ledger`` 全量跑完；
+②B 增量续新：在 ``--project-root`` 上给一个生产 ``.gd`` 追加注释行，
+   ``refresh_ledger(files=[rel])`` 增量跑完；两轮核对全 fresh、无未执行项、
+   环境变化为 0；
+③ 两轮全程后台采样：gqt 全部进程 CPU 实占合计 ≤ 极限核数、内存不耗尽；
+④ 生效并发与批数及其来源（实测或显式参数，估计标明）进报告；
+⑤ 单 JSON 报告含两轮分阶段耗时、并发批数来源、CPU/内存峰值。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import check_see1825_budget_measure as bm  # noqa: E402
+
+SCRIPT_NAME = "see1825_budget_calibrated"
+
+
+def _summary(report: dict) -> dict:
+    keep = ("script", "ok", "stage", "error", "project_root", "checks", "failures",
+            "preflight", "full_build", "incremental", "cpu_over_limit_windows",
+            "gqt_cpu_peak_cores", "mem", "walls_s", "calibration_used")
+    return {k: report[k] for k in keep if k in report}
+
+
+def _fail(report: dict, stage: str, msg: str, rc: int = 1) -> int:
+    report["ok"] = False
+    report["stage"] = stage
+    report["error"] = msg
+    rep_path = report.get("_report_path")
+    if rep_path:
+        try:
+            Path(rep_path).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError:
+            pass
+    print(json.dumps(_summary(report), ensure_ascii=False))
+    return rc
+
+
+def _records_state_summary(root: Path) -> dict:
+    from godot_qa_toolkit.attrmap import ledger_gate as lg
+
+    st = lg.records_state(str(root))
+    kinds: dict[str, int] = {}
+    for mm in st.get("mismatches") or []:
+        kinds[str(mm.get("kind") or mm.get("code") or "unknown")] = \
+            kinds.get(str(mm.get("kind") or mm.get("code") or "unknown"), 0) + 1
+    return {"fresh": bool(st.get("fresh")), "mismatch_count": len(st.get("mismatches") or []),
+            "missing_count": len(st.get("missing") or []), "mismatch_kinds": kinds}
+
+
+def _pick_prod_rel(root: Path) -> str:
+    scripts = sorted((root / "scripts").glob("*.gd")) if (root / "scripts").is_dir() else []
+    for base in (scripts, sorted(root.glob("*.gd"))):
+        for p in base:
+            if p.name != "probe.gd" and p.stat().st_size > 0:
+                return p.relative_to(root).as_posix()
+    cands = [p for p in sorted(root.rglob("*.gd"))
+             if "addons/" not in p.relative_to(root).as_posix()
+             and "tests/" not in p.relative_to(root).as_posix()]
+    if not cands:
+        return ""
+    return cands[0].relative_to(root).as_posix()
+
+
+def _run_full_build(root: Path, report: dict) -> tuple[dict | None, str]:
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+
+    workdir = Path(report["_report_path"]).parent
+    full_copy = workdir / (root.name + "-fullbuild")
+    if full_copy.exists():
+        shutil.rmtree(full_copy)
+
+    def _skip(_dir, names):
+        return {n for n in names if n in (".git", ".qa-cache")}
+
+    shutil.copytree(root, full_copy, ignore=_skip, symlinks=False)
+    git_dir = full_copy / ".git"
+    if git_dir.exists():
+        shutil.rmtree(git_dir, ignore_errors=True)
+    limit_c, _src = bm._effective_limit_cores()
+    sampler = bm.ProcSampler(limit_c)
+    t0 = time.monotonic()
+    sampler.start()
+    try:
+        out = le.refresh_ledger(str(full_copy), files=None, timeout_s=None, renew_budget_s=None)
+    except Exception as exc:  # noqa: BLE001 — 判据脚本具名上报
+        sampler.stop()
+        return None, f"full build refresh failed: {type(exc).__name__}: {exc}"
+    sampler.stop()
+    report["walls_s"]["full_build_s"] = round(time.monotonic() - t0, 1)
+    return {"outcome": out, "copy": str(full_copy), "sampler": sampler}, ""
+
+
+def _run_incremental(root: Path, prod_rel: str, report: dict) -> tuple[dict | None, str]:
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+
+    p = root / prod_rel
+    txt = p.read_text(encoding="utf-8")
+    p.write_text(txt + "\n\n# b06e1 calibration touch: incremental renewal probe\n", encoding="utf-8")
+    limit_c, _src = bm._effective_limit_cores()
+    sampler = bm.ProcSampler(limit_c)
+    t0 = time.monotonic()
+    sampler.start()
+    try:
+        out = le.refresh_ledger(str(root), files=[prod_rel], timeout_s=None, renew_budget_s=None)
+    except Exception as exc:  # noqa: BLE001 — 判据脚本具名上报
+        sampler.stop()
+        return None, f"incremental refresh failed: {type(exc).__name__}: {exc}"
+    sampler.stop()
+    report["walls_s"]["incremental_s"] = round(time.monotonic() - t0, 1)
+    return {"outcome": out, "sampler": sampler}, ""
+
+
+def _run_block(run: dict, state_root: Path) -> dict:
+    out = run["outcome"]
+    sampler: bm.ProcSampler = run["sampler"]
+    st = sampler.stats()
+    par = (out.get("parallelism") or {})
+    bp = (par.get("budget_plan") or {})
+    ex = (out.get("executor") or {})
+    return {
+        "fresh": bool(out.get("fresh")),
+        "records_after": _records_state_summary(state_root),
+        "stages_s": ex.get("stages_s"),
+        "total_wall_s": ex.get("total_wall_s"),
+        "peak_rss_mib": ex.get("peak_rss_mib"),
+        "parallelism_sources": {k: par.get(k) for k in
+                                ("shard_width", "shard_width_source", "gherkin_shards",
+                                 "gherkin_shards_source", "gut_parallelism", "gherkin_parallelism")},
+        "budget_plan_disclosure": {
+            "total_slots": bp.get("total_slots"),
+            "gut_batches": bp.get("gut_batches"), "gut_batch_size": bp.get("gut_batch_size"),
+            "gherkin_batches": bp.get("gherkin_batches"), "gherkin_batch_size": bp.get("gherkin_batch_size"),
+            "estimated_fields": bp.get("estimated_fields"),
+            "capacity": bp.get("capacity"),
+            "gut_cost_source": ((bp.get("batch_derivation") or {}).get("gut") or {}).get("cost_source"),
+            "gut_estimated": ((bp.get("batch_derivation") or {}).get("gut") or {}).get("estimated"),
+            "gut_fit_status_note": ((bp.get("batch_derivation") or {}).get("gut") or {}).get("fit_status_note"),
+        },
+        "gqt_cpu_peak_cores": (round(max(sampler.gqt_cpu_series), 3)
+                               if sampler.gqt_cpu_series else 0.0),
+        "cpu_over_limit_windows": sampler.over_windows[:20],
+        "engine_mem": {"vmhwm_peak_mib": st["engine"]["vmhwm_peak_mib"],
+                       "rss_peak_mib": st["engine"]["rss_mib"]["peak"]},
+        "mem_available_min_mib": st.get("mem_available_min_mib"),
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--project-root", required=True)
+    ap.add_argument("--report", required=True)
+    ap.add_argument("--calibration", default="")
+    args = ap.parse_args()
+    report: dict = {"script": SCRIPT_NAME, "ok": False, "walls_s": {}}
+    report["_report_path"] = args.report
+    root = Path(args.project_root).resolve()
+    if ".git" in root.parts or (root / ".git").exists():
+        return _fail(report, "guard", f"project_root must be a plain copy without .git: {root}", rc=2)
+    if not (root / "project.godot").is_file():
+        return _fail(report, "guard", f"project_root has no project.godot: {root}", rc=2)
+    if "godot-qa-toolkit" in str(root):
+        return _fail(report, "guard", "project_root must not be the gqt repo itself", rc=2)
+    if not root.exists():
+        return _fail(report, "guard", f"project_root does not exist: {root}", rc=2)
+    report["project_root"] = str(root)
+
+    calib = args.calibration
+    if not calib:
+        default_c = Path(args.report).with_name(Path(args.report).stem + "-calibration.json")
+        calib = str(default_c) if default_c.exists() else ""
+    if not calib or not Path(calib).is_file():
+        return _fail(report, "calibration", f"§SPEC-066 calibration JSON not found: {calib}", rc=2)
+    # Owner 2026-12-31 裁决：不改进程环境变量——校准以项目根固定文件显式生效
+    # （measured_plan.read_calibration 的唯一入口），副本与全量建账副本同享。
+    calib_doc = Path(calib).read_text(encoding="utf-8")
+    (root / ".gqt-measured-budget.json").write_text(calib_doc, encoding="utf-8")
+    report["calibration_used"] = calib
+    report["calibration_installed_at"] = str(root / ".gqt-measured-budget.json")
+
+    # Owner 裁决：校准以项目根固定文件生效。preflight ①检查「基底复制件原状」
+    # fresh，必须在安装校准文件之前做（并清掉上次运行残留，恢复基底原状）。
+    try:
+        (root / ".gqt-measured-budget.json").unlink()
+    except FileNotFoundError:
+        pass
+    pre = _records_state_summary(root)
+    report["preflight"] = pre
+    if not pre["fresh"]:
+        return _fail(report, "preflight",
+                     f"records not fresh before start (带病不跑): {pre['mismatch_kinds']}")
+
+    prod_rel = _pick_prod_rel(root)
+    if not prod_rel:
+        return _fail(report, "guard", "no production .gd found for incremental touch", rc=2)
+    report["incremental_target"] = prod_rel
+
+    full, err = _run_full_build(root, report)
+    if full is None:
+        return _fail(report, "full_build", err)
+    report["full_build"] = _run_block(full, Path(full["copy"]))
+    fb_records = report["full_build"]["records_after"]
+    inc, err = _run_incremental(root, prod_rel, report)
+    if inc is None:
+        return _fail(report, "incremental", err)
+    report["incremental"] = _run_block(inc, root)
+
+    checks = {
+        "preflight_fresh": pre["fresh"],
+        "full_build_fresh": report["full_build"]["fresh"] and fb_records["fresh"],
+        "full_build_zero_missing": fb_records["missing_count"] == 0,
+        "incremental_fresh": report["incremental"]["fresh"] and report["incremental"]["records_after"]["fresh"],
+        "incremental_zero_missing": report["incremental"]["records_after"]["missing_count"] == 0,
+        "cpu_within_limit_full": not report["full_build"]["cpu_over_limit_windows"],
+        "cpu_within_limit_incremental": not report["incremental"]["cpu_over_limit_windows"],
+        "memory_not_exhausted": (report["full_build"]["mem_available_min_mib"] > 512
+                                 and report["incremental"]["mem_available_min_mib"] > 512),
+        "plan_sources_disclosed": bool(report["full_build"]["parallelism_sources"].get("shard_width_source")),
+    }
+    report["checks"] = checks
+    report["failures"] = sorted(k for k, v in checks.items() if not v)
+    report["ok"] = not report["failures"]
+    limit_note = report["full_build"]["parallelism_sources"]
+    report["cpu_over_limit_windows"] = (report["full_build"]["cpu_over_limit_windows"]
+                                        + report["incremental"]["cpu_over_limit_windows"])
+    report["gqt_cpu_peak_cores"] = max(report["full_build"]["gqt_cpu_peak_cores"],
+                                       report["incremental"]["gqt_cpu_peak_cores"])
+    report["mem"] = {"full_build_mem_avail_min_mib": report["full_build"]["mem_available_min_mib"],
+                     "incremental_mem_avail_min_mib": report["incremental"]["mem_available_min_mib"],
+                     "plan_capacity_note": limit_note}
+    Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(_summary(report), ensure_ascii=False))
+    return 0 if report["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

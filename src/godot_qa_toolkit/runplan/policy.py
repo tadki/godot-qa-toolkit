@@ -45,6 +45,26 @@ def auto_num_batches(unit_count: int, cap: int) -> int:
     return max(1, min(n, max(1, int(cap))))
 
 
+def _explicit_size_slices(units: list[str], sizes) -> list[list[str]]:
+    """按显式批大小列表顺序切分（用于首轮拟合样本组）；剩余未分完单元追加到
+    最后一片，保证不丢单元且片数与列表长度一致（除尾部全空被省略）。"""
+    out: list[list[str]] = []
+    pos, n = 0, len(units)
+    for raw in sizes:
+        take = max(1, int(raw))
+        seg = list(units[pos:pos + take])
+        pos += len(seg)
+        if seg:
+            out.append(seg)
+    if pos < n:
+        rest = list(units[pos:])
+        if out:
+            out[-1] = list(out[-1]) + rest
+        else:
+            out.append(rest)
+    return out
+
+
 def split_balanced(units: list[str], batches: int) -> list[list[str]]:
     """把精确脚本清单均衡切成 ``batches`` 个非空连续子批。"""
     n = len(units)
@@ -437,8 +457,11 @@ def _budget_and_caps(req_norm: RunSpec, opts: RunOptions, env_map: dict, bctx: d
     perf_req = _budget.make_perf_request(
         entry, unit, p_hint, bctx["timeout_req"], req_norm.project_root,
         channel, est_bs, bool(opts.arms_parallel))
+    if opts.measured_params:
+        perf_req["measured_budget_params"] = dict(opts.measured_params)
     perf_cap, _why, budget_sum, _model = _budget.static_budget(
-        entry, unit, perf_req, perf_plan, machine_snapshot)
+        entry, unit, perf_req, perf_plan, machine_snapshot,
+        measured_cap=opts.measured_perf_cap)
     return entry, perf_req, perf_cap, budget_sum
 
 
@@ -491,7 +514,12 @@ def build_plan(request: RunSpec, options: RunOptions | None = None, *,
                                   "sequentially with allow_bail=False (session reopened only "
                                   "on session death or per-leg timeout budget change)"})
         width = 1
-    slices = split_balanced(units, b_count)
+    if opts.explicit_batch_sizes:
+        slices = _explicit_size_slices(units, opts.explicit_batch_sizes)
+        b_count = max(1, len(slices))
+        width = max(1, min(b_count, p_ceiling))
+    else:
+        slices = split_balanced(units, b_count)
     base_timeout = _leg_base_timeout(req_norm, opts, bctx["timeout_req"])
     legs = _make_legs(req_norm, channel, exec_scheme, hooks, slices, width, bail,
                       reps, base_timeout, bctx)

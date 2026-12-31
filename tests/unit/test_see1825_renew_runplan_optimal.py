@@ -22,28 +22,32 @@ from tests.support import ledger_seed as seed
 
 
 def test_optimal_plan_capacity_from_measured_machine():
-    machine = {"cpu_count": 32, "load1": 6.0, "mem_available_mib": 16000.0,
-               "engine_rss_mib": 500.0}
+    # §SPEC-065 改钉：实测输入按公式计算（limit 32、当前实占 6、每路 2 → CPU 槽 13；
+    # 可用 16000、保留 2000、基础 192、每路 500 → 内存槽 floor(13808/500)=27）
+    machine = {"cpu_count": 32, "cpu_effective_cores": 32, "limit_cores": 32,
+               "cpu_busy_cores": 6.0, "lane_cpu_cores": 2.0, "load1": 99.0,
+               "mem_available_mib": 16000.0, "reserve_mem_mib": 2000.0,
+               "base_mem_mib": 192.0, "lane_mem_mib": 500.0, "engine_rss_mib": 500.0}
     plan = rpb.optimal_renew_plan(machine=machine, unit_costs=None,
                                   n_gut=12, n_gh=6)
-    # D-012 CPU 公式：(32*0.75 - 6)/2 = 9；内存 (16000*0.88-1920)/500 = 24——异于默认 6/4
-    assert plan["capacity"]["cpu_slots"] == 9
-    assert plan["capacity"]["mem_slots"] == 24
-    assert plan["total_slots"] == 9
+    assert plan["capacity"]["cpu_slots"] == 13
+    assert plan["capacity"]["mem_slots"] == 27
+    assert plan["total_slots"] == 13
     for key in ("total_slots", "gut_parallelism", "gherkin_parallelism",
                 "gut_batches", "gherkin_batches"):
         assert plan["sources"][key], f"{key} 缺来源披露"
         assert "measured" in plan["sources"][key] or "capacity" in plan["sources"][key]
 
 def test_optimal_plan_ant_serial_floor_keeps_both_arms_parallel():
-    # 负载使 CPU 槽位恰为 4：(16*0.75 - 3.0)/2 = 4.5 -> int=4
-    machine = {"cpu_count": 16, "load1": 3.0, "mem_available_mib": 20000.0,
-               "engine_rss_mib": 600.0}
+    # §SPEC-065：实测输入算出 CPU 槽 floor((16-4)/3) = 4，内存槽充足 → 两臂各 2
+    machine = {"cpu_count": 16, "cpu_effective_cores": 16, "limit_cores": 16,
+               "cpu_busy_cores": 4.0, "lane_cpu_cores": 3.0, "load1": 3.0, "mem_available_mib": 20000.0,
+               "reserve_mem_mib": 2000.0, "base_mem_mib": 500.0,
+               "lane_mem_mib": 500.0, "engine_rss_mib": 600.0}
     plan = rpb.optimal_renew_plan(machine=machine, unit_costs=None,
                                   n_gut=8, n_gh=4)
     assert plan["gut_parallelism"] == 2 and plan["gherkin_parallelism"] == 2, \
         "容量 4 两臂并发不得把一臂压成 1（单分片绕行）"
-    # 内存维度容量充足
     assert plan["capacity"]["mem_slots"] > plan["capacity"]["cpu_slots"]
 
 
@@ -59,23 +63,24 @@ def test_optimal_plan_explicit_overrides_record_source():
 
 
 def test_batch_count_from_measured_width_and_unit_costs_disclosed():
-    machine = {"cpu_count": 16, "load1": 0.0, "mem_available_mib": 20000.0,
-               "engine_rss_mib": 500.0}
+    # §SPEC-065：实测输入 CPU 槽 floor((14-2)/2) = 6、内存充足 → capacity=6
+    machine = {"cpu_count": 16, "limit_cores": 14, "cpu_busy_cores": 2.0,
+               "lane_cpu_cores": 2.0, "mem_available_mib": 30000.0,
+               "reserve_mem_mib": 2000.0, "base_mem_mib": 1000.0,
+               "lane_mem_mib": 500.0, "engine_rss_mib": 500.0}
     plan = rpb.optimal_renew_plan(
         machine=machine, n_gut=10, n_gh=4,
         unit_costs={"gut_startup_s": 2.5, "gut_unit_s": 0.4})
-    # capacity=6：保底各 2（共 4），剩 2 槽按 workshare（4 vs 4）各半 → GUT 3 / gh 3
     assert plan["gut_parallelism"] == 3 and plan["gherkin_parallelism"] == 3
-    # D-014b §SPEC-057：批数由实测 u=0.4、c=2.5 与总量 n=10 共同推导——
-    # ideal=0.4*10/3≈1.33，预算=max(c, 0.1*ideal)=c=2.5 → waves_max=1；
-    # target=ceil(sqrt(10*c/(u*w)))=5 > ceil(n/target)=2 → batches=max(w,2)=3（②预算内
-    # 批大小最小=4，损失份额 0.4 如实披露）。推导用实测 unit_s 与 cold_start_s。
+    # 批数推导不变（u=0.4,c=2.5,w=3,n=10 → target=5, waves_max=1, batches=3, bs=4）；
+    # §SPEC-058④：loss_share 主键为最坏份额 min(w,b)*bs/n（封顶 1.0），单批 0.4 另列
     assert plan["gut_batch_size"] == -(-10 // plan["gut_batches"])
     assert plan["gut_batches"] == 3
     der = plan["batch_derivation"]["gut"]
     assert der["unit_s"] == 0.4 and der["cold_start_s"] == 2.5
     assert der["target_batch_size"] == 5 and der["waves_max"] == 1
-    assert der["loss_share"] == 0.4 and der["bound_binding"] is False
+    assert der["loss_share_single_batch"] == pytest.approx(0.4, abs=1e-6)
+    assert der["loss_share"] == pytest.approx(1.0, abs=1e-6) and der["bound_binding"] is False
     assert (der["waves"] - 1) * der["cold_start_s"] <= der["startup_budget_s"] + 1e-9
     assert "measured" in plan["sources"]["gut_batches"]
     assert "measured gut_unit_s=0.4" in plan["sources"]["gut_batches"]
@@ -264,26 +269,27 @@ def test_gherkin_shared_batch_same_scenario_name_isolated(tmp_path, monkeypatch)
 
 
 def test_batches_derived_from_measured_unit_and_cold_start_cost():
-    # D-014b §SPEC-057：u=0.5、c=2.0、w=4、n=48 → ideal=0.5*48/4=6.0，
-    # 预算=max(c,0.1*ideal)=c=2.0 → waves_max=1；target=ceil(sqrt(48*2/(0.5*4)))=7，
-    # ceil(48/7)=7 > waves_max*w=4 → ②预算夹紧（bound_binding=True），
-    # batches=max(w,min(7,4))=4、batch_size=12、损失份额 0.25 如实披露。
-    machine = {"cpu_count": 16, "load1": 3.0, "mem_available_mib": 30000.0,
-               "engine_rss_mib": 400.0}
+    # u=0.5、c=2.0、w=4、n=48 → ideal=6.0，s_budget=max(2, 0.01*6)=2 → waves_max=1；
+    # target=7、by_target=7、budget=4 → b=4、bs=12、waves=1（额外波次启动开销 0）
+    machine = {"cpu_count": 16, "limit_cores": 16, "cpu_busy_cores": 4.0,
+               "lane_cpu_cores": 3.0, "mem_available_mib": 30000.0,
+               "reserve_mem_mib": 2000.0, "base_mem_mib": 1000.0,
+               "lane_mem_mib": 500.0, "engine_rss_mib": 400.0}
     plan = rpb.optimal_renew_plan(
         machine=machine, n_gut=48, n_gh=0,
         unit_costs={"gut_unit_s": 0.5, "gut_startup_s": 2.0})
     w = plan["gut_parallelism"]
-    assert plan["gut_batches"] == 4 and plan["gut_batch_size"] == 12
+    assert w == 4 and plan["gut_batches"] == 4 and plan["gut_batch_size"] == 12
     assert plan["gut_batch_size"] == -(-48 // plan["gut_batches"])
     der = plan["batch_derivation"]["gut"]
     assert der["unit_s"] == 0.5 and der["cold_start_s"] == 2.0
     assert der["waves_max"] == 1 and der["target_batch_size"] == 7
     assert der["bound_binding"] is True
-    assert der["loss_share"] == pytest.approx(12 / 48, abs=1e-6)
-    assert der["startup_overhead_s"] == pytest.approx(der["waves"] * 2.0, abs=1e-6)
+    assert der["loss_share_single_batch"] == pytest.approx(12 / 48, abs=1e-6)
+    assert der["loss_share"] == pytest.approx(1.0, abs=1e-6)
+    assert der["startup_overhead_s"] == pytest.approx(max(0, der["waves"] - 1) * 2.0, abs=1e-6)
     assert (der["waves"] - 1) * der["cold_start_s"] <= der["startup_budget_s"] + 1e-9
-    assert der["policy_overhead_share"] == 0.1 and "B06e" in der["policy_note"]
+    assert der["policy_overhead_share"] == 0.01 and "B06e" in der["policy_note"]
     assert "measured" in plan["sources"]["gut_batches"] and "cold_start" in plan["sources"]["gut_batches"]
 
 
@@ -300,10 +306,16 @@ def test_fit_unit_and_cold_start_from_leg_samples():
     assert u2 is None and c2 is None
 
 
-def test_capacity_legacy_constants_labeled_pending_b06e():
-    machine = {"cpu_count": 16, "load1": 3.0, "mem_available_mib": 20000.0,
-               "engine_rss_mib": 600.0}
+def test_capacity_sources_no_legacy_constants_and_disclose_provenance():
+    # §SPEC-065④/⑥：B06e 校准后不再标 pending legacy，来源带输入出处且不含旧常数
+    machine = {"cpu_count": 16, "limit_cores": 16, "cpu_busy_cores": 4.0,
+               "lane_cpu_cores": 2.0, "mem_available_mib": 20000.0,
+               "reserve_mem_mib": 2000.0, "base_mem_mib": 400.0,
+               "lane_mem_mib": 600.0, "engine_rss_mib": 600.0}
     plan = rpb.optimal_renew_plan(machine=machine, unit_costs=None, n_gut=8, n_gh=4)
     for key in ("cpu_slots", "mem_slots"):
-        assert "B06e" in plan["sources"][key], f"{key} 来源未注明待 B06e 校准: {plan['sources'][key]}"
-        assert "pending" in plan["sources"][key] or "legacy" in plan["sources"][key]
+        s = plan["sources"][key]
+        assert "sources=" in s
+        for bad in ("0.25", "0.75", "0.12", "1920"):
+            assert bad not in s, f"{key} 来源仍含旧常数 {bad}: {s}"
+    assert plan["capacity"]["estimated_fields"] == []

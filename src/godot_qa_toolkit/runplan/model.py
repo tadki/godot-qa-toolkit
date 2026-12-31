@@ -111,6 +111,9 @@ class RunOptions:
     selector: str | None = None
     perf_entry: str | None = None
     mutants_per_process: int | None = None
+    measured_perf_cap: int | None = None
+    explicit_batch_sizes: tuple | None = None
+    measured_params: dict | None = None
 
 
 @dataclass

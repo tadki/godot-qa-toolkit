@@ -494,7 +494,9 @@ def run_instrumented(project_root, instrument_rels, script_names, timeout_s, *,
                      shard_width=None, num_batches=None, slot_executor=None,
                      xdg_factory=None, machine_snapshot=None,
                      renew_budget_s=None, no_timeout=False, stall_s=60.0,
-                     templates=None, leg_checkpoint=None) -> dict:
+                     templates=None, leg_checkpoint=None,
+                     explicit_batch_sizes=None,
+                     measured_params=None) -> dict:
     """插桩 GUT 腿：runplan 一次插桩一槽、每腿一冷进程精确批；返回账本 facts。"""
     root = str(Path(project_root).resolve())
     units = tuple(_as_res(s) for s in _l(script_names))
@@ -504,6 +506,10 @@ def run_instrumented(project_root, instrument_rels, script_names, timeout_s, *,
                                         need_csv_reads=bool(csv_base)),
                    project_root=root, gut_dirs=tuple(str(d) for d in (gut_dirs or ())))
     opts = _cold_opts(shard_width, num_batches)
+    if explicit_batch_sizes:
+        opts.explicit_batch_sizes = tuple(int(x) for x in explicit_batch_sizes)
+    if measured_params:
+        opts.measured_params = dict(measured_params)
     adapter = GutInstrumentedAdapter(root, gut_dirs, instrument_rels, recipe,
                                      run_uuid or _default_uuid(), env_extra,
                                      slot_executor=slot_executor,
@@ -530,8 +536,9 @@ def run_instrumented(project_root, instrument_rels, script_names, timeout_s, *,
 
 
 def _cold_opts(shard_width, num_batches) -> RunOptions:
+    mc = _int_or_none(shard_width) if num_batches else None
     return RunOptions(channel="cold", parallelism=_int_or_none(shard_width),
-                      num_batches=_int_or_none(num_batches))
+                      num_batches=_int_or_none(num_batches), measured_perf_cap=mc)
 
 
 def _int_or_none(v):

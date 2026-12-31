@@ -49,7 +49,9 @@ class LedgerLegRunner:
                                  renew_budget_s=None, machine_snapshot=None,
                                  slot_executor=None, xdg_factory=None,
                                  no_timeout=False, stall_s=60.0, templates=None,
-                                 num_batches=None, leg_checkpoint=None):
+                                 num_batches=None, leg_checkpoint=None,
+                                 explicit_batch_sizes=None,
+                                 measured_params=None):
         """插桩 GUT 腿（薄适配 runplan）：一次插桩一槽、每腿一冷进程精确批。
 
         ``workers`` 为并发宽（§SPEC-034：经统一计划控制实际批数与并发，传 1 恒串行）；
@@ -64,7 +66,8 @@ class LedgerLegRunner:
             renew_budget_s=renew_budget_s, machine_snapshot=machine_snapshot,
             slot_executor=slot_executor, xdg_factory=xdg_factory,
             no_timeout=no_timeout, stall_s=stall_s, templates=templates,
-            leg_checkpoint=leg_checkpoint)
+            leg_checkpoint=leg_checkpoint, explicit_batch_sizes=explicit_batch_sizes,
+            measured_params=measured_params)
 
     def measure_gut_uninstrumented(self, project_root, script_rels,
                                    timeout_s, *, csv_log_path=None,
@@ -85,7 +88,8 @@ class LedgerLegRunner:
                         timeout_s, *, run_uuid=None, recipe=None, shards=None,
                         renew_budget_s=None, machine_snapshot=None,
                         no_timeout=False, stall_s=60.0, templates=None,
-                        num_batches=None, leg_checkpoint=None, leg_executor=None):
+                        num_batches=None, leg_checkpoint=None, leg_executor=None,
+                        explicit_batch_sizes=None, measured_params=None):
         """Gherkin 腿（薄适配 runplan）：默认共享套件一次编译一次插桩按批并发，
         判定按 feature 精确归属（§SPEC-033）；注入假 runner 时走既有分 feature 口。"""
         return ledger_gherkin_leg.run_gherkin_legs(
@@ -94,4 +98,5 @@ class LedgerLegRunner:
             renew_budget_s=renew_budget_s, machine_snapshot=machine_snapshot,
             no_timeout=no_timeout, stall_s=stall_s, templates=templates,
             num_batches=num_batches, leg_checkpoint=leg_checkpoint,
-            leg_executor=leg_executor)
+            leg_executor=leg_executor, explicit_batch_sizes=explicit_batch_sizes,
+            measured_params=measured_params)

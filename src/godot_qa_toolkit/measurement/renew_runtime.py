@@ -244,6 +244,7 @@ def measure_machine_snapshot(*, godot_bin: str | None = None,
             "cpu_effective_cores": int(snap.get("cores") or 1),
             "load1": round(float(snap.get("load1") or 0.0), 3),
             "mem_available_mib": round(float(snap.get("mem_available_mib") or 0.0), 1),
+            "mem_total_mib": round(float(snap.get("mem_total_mib") or 0.0), 1),
             "engine_rss_mib": rss_mib,
             "rss_measure_wall_s": rss_wall_s,
             "sources": {

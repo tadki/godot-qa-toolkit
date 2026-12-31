@@ -52,12 +52,42 @@ def plan_info_num(d: dict, key: str) -> float:
     return float(v) if v is not None else 0.5
 
 
+def _batch_plan_state_path(root: str) -> Path:
+    return Path(root) / ".qa-cache" / "ledger-v1" / "renew-batch-plan.json"
+
+
+def record_round_batch_plan(root: str, ckpt, plan_info: dict,
+                            gut_workers, gh_shards) -> None:
+    """记录本轮两臂批大小计划（断点未清时的下一轮恢复原批划分用；
+    与断点同生命周期：断点 clear 后不再被恢复逻辑采用）。"""
+    del ckpt  # 仅要求在断点生命周期内调用；状态文件路径由 root 显式给出
+    bd = (plan_info or {}).get("batch_derivation") or {}
+    doc = {
+        "gut_batch_sizes": (bd.get("gut") or {}).get("batch_sizes_plan") or [],
+        "gh_batch_sizes": (bd.get("gh") or {}).get("batch_sizes_plan") or [],
+        "gut_parallelism": int(gut_workers or 0),
+        "gh_shards": int(gh_shards or 0),
+    }
+    p = _batch_plan_state_path(root)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(doc), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def exec_cycle_legs(root, split, inst_targets, timeout_s, gut_dirs, recipe,
                     runner_eff, gh_keys, budget, gut_workers, gh_shards,
                     plan_info, no_to, stall_s, templates, ckpt, run_uuid,
                     gut_tmp: str, gut_part_fn, gh_part_fn) -> tuple:
     """GUT 臂与 feature 臂并发执行并计时。返回 (fg, csv_paths, fgh, arm_times)。
     `gut_tmp` 生命周期归调用方管（须等 CSV 收割完成后才清理）。"""
+    if plan_info.get("mode") == "measured_budget" and plan_info.get("total_slots") == 0:
+        from godot_qa_toolkit.map_errors import MapContractError
+        raise MapContractError(
+            "measured budget capacity is zero lanes (not amplified): "
+            + str(plan_info.get("zero_capacity_reason")
+                  or (plan_info.get("capacity") or {}).get("zero_reason") or "no positive headroom"))
     common = {"no_timeout": no_to, "stall_s": stall_s, "templates": templates}
     ckpt_gut = ckpt.namespaced("gut")
     ckpt_gh = ckpt.namespaced("gh")
@@ -65,14 +95,31 @@ def exec_cycle_legs(root, split, inst_targets, timeout_s, gut_dirs, recipe,
     g_num = plan_info.get("gut_batches") if is_plan else None
     h_num = plan_info.get("gherkin_batches") if is_plan else None
     arm_times: dict = {}
+    if is_plan:
+        record_round_batch_plan(root, ckpt, plan_info, gut_workers, gh_shards)
+    g_sizes = ((plan_info.get("batch_derivation") or {}).get("gut") or {}).get("batch_sizes_plan") or []
+    h_sizes = ((plan_info.get("batch_derivation") or {}).get("gh") or {}).get("batch_sizes_plan") or []
+    g_first = (not ((plan_info.get("batch_derivation") or {}).get("gut") or {}).get("resumed_checkpoint_plan")) and bool(g_sizes)
 
     def _gut_call():
         t = time.monotonic()
         try:
+            if is_plan and g_sizes and list(split.get("gut_scripts") or []):
+                f_out, cp_out = gut_part_fn(
+                    root, runner_eff, split, inst_targets, timeout_s, gut_dirs,
+                    recipe, gut_tmp, workers=gut_workers, budget=budget,
+                    num_batches=len(g_sizes),
+                    explicit_batch_sizes=g_sizes,
+                    measured_params=plan_info.get("measured_budget_params"),
+                    **dict(common, run_uuid=run_uuid, leg_checkpoint=ckpt_gut))
+                if g_first and isinstance(f_out, dict):
+                    f_out["first_run_sample_groups"] = True
+                return f_out, cp_out
             return gut_part_fn(
                 root, runner_eff, split, inst_targets, timeout_s, gut_dirs,
                 recipe, gut_tmp, workers=gut_workers, budget=budget,
                 num_batches=g_num,
+                measured_params=plan_info.get("measured_budget_params"),
                 **dict(common, run_uuid=run_uuid, leg_checkpoint=ckpt_gut))
         finally:
             arm_times["gut_arm_s"] = round(time.monotonic() - t, 3)
@@ -80,9 +127,17 @@ def exec_cycle_legs(root, split, inst_targets, timeout_s, gut_dirs, recipe,
     def _gh_call():
         t = time.monotonic()
         try:
+            if is_plan and h_sizes and gh_keys:
+                return gh_part_fn(
+                    root, runner_eff, gh_keys, inst_targets, timeout_s, recipe,
+                    shards=gh_shards, budget=budget, num_batches=len(h_sizes),
+                    explicit_batch_sizes=h_sizes,
+                    measured_params=plan_info.get("measured_budget_params"),
+                    **dict(common, run_uuid=run_uuid, leg_checkpoint=ckpt_gh))
             return gh_part_fn(
                 root, runner_eff, gh_keys, inst_targets, timeout_s, recipe,
                 shards=gh_shards, budget=budget, num_batches=h_num,
+                measured_params=plan_info.get("measured_budget_params"),
                 **dict(common, run_uuid=run_uuid, leg_checkpoint=ckpt_gh))
         finally:
             arm_times["gh_arm_s"] = round(time.monotonic() - t, 3)
@@ -110,22 +165,6 @@ def has_explicit_width(shard_width, gherkin_shards) -> bool:
         return True
     return bool(os.environ.get("GQT_MAP_SHARD_WIDTH")) or bool(
         os.environ.get("GQT_MAP_GHERKIN_SHARDS"))
-
-
-def measured_machine_for_plan(root: str, prior_costs: dict) -> dict:
-    from godot_qa_toolkit.gutexec import engine
-    from godot_qa_toolkit.measurement.renew_runtime import measure_machine_snapshot
-
-    machine = measure_machine_snapshot(
-        godot_bin=engine.godot_command(), project_root=root)
-    prior_rss = prior_costs.get("peak_child_rss_mib")
-    if prior_rss:
-        bare_rss = machine.get("engine_rss_mib")
-        machine["engine_rss_mib"] = prior_rss
-        machine["sources"]["engine_rss_mib"] = (
-            f"prior-run child peak RSS via RUSAGE_CHILDREN.ru_maxrss "
-            f"(real runs; bare-boot RSS was {bare_rss} MiB)")
-    return machine
 
 
 def prior_unit_costs(ledger_dir: Path) -> dict:
@@ -224,8 +263,14 @@ def plan_unit_costs(prior_costs: dict, machine: dict) -> dict:
             base_c = float(c) if c is not None else boot_wall
             uc[f"{label}_unit_s"] = round(base_u, 6)
             uc[f"{label}_startup_s"] = round(max(0.0, base_c), 6)
-            uc[f"{label}_cost_source"] = (
-                "first-run estimate from measured bare-boot wall (no prior leg fit yet)")
+            if prior_costs.get("first_run_sample_done"):
+                uc[f"{label}_cost_source"] = (
+                    "estimated fallback after first-run sample plan (OLS fit not established; "
+                    "estimated parameters marked estimated)")
+            else:
+                uc[f"{label}_cost_source"] = (
+                    "first-run estimate (bare-boot wall recorded for reference only; "
+                    "no prior leg fit yet — waves planned by fit-sample groups, not bare-boot)")
     return uc
 
 
@@ -234,6 +279,9 @@ def update_measured_costs(ledger_dir: Path, fg: dict, fgh: dict) -> dict:
     prior = prior_unit_costs(ledger_dir)
     doc = dict(prior)
     doc["source"] = ("measured leg wall vs batch size running sums; OLS fit wall=c+u*m")
+    for f in (fg, fgh):
+        if isinstance(f, dict) and f.get("first_run_sample_groups"):
+            doc["first_run_sample_done"] = True
     all_walls: list = []
     for f in (fg, fgh):
         if isinstance(f, dict):

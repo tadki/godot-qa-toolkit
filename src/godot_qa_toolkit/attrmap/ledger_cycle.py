@@ -371,15 +371,23 @@ def _run_gut_parts(root: str, runner, split: dict, inst_targets: list, timeout_s
                    gut_dirs: list, recipe: dict, tmp_dir: str, *,
                    workers=None, budget=None, no_timeout=False, stall_s=60.0,
                    templates=None, num_batches=None, leg_checkpoint=None,
-                   run_uuid=None) -> tuple:
+                   run_uuid=None, explicit_batch_sizes=None,
+                   measured_params=None) -> tuple:
     gut_scripts = split["gut_scripts"]
     names = [Path(s).name for s in gut_scripts]
     csv_log_path = str(Path(tmp_dir) / "csv_reads.jsonl")
     uuid = run_uuid or f"lc{time.time_ns():x}"
     common_extra = renew_exec.accepted_kwargs(
         runner.measure_gut_instrumented if names and inst_targets else runner.measure_gut_uninstrumented,
-        {"no_timeout": no_timeout, "stall_s": stall_s, "templates": templates,
-         "num_batches": num_batches, "leg_checkpoint": leg_checkpoint})
+        {
+            "no_timeout": no_timeout,
+            "stall_s": stall_s,
+            "templates": templates,
+            "num_batches": num_batches,
+            "leg_checkpoint": leg_checkpoint,
+            "explicit_batch_sizes": explicit_batch_sizes,
+            "measured_params": measured_params,
+        })
     if names and inst_targets:
         fg = runner.measure_gut_instrumented(
             root, inst_targets, gut_scripts, timeout_s, gut_dirs=gut_dirs,
@@ -404,7 +412,8 @@ def _run_gut_parts(root: str, runner, split: dict, inst_targets: list, timeout_s
 def _run_gh_part(root: str, runner, feature_keys: list, inst_targets: list,
                  timeout_s, recipe: dict, *, shards=None, budget=None,
                  no_timeout=False, stall_s=60.0, templates=None,
-                 num_batches=None, leg_checkpoint=None, run_uuid=None) -> dict:
+                 num_batches=None, leg_checkpoint=None, run_uuid=None,
+                 explicit_batch_sizes=None, measured_params=None) -> dict:
     if not feature_keys:
         return None
     gh = runner.measure_gherkin(
@@ -413,8 +422,14 @@ def _run_gh_part(root: str, runner, feature_keys: list, inst_targets: list,
         shards=shards,
         renew_budget_s=(budget.left("gherkin") if budget else None),
         **renew_exec.accepted_kwargs(runner.measure_gherkin, {
-            "no_timeout": no_timeout, "stall_s": stall_s, "templates": templates,
-            "num_batches": num_batches, "leg_checkpoint": leg_checkpoint}))
+            "no_timeout": no_timeout,
+            "stall_s": stall_s,
+            "templates": templates,
+            "num_batches": num_batches,
+            "leg_checkpoint": leg_checkpoint,
+            "explicit_batch_sizes": explicit_batch_sizes,
+            "measured_params": measured_params,
+        }))
     _assert_leg_not_run(gh, "gherkin")
     return gh
 
@@ -598,23 +613,12 @@ def _map_contract_concurrency(shard_width, gherkin_shards) -> tuple:
 
 def _measured_concurrency(root: str, shard_width, gherkin_shards, runner,
                           n_gut: int, n_gh: int) -> tuple:
-    """实测预算规划（§SPEC-044）：显式参数/env 或注入 runner 时保留既有解析；
-    默认真实执行路径由实测机器容量与实测单位成本算出两臂并发与批数。"""
-    from godot_qa_toolkit.runplan.budget import optimal_renew_plan
+    """实测预算规划薄委托（职责单源 `attrmap/measured_plan.py`，B06e-1 拆出）。"""
+    from godot_qa_toolkit.attrmap import measured_plan
 
-    prior_costs = renew_exec.prior_unit_costs(Path(root) / ls.LEDGER_DIR_REL)
-    has_explicit = renew_exec.has_explicit_width(shard_width, gherkin_shards)
-    auto_path = (not has_explicit) and (runner is None)
-    if not auto_path:
-        return _map_contract_concurrency(shard_width, gherkin_shards)
-    machine = renew_exec.measured_machine_for_plan(root, prior_costs)
-    plan = optimal_renew_plan(
-        machine=machine, unit_costs=renew_exec.plan_unit_costs(prior_costs, machine),
-        n_gut=n_gut, n_gh=n_gh)
-    plan["mode"] = "measured_budget"
-    plan["machine"] = machine
-    plan["prior_unit_costs"] = prior_costs
-    return plan["gut_parallelism"], plan["gherkin_parallelism"], plan
+    return measured_plan.build_measured_concurrency(
+        root, shard_width, gherkin_shards, runner, n_gut, n_gh,
+        map_contract_fn=_map_contract_concurrency)
 
 
 def _cycle_run_and_commit(root, sel_full, files, *, timeout_s, renew_budget_s,

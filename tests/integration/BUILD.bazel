@@ -363,3 +363,23 @@ py_binary(
     visibility = ["//:__subpackages__"],
     deps = ["//src/godot_qa_toolkit/attrmap"],
 )
+
+py_binary(
+    name = "check_see1825_budget_calibrated",
+    srcs = ["check_see1825_budget_calibrated.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":check_see1825_budget_measure",
+        "//src/godot_qa_toolkit/attrmap",
+    ],
+)
+
+py_binary(
+    name = "check_see1825_budget_measure",
+    srcs = ["check_see1825_budget_measure.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":check_see1825_midsize_batching",
+        "//src/godot_qa_toolkit/attrmap",
+    ],
+)

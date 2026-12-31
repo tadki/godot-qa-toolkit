@@ -34,6 +34,7 @@ py_library(
         "map_source.py",
         "map_status.py",
         "map_view.py",
+        "measured_plan.py",
         "verdict_source.py",
     ],
     imports = ["../.."],
@@ -59,8 +60,11 @@ py_library(
         "//src/godot_qa_toolkit/measurement:ledger_legs",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:renew_exec",
+        "//src/godot_qa_toolkit/measurement:renew_runtime",
         "//src/godot_qa_toolkit/measurement:toolchain",
+        "//src/godot_qa_toolkit/runplan:batch_policy",
         "//src/godot_qa_toolkit/runplan:budget",
+        "//src/godot_qa_toolkit/runplan:measured_capacity",
     ],
 )
 

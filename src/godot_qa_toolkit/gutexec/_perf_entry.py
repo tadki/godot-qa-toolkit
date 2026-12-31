@@ -187,9 +187,17 @@ def _independent_extra_slot():
     wait_s = max(1, int(_model.POLICY["extra_engine_wait_s"]))
     try:
         from .perf import ask
-        plan = ask({"entry": "extra_engine", "units": {"extra_engine": 1},
-                    "requested_jobs": 1, "timeout_s": 600,
-                    "wait_cap_s": wait_s})
+        # B06e-1（ADR-0034）：补额与本线程外层租约同一把实测尺——外层计划原始
+        # 请求里的实测参数显式带进补额请求（补额自身不读 env/文件）。
+        token = _ENTRY_PLAN[-1] if _ENTRY_PLAN else None
+        outer_req = (token[0].get("_perf_request") or {}) if token else {}
+        outer_params = outer_req.get("measured_budget_params")
+        extra_req = {"entry": "extra_engine", "units": {"extra_engine": 1},
+                     "requested_jobs": 1, "timeout_s": 600,
+                     "wait_cap_s": wait_s}
+        if outer_params:
+            extra_req["measured_budget_params"] = outer_params
+        plan = ask(extra_req)
     except (BudgetUnavailableError, BudgetWaitTimeoutError) as e:
         raise EngineSlotDenied(f"extra top-up unavailable (short-wait "
                                f"denied, D-002): {e}") from e

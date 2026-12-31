@@ -27,6 +27,8 @@ py_library(
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
     deps = [
+        ":batch_policy",
+        ":measured_capacity",
         ":model",
         "//src/godot_qa_toolkit/gutexec",
     ],
@@ -111,5 +113,19 @@ filegroup(
             "third_party/**",
         ],
     ),
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "batch_policy",
+    srcs = ["batch_policy.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "measured_capacity",
+    srcs = ["measured_capacity.py"],
+    imports = ["../.."],
     visibility = ["//:__subpackages__"],
 )

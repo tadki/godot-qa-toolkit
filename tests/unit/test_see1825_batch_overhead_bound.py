@@ -75,10 +75,15 @@ def test_removing_wave_budget_violates_budget_red():
 
 
 def test_loss_share_and_overhead_disclosed():
+    # §SPEC-058④/§SPEC-068② 改钉：损失份额主键为最坏口径 min(w,b)*bs/n（封顶物理
+    # 上界 1），单批份额另列；额外波次启动开销 (waves−1)*c 与②不等式同口径。
     b, bs, _s, der = _b(20000)
-    assert der["loss_share"] == pytest.approx(bs / 20000, abs=1e-6)
+    assert der["loss_share"] == pytest.approx(round(min(20000, min(_W, b) * bs) / 20000, 6), abs=1e-6)
+    assert der["loss_share_worst"] == der["loss_share"]
+    assert der["loss_share_single_batch"] == pytest.approx(bs / 20000, abs=1e-6)
+    assert der["loss_share_semantics"]
     assert der["waves"] == -(-b // _W)
-    assert der["startup_overhead_s"] == pytest.approx(der["waves"] * _C, abs=1e-6)
+    assert der["startup_overhead_s"] == pytest.approx(max(0, der["waves"] - 1) * _C, abs=1e-6)
 
 
 def test_bound_binding_disclosed():
@@ -86,10 +91,11 @@ def test_bound_binding_disclosed():
     assert _b(48)[3]["bound_binding"] is False
 
 
-def test_policy_values_pending_b06e():
+def test_policy_values_calibrated_b06e():
+    # §SPEC-057⑦ 原注明「待 B06e 校准的政策值」——B06e 按 §SPEC-058① 校准为 0.01
     der = _b(4800)[3]
-    assert der["policy_overhead_share"] == 0.1
-    assert "B06e" in der["policy_note"]
+    assert der["policy_overhead_share"] == 0.01
+    assert "B06e" in der["policy_note"] and "calibrated" in der["policy_note"]
 
 
 def test_deriv_sources_disclose_c_and_u():
@@ -104,6 +110,26 @@ def test_first_run_estimate_source_disclosed():
     nb, nbs, src, der = _b(4800, uc=uc)
     assert der["cost_source"].startswith("first-run estimate")
     assert "first-run estimate" in src
+
+
+def test_spec058_grid_four_properties():
+    """§SPEC-058①～④ 更正判别（网格+反例）：①占比上限与 R≥1e4 ≤1%；②R≥1e6 最
+    小批 ≥900c；③bs=1 仅在 n≤w 或 u≥c；④最坏份额与单批份额双披露。"""
+    from godot_qa_toolkit.runplan.batch_policy import (
+        batch_work_floor_ok, bs1_respects_boundary, overhead_bound_ok)
+
+    for r in (0.5, 1.0, 2.0, 5.0, 10.0, 50.0, 200.0, 2000.0, 10000.0, 100000.0,
+              1000000.0, 3000000.0):
+        for w in (1, 2, 4, 8):
+            u, c = 0.5, 2.0
+            n = max(1, int(round(r * w * c / u)))
+            uc = {"gut_unit_s": u, "gut_startup_s": c, "gut_cost_source": "measured OLS fit"}
+            b, bs, _s, der = budget.derive_renew_batches(n, w, uc, "gut", wave_budget=True)
+            ratio = der["ideal_work_s"] / c
+            assert overhead_bound_ok(der, ratio_r=ratio), (r, w, der)
+            assert batch_work_floor_ok(der, ratio_r=ratio, u=u, c=c), (r, w, der)
+            assert bs1_respects_boundary(n, w, u, c, bs, der)
+            assert der["loss_share_single_batch"] == round(bs / n, 6)
 
 
 def test_fit_quality_rejects_single_group():

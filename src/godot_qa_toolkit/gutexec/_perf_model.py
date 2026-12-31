@@ -578,17 +578,23 @@ def _plan_clamped_reason(detail, granted_total, requested_total, profile,
 
 
 def build_plan(request, snapshot, committed):
+    from . import measured_budget as mbud
+
+    params = mbud._coerce(request.get("measured_budget_params"))
     entry = request["entry"]
     profile = _profile_of(entry)
+    prior_prices = request.get("prior_prices") or None
+    profile, prior_prices = mbud.apply_profile_overrides(profile, prior_prices, params)
     m_eff, a_eff = _snapshot_envelope(snapshot)
-    reserve = reserve_mib_for(m_eff)
+    reserve = (int(round(float(params.reserve_mib)))
+               if params is not None and params.reserve_mib is not None
+               else reserve_mib_for(m_eff))
     r_mem = int(committed.get("mem_mib", 0))
     u_est = min(int(committed.get("u_mib", 0)), r_mem)
     room_total = max(0, min(m_eff, a_eff + u_est) - reserve - r_mem)
-    lanes = _cpu_allowed_weight(
-        snapshot, committed,
-        max(1, int(next(iter(profile["units"].values()))["weight"])))
-    prior_prices = request.get("prior_prices") or None
+    static_w = max(1, int(next(iter(profile["units"].values()))["weight"]))
+    lanes = (mbud.cpu_total_weight_budget(params, committed) if params is not None
+             else _cpu_allowed_weight(snapshot, committed, static_w))
     arms_parallel = bool(request.get("arms_parallel", False))
     granted, detail, arms_parallel = _plan_grant(
         profile, request, room_total, lanes, committed,

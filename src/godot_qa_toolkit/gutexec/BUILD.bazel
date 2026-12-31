@@ -21,6 +21,7 @@ py_library(
         "exec_slot.py",
         "face.py",
         "host_gd.py",
+        "measured_budget.py",
         "parse.py",
         "perf.py",
         "resident.py",

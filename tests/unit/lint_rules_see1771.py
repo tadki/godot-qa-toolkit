@@ -75,6 +75,9 @@ _MAP_TRIGGER_HOLDER = "src/godot_qa_toolkit/attrmap/map_generate.py"
 _CROSS_DOMAIN_BASELINE: dict = {  # pin: process-ratchet: cross_domain_counts 重算跨域 import 白名单基线只读比对
     "src/godot_qa_toolkit/arch/collector.py|complexity.convert_errors": 1,
     "src/godot_qa_toolkit/attrmap/ledger_cycle.py|measurement": 2,
+    # B06e-1：续新实测规划职责从 ledger_cycle 整块拆到 measured_plan（同域边随迁）
+    "src/godot_qa_toolkit/attrmap/measured_plan.py|measurement": 1,
+    "src/godot_qa_toolkit/attrmap/measured_plan.py|measurement.renew_runtime": 1,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.recipe": 1,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.toolchain": 1,
     "src/godot_qa_toolkit/complexity/parity.py|registry.functions": 1,

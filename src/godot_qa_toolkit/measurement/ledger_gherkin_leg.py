@@ -655,6 +655,7 @@ def gherkin_run_options(keys: list, shards, num_batches,
     opts = RunOptions(channel="cold", gherkin_num_batches=nb,
                       num_batches=(int(num_batches) if num_batches else None),
                       parallelism=(max(1, int(shards)) if shards else None),
+                      measured_perf_cap=(max(1, int(shards)) if (shards and num_batches) else None),
                       renew_budget_s=(int(renew_budget_s) if renew_budget_s else None))
     return opts, src
 
@@ -706,7 +707,9 @@ def run_gherkin_legs(project_root, feature_keys, instrument_rels, timeout_s, *,
                      run_uuid=None, recipe=None, shards=None, leg_executor=None,
                      machine_snapshot=None, renew_budget_s=None,
                      no_timeout=False, stall_s=60.0, templates=None,
-                     num_batches=None, leg_checkpoint=None) -> dict:
+                     num_batches=None, leg_checkpoint=None,
+                     explicit_batch_sizes=None,
+                     measured_params=None) -> dict:
     """Gherkin 腿：默认共享套件批执行，注入 `leg_executor` 时按原单 feature 腿。"""
     root = str(Path(project_root).resolve())
     keys = sorted({_s(k) for k in _l(feature_keys)})
@@ -720,6 +723,10 @@ def run_gherkin_legs(project_root, feature_keys, instrument_rels, timeout_s, *,
                    project_root=root)
     opts, batch_source = gherkin_run_options(keys, shards, num_batches,
                                               renew_budget_s)
+    if explicit_batch_sizes:
+        opts.explicit_batch_sizes = tuple(int(x) for x in explicit_batch_sizes)
+    if measured_params:
+        opts.measured_params = dict(measured_params)
     adapter = _gherkin_adapter(root, instrument_rels, recipe, uuid_s, leg_executor,
                                no_timeout, stall_s, templates)
     adapter.batch_source = batch_source

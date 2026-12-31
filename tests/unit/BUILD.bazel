@@ -6890,6 +6890,7 @@ pytest_test(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:renew_exec",
         "//src/godot_qa_toolkit/measurement:renew_runtime",
+        "//src/godot_qa_toolkit/runplan:batch_policy",
         "//src/godot_qa_toolkit/runplan:budget",
         "//tests:conftest",
         "//tests/support:ledger_seed",
@@ -6991,6 +6992,28 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:ledger_gut_leg",
         "//tests:conftest",
         "//tests/support:ledger_seed",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1825_batch_policy_closeout",
+    srcs = ["test_see1825_batch_policy_closeout.py"],
+    deps = [
+        "//src/godot_qa_toolkit/runplan:batch_policy",
+        "//src/godot_qa_toolkit/runplan:budget",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1825_budget_measured_formula",
+    srcs = ["test_see1825_budget_measured_formula.py"],
+    deps = [
+        "//src/godot_qa_toolkit/runplan:budget",
+        "//src/godot_qa_toolkit/runplan:measured_capacity",
+        "//tests:conftest",
         "@pypi//pytest",
     ],
 )

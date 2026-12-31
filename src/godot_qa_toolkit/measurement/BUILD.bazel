@@ -425,6 +425,7 @@ py_library(
         ":renew_runtime",
         "//src/godot_qa_toolkit:digest",
         "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/runplan:budget",
     ],
 )

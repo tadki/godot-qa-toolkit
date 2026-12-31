@@ -123,20 +123,88 @@ def _string_module_arg(node) -> "str | None":
     return None
 
 
+_PATCH_CALL_NAMES = frozenset({
+    "setattr", "delattr", "getattr", "import_module", "patch", "object"})
+
+
+def collect_patch_nodes(tree, all_calls=False) -> "list[tuple[str, ast.AST, str | None]]":
+    """共享候选收集（SEE-1773 E4 与 SEE-1831 §SPEC-007 门共用同一遍走查）。
+
+    单遍递归走查（与 ast.walk 同一节点覆盖面），每个候选带上所在函数名：
+    - ``import``：Import / ImportFrom 全量；
+    - ``attr``：Attribute 全量（读与写在分类侧按 ``ctx`` 区分）；
+    - ``call``：函数名命中 ``_PATCH_CALL_NAMES`` 的调用（标识符级必要
+      条件预滤，判定面各通道的调用写法函数名必在该集合内）；
+    - ``assign``：Assign / AnnAssign（别名传递、构造器追踪、声明式补丁
+      表的载体）；``for``：循环元组别名展开；``func``：函数定义（形参
+      遮蔽与同文件形参特化的作用域依据）。
+    每棵树按 ``id(tree)`` 缓存（树与结果强引用成对存，防 id 复用），
+    合成「真实树 + 样本」列表的重复派生不再全树重走。"""
+    key = (id(tree), bool(all_calls))
+    hit = _COLLECT_CACHE.get(key)
+    if hit is not None and hit[0] is tree:
+        return hit[1]
+    out: "list[tuple[str, ast.AST, str | None]]" = []
+
+    def rec(node, func):
+        t = node.__class__
+        if t is ast.Import or t is ast.ImportFrom:
+            out.append(("import", node, func))
+        elif t is ast.Attribute:
+            if node.ctx.__class__ is not ast.Load \
+                    or (isinstance(node.value, ast.Name)
+                        and node.attr.startswith("_")
+                        and not node.attr.startswith("__")):
+                out.append(("attr", node, func))
+        elif t is ast.Call:
+            if all_calls:
+                out.append(("call", node, func))
+            else:
+                f = node.func
+                if (f.__class__ is ast.Name
+                        and f.id in _PATCH_CALL_NAMES) \
+                        or (f.__class__ is ast.Attribute
+                            and f.attr in _PATCH_CALL_NAMES):
+                    out.append(("call", node, func))
+                elif f.__class__ is ast.Name:
+                    # 普通 Name 调用：同文件形参特化的调用点索引（SEE-1831
+                    # _resolve_deferred 消费，免去每文件 ast.walk）。
+                    out.append(("callany", node, func))
+        elif t is ast.Assign or t is ast.AnnAssign:
+            targets = node.targets if t is ast.Assign else [node.target]
+            if any(x.__class__ is ast.Name for x in targets) \
+                    and (isinstance(node.value,
+                                      (ast.Name, ast.Call, ast.List))
+                         or node.value is None):
+                out.append(("assign", node, func))
+        elif t is ast.For:
+            if isinstance(node.iter, (ast.Tuple, ast.List)):
+                out.append(("for", node, func))
+        elif t is ast.FunctionDef or t is ast.AsyncFunctionDef:
+            out.append(("func", node, func))
+            for ch in ast.iter_child_nodes(node):
+                rec(ch, node.name)
+            return
+        for ch in ast.iter_child_nodes(node):
+            rec(ch, func)
+
+    rec(tree, None)
+    _COLLECT_CACHE[key] = (tree, out)
+    return out
+
+
+_COLLECT_CACHE: "dict[tuple[int, bool], tuple[ast.AST, list]]" = {}
+
+
 def seam_references(tree, rel: str, module_set) -> "list[tuple[str, str, str]]":
     """[(test_rel, src 模块路径, 符号)]：四通道私有引用事件列表（不去重，
-    保留同符号多处引用的事件级计数粒度；单遍扫描——A/A'/C/D 通道节点
-    先收集，B/C 通道在别名表收齐后统一判定，事件计数与双遍版本一致）。"""
-    import_nodes: list = []
-    attr_nodes: list = []
-    call_nodes: list = []
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            import_nodes.append(node)
-        elif isinstance(node, ast.Attribute):
-            attr_nodes.append(node)
-        elif isinstance(node, ast.Call):
-            call_nodes.append(node)
+    保留同符号多处引用的事件级计数粒度；节点收集走共享的
+    ``collect_patch_nodes``（SEE-1831 §SPEC-009 纯重构），A/A'/B/C/D 通道
+    分类逻辑与分通道次序一字未改，事件输出与逐次 ast.walk 版本一致）。"""
+    nodes = collect_patch_nodes(tree)
+    import_nodes = [n for k, n, _ in nodes if k == "import"]
+    attr_nodes = [n for k, n, _ in nodes if k == "attr"]
+    call_nodes = [n for k, n, _ in nodes if k == "call"]
     aliases = _aliases_from_import_nodes(import_nodes, module_set)
     out: "list[tuple[str, str, str]]" = []
     for node in import_nodes:

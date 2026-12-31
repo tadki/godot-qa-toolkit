@@ -23,3 +23,13 @@ py_binary(
     ],
     deps = ["@rules_python//python/runfiles"],
 )
+
+# SEE-1831 §SPEC-007 守恒/清零核对脚本：exports 进 runfiles（seam 目标
+# data 引用，自检直接调用其判定函数）；CLI 入口为 §SPEC-008 判据命令。
+exports_files(
+    [
+        "see1831_clearance_check.py",
+        "see1831_conservation_check.py",
+    ],
+    visibility = ["//:__subpackages__"],
+)

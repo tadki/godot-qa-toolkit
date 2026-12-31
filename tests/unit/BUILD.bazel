@@ -175,8 +175,15 @@ pytest_test(
 pytest_test(
     name = "test_atomization_lint_seam_see1773",
     srcs = ["test_atomization_lint_seam_see1773.py"],
+    data = [
+        "//tools/lint:see1831_clearance_check.py",
+        "//tools/lint:see1831_conservation_check.py",
+    ],
     deps = [
+        ":lint_parse_cache",
+        ":lint_rules_see1773",
         ":lint_rules_see1773_seam",
+        ":lint_rules_see1831",
         "//tests:conftest",
     ],
 )
@@ -6601,16 +6608,16 @@ py_library(
         ":lint_parse_cache",
         ":lint_rules_see1773",
         ":lint_rules_see1773_seam",
+        ":lint_rules_see1831_classify",
     ],
 )
 
-pytest_test(
-    name = "test_see1831_patch_gate_cases",
-    srcs = ["test_see1831_patch_gate_cases.py"],
+py_library(
+    name = "lint_rules_see1831_classify",
+    srcs = ["lint_rules_see1831_classify.py"],
+    visibility = ["//:__subpackages__"],
     deps = [
+        ":lint_parse_cache",
         ":lint_rules_see1773_seam",
-        ":lint_rules_see1831",
-        "//tests:conftest",
-        "@pypi//pytest",
     ],
 )

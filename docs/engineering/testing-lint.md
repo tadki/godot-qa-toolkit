@@ -30,13 +30,12 @@ pytest 用例；规则实现集中在 `tests/unit/lint_rules_see1658.py`（S1–
 | S7 | 全部携带 `real_godot` 标记的文件（`_iter_marked_files()` 实测当前 27 个）中，真机用例可达的引擎子进程 env 只经 `engine_subprocess_env` 构造；AST 拦截整表复制、展开、合并、裸别名与整表传递等语义等价变体，不按几个字面量匹配 |
 | S8 | `src/` 内直接拉起 Godot 进程的代码只允许出现在 `gutexec/engine.py`（spawn_godot / run_godot / spawn_resident_worker 原语）。扫描 subprocess 过程创建调用（模块/成员别名与 `<expr>.subprocess` 接缝链都认），argv 判定：argv[0] 非字面量（`sys.executable` 除外）、字面量引擎名、`--headless --import` 特征三类任一命中；实参只看位置实参（与 S5 同口径），`run(args=[…])` 这类关键字写法不在识别面内；git / stat / cp / find / pip 等非引擎子进程不误报。豁免是固定具名条目（文件 + 类限定函数名），当前为空：`gherkin/mutate_runner.py` 的 `_spawn_worker` 经 `engine.spawn_worker_engine` 拉起，`gutexec/resident.py` 的进程创建已并入 `engine.py`；往这两处放回直接拉起的代码都会判红并点名文件与行。新增豁免时每条必须恰好命中一次，零命中或多命中判红 |
 
-S3 的「实际生效定义」按 pytest 解析顺序判定：测试模块内的定义优先于 conftest；
-同文件或同一 conftest 内的同名定义以后定义为准；多层 conftest 取消费者目录链上
-最近的一层。autouse 只对**存在标记消费者的文件**判定，且仅考虑该文件及其适用
-conftest 目录链；未标记文件自身的 autouse、无标记消费者目录中的 conftest autouse
-都不构成违规，同一 conftest 夹具被多个标记文件触达时只点名一次。autouse 的白名单
-名字直接放行；模板工厂引用核验作用于签名、`usefixtures` 与 function 转手的显式
-消费链。
+S3 的「实际生效定义」按 pytest 解析顺序判定：测试模块内定义优先于 conftest；
+同层同名以后定义为准；多层 conftest 取消费者目录链最近一层。autouse 只对
+**存在标记消费者的文件**判定（该文件及其 conftest 目录链）；未标记文件自身的
+autouse、无标记消费者目录中的 conftest autouse 不构成违规，同一夹具被多个标记
+文件触达只点名一次。autouse 白名单名字直接放行；模板工厂核验作用于签名、
+`usefixtures` 与 function 转手的显式消费链。
 
 S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD 步骤与标记测试函数；
 未标记测试函数不扫描。`copy/items/keys/values()`、`dict(os.environ, …)`、
@@ -45,9 +44,9 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 豁免（`_S7_ALLOW_FUNCS`），不靠缩小扫描面放行。
 
 已知边界：S3 尚未建模类内用例的类级夹具消费者上下文；当前 27 个标记文件没有
-类级夹具定义，新增这种结构前必须先补规则与负对照。S2 的 env 直读检查只作用于
-带 marker 的用例模块。模板内容是否被写、克隆是否与模板共享 inode、用例前后的
-`GQT_*` 环境键与登记全局是否零差异，由运行态门（[testing-gate.md](testing-gate.md)）
+类级夹具定义，新增这种结构前先补规则与负对照。S2 的 env 直读检查只作用于带
+marker 的用例模块。模板内容是否被写、克隆是否与模板共享 inode、用例前后的
+`GQT_*` 环境键与登记全局零差异，由运行态门（[testing-gate.md](testing-gate.md)）
 判定，不由静态 lint 代替。
 
 ## 隐式状态与测试边界 lint 门（E1–E4，SEE-1773）
@@ -62,10 +61,10 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 | E1 | env 开关登记完整性：`src/` 内 `os.environ` 写点（Subscript Store 赋值与 `setdefault`；`pop`/`del` 是恢复语义不算）的每个 `GQT_*` 键必须在 `cli.py` `_CLI_PROC_ENV_KEYS` 进程级恢复枚举内；枚举条目必须有 src 写点或在 `_DEFENSIVE_RESTORE_KEYS` 防御登记。mutation 旗标开关已上收 `run_switches` 会话槽（module-map §4.1），新增 env 写点漏登记即红 |
 | E2 | 模块级可变状态白名单：判定主轴是写点通道（模块作用域赋值名存在 src 内任一写点——`global` 声明、原地变更方法调用、Subscript Store、AugAssign、或经 import 别名解析的跨模块属性写——即状态；无写点的容器常量、`__all__`、工厂缝不判）。状态必须在 `_MUTABLE_STATE_REGISTRY` 逐条登记（含所有权与读写者注释），新增未登记即红、条目陈旧（符号消失或再无写点）即红 |
 | E3 | GUT 诊断累积面唯一性：持有者是 `gutexec/diagnostics_ledger.py` 的 `_LEDGERS`（按 `mutation` / `measurement` / `gherkin` 三个域分桶）。写点通道候选里名字含 `_GUT_DIAGNOSTICS` 或 `GUT_DIAGNOSTICS_LEDGER` 的，只能是登记的退役兼容别名：`runner_support` 的 `_LAST_GUT_DIAGNOSTICS` 绑定 `mutation` 桶、`shadowio` 的 `GUT_DIAGNOSTICS_LEDGER` 绑定 `measurement` 桶、`mutate_runner` 的 `_LAST_GUT_DIAGNOSTICS` 绑定 `gherkin` 桶，各与自己那个桶是同一个 list 对象；出现未登记的累积面即红，登记条目消失即红 |
-| E4a | tests→src 私有符号引用白名单基线（`seam_baseline_see1773.json`，AST 四通道口径：import 语句级/属性访问级/setattr 字符串级/importlib 级，键 = (test 文件, src 模块, 符号) 的事件计数）。新增键或计数上升即红；下降允许并提示摘基线值；基线键消失即陈旧红。新增私有引用须改走公开 seam 或经 Leader 复核登记基线；引用规则、退役别名的保留条件与仅测试消费的公开符号登记表见[契约入口](../contract.md)第 3 节 |
-| E5（§SPEC-007，SEE-1831 第④-1 步） | tests→src 模块名补丁重绑门（六档：private/reexported/defined_public/opaque/unknown/instance，键 = (档, test 文件, src 模块, 符号) 的事件计数，基线 `see1831_patch_gate_baseline.json` 只减不增 + 总量硬顶；四向棘轮：新键红/计数上升红/计数下降未收紧红/条目消失未摘红）。例外只有接缝登记表（`engine.py` 四拉起原语 + `cold.run_once`，定义点免判）与 opaque/unknown 档的窄复核通道；实现 `lint_rules_see1831.py`，正反例 `test_see1831_patch_gate_cases.py`，守恒/清零脚本 `tools/lint/see1831_conservation_check.py` 与 `see1831_clearance_check.py` |
+| E4a | tests→src 私有符号引用白名单基线（`seam_baseline_see1773.json`，AST 四通道口径：import 语句级/属性访问级/setattr 字符串级/importlib 级，键 = (test 文件, src 模块, 符号) 的事件计数）。新增键或计数上升即红；下降允许并提示摘基线值；基线键消失即陈旧红。新增私有引用须改走公开 seam 或经 Leader 复核登记基线 |
 | E4b | unit 车道引用跨车道驱动内部（tests.integration/tests.ci 包路径、integration+benchmarks 的裸名 import 与 spec 加载、含模块级路径常量）按 `_LANE_ISOLATION_ALLOW` 登记只减不增；新增未登记即红。tests.support 是共享夹具层不在域内；subprocess 跑行为门不在域内 |
 | E4c | integration/bdd pytest 收集面内 `sys.path` 插入登记（conftest 已全局插 tests/unit；src 经 editable 安装可导入）——白名单为空集，任何新插入即红 |
+| E5 | tests→src 模块名补丁重绑门（SEE-1831）：六档补丁重绑事件（含实例档），基线只减不增强制、接缝登记表、窄复核、src 侧规则与判定面 W1–W24 详见[契约入口](../contract.md)第 3 节；实现 `lint_rules_see1831.py`，挂本 seam 目标 |
 
 ## 入口层边界 lint 门（L1–L10，SEE-1772）
 
@@ -188,10 +187,9 @@ PYTHONPATH="$PWD/src" python3 tools/lint/see1819_cap.py
 
 ## 未定义名静态门（F821）
 
-本地与 CI 是同一把尺子：Ruff 经 test extra 钉版带入（`ruff==0.17.7`），Bazel 必需门里
-形态是 `//:ruff_f821_test`（扫 `src` 与 `tests`，见上文「Bazel 适配 lint 与门目标」）；
-原生命令在巡检层原生对照 `native-fast-pytest` 里保留（`pip install -e '.[test]'` 后跑
-下面这条命令，扫 `.`）。
+本地与 CI 同一把尺子：Ruff 经 test extra 钉版（`ruff==0.17.7`），Bazel 必需门为
+`//:ruff_f821_test`（扫 `src` 与 `tests`）；原生对照 `native-fast-pytest` 保留同
+命令（`pip install -e '.[test]'` 后扫 `.`）。
 
 ```bash
 # 未定义名静态门：全树扫描；通过时输出 All checks passed!，退出码 0

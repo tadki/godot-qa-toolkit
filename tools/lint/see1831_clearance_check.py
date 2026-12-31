@@ -1,60 +1,51 @@
 #!/usr/bin/env python3
 """SEE-1831 §SPEC-008 起点清零核对脚本（只读、零子进程）。
 
-用法：`python3 tools/lint/see1831_clearance_check.py [--frozen 清零快照.json]`
+用法：``python3 tools/lint/see1831_clearance_check.py``
 
-- 用 lint_rules_see1831.clearance_predicate 在当前树上逐键判「在清零范围内」；
-- 输出在清零范围内的现存键与处数（第④批改写逐批缩减到此 0 即清零完成）；
-- `--frozen` 提供冻结键清单快照时，与当前在范围内集合做差集对照（审计参照）。
-退出码恒 0（核对脚本本身是报告器；「清零完成」由第④批收官判据判）。
-"""
-import json
+对当前树计算清零范围（动态闭包谓词：符号 ∈ 69358a5d 原始定义名集合，
+目标模块 ∈ 当前树承接模块；opaque/unattributed/instance 三档不在范围，
+登记接缝名在分类期已免判），输出范围内现存键与处数。范围内仍有键退出
+码 1，清零完成退出码 0（§SPEC-008 收官判据；门首交付时输出起点范围
+真实非零的键数）。"""
+from __future__ import annotations
+
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).parents[2]
-sys.path.insert(0, str(ROOT / "src"))
-sys.path.insert(0, str(ROOT))
+_ROOT = Path(__file__).parents[2]
+sys.path.insert(0, str(_ROOT / "src"))
+sys.path.insert(0, str(_ROOT))
 
 from tests.unit.lint_rules_see1773 import src_files  # noqa: E402
 from tests.unit.lint_rules_see1773_seam import tests_files  # noqa: E402
-from tests.unit import lint_parse_cache as CACHE  # noqa: E402
 from tests.unit.lint_rules_see1831 import (  # noqa: E402
-    _src_import_binds, _src_top_defs, clearance_predicate, load_patch_baseline,
-    origin_definition_names, bearer_modules)
+    clearance_offenders, patch_gate_events)
 
 
-def main(argv):
-    frozen_path = None
-    if "--frozen" in argv:
-        frozen_path = argv[argv.index("--frozen") + 1]
-    files_s = src_files()
-    texts = {rel: CACHE.tree_text(tree) or "" for rel, tree in files_s}
-    origin_names = origin_definition_names(texts)
-    files_t = tests_files()
-    bearers = bearer_modules(files_t, origin_names)
-    src_defs = _src_top_defs(texts)
-    src_imports = _src_import_binds(texts)
+def clearance_report(files_t=None, files_s=None) -> dict:
+    """清零报告（自检直接调用）：现存范围内键、键数、处数。"""
+    if files_t is None:
+        files_t = tests_files()
+    if files_s is None:
+        files_s = src_files()
+    events = patch_gate_events(files_t, files_s)
+    return clearance_offenders(events)
 
-    baseline = load_patch_baseline()
-    in_scope = {}
-    for k, n in sorted(baseline.items()):
-        tier, test_rel, src_mod, sym = k
-        if clearance_predicate(tier, src_mod, sym, origin_names, bearers,
-                               src_defs):
-            in_scope[k] = n
-    print(f"清零范围现存键: {len(in_scope)}（处数 {sum(in_scope.values())}）")
-    for k in sorted(in_scope):
-        print(f"  {k}: {in_scope[k]}")
-    if frozen_path:
-        frozen = set(json.loads(open(frozen_path, encoding="utf-8").read()))
-        cur = set(in_scope)
-        for k in sorted(frozen - cur):
-            print(f"  [已清] {k}")
-        for k in sorted(cur - frozen):
-            print(f"  [新增（不在清零范围的键不应入冻结清单）] {k}")
+
+def run(argv) -> int:
+    rep = clearance_report()
+    print(f"清零范围现存键: {rep['remaining_keys']}"
+          f"（处数 {rep['remaining_events']}）")
+    for k in sorted(rep["remaining"]):
+        print(f"  {k.replace('|', ' :: ')} x{rep['remaining'][k]}")
+    if rep["remaining_keys"]:
+        print("clearance: NOT CLEARED（范围内仍有键，退出码 1）",
+              file=sys.stderr)
+        return 1
+    print("clearance: CLEARED")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(run(sys.argv))

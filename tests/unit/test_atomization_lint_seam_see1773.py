@@ -229,6 +229,9 @@ _SEE1831_W_POS = [
     ("Wdotchain", "import godot_qa_toolkit.gutexec.cold\n"
                   "godot_qa_toolkit.gutexec.cold._seam_chain = f\n",
      f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W27", "import godot_qa_toolkit.gutexec.engine as eng\n"
+            "monkeypatch.setattr(eng.GlobalGodotGate, '_acquire', f)\n",
+     "private|godot_qa_toolkit.gutexec.engine|_acquire"),
 ]
 
 
@@ -254,7 +257,7 @@ def test_see1831_wtable_zero_events():
         ("W22a", "class TC:\n    def meth(self):\n        self._opt = 1\n",
          None),
         ("W22b", "from types import SimpleNamespace\nns = SimpleNamespace()\n"
-                 "ns._opt = 1\n", "instance"),
+                 "ns._opt = 1\n", None),
         ("W23", "import godot_qa_toolkit.gutexec.paths as paths\n"
                 "monkeypatch.setattr(paths, 'subprocess', None)\n", None),
         ("W24a", "monkeypatch.setenv('FOO', '1')\n", None),
@@ -267,6 +270,13 @@ def test_see1831_wtable_zero_events():
         ("Wdotchain-neg", "import godot_qa_toolkit.gutexec.cold\n"
                           "godot_qa_toolkit.gutexec.cold.run_once = f\n",
          None),
+        ("W25", "import tests.unit.lint_rules_see1771 as lr\n"
+                "monkeypatch.setattr(lr, '_CROSS_DOMAIN_BASELINE',"
+                " injected)\n", None),
+        ("W26a", "class FakeLeg:\n    pass\nfl = FakeLeg()\nfl._x = 1\n",
+         None),
+        ("W26b", "from unittest.mock import MagicMock\nmk = MagicMock()\n"
+                 "mk._x = 1\n", None),
     ]
     for wid, code, banned in zero_rows:
         ev = _see1831_gate(textwrap.dedent(code))
@@ -339,6 +349,18 @@ def test_see1831_narrow_channel_validation():
                                         "tier": "opaque", "cap": 0,
                                         "reason": "上限必须正整数"}])
     assert any("正整数" in p for p in problems)
+    # 按（文件, 档）合计处数判定（交付口径第 7 条补注）：同文件同档两键
+    # 合计 ≤ 上限 → 放行；合计 > 上限 → 红（窄复核合计语义，杀 M16）。
+    ev2 = {f"opaque|{_SEE1831_REL}|{_SEE1831_COLD}|_k1": 1,
+           f"opaque|{_SEE1831_REL}|{_SEE1831_COLD}|_k2": 1}
+    narrow2 = [{"file": _SEE1831_REL, "tier": "opaque", "cap": 2,
+                "reason": "合计口径复核"}]
+    problems = baseline_problems(ev2, {}, 10, narrow_entries=narrow2)
+    assert problems == [], problems
+    ev3 = dict(ev2)
+    ev3[f"opaque|{_SEE1831_REL}|{_SEE1831_COLD}|_k3"] = 1
+    problems = baseline_problems(ev3, {}, 10, narrow_entries=narrow2)
+    assert any("超出窄复核登记上限 2" in p for p in problems), problems
     # 已证明是 src 的档：即使窄复核登记了该（文件, 档）也放不了行。
     ev = {f"private|{_SEE1831_REL}|{_SEE1831_COLD}|_seam_chain": 1}
     problems = baseline_problems(ev, {}, 10, narrow_entries=[escape])

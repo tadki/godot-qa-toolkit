@@ -157,19 +157,20 @@ def collect_patch_nodes(tree, all_calls=False) -> "list[tuple[str, ast.AST, str 
                         and not node.attr.startswith("__")):
                 out.append(("attr", node, func))
         elif t is ast.Call:
-            if all_calls:
+            f = node.func
+            is_candidate = (f.__class__ is ast.Name
+                            and f.id in _PATCH_CALL_NAMES) \
+                or (f.__class__ is ast.Attribute
+                    and f.attr in _PATCH_CALL_NAMES)
+            if is_candidate:
                 out.append(("call", node, func))
-            else:
-                f = node.func
-                if (f.__class__ is ast.Name
-                        and f.id in _PATCH_CALL_NAMES) \
-                        or (f.__class__ is ast.Attribute
-                            and f.attr in _PATCH_CALL_NAMES):
-                    out.append(("call", node, func))
-                elif f.__class__ is ast.Name:
-                    # 普通 Name 调用：同文件形参特化的调用点索引（SEE-1831
-                    # _resolve_deferred 消费，免去每文件 ast.walk）。
-                    out.append(("callany", node, func))
+            elif f.__class__ is ast.Name:
+                # 普通 Name 调用：同文件形参特化的调用点索引（SEE-1831
+                # _resolve_deferred 消费，免去每文件 ast.walk）。all_calls
+                # 路径同样保留（保证预筛开/关逐键相等）。
+                out.append(("callany", node, func))
+            elif all_calls:
+                out.append(("call", node, func))
         elif t is ast.Assign or t is ast.AnnAssign:
             targets = node.targets if t is ast.Assign else [node.target]
             if any(x.__class__ is ast.Name for x in targets) \
@@ -180,6 +181,8 @@ def collect_patch_nodes(tree, all_calls=False) -> "list[tuple[str, ast.AST, str 
         elif t is ast.For:
             if isinstance(node.iter, (ast.Tuple, ast.List)):
                 out.append(("for", node, func))
+        elif t is ast.ClassDef:
+            out.append(("class", node, func))
         elif t is ast.FunctionDef or t is ast.AsyncFunctionDef:
             out.append(("func", node, func))
             for ch in ast.iter_child_nodes(node):

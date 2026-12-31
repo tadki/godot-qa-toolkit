@@ -16,6 +16,7 @@ _SRC_PREFIX = "godot_qa_toolkit"
 _INSTANCE_TIER = "instance"
 _UNRESOLVED = "(unresolved)"
 _NONCONST = "(nonconst)"
+_LOCAL = "(local)"
 
 
 def _is_private(name: str) -> bool:
@@ -41,9 +42,11 @@ class _Resolver:
     候选节点自带所在函数名（共享收集器记录），形参遮蔽按函数作用域判
     （W15，方案 §2.1 实现要点）。"""
 
-    def __init__(self, ns, mset, registry):
+    def __init__(self, ns, mset, registry, mset_tests=None):
         self.ns = ns
         self.mset = mset
+        self.mset_tests = mset_tests or set()
+        self.mset_all = mset | self.mset_tests
         self.registry = registry
         self.func = None
         self.rel = ""
@@ -55,12 +58,14 @@ class _Resolver:
         self.loop_alias: dict = {}
         self.sym_std: dict = {}
         self.sym_src: dict = {}
+        self.classes_local: set = set()
         self.func_args: dict = {}
         self.func_params: dict = {}
         self.deferred: list = []
         self.deferred_seen: set = set()
         self.shadowed: set = set()
         self.callsites: dict = {}
+        self.callsites_list: list = []
         self.events: dict = {}
 
     def reset(self, tree, rel) -> None:
@@ -81,6 +86,8 @@ class _Resolver:
         self.deferred_seen.clear()
         self.shadowed.clear()
         self.callsites.clear()
+        self.callsites_list.clear()
+        self.classes_local.clear()
         self.events.clear()
 
     # -- 接收者解析 -------------------------------------------------
@@ -90,17 +97,26 @@ class _Resolver:
             return None
         inst = self.instances.get(key_f) or self.instances.get(key_n)
         if inst is not None:
+            if inst == _LOCAL:
+                return ("instance_local", None)
             return ("instance", inst)
         v = self.mod_alias.get(key_f) or self.mod_alias.get(key_n) \
             or self.local_alias.get(key_f) or self.local_alias.get(key_n) \
             or self.loop_alias.get(key_f) or self.loop_alias.get(key_n)
         if v is not None:
-            mods = tuple(m for m in (v if isinstance(v, tuple) else (v,))
-                         if m in self.mset)
+            mods = v if isinstance(v, tuple) else (v,)
             if mods:
                 return ("module", mods)
-        if self.pkg_roots.get(name):
-            return ("module", (_SRC_PREFIX,))
+        prefix = self.pkg_roots.get(name)
+        if prefix:
+            return ("module", (prefix,))
+        bind_src = self.sym_src.get(key_f) or self.sym_src.get(key_n)
+        if bind_src is not None:
+            mod, _, cls = bind_src.rpartition(".")
+            if self.ns.get(mod, {}).get(cls) == "class":
+                return ("class", mod)
+        if name in self.classes_local:
+            return ("class_local", None)
         return None
 
     def target(self, node):
@@ -111,23 +127,13 @@ class _Resolver:
                     return ("module", (mod,))
             return None
         if isinstance(node, ast.Attribute):
-            parts = []
-            cur = node
-            while isinstance(cur, ast.Attribute):
-                parts.append(cur.attr)
-                cur = cur.value
-            if isinstance(cur, ast.Name):
-                base = self.mod_alias.get((self.func, cur.id)) \
-                    or self.mod_alias.get((None, cur.id)) \
-                    or self.local_alias.get((self.func, cur.id)) \
-                    or self.local_alias.get((None, cur.id))
-                if base is None and self.pkg_roots.get(cur.id):
-                    base = _SRC_PREFIX
-                if base is not None:
-                    mod, rest = _descend_module(
-                        ".".join([base] + parts[::-1]), self.mset)
-                    if mod and not rest:
-                        return ("module", (mod,))
+            base, attrs = _chain_resolve(node, self)
+            if base is not None and not attrs:
+                return ("module", (base,))
+            if base is not None and len(attrs) >= 1 \
+                    and base in self.mset \
+                    and self.ns.get(base, {}).get(attrs[0]) == "class":
+                return ("class", base)
             return None
         if isinstance(node, ast.Name):
             return self.name_target(node.id)
@@ -146,15 +152,26 @@ class _Resolver:
             if sym == _NONCONST:
                 # 非常量名：档位取决于目标可解析性而非符号存在性（W19）。
                 for mod in val:
-                    self.emit("opaque", mod, sym)
+                    if mod in self.mset:
+                        self.emit("opaque", mod, sym)
                 return
             for mod in val:
+                if mod not in self.mset:
+                    continue  # tests 自己的模块不判（W25）
                 hit = _classify_symbol(mod, sym, self.ns, self.registry)
                 if hit is not None:
                     self.emit(hit[0], hit[1], hit[2])
             return
-        if kind == "instance" and _is_private(sym):
-            self.emit(_INSTANCE_TIER, val, sym)
+        if kind == "class":
+            # src 类对象上的私有方法补丁归私有名一档（W27，方案 §2.1）。
+            if _is_private(sym):
+                self.emit("private", val, sym)
+            return
+        if kind == "instance":
+            if _is_private(sym) and val != _LOCAL:
+                self.emit(_INSTANCE_TIER, val, sym)
+            return
+        # instance_local / class_local：测试自建对象不判（W22/W26）。
 
 
 def _classify_symbol(mod, sym, ns, registry):
@@ -255,27 +272,39 @@ def _call_target_and_symbol(node, r: _Resolver):
 
 
 def _call_class_module(call, r: _Resolver):
-    """构造器调用 → 类的定义模块（仅 src 类，W21 追踪用）；否则 None。"""
+    """构造器调用 → 类的定义模块（仅 src 类，W21 追踪用）；测试自建对象
+    返回 _LOCAL（W26：写其私有属性不判）；其余 None。"""
     func = call.func
     if isinstance(func, ast.Name):
         bind = r.sym_src.get((r.func, func.id)) \
             or r.sym_src.get((None, func.id))
-        if bind is None:
-            return None
-        mod, _, cls = bind.rpartition(".")
-        if r.ns.get(mod, {}).get(cls) == "class":
-            return mod
-        return None
+        if bind is not None:
+            mod, _, cls = bind.rpartition(".")
+            if r.ns.get(mod, {}).get(cls) == "class":
+                return mod
+        if func.id in r.classes_local:
+            return _LOCAL
+        if r.sym_std.get((r.func, func.id)) \
+                or r.sym_std.get((None, func.id)):
+            return _LOCAL
+        return _LOCAL
     if isinstance(func, ast.Attribute):
-        mod, rest = _chain_resolve(func, r)
-        if mod and len(rest) == 1 \
-                and r.ns.get(mod, {}).get(rest[0]) == "class":
-            return mod
-    return None
+        base, attrs = _chain_resolve(func, r)
+        if base in r.mset and len(attrs) == 1 \
+                and r.ns.get(base, {}).get(attrs[0]) == "class":
+            return base
+        if base is not None and len(attrs) >= 2 \
+                and base in r.mset \
+                and r.ns.get(base, {}).get(attrs[0]) == "class":
+            return _LOCAL
+        if base is not None and base not in r.mset:
+            return _LOCAL
+    return _LOCAL
 
 
 def _chain_resolve(node, r: _Resolver):
-    """属性链 → (最长 src 模块前缀, 剩余段) 或 (None, None)。"""
+    """属性链 → (最长模块前缀〔src 或 tests〕, 剩余属性段)。逐级下降：
+    中间段是子模块则继续前进，否则记为属性。"""
     parts = []
     cur = node
     while isinstance(cur, ast.Attribute):
@@ -287,11 +316,18 @@ def _chain_resolve(node, r: _Resolver):
         or r.mod_alias.get((None, cur.id)) \
         or r.local_alias.get((r.func, cur.id)) \
         or r.local_alias.get((None, cur.id))
-    if base is None and r.pkg_roots.get(cur.id):
-        base = _SRC_PREFIX
+    if base is None:
+        base = r.pkg_roots.get(cur.id)
     if base is None:
         return None, None
-    return _descend_module(".".join([base] + parts[::-1]), r.mset)
+    attrs = []
+    for part in parts[::-1]:
+        cand = base + "." + part
+        if cand in r.mset_all:
+            base = cand
+        else:
+            attrs.append(part)
+    return base, attrs
 
 
 def _literal_patch_table(value, r: _Resolver):
@@ -345,6 +381,9 @@ def _feed_node(r: _Resolver, tag, node, func) -> None:
         if isinstance(node.func, ast.Name):
             r.callsites.setdefault(node.func.id, []).append(node)
         return
+    if tag == "class":
+        r.classes_local.add(node.name)
+        return
     if tag == "call":
         got = _call_target_and_symbol(node, r)
         if got is None:
@@ -372,7 +411,12 @@ def _feed_node(r: _Resolver, tag, node, func) -> None:
                     if a.asname:
                         r.mod_alias[(None, a.asname)] = a.name
                     else:
-                        r.pkg_roots[a.name.split(".")[0]] = True
+                        r.pkg_roots[a.name.split(".")[0]] = _SRC_PREFIX
+                elif a.name.startswith("tests.") or a.name == "tests":
+                    if a.asname:
+                        r.mod_alias[(None, a.asname)] = a.name
+                    else:
+                        r.pkg_roots[a.name.split(".")[0]] = "tests"
                 elif a.name.split(".")[0] in ("unittest", "mock"):
                     r.sym_std[(None, a.asname
                                or a.name.split(".")[0])] = True
@@ -385,10 +429,15 @@ def _feed_node(r: _Resolver, tag, node, func) -> None:
                 r.sym_std[(None, bind)] = True
             elif full in r.mset:
                 r.mod_alias[(None, bind)] = full
+            elif full in r.mset_tests or base == "tests" \
+                    or base.startswith("tests."):
+                r.mod_alias[(None, bind)] = full
             elif base == "unittest" and a.name == "mock":
                 r.sym_std[(None, bind)] = True
             elif base.startswith(_SRC_PREFIX):
                 r.sym_src[(None, bind)] = full
+            elif base == "tests" or base.startswith("tests."):
+                pass  # tests 包内符号导入：不绑定（W25 由模块名绑定承接）
             else:
                 r.sym_std[(None, bind)] = True
         return
@@ -476,7 +525,10 @@ def _resolve_deferred(r: _Resolver) -> None:
     属；无调用点或任一实参不可解析为 src 模块 → 不产生事件（W15）。"""
     if not r.deferred:
         return
-    sites = r.callsites
+    sites: dict = {}
+    for node in r.callsites_list:
+        if isinstance(node.func, ast.Name):
+            sites.setdefault(node.func.id, []).append(node)
     for func, param, sym in r.deferred:
         arg_names = r.func_args.get(func) or []
         if param not in arg_names:
@@ -484,6 +536,7 @@ def _resolve_deferred(r: _Resolver) -> None:
         idx = arg_names.index(param)
         calls = sites.get(func) or []
         if not calls:
+            # W15：本文件无任何以模块实参的调用点 → 不产生事件。
             continue
         mods: list = []
         ok = True
@@ -498,6 +551,8 @@ def _resolve_deferred(r: _Resolver) -> None:
                 break
             mods.extend(t[1])
         if not ok:
+            # 调用点存在但实参运行期不可归属 → 归属未明档（窄复核通道）。
+            r.emit("unattributed", _UNRESOLVED, sym)
             continue
         for mod in dict.fromkeys(mods):
             hit = _classify_symbol(mod, sym, r.ns, r.registry)

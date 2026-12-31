@@ -3,10 +3,12 @@
 判定「tests/ 对 src 模块名字的重绑事件」：目标经语法树解析（模块别名、
 pkg 根点链、``Name=Name`` 传递、循环元组展开、同文件形参特化），档位六
 档——private / reexported / defined_public / opaque / unattributed /
-instance。判定依据定稿方案 §2.1 与交付口径 W1–W24：目标模块里不存在的名
+instance。判定依据定稿方案 §2.1 与交付口径 W1–W27：目标模块里不存在的名
 字不判（W24）；标准库转出口不判（W23）；测试类 ``self``/``cls`` 与 pytest
-夹具对象不判（W22）；登记接缝只在定义模块免判（W20）。实例档按 Owner
-D-009：拦新增、存量不动、不进清零范围。
+夹具对象不判（W22）；tests 自己的模块不判（W25）；测试自建对象实例不判
+（W26）；src 类对象的私有方法补丁归私有档（W27，方案 §2.1）；登记接缝只
+在定义模块免判（W20）。实例档按 Owner D-009：拦新增、存量不动、不进清零
+范围。
 
 基线在 ``f6be5edd`` 上一次生成（键＝档|测试文件|src 模块|符号，值＝处
 数），四向 exact-match 加总量硬顶 ``_INITIAL_EVENT_CAP``；已证明目标是
@@ -25,6 +27,7 @@ from __future__ import annotations
 
 import ast
 import json
+from collections import defaultdict
 from pathlib import Path
 
 from tests.unit import lint_parse_cache as _CACHE
@@ -35,12 +38,16 @@ from tests.unit.lint_rules_see1773_seam import (
 )
 from tests.unit.lint_rules_see1831_classify import (  # noqa: F401
     _SRC_PREFIX,
+    _call_class_module,
+    _call_target_and_symbol,
     _classify_symbol,
     _feed_node,
     _is_private,
+    _literal_patch_table,
     _resolve_deferred,
     _Resolver,
     _INSTANCE_TIER,
+    _LOCAL,
     _NONCONST,
     _UNRESOLVED,
 )
@@ -70,8 +77,11 @@ _UNRESOLVED = "(unresolved)"
 _NONCONST = "(nonconst)"
 
 # 总量硬顶：门首基线（f6be5edd 生成）总处数，生成后不改（交付口径第 3 条）。
-_INITIAL_EVENT_CAP = 2104
+_INITIAL_EVENT_CAP = 2071
 
+
+def _is_private(name: str) -> bool:
+    return name.startswith("_") and not name.startswith("__")
 
 
 def load_patch_baseline() -> "dict[str, int]":
@@ -91,6 +101,28 @@ def load_narrow_review() -> list:
 
 def load_zero_scope_names() -> dict:
     return json.loads(_ZERO_SCOPE_JSON.read_text(encoding="utf-8"))
+
+
+# ---------------------------------------------------------------- 模块集合
+
+def _tests_module_set(files_t) -> "set[str]":
+    """tests 包内模块名集合（含包名本身），供 W25 的 tests 模块绑定与
+    点链解析；从 files_t 的 rel 路径派生，不读文件。"""
+    out: set = {"tests"}
+    for rel, _tree in files_t:
+        if rel.startswith("tests/") and rel.endswith(".py"):
+            parts = rel[:-3].split("/")
+            for k in range(2, len(parts) + 1):
+                out.add(".".join(parts[:k]))
+    return out
+
+
+def _tail_module(rel: str) -> str:
+    """src 仓相对路径 → 模块全名（__init__.py 归包名本身）。"""
+    tail = rel[len(f"src/{_SRC_PREFIX}/"):-3]
+    if tail.endswith("/__init__"):
+        tail = tail[:-len("/__init__")]
+    return _SRC_PREFIX + ("." + tail.replace("/", ".") if tail else "")
 
 
 # ---------------------------------------------------------------- src 命名空间
@@ -149,8 +181,7 @@ def src_namespace(files_s):
         for rel, tree in files_s:
             if not rel.startswith(f"src/{_SRC_PREFIX}/"):
                 continue
-            mod = _SRC_PREFIX + "." + rel[len(f"src/{_SRC_PREFIX}/"):-3] \
-                .replace("/", ".")
+            mod = _tail_module(rel)
             mset.add(mod)
             table: dict = {}
             for st in getattr(tree, "body", []):
@@ -188,35 +219,214 @@ def patch_gate_events(files_t=None, files_s=None,
     # site-packages）在 runfiles 运行时出现在 tests 树下，不属于仓内补丁面。
     files_t = [(rel, tree) for rel, tree in files_t if ".venv/" not in rel]
     mset, ns = src_namespace(files_s)
-    events: dict = {}
-    r = _Resolver(ns, mset, _SEAM_REGISTRY)
-    for rel, tree in files_t:
-        nodes = collect_patch_nodes(tree)
-        if not prefilter:
-            nodes = _with_all_calls(tree, nodes)
-        r.reset(tree, rel)
-        for tag, node, func in nodes:
-            # 高频轻标签内联（读属性 / 普通 Name 调用点 / 函数定义），
-            # 免去每节点函数派发（首算边际预算）。
-            if tag == "attr":
-                if node.ctx.__class__ is ast.Load:
+    mset_tests = _tests_module_set(files_t)
+
+    def compute_events():
+        events: dict = {}
+        r = _Resolver(ns, mset, _SEAM_REGISTRY, mset_tests)
+        # 局部绑定（首算边际预算：35K+ 节点循环内的属性查找开销）。
+        r_func_params_get = r.func_params.get
+        r_target = r.target
+        r_classify = r.classify_target
+        r_emit = r.emit
+        r_func_args = r.func_args
+        r_func_params = r.func_params
+        r_classes_add = r.classes_local.add
+        r_callsites_list = r.callsites_list
+        r_mod_get = r.mod_alias.get
+        r_local_get = r.local_alias.get
+        r_loop_get = r.loop_alias.get
+        r_inst_get = r.instances.get
+        r_deferred_append = r.deferred.append
+        r_deferred_seen = r.deferred_seen
+        for rel, tree in files_t:
+            nodes = collect_patch_nodes(tree)
+            if not prefilter:
+                nodes = _with_all_calls(tree, nodes)
+            r.reset(tree, rel)
+            for tag, node, func in nodes:
+                # 高频标签内联（读属性 / attr 写全路径 / 普通 Name 调用点 /
+                # 函数与类定义），免去每节点函数派发（首算边际预算）；与
+                # _feed_node 的判定语义逐字一致（r.func 同步，局部导入键
+                # (func, name) 才能命中），逐键对照见交付证据。
+                if r.func != func:
+                    r.func = func
+                if tag == "attr":
+                    if node.ctx.__class__ is ast.Load:
+                        continue
+                    sym = node.attr
+                    if sym.startswith("__"):
+                        continue
+                    recv = node.value
+                    if isinstance(recv, ast.Name):
+                        rid = recv.id
+                        if rid == "self" or rid == "cls":
+                            continue
+                        if rid in (r_func_params_get(func) or ()):
+                            dkey = (func, rid, sym)
+                            if dkey not in r_deferred_seen:
+                                r_deferred_seen.add(dkey)
+                                r_deferred_append((func, rid, sym))
+                            continue
+                        # Name 接收者快路径（与 name_target 语义一致）：别名/
+                        # 实例/类绑定直接内联，免方法派发；模块级绑定优先查
+                        # （(None, name) 命中率最高），函数级键仅在该文件存在
+                        # 函数局部导入时才查（无局部导入则无遮蔽可能）。
+                        key_n = (None, rid)
+                        key_f = (func, rid)
+                        inst = r_inst_get(key_n) or r_inst_get(key_f)
+                        if inst is not None:
+                            if inst != _LOCAL and _is_private(sym):
+                                r_emit(_INSTANCE_TIER, inst, sym)
+                            continue
+                        v = r_mod_get(key_n) or r_mod_get(key_f) \
+                            or r_local_get(key_n) or r_local_get(key_f) \
+                            or r_loop_get(key_f) or r_loop_get(key_n)
+                        if v is not None:
+                            for mod in (v if isinstance(v, tuple) else (v,)):
+                                if mod in mset:
+                                    hit = _classify_symbol(mod, sym, ns,
+                                                           _SEAM_REGISTRY)
+                                    if hit is not None:
+                                        r_emit(hit[0], hit[1], hit[2])
+                            continue
+                        prefix = r.pkg_roots.get(rid)
+                        if prefix:
+                            hit = _classify_symbol(prefix, sym, ns, _SEAM_REGISTRY)
+                            if hit is not None:
+                                r_emit(hit[0], hit[1], hit[2])
+                            continue
+                        bind_src = r.sym_src.get(key_n) or r.sym_src.get(key_f)
+                        if bind_src is not None:
+                            bmod, _, bcls = bind_src.rpartition(".")
+                            if ns.get(bmod, {}).get(bcls) == "class" \
+                                    and _is_private(sym):
+                                r_emit("private", bmod, sym)
+                            continue
+                        if _is_private(sym):
+                            r_emit("unattributed", _UNRESOLVED, sym)
+                        continue
+                    target = r_target(recv)
+                    if target is not None:
+                        r_classify(target, sym)
+                        continue
+                    if sym.startswith("_"):
+                        r_emit("unattributed", _UNRESOLVED, sym)
                     continue
-            elif tag == "callany":
-                if isinstance(node.func, ast.Name):
-                    r.callsites.setdefault(node.func.id, []).append(node)
-                continue
-            elif tag == "func":
-                r.func_args[node.name] = [a.arg for a in node.args.args]
-                r.func_params[node.name] = frozenset(
-                    a.arg for a in node.args.args) \
-                    | frozenset(a.arg for a in node.args.kwonlyargs) \
-                    | frozenset(a.arg for a in node.args.posonlyargs)
-                continue
-            _feed_node(r, tag, node, func)
-        _resolve_deferred(r)
-        for k, v in r.events.items():
-            events[k] = events.get(k, 0) + v
-    return events
+                if tag == "callany":
+                    r_callsites_list.append(node)
+                    continue
+                if tag == "func":
+                    r_func_args[node.name] = [a.arg for a in node.args.args]
+                    r_func_params[node.name] = frozenset(
+                        a.arg for a in node.args.args) \
+                        | frozenset(a.arg for a in node.args.kwonlyargs) \
+                        | frozenset(a.arg for a in node.args.posonlyargs)
+                    continue
+                if tag == "class":
+                    r_classes_add(node.name)
+                    continue
+                if tag == "assign":
+                    # 赋值族内联：别名传递 / 构造器实例 / 声明式表（与
+                    # _feed_node assign 分支语义逐字一致）。
+                    if isinstance(node, ast.Assign):
+                        targets, value = node.targets, node.value
+                    else:
+                        targets, value = [node.target], node.value
+                    if isinstance(value, ast.List) and targets \
+                            and isinstance(targets[0], ast.Name):
+                        for tmod, tsym in _literal_patch_table(value, r):
+                            hit = _classify_symbol(tmod, tsym, ns, _SEAM_REGISTRY)
+                            if hit is not None:
+                                r_emit(hit[0], hit[1], hit[2])
+                    if value is None:
+                        continue
+                    for t in targets:
+                        if not isinstance(t, ast.Name):
+                            continue
+                        tkey = (func, t.id)
+                        if isinstance(value, ast.Name):
+                            vid = value.id
+                            v = r_mod_get((func, vid)) or r_mod_get((None, vid)) \
+                                or r_local_get((func, vid)) \
+                                or r_local_get((None, vid)) \
+                                or r_loop_get((func, vid)) \
+                                or r_loop_get((None, vid))
+                            if v is not None:
+                                r.local_alias[tkey] = v
+                                continue
+                            inst = r_inst_get((func, vid)) \
+                                or r_inst_get((None, vid))
+                            if inst is not None:
+                                r.instances[tkey] = inst
+                                continue
+                        if isinstance(value, ast.Call):
+                            cls_mod = _call_class_module(value, r)
+                            if cls_mod is not None:
+                                r.instances[tkey] = cls_mod
+                    continue
+                if tag == "call":
+                    got = _call_target_and_symbol(node, r)
+                    if got is None:
+                        continue
+                    target, sym, raw = got
+                    if isinstance(raw, ast.Name):
+                        rid = raw.id
+                        if rid == "self" or rid == "cls":
+                            continue
+                        if rid in (r_func_params_get(func) or ()):
+                            dkey = (func, rid, sym)
+                            if dkey not in r_deferred_seen:
+                                r_deferred_seen.add(dkey)
+                                r_deferred_append((func, rid, sym))
+                            continue
+                    if target is not None:
+                        r_classify(target, sym)
+                        continue
+                    if sym == _NONCONST or _is_private(sym):
+                        r_emit("unattributed", _UNRESOLVED, sym)
+                    continue
+                if tag == "for":
+                    iter_node = node.iter
+                    elts = iter_node.elts if isinstance(iter_node,
+                                                        (ast.Tuple,
+                                                         ast.List)) else None
+                    if elts is None:
+                        continue
+                    mods = []
+                    ok = True
+                    for elt in elts:
+                        if not isinstance(elt, ast.Name):
+                            ok = False
+                            break
+                        v = r_mod_get((func, elt.id)) or r_mod_get((None, elt.id)) \
+                            or r_local_get((func, elt.id)) \
+                            or r_local_get((None, elt.id))
+                        if v is None:
+                            ok = False
+                            break
+                        mods.append(v)
+                    if ok and mods:
+                        targets = node.target.elts if isinstance(
+                            node.target, ast.Tuple) else [node.target]
+                        for t in targets:
+                            if isinstance(t, ast.Name):
+                                r.loop_alias[(func, t.id)] = tuple(mods)
+                    continue
+                _feed_node(r, tag, node, func)
+            _resolve_deferred(r)
+            for k, v in r.events.items():
+                events[k] = events.get(k, 0) + v
+        return events
+
+    # 事件计数派生缓存：同一 (files_t, files_s, prefilter) 组合的重复调用
+    # （真实树正门 + offenders + 报告）共享一次分类计算；键用文件 rel 元组
+    # 指纹（id 复用会造成陈旧空结果命中），首算口径不受影响（派生缓存清空
+    # 后仍实测一次全量）。
+    fingerprint = (hash(tuple(rel for rel, _t in files_t)),
+                   hash(tuple(rel for rel, _t in files_s)), prefilter)
+    return _CACHE.derived(("see1831.patch_events", fingerprint),
+                          files_t, compute_events)
 
 
 def _with_all_calls(tree, nodes):
@@ -253,6 +463,12 @@ def baseline_problems(events, baseline, cap,
     for e in narrow_entries:
         if e.get("tier") in _NARROW_TIERS:
             caps[(e["file"], e["tier"])] = e["cap"]
+    # 窄复核按（文件, 档）合计处数判定（交付口径第 7 条补注）。
+    narrow_totals: dict = defaultdict(int)
+    for key, n in events.items():
+        tier, rel = key.split("|", 2)[:2]
+        if tier in _NARROW_TIERS:
+            narrow_totals[(rel, tier)] += n
     for key in sorted(events):
         n = events[key]
         b = baseline.get(key)
@@ -260,7 +476,7 @@ def baseline_problems(events, baseline, cap,
         if b is None:
             if tier in _NARROW_TIERS:
                 limit = caps.get((rel, tier))
-                if limit is not None and n <= limit:
+                if limit is not None and narrow_totals[(rel, tier)] <= limit:
                     continue
                 if limit is None:
                     problems.append(
@@ -270,8 +486,9 @@ def baseline_problems(events, baseline, cap,
                         "，或改走公开接缝")
                 else:
                     problems.append(
-                        f"{key.replace('|', ' :: ')}: {tier} 补丁 x{n} 超出窄"
-                        f"复核登记上限 {limit} —— 涨限须再复核登记")
+                        f"{key.replace('|', ' :: ')}: {tier} 补丁合计 "
+                        f"{narrow_totals[(rel, tier)]} 超出窄复核登记上限 "
+                        f"{limit} —— 涨限须再复核登记")
             else:
                 problems.append(
                     f"{key.replace('|', ' :: ')}: 新增 {tier} 档补丁 x{n}"
@@ -279,7 +496,7 @@ def baseline_problems(events, baseline, cap,
         elif n > b:
             if tier in _NARROW_TIERS:
                 limit = caps.get((rel, tier))
-                if limit is not None and n <= limit:
+                if limit is not None and narrow_totals[(rel, tier)] <= limit:
                     continue
             problems.append(
                 f"{key.replace('|', ' :: ')}: 补丁 {b}→{n} 处上升（只减不增）"
@@ -379,14 +596,20 @@ def _resolve_from_module(importer_mod, node, mset):
 
 
 def src_seam_by_value_imports(files_s) -> "dict[str, int]":
-    """登记接缝名的按值导入处（src 侧基线唯一数据源，交付口径第 6 条）。"""
+    """登记接缝名的按值导入处（src 侧基线唯一数据源，交付口径第 6 条）。
+
+    预筛：文件文本不含任一登记接缝名则整文件跳过（接缝名是按值导入的
+    必要标识符，标识符级严格超集），绝大多数 src 文件免 walk。"""
     mset, _ns = src_namespace(files_s)
+    seam_names = {n for names in _SEAM_REGISTRY.values() for n in names}
     counts: dict = {}
     for rel, tree in files_s:
         if not rel.startswith(f"src/{_SRC_PREFIX}/"):
             continue
-        importer = _SRC_PREFIX + "." + rel[len(f"src/{_SRC_PREFIX}/"):-3] \
-            .replace("/", ".")
+        text = _CACHE.tree_text(tree)
+        if text is not None and not any(n in text for n in seam_names):
+            continue
+        importer = _tail_module(rel)
         for node in ast.walk(tree):
             if not isinstance(node, ast.ImportFrom):
                 continue

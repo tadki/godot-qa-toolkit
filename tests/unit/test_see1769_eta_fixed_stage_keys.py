@@ -1,5 +1,5 @@
 """SEE-1769 §SPEC-014：ETA 固定项扣除用对阶段键 `instrument_prepare`，
-`runner._record_eta_actual` 与 `executor._impl_overhead` 两处扣除键集一致。
+`runner_batch._record_eta_actual` 与 `executor._impl_overhead` 两处扣除键集一致。
 
 判据（J-023）：
 - `stage_timings` 带 `instrument_prepare` 耗时时，这段耗时在 ETA 固定项
@@ -10,6 +10,8 @@
 
 
 from __future__ import annotations
+
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
 
 import pytest
 
@@ -40,7 +42,7 @@ def test_record_eta_actual_deducts_instrument_prepare(tmp_path):
                            "instrument_prepare": 6.0, "gherkin_arm": 0.0,
                            "gut_full_arm": 0.0},
          "jobs": 8, "executed": 7, "baseline_reused": True}
-    runner._record_eta_actual(s, 10.0, 8, str(proj), str(target))
+    runner_batch._record_eta_actual(s, 10.0, 8, str(proj), str(target))
     # 腿样本 leg_s = (10 - 6.5) / 7 ≈ 0.5——不含 prepare 段（若键名错写成
     # import_prepare，leg_s 会抬到 (10 - 0.5) / 7 ≈ 1.36）。
     assert s["eta_actual"]["scope"] == "command_wall"

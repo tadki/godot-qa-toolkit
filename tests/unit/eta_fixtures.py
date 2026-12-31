@@ -1,5 +1,7 @@
 """SEE-1831② test_mutation_eta_* 拆分共享 helper（逐字搬移）。"""
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import json
 from pathlib import Path
 
@@ -54,7 +56,7 @@ def dry_proj(tmp_path):
 
 
 def _dry_run(proj, target, **kw):
-    return mrunner.run_mutation(str(target), str(proj), budget=50,
+    return runner_batch.run_mutation(str(target), str(proj), budget=50,
                                 dry_run=True, **kw)
 
 

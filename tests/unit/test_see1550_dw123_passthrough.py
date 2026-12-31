@@ -11,6 +11,8 @@ D-W3：并行/合并面 summary passthrough 缺 exec_scheme（单文件披露在
 分片合并后丢失）；worker 腿 reporter.record 硬编码 0.0s 计时失真。
 """
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import sys
 from pathlib import Path
 
@@ -149,7 +151,7 @@ def test_cli_flag_absent_maps_none(toy_target, monkeypatch):
         captured.append(kwargs)
         return _fake_report()
 
-    monkeypatch.setattr(runner, "run_mutation", lambda *a, **k: _spy(**k))
+    monkeypatch.setattr(runner_batch, "run_mutation", lambda *a, **k: _spy(**k))
     # SEE-1814：串行入口在 executor，核心调用桩点统一为 executor.run_mutation。
     from godot_qa_toolkit.mutation import executor
     monkeypatch.setattr(executor, "run_mutation", lambda *a, **k: _spy(**k))
@@ -168,7 +170,7 @@ def test_cli_flag_present_maps_true(toy_target, monkeypatch):
         captured.append(kwargs)
         return _fake_report()
 
-    monkeypatch.setattr(runner, "run_mutation", lambda *a, **k: _spy(**k))
+    monkeypatch.setattr(runner_batch, "run_mutation", lambda *a, **k: _spy(**k))
     # SEE-1814：串行入口在 executor，核心调用桩点统一为 executor.run_mutation。
     from godot_qa_toolkit.mutation import executor
     monkeypatch.setattr(executor, "run_mutation", lambda *a, **k: _spy(**k))

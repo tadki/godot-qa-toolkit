@@ -17,6 +17,8 @@ break-on-baseline-failure 同通道）；baseline_skip 披露 face 与 applied
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 from godot_qa_toolkit.cli import _p1_prepare_gate
 
 
@@ -117,7 +119,7 @@ class TestCheckBaselinePlanOnly:
             seen["timeout_s"] = timeout_s
             return dict(sentinel)
 
-        monkeypatch.setattr(runner_mod, "_baseline_health_precondition", spy)
+        monkeypatch.setattr(runner_batch, "_baseline_health_precondition", spy)
         args = type("A", (), {"project_root": str(tmp_path),
                               "timeout": 7})()
         assert _plan_only_baseline_health(args) == sentinel

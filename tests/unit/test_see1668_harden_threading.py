@@ -18,6 +18,8 @@
 
 自包含：替身打桩，零引擎；无第二套预算、无上下文或模块级全局。
 """
+
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
 from godot_qa_toolkit.attrmap import (map_build as amb, map_fresh as mf_mod,
                                       map_source as ams)
 
@@ -758,14 +760,14 @@ class TestBaselineBreakTriggerThreading:
             return (1, "* test_red\n    [Failed]: caught\n")
 
         monkeypatch.setattr(runner_mod, "_run_gut_on_project", fake_gut)
-        r = runner_mod.run_mutation(
+        r = runner_batch.run_mutation(
             str(target), str(proj), budget=5,
             break_on_baseline_failure=True,
             baseline_break_trigger=EXPLICIT_TRIGGER)
         assert r["summary"]["break_on_baseline_failure"] is True
         assert EXPLICIT_TRIGGER in r["summary"]["error"]
         assert DEFAULT_TRIGGER not in r["summary"]["error"]
-        r2 = runner_mod.run_mutation(
+        r2 = runner_batch.run_mutation(
             str(target), str(proj), budget=5,
             break_on_baseline_failure=True)
         assert DEFAULT_TRIGGER in r2["summary"]["error"]

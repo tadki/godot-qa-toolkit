@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -460,7 +462,7 @@ def test_mutation_dry_run_cli_estimates_forced_rerun(tmp_path, monkeypatch):
             recorded["args"], recorded["kwargs"] = a, dict(k)
 
     monkeypatch.setattr(ResumeStoreV2, "__init__", _spy_init)
-    mutation_runner.run_mutation(
+    runner_batch.run_mutation(
         str(target), str(proj), budget=10, dry_run=True,
         select_lines=[5], reuse_coverage=False, select_mode="line")
     assert recorded, "runner must construct a selection-scoped resume store"
@@ -488,7 +490,7 @@ def test_mutation_dry_run_cli_estimates_forced_rerun(tmp_path, monkeypatch):
     # 复用对照臂：--lines 同加面下种子 killed 条目应被复用——行 5 有两个
     # 孪生位点（1→0 / 1→-1）、仅播种一个 → retry_estimate = 1（复用 1 +
     # 新点 1），证明种子命中 runner 自己的 store key（否则 = 2）
-    rc = mutation_runner.run_mutation(
+    rc = runner_batch.run_mutation(
         str(target), str(proj), budget=10, dry_run=True,
         select_lines=[5], reuse_coverage=False, select_mode="line")
     assert rc["summary"].get("retry_estimate") == 1, \
@@ -504,7 +506,7 @@ def test_mutation_dry_run_cli_estimates_forced_rerun(tmp_path, monkeypatch):
         return orig_estimate(*a, **k)
 
     monkeypatch.setattr(mutation_runner, "dry_run_estimate", _spy_estimate)
-    r = mutation_runner.run_mutation(
+    r = runner_batch.run_mutation(
         str(target), str(proj), budget=10, dry_run=True,
         select_ids=[sid], reuse_coverage=False, select_mode="line")
     assert captured.get("ids") == [sid], \

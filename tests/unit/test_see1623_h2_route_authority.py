@@ -18,6 +18,8 @@ cold-shadow/1 填充 exec_scheme——该占位值在 dry-run 直通 `_core_setu
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 from godot_qa_toolkit.mutation import executor as executor_mod
 from godot_qa_toolkit.mutation import runner as runner_mod
 from godot_qa_toolkit.mutation import worker_channel as wc_mod
@@ -71,7 +73,7 @@ class TestPlaceholderIdentityNotAuthoritative:
                 (WORKER_SCHEME, _worker_route(target_res)))
         files, _kind, identity, _clock, _knobs = executor_mod._impl_prep(
             [str(target)], str(proj), None, None, {})
-        r = runner_mod._run_mutation_core(str(target), str(proj),
+        r = runner_plan._run_mutation_core(str(target), str(proj),
                                           identity=identity, dry_run=True,
                                           worker_channel=None,
                                           select_mode="full")
@@ -96,7 +98,7 @@ class TestPlaceholderIdentityNotAuthoritative:
         identity = identity_pack(str(proj), "linux",
                                  godot_bin="/nonexistent/godot",
                                  exec_scheme=WORKER_SCHEME)
-        r = runner_mod._run_mutation_core(str(target), str(proj),
+        r = runner_plan._run_mutation_core(str(target), str(proj),
                                           identity=identity, dry_run=True,
                                           worker_channel=None,
                                           select_mode="full")

@@ -19,7 +19,12 @@
 
 from __future__ import annotations
 
-import godot_qa_toolkit.gutexec.paths  # noqa: E402 — SEE-1831② 补丁目标随迁
+from godot_qa_toolkit.gutexec import paths  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.measurement import arms_exec  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.measurement import arms_gate  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.mutation import runner_plan  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.mutation import runner_batch  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+
 
 from tests.unit.gutrun_exec_fixtures import (  # noqa: F401
     FakeLegs,
@@ -48,21 +53,6 @@ from godot_qa_toolkit.gutexec import (LegSpec, RunResult, Selection,
 
 
 # ---------------------------------------------------------------- fixtures
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ------------------------------------------------- §SPEC-002 选面与分片
@@ -242,7 +232,7 @@ class TestSpec002ColdAnchorArgv:
 
         monkeypatch.setattr(gengine, "spawn_godot", _spawn)
         monkeypatch.setattr(gengine, "godot_command", lambda: "stub-godot")
-        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "godot_project_path", lambda p, k=None: p)
+        monkeypatch.setattr(paths, "godot_project_path", lambda p, k=None: p)
         rc, out = _run(_argv(proj, "--jobs", "1"))
         assert rc == 0
         assert len(argvs) == 1, "SEE-1806 批 6 窄修（G5）：恰好拉起一次"
@@ -278,7 +268,7 @@ class TestSpec002ColdAnchorArgv:
                                           "stderr": "",
                                           "returncode": 0})())
         monkeypatch.setattr(gengine, "godot_command", lambda: "stub-godot")
-        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "godot_project_path", lambda p, k=None: p)
+        monkeypatch.setattr(paths, "godot_project_path", lambda p, k=None: p)
         monkeypatch.setattr(gengine, "GlobalGodotGate", RecGate)
         rc, out = _run(_argv(proj, "--jobs", "1"))
         assert rc == 0
@@ -443,9 +433,7 @@ class TestSpec001ColdExpressibility:
 # ---------------------------------- 返修：校验顺序与原因码（目标 2 ①②）
 
 
-
 # ------------------------------------------------------- §SPEC-004 失败形态
-
 
 
 # ------------------- 硬化补充钉（§SPEC-009 变异对照，只增断言）

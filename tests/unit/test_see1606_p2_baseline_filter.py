@@ -8,6 +8,9 @@ false）：默认继续跑变异批次，基线失败的测试不参与 kill 判
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import sys
 from pathlib import Path
 
@@ -86,7 +89,7 @@ class TestDefaultContinueAndDisclose:
         glob = _materialize_selection(proj, ["test_a.gd", "test_b.gd"])
         calls = {"mutant_runs": 0}
 
-        monkeypatch.setattr(mrunner, "_run_baseline",
+        monkeypatch.setattr(runner_plan, "_run_baseline",
                             lambda root, tests_glob, timeout_s:
                             (1, DIRTY_TAIL, 10.0))
 
@@ -98,7 +101,7 @@ class TestDefaultContinueAndDisclose:
                        "names=test_pre_existing\n")
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", fake_gut)
-        r = mrunner.run_mutation(str(target), str(proj), budget=2,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob=glob)
         assert calls["mutant_runs"] > 0, "default must keep running mutants"
         s = r["summary"]
@@ -119,7 +122,7 @@ class TestDefaultContinueAndDisclose:
         proj, target = _write_project(tmp_path, with_gut=True)
         _pin_cold(monkeypatch)
         glob = _materialize_selection(proj, ["test_a.gd"])
-        monkeypatch.setattr(mrunner, "_run_baseline",
+        monkeypatch.setattr(runner_plan, "_run_baseline",
                             lambda root, tests_glob, timeout_s:
                             (1, DIRTY_TAIL, 10.0))
         monkeypatch.setattr(
@@ -127,7 +130,7 @@ class TestDefaultContinueAndDisclose:
             lambda root, timeout_s=600, tests_glob=None:
             (1, "* test_new\n[Failed]\n"
                 "GQT_SKIP_RED marked=1 requested=1 names=test_pre_existing\n"))
-        r = mrunner.run_mutation(str(target), str(proj), budget=2,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob=glob)
         assert r["summary"].get("killed", 0) > 0
 
@@ -138,7 +141,7 @@ class TestExplicitBreak:
         proj, target = _write_project(tmp_path)
         calls = {"mutant_runs": 0}
 
-        monkeypatch.setattr(mrunner, "_run_baseline",
+        monkeypatch.setattr(runner_plan, "_run_baseline",
                             lambda root, tests_glob, timeout_s:
                             (1, DIRTY_TAIL, 10.0))
 
@@ -147,7 +150,7 @@ class TestExplicitBreak:
             return (0, "all passed")
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", fake_gut)
-        r = mrunner.run_mutation(str(target), str(proj), budget=2,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob="res://tests/",
                                  break_on_baseline_failure=True)
         assert calls["mutant_runs"] == 0, "break flag must not run mutants"
@@ -163,14 +166,14 @@ class TestExplicitBreak:
     def test_clean_baseline_runs_normally_with_flag_on(self, tmp_path,
                                                        monkeypatch):
         proj, target = _write_project(tmp_path)
-        monkeypatch.setattr(mrunner, "_run_baseline",
+        monkeypatch.setattr(runner_plan, "_run_baseline",
                             lambda root, tests_glob, timeout_s:
                             (0, CLEAN_TAIL, 10.0))
         monkeypatch.setattr(
             mrunner, "_run_gut_on_project",
             lambda root, timeout_s=600, tests_glob=None:
             (0, "all passed"))
-        r = mrunner.run_mutation(str(target), str(proj), budget=2,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob="res://tests/",
                                  break_on_baseline_failure=True)
         assert r["summary"].get("run_error") is None

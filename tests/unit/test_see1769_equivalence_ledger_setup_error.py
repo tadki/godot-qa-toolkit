@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import os
 import subprocess
 import sys
@@ -68,7 +70,7 @@ def _run_core(tmp_path: Path, *, dry_run: bool, monkeypatch):
     monkeypatch.setattr(mrunner, "_run_gut_on_project",
                         lambda *a, **k: (_ for _ in ()).throw(
                             AssertionError("engine must not be launched")))
-    return mrunner.run_mutation(
+    return runner_batch.run_mutation(
         str(proj / "calc.gd"), str(proj), budget=5, timeout_s=60,
         dry_run=dry_run)
 

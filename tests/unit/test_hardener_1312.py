@@ -11,7 +11,12 @@
 - H7 越界/垃圾 hits 行：probes_fired 只计有效 id（SPEC-003 哨兵保真）
 """
 
-import godot_qa_toolkit.gutexec.paths  # noqa: E402 — SEE-1831② 补丁目标随迁
+from godot_qa_toolkit.gutexec import paths  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.measurement import arms_exec  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.measurement import arms_gate  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.mutation import runner_plan  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.mutation import runner_batch  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+
 
 import os
 import sys
@@ -20,7 +25,6 @@ from pathlib import Path
 import pytest
 
 import tests.unit.attribution_fixtures as attribution_fixtures
-
 
 
 def _write_project(tmp_path, target_src="func add(a, b):\n\treturn a + b\n"):
@@ -267,7 +271,6 @@ class TestH8RealFileInstrumentation:
         gdtoolkit_parser.parse(instrumented)
 
 
-
 def _materialize_selection(proj, names):
     sel_dir = Path(proj) / ".gqt-attr-select" / "testsel"
     sel_dir.mkdir(parents=True, exist_ok=True)
@@ -412,7 +415,7 @@ class TestH10CoverageGodotPathFix:
         fake_exe.chmod(0o755)
         monkeypatch.setenv("GQT_GODOT_BIN", str(fake_exe))
         inject.reset_binary_kind_cache()
-        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "wslpath_win",
+        monkeypatch.setattr(paths, "wslpath_win",
                             lambda p: "D:\\proj-fixture\\king-of-likes")
         out = c._godot_project_path("/mnt/godot-projects/king-of-likes")
         assert out == "D:\\proj-fixture\\king-of-likes"

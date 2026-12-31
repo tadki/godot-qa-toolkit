@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 from tests.unit.eta_fixtures import (  # noqa: F401
     _dry_run,
     _ident,
@@ -241,7 +243,7 @@ class TestDominantFactors:
                             {"leg_s": 1.0, "jobs": 1, "executed": 6,
                              "wall_s": 8.0, "channel": "serial",
                              "pre_impl_s": 0.5, "at": 1.0})
-        r = mrunner.run_mutation(str(target), str(proj), budget=1,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=1,
                                  dry_run=True, jobs=1)
         s = r["summary"]
         assert s["budget_truncated"] or s["executed_estimate"] <= 1
@@ -313,7 +315,7 @@ class TestCalibration:
             return (1, KILL_TAIL)
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  reuse_coverage=False)
         actual = r["summary"].get("eta_actual")
         assert actual, "正式 run 缺 summary.eta_actual"

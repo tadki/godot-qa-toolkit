@@ -278,7 +278,6 @@ FILE_LINE_LIMIT = 800
 # （仍 ≥800）不红（棘轮 max_seen 口径：登记值即历史最高，允许回落
 # 后再回升到登记值以内）。
 _FILE_LENGTH_BASELINE = {
-    "src/godot_qa_toolkit/mutation/runner.py": 1359,
 }
 
 

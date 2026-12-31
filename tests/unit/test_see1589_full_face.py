@@ -8,6 +8,8 @@
 - 真实 run_error 路径把 kind 一并落盘（机器可读）。
 """
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import subprocess
 import sys
 from pathlib import Path
@@ -62,7 +64,7 @@ def _raise_timeout(*a, **k):
 
 def test_full_face_timeout_run_error_is_actionable(tmp_path, monkeypatch):
     proj, target = _write_project(tmp_path)
-    monkeypatch.setattr(runner_mod, "_run_baseline", _raise_timeout)
+    monkeypatch.setattr(runner_plan, "_run_baseline", _raise_timeout)
     result = run_mutation(target, proj, budget=2, timeout_s=BUDGET_CAP_S,
                           select_mode="full")
     summary = result["summary"]
@@ -79,7 +81,7 @@ def test_full_face_timeout_below_cap_keeps_raise_action(tmp_path, monkeypatch):
     def _raise_60(*a, **k):
         raise subprocess.TimeoutExpired(cmd="gut", timeout=60)
 
-    monkeypatch.setattr(runner_mod, "_run_baseline", _raise_60)
+    monkeypatch.setattr(runner_plan, "_run_baseline", _raise_60)
     result = run_mutation(target, proj, budget=2, timeout_s=60,
                           select_mode="full")
     summary = result["summary"]

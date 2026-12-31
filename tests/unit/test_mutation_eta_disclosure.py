@@ -8,6 +8,8 @@ SEE-1754 §SPEC-001～006：dry-run 静态 ETA 的契约 / 静态性 / 主导因
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 from tests.unit.eta_fixtures import (  # noqa: F401
     _dry_run,
     _ident,
@@ -316,7 +318,7 @@ class TestCliPhasePreImpl:
                                "import_prepare": 0.0, "gherkin_arm": 0.0,
                                "gut_full_arm": 0.0},
              "jobs": 8, "executed": 7}
-        mrunner._record_eta_actual(s, 7.97, 8, str(proj), str(target))
+        runner_batch._record_eta_actual(s, 7.97, 8, str(proj), str(target))
         entries = [e for e in eta.load_file_leg(str(proj), res)
                    if e.get("step_s") is not None]
         assert entries, "step 样本未落盘"
@@ -373,7 +375,7 @@ class TestCliPhasePreImpl:
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
         command_started = time.monotonic() - 3.79  # 模拟 CLI 已跑 3.79s
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  reuse_coverage=False,
                                  command_started_monotonic=command_started)
         assert r["summary"].get("eta_actual")

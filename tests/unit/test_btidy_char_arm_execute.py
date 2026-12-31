@@ -7,7 +7,11 @@
 
 from __future__ import annotations
 
-import godot_qa_toolkit.measurement.arms_exec  # noqa: E402 — SEE-1831② 补丁目标随迁
+from godot_qa_toolkit.gutexec import paths  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.measurement import arms_exec  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.measurement import arms_gate  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.mutation import runner_plan  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.mutation import runner_batch  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
 
 
 from pathlib import Path
@@ -48,8 +52,8 @@ def _wire(monkeypatch, *, leg_raises=False):
             raise RuntimeError("boom")
         return {"plan": ip[1], "reps": [], "shadow_disclosure": {}}
 
-    monkeypatch.setattr(godot_qa_toolkit.measurement.arms_exec, "_arm_fail_scan", fake_scan)
-    monkeypatch.setattr(godot_qa_toolkit.measurement.arms_exec, "_run_shard_leg", fake_leg)
+    monkeypatch.setattr(arms_exec, "_arm_fail_scan", fake_scan)
+    monkeypatch.setattr(arms_exec, "_run_shard_leg", fake_leg)
     return calls
 
 

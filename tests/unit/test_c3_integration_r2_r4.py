@@ -7,6 +7,8 @@ SEE-1631 C3 步③：mutation 接入行为判据（§SPEC-032 判据④⑤）。
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 from tests.unit.c3_fixtures import (  # noqa: F401
     _r2_project,
     _r2_stale_invalid_arm_map,
@@ -356,7 +358,7 @@ def test_r10_loop_baseline_returns_synthesized_snapshot(tmp_path,
     from godot_qa_toolkit.mutation import runner
 
     snap = {"rc": 0, "tail": "", "elapsed": 0.0, "source": "map"}
-    monkeypatch.setattr(runner, "_synthesized_map_baseline",
+    monkeypatch.setattr(runner_plan, "_synthesized_map_baseline",
                         lambda *_a, **_k: snap)
     (tmp_path / "target.gd").write_text("extends RefCounted\n")
     bf, dirty, reused, elapsed, returned = runner._loop_baseline(

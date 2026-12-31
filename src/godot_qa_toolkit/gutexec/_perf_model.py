@@ -592,13 +592,23 @@ def build_plan(request, snapshot, committed):
     r_mem = int(committed.get("mem_mib", 0))
     u_est = min(int(committed.get("u_mib", 0)), r_mem)
     room_total = max(0, min(m_eff, a_eff + u_est) - reserve - r_mem)
-    if params is not None and entry == "extra_engine":
-        # §SPEC-065/D-002（ADR-0034）：实测模式下补额内存已计入宿主每路预算，
-        # 短等补额只受 CPU 预算与请求数约束，不被预算池实时余量二次挤到 0。
+    if entry == "extra_engine":
+        # §SPEC-065/D-002（ADR-0034，N2 构造性保证）：补额内存已计入宿主每路预算，
+        # 所有补额路径（带/不带 params）都不被预算池内存二次挤占；CPU 预算在业务
+        # 预算之外另加补额预留权重（业务租约总承诺不超过业务预算 → 剩余恒够补额）。
         room_total = max(room_total, 1 << 30)
     static_w = max(1, int(next(iter(profile["units"].values()))["weight"]))
     lanes = (mbud.cpu_total_weight_budget(params, committed) if params is not None
              else _cpu_allowed_weight(snapshot, committed, static_w))
+    if entry == "extra_engine":
+        # 补额专用预算上限 = max(业务预算基线, 当前已承诺权重) + 补额预留权重：
+        # 剩余可用权重恒 ≥ extra_reserve_w ≥ 补额单份权重（force_k1 恰 1 份），构造性
+        # 保证任何路径/轮次下补额可授予；仅多放 1 个短租约引擎，秒级释放。
+        r_cpu_committed = int(committed.get("cpu_weight", 0))
+        w_extra = max(1, int(math.ceil(float(params.per_lane_cpu_cores)))) if (
+            params is not None and params.per_lane_cpu_cores) else static_w
+        extra_reserve_w = max(2, 2 * w_extra)
+        lanes = max(int(lanes), r_cpu_committed) + extra_reserve_w
     arms_parallel = bool(request.get("arms_parallel", False))
     granted, detail, arms_parallel = _plan_grant(
         profile, request, room_total, lanes, committed,

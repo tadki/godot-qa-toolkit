@@ -38,6 +38,25 @@ import check_see1825_budget_measure as bm  # noqa: E402
 SCRIPT_NAME = "see1825_budget_calibrated"
 
 
+def _calibration_in_effect(block: dict, calib_expected: dict) -> bool:
+    """硬判据：执行计划四项校准输入的来源都写明出自校准文件且数值与校准一致（N1）。"""
+    d = block.get("budget_plan_disclosure") or {}
+    srcs = d.get("calibration_sources") or {}
+    vals = d.get("calibration_values") or {}
+    keys = ("lane_cpu_cores", "lane_mem_mib", "reserve_mem_mib", "base_mem_mib")
+    if not all("measured calibration file" in str(srcs.get(k) or "") for k in keys):
+        return False
+    for mk, ck in (("lane_cpu_cores", "lane_cpu_cores"), ("lane_mem_mib", "per_lane_mem_mib"),
+                   ("base_mem_mib", "base_mem_mib")):
+        ev = vals.get(mk)
+        cv = calib_expected.get(ck)
+        if ev is None or cv is None or abs(float(ev) - float(cv)) > 1e-6:
+            return False
+    lr = d.get("lease_reserve_mem_mib")
+    cr = calib_expected.get("reserve_mem_mib") or 0.0
+    return lr is not None and abs(float(lr) - float(cr)) < 1e-6
+
+
 def _summary(report: dict) -> dict:
     keep = ("script", "ok", "stage", "error", "project_root", "checks", "failures",
             "preflight", "full_build", "incremental", "cpu_over_limit_windows",
@@ -197,6 +216,13 @@ def _run_block(run: dict, state_root: Path) -> dict:
             "gut_cost_source": ((bp.get("batch_derivation") or {}).get("gut") or {}).get("cost_source"),
             "gut_estimated": ((bp.get("batch_derivation") or {}).get("gut") or {}).get("estimated"),
             "gut_fit_status_note": ((bp.get("batch_derivation") or {}).get("gut") or {}).get("fit_status_note"),
+            "calibration_sources": {
+                k: ((bp.get("machine") or {}).get("measured_sources") or {}).get(k)
+                for k in ("lane_cpu_cores", "lane_mem_mib", "reserve_mem_mib", "base_mem_mib")},
+            "calibration_values": {
+                k: ((bp.get("machine") or {}).get(k))
+                for k in ("lane_cpu_cores", "lane_mem_mib", "base_mem_mib")},
+            "lease_reserve_mem_mib": (bp.get("machine") or {}).get("lease_reserve_mem_mib"),
         },
         "gqt_cpu_peak_cores": (round(max(sampler.gqt_cpu_series), 3)
                                if sampler.gqt_cpu_series else 0.0),
@@ -232,15 +258,10 @@ def main() -> int:
         calib = str(default_c) if default_c.exists() else ""
     if not calib or not Path(calib).is_file():
         return _fail(report, "calibration", f"§SPEC-066 calibration JSON not found: {calib}", rc=2)
-    # Owner 2026-12-31 裁决：不改进程环境变量——校准以项目根固定文件显式生效
-    # （measured_plan.read_calibration 的唯一入口），副本与全量建账副本同享。
     calib_doc = Path(calib).read_text(encoding="utf-8")
-    (root / ".gqt-measured-budget.json").write_text(calib_doc, encoding="utf-8")
-    report["calibration_used"] = calib
-    report["calibration_installed_at"] = str(root / ".gqt-measured-budget.json")
-
-    # Owner 裁决：校准以项目根固定文件生效。preflight ①检查「基底复制件原状」
-    # fresh，必须在安装校准文件之前做（并清掉上次运行残留，恢复基底原状）。
+    # Owner 2026-12-31 裁决：不改进程环境变量——校准以项目根固定文件显式生效。
+    # N1 修复：先删残留做基底原状预检①，预检通过后在两次运行之前重新装回校准，
+    # 使全量建账副本（copytree 自带）与增量续新都在校准生效下运行。
     try:
         (root / ".gqt-measured-budget.json").unlink()
     except FileNotFoundError:
@@ -248,8 +269,14 @@ def main() -> int:
     pre = _records_state_summary(root)
     report["preflight"] = pre
     if not pre["fresh"]:
+        report["calibration_installed_at"] = None
         return _fail(report, "preflight",
                      f"records not fresh before start (带病不跑): {pre['mismatch_kinds']}")
+    (root / ".gqt-measured-budget.json").write_text(calib_doc, encoding="utf-8")
+    report["calibration_used"] = calib
+    report["calibration_installed_at"] = str(root / ".gqt-measured-budget.json")
+    calib_expected = json.loads(calib_doc)
+    calib_expected = calib_expected.get("formula_inputs", calib_expected)
 
     cands = _candidate_prod_rels(root)[:6]
     if not cands:
@@ -300,6 +327,8 @@ def main() -> int:
         "memory_not_exhausted": (report["full_build"]["mem_available_min_mib"] > 512
                                  and report["incremental"]["mem_available_min_mib"] > 512),
         "plan_sources_disclosed": bool(report["full_build"]["parallelism_sources"].get("shard_width_source")),
+        "calibration_in_effect_full": _calibration_in_effect(report["full_build"], calib_expected),
+        "calibration_in_effect_incremental": _calibration_in_effect(report["incremental"], calib_expected),
     }
     report["checks"] = checks
     report["failures"] = sorted(k for k, v in checks.items() if not v)

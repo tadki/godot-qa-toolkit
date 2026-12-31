@@ -321,3 +321,23 @@ def test_t4_remaining_new_module_branches_full_coverage(tmp_path, monkeypatch):
          "reserve_semantics": "extra_margin"}), encoding="utf-8")
     m_c2 = measured_plan.machine_for_plan(str(tmp_path), {"peak_child_rss_mib": 1900.0})
     assert m_c2["lease_weight_per_lane"] == 2 and m_c2["engine_rss_mib"] == 1900.0
+
+
+def test_n2_extra_engine_topup_granted_across_busy_and_avail_grid():
+    """N2（租约干跑网格，不起引擎）：两臂拿满后补额在带/不带 params 下均 granted ≥1。"""
+    from godot_qa_toolkit.gutexec._perf_model import build_plan
+
+    for params in (None, {"limit_cores": 16.0, "baseline_busy_cores": 4.0,
+                          "lease_baseline_busy_cores": 4.0, "per_lane_cpu_cores": 0.8,
+                          "per_lane_mem_mib": 1600.0, "reserve_mib": 0.0, "base_mib": 100.0}):
+        for busy in (0.0, 3.0, 6.0, 9.0, 12.0):
+            for avail in (6000.0, 10000.0, 14000.0, 18000.0, 22000.0):
+                for committed_cpu in (0, 4, 8, 12, 14):
+                    snap = {"cores": 16, "mem_total_mib": 26000, "mem_available_mib": avail, "load1": busy}
+                    committed = {"mem_mib": committed_cpu * 1800, "u_mib": committed_cpu * 1800,
+                                 "cpu_weight": committed_cpu}
+                    req = {"entry": "extra_engine", "units": {"extra_engine": 1}, "timeout_s": 600}
+                    if params is not None:
+                        req["measured_budget_params"] = dict(params, lease_baseline_busy_cores=busy)
+                    p = build_plan(req, snap, committed)
+                    assert p["effective"]["granted"] >= 1, (params is not None, busy, avail, committed_cpu, p["effective"])

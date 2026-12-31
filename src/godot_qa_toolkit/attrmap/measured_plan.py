@@ -109,6 +109,10 @@ def machine_for_plan(root: str, prior_costs: dict) -> dict:
         "lease_weight_per_lane": (f"measured calibration p95 ceil ({calib_p95})" if calib_p95 is not None
                                   else "lease-only static prior weight fallback 2 (ADR-0030, conservative engine concurrency)"),
     })
+    if calib and calib_extra_reserve >= 0.0:
+        # N1：使四项校准输入在 ms 中来源都显式写明出自校准文件（含 extra_margin=0 情形）
+        ms["reserve_mem_mib"] = (f"measured calibration file {calib_path} (key reserve_mem_mib={calib_extra_reserve}) + "
+                                 + ms["reserve_mem_mib"])
     machine["estimated_fields_note"] = sorted(set(inp["estimated_fields"]))
     return machine
 

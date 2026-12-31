@@ -394,9 +394,14 @@ py_binary(
     deps = [
         ":check_see1825_renew_preflight",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:backup",
+        "//src/godot_qa_toolkit/measurement:increment_runner",
         "//src/godot_qa_toolkit/measurement:ledger_gherkin_leg",
         "//src/godot_qa_toolkit/measurement:ledger_gut_leg",
         "//src/godot_qa_toolkit/measurement:renew_exec",
+        "//src/godot_qa_toolkit/measurement:renew_runtime",
         "//tests/support:phase_profile",
     ],
 )

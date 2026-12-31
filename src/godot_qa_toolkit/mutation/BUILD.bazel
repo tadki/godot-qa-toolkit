@@ -49,6 +49,8 @@ py_library(
         "prefilter.py",
         "progress.py",
         "reporting.py",
+        "reporting_plan.py",
+        "reporting_worker.py",
         "resume2.py",
         "run_lifecycle.py",
         "runhelp.py",

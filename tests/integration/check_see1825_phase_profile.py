@@ -220,8 +220,8 @@ def install_seam_hooks():
     _set(ir, "_attr_template_entry", make_leaf("attr_template_entry", ir._attr_template_entry))
     _set(lc, "_write_and_commit", make_scope("harvest", "_write_and_commit", lc._write_and_commit))
     _set(lc, "_csv_harvest_plan", make_leaf("csv_harvest_plan", lc._csv_harvest_plan))
-    for name in ("_csv_doc_for_ingest", "_prepare_base_records", "_writeback_extra", "_apply_gut_facts",
-                 "_apply_gherkin_facts", "_merged_instrumentable", "_file_identities_map",
+    for name in ("_csv_doc_for_ingest", "_prepare_base_records", "_writeback_extra",
+                 "_merged_instrumentable", "_file_identities_map",
                  "_final_pointer_sets", "_arms_and_feature_meta", "_build_meta_updates",
                  "_non_whitewash_tests_face", "prune_stale_gut_identities"):
         _safe_leaf(lwb, name, "wb:" + name)

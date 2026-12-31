@@ -361,9 +361,10 @@ def _acquire_second_scan(root, now_fn, u_mib):
 def _acquire_maybe_grant(request, plan, tickets, ticket_id, committed, now,
                          root, pid, now_fn, deadline, wait_s, started):
     k = int(plan["effective"]["granted"])
-    # 补额短租约（topup_bypass=True）不排普通大租约队首：其「让路」仍由 k<1（预算不足）决定；
-    # 普通请求仍走严格 FIFO + 有界小单旁路（D-002 与 SEE-1802 契约不变）。
-    if k < 1 or (not request.get("topup_bypass") and not _fair_to_grant(
+    # 带实测预算 params 的补额（续新/建账实测预算链路）由参数构造已预留额度，不排普通大租约队首；
+    # 无 params 请求（D-002 静态与所有普通请求）的公平队列规则原样不变。
+    is_measured_topup = request.get("entry") == "extra_engine" and bool(request.get("measured_budget_params"))
+    if k < 1 or (not is_measured_topup and not _fair_to_grant(
             tickets, ticket_id, committed, now, _ticket_need_mem(request))):
         return None, ticket_id
     # ④ 批准临界区内复查期限（复核 N5：票可能停在查完期限之后被对端清理，绝不越过期限成交）
@@ -435,12 +436,6 @@ def acquire(request: dict, snapshot_sampler=None, wait_s: float = 180.0,
                 pass
             if granted_result is not None:
                 return granted_result
-            if request.get("topup_bypass"):
-                # 补额短等即让路：首判未成不空转排队，立即走超时让路分支（D-002 同异常）
-                if ticket_id is not None:
-                    _remove_held(ticket_id)
-                    ticket_id = None
-                raise _acquire_deadline_error(request, wait_s)
             _poll_sleep()
     finally:
         if ticket_id is not None:

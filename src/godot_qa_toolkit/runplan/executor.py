@@ -771,11 +771,20 @@ def execute_run(request, options=None, *, timeout_s: int | None = 600,
     cb = on_unit_complete if on_unit_complete is not None else (adapters.on_unit_complete if adapters else None)
     domain_adapter = _domain_adapter_for(req_norm, adapters)
     entry, perf_probe = _budget_probe_req(req_norm, options, timeout_s)
+    # N2 显式参数链：把调用方的实测预算参数同时写进预算租约请求与计划顶层字段，
+    # 使外层租约承诺与引擎补额读取到同一份 params（不靠 plan["_perf_request"] 白名单）。
+    mp = getattr(options, "measured_params", None) if options is not None else None
+    if mp:
+        perf_probe["measured_budget_params"] = dict(mp)
     with _budget.budget_session(entry, perf_probe, adapters, machine_snapshot, perf_plan) as (held_plan, h):
+        if mp and isinstance(held_plan, dict):
+            held_plan["measured_budget_params"] = dict(mp)
         plan = _policy.build_plan(
             req_norm, options, timeout_s=timeout_s, renew_budget_s=renew_budget_s,
             machine_snapshot=machine_snapshot, perf_plan=held_plan, adapters=adapters,
             env=env_map, clock=clock)
+        if mp and isinstance(plan, dict):
+            plan["measured_budget_params"] = dict(mp)
         return _run_wave(req_norm, plan, adapters, domain_adapter,
                          _exec_deadline(plan, clock, options, renew_budget_s),
                          clock, godot_bin, cb, held_plan, h, leg_checkpoint)

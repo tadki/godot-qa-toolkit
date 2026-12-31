@@ -208,8 +208,16 @@ def disclosure_for(h, fallback_plan: dict) -> dict:
 
 
 def fanout(legs: list, width: int, worker):
-    """在飞并发严格等于 ``width``（= ``plan.effective['parallelism']``），顺序与输入一致。"""
-    return perf.thread_fanout(worker, list(legs), max(1, int(width)))
+    """在飞并发严格等于 ``width``；有外层窗口时把窗口显式带入子线程（N2 跨线程传参）。"""
+    outer_plan = perf.thread_window_plan()
+    if outer_plan is None:
+        return perf.thread_fanout(worker, list(legs), max(1, int(width)))
+
+    def _with_window(leg):
+        with perf.hold(outer_plan):
+            return worker(leg)
+
+    return perf.thread_fanout(_with_window, list(legs), max(1, int(width)))
 
 
 __all__ = [

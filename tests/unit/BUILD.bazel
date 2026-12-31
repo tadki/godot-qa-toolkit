@@ -1005,6 +1005,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:backup",
         "//src/godot_qa_toolkit/measurement:diagnose",
         "//src/godot_qa_toolkit/measurement:orchestrator",
+        "//src/godot_qa_toolkit/measurement:prepcache",
         "//src/godot_qa_toolkit/measurement:probe_templates",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:shadowio",
@@ -1297,14 +1298,13 @@ pytest_test(
     name = "test_final_review_r25",
     srcs = ["test_final_review_r25.py"],
     deps = [
+        ":final_review_fixtures",
         ":gherkin_fixtures",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:backup",
-        "//src/godot_qa_toolkit/measurement:crapbuild",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/measurement:recipe",
-        "//src/godot_qa_toolkit/measurement:shadowio",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "//tests/support:canonical_report",
@@ -6144,8 +6144,7 @@ pytest_test(
     name = "test_c3_integration_r2_r4",
     srcs = ["test_c3_integration_r2_r4.py"],
     deps = [
-        ":attribution_fixtures",
-        ":gherkin_fixtures",
+        ":c3_fixtures",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:coverlink",
         "//src/godot_qa_toolkit:projectroot",
@@ -6162,7 +6161,7 @@ pytest_test(
     name = "test_gut_run_exec_harden",
     srcs = ["test_gut_run_exec_harden.py"],
     deps = [
-        "//src/godot_qa_toolkit:cli",
+        ":gutrun_exec_fixtures",
         "//src/godot_qa_toolkit:cli_preflight",
         "//src/godot_qa_toolkit:gutrun",
         "//src/godot_qa_toolkit:projectroot",
@@ -6188,6 +6187,7 @@ pytest_test(
     srcs = ["test_mutation_eta_disclosure.py"],
     deps = [
         ":attribution_fixtures",
+        ":eta_fixtures",
         "//src/godot_qa_toolkit:timing",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
@@ -6271,6 +6271,7 @@ pytest_test(
     name = "test_see1728_k_narrow",
     srcs = ["test_see1728_k_narrow.py"],
     deps = [
+        ":k_fixtures",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
@@ -6287,7 +6288,6 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:arms_stage",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/measurement:prepcache",
-        "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:shadowio",
         "//tests:conftest",
         "//tests/support:canonical_report",
@@ -6304,7 +6304,6 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:baseline",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/measurement:prepcache",
-        "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:shadowio",
         "//tests:conftest",
         "//tests/support:canonical_report",
@@ -6318,11 +6317,8 @@ pytest_test(
     deps = [
         ":final_review_fixtures",
         "//src/godot_qa_toolkit:cli",
-        "//src/godot_qa_toolkit/measurement:backup",
-        "//src/godot_qa_toolkit/measurement:crapbuild",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/measurement:recipe",
-        "//src/godot_qa_toolkit/measurement:shadowio",
         "//tests:conftest",
         "//tests/support:canonical_report",
         "@pypi//pytest",
@@ -6335,11 +6331,9 @@ pytest_test(
     deps = [
         ":final_review_fixtures",
         "//src/godot_qa_toolkit:cli",
-        "//src/godot_qa_toolkit/measurement:backup",
         "//src/godot_qa_toolkit/measurement:crapbuild",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/measurement:recipe",
-        "//src/godot_qa_toolkit/measurement:shadowio",
         "//tests:conftest",
         "//tests/support:canonical_report",
         "@pypi//pytest",
@@ -6387,7 +6381,10 @@ py_library(
     deps = [
         ":gherkin_fixtures",
         "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit/measurement:backup",
+        "//src/godot_qa_toolkit/measurement:crapbuild",
         "//src/godot_qa_toolkit/measurement:recipe",
+        "//src/godot_qa_toolkit/measurement:shadowio",
         "//tests/support:canonical_report",
         "@pypi//pytest",
     ],
@@ -6415,7 +6412,6 @@ pytest_test(
     deps = [
         ":final_review_fixtures",
         "//src/godot_qa_toolkit/measurement:errors",
-        "//src/godot_qa_toolkit/measurement:shadowio",
         "//tests:conftest",
         "@pypi//pytest",
     ],
@@ -6426,6 +6422,7 @@ pytest_test(
     srcs = ["test_c3_integration_see1631.py"],
     deps = [
         ":attribution_fixtures",
+        ":c3_fixtures",
         ":gherkin_fixtures",
         ":gherkin_verdict_fixtures",
         "//src/godot_qa_toolkit:cli",
@@ -6446,6 +6443,7 @@ pytest_test(
     name = "test_gut_run_exec_see1706",
     srcs = ["test_gut_run_exec_see1706.py"],
     deps = [
+        ":gutrun_exec_fixtures",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:cli_preflight",
         "//src/godot_qa_toolkit:gutrun",
@@ -6460,6 +6458,7 @@ pytest_test(
     srcs = ["test_mutation_eta_see1754.py"],
     deps = [
         ":attribution_fixtures",
+        ":eta_fixtures",
         "//src/godot_qa_toolkit:timing",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
@@ -6503,8 +6502,68 @@ pytest_test(
     name = "test_see1728_k",
     srcs = ["test_see1728_k.py"],
     deps = [
+        ":k_fixtures",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "c3_fixtures",
+    srcs = ["c3_fixtures.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":attribution_fixtures",
+        ":gherkin_fixtures",
+        "//src/godot_qa_toolkit/attrmap",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "eta_fixtures",
+    srcs = ["eta_fixtures.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":attribution_fixtures",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/mutation",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "gutrun_exec_fixtures",
+    srcs = ["gutrun_exec_fixtures.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:cli_preflight",
+        "//src/godot_qa_toolkit:gutrun",
+        "//src/godot_qa_toolkit/gutexec",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "k_fixtures",
+    srcs = ["k_fixtures.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/mutation"],
+)
+
+pytest_test(
+    name = "test_final_review_godotbin2",
+    srcs = ["test_final_review_godotbin2.py"],
+    deps = [
+        ":final_review_fixtures",
+        "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit/measurement:orchestrator",
+        "//src/godot_qa_toolkit/measurement:recipe",
+        "//tests:conftest",
+        "//tests/support:canonical_report",
         "@pypi//pytest",
     ],
 )

@@ -358,13 +358,6 @@ def test_pure_exempt_baseline_red_is_run_error(project: Path,
     assert result["ok"] is False
     assert result["summary"]["run_errors"] >= 1
 
-def test_non_exempt_no_mutants_still_run_error(project: Path,
-                                               tmp_path: Path) -> None:
-    """无豁免、零绑定面：no mutants run_error 语义不变。"""
-    _compile(project, tmp_path,
-             "Feature: E\n  Scenario: s\n    Given a\n", name="empty")
-    with pytest.raises(GherkinRunError, match="no mutants generated"):
-        run_mutate(project, "empty")
 
 
 FEATURE = """Feature: F

@@ -8,6 +8,15 @@ SEE-1754 §SPEC-001～006：dry-run 静态 ETA 的契约 / 静态性 / 主导因
 
 from __future__ import annotations
 
+from tests.unit.eta_fixtures import (  # noqa: F401
+    _dry_run,
+    _ident,
+    _load_holdout,
+    _write_project,
+    dry_proj,
+    HOLDOUT_FIXTURE,
+)
+
 import json
 import math
 import time
@@ -27,46 +36,18 @@ KILL_TAIL = "* test_x\n\t\ttest_x [Failed]"
 
 IDENT = "test_x.gd::t1"
 
-def _ident(proj):
-    return identity_pack(str(proj), detect_binary_kind())
 
-def _write_project(tmp_path, src):
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    (proj / "addons" / "gut").mkdir(parents=True)
-    (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub")
-    target = proj / "calc.gd"
-    target.write_text(src)
-    fx.install_recipe(proj)
-    (proj / "tests" / "test_x.gd").write_text("extends GutTest\n")
-    from godot_qa_toolkit.mutation import truth_select
-    ams._fresh_recipe_hash.cache_clear()
-    return proj, target
 
 SRC = ("extends Node\n"
        "\n"
        "func damage(amount: int = 5 - 1) -> int:\n"
        "\treturn amount - 2 * 3\n")
 
-@pytest.fixture
-def dry_proj(tmp_path):
-    proj, target = _write_project(tmp_path, SRC)
-    fx.seed_projection(
-        proj, target, {IDENT: {"calc.gd": [3]}},
-        scripts=["res://tests/test_x.gd"],
-        instrumentable={"calc.gd": [3]}, identity=_ident(proj))
-    return proj, target
 
-def _dry_run(proj, target, **kw):
-    return mrunner.run_mutation(str(target), str(proj), budget=50,
-                                dry_run=True, **kw)
 
 HOLDOUT_FIXTURE = Path(__file__).parent / "fixtures" / \
     "eta_holdout_see1736.json"
 
-def _load_holdout():
-    assert HOLDOUT_FIXTURE.is_file(), f"缺 hold-out fixture：{HOLDOUT_FIXTURE}"
-    return json.loads(HOLDOUT_FIXTURE.read_text(encoding="utf-8"))
 
 class TestCliPhasePreImpl:
     def test_cli_phase_regression_form_covers_command_wall(self, tmp_path):
@@ -477,141 +458,4 @@ class TestStderrDisclosure:
         assert f"est={e['estimate_s']}s" in out
         assert "range=[" in out and "calibration=project_history" in out
 
-class TestHoldoutAccuracy:
-    @pytest.fixture
-    def replay_root(self, tmp_path):
-        """校准面：第一轮窗口样本按 eta_actual 同式写入单文件腿 store +
-        全局 cost-priors（系数拟合只消费 calibration 集）。"""
-        doc = _load_holdout()
-        legs = [s["leg_s"] for s in doc["samples"]
-                if s["set"] == "calibration" and s["leg_s"] > 0]
-        legs_sorted = sorted(legs)
-        median = legs_sorted[len(legs_sorted) // 2]
-        cost_priors.record(str(tmp_path), {"per_mutant": median * 8.0},
-                           8, 8)
-        for s in doc["samples"]:
-            if s["set"] == "calibration" and s["executed"] > 0:
-                eta.record_file_leg(str(tmp_path), s["key"], {
-                    "leg_s": s["leg_s"], "jobs": s["jobs"],
-                    "executed": s["executed"], "wall_s": s["wall_s"],
-                    "channel": s["channel"], "at": 0.0})
-        return tmp_path, doc
 
-    @pytest.mark.eta_diagnostic
-    def test_holdout_known_channel_accuracy_within_30_percent(
-            self, replay_root):
-        """诊断面（SEE-1754 §SPEC-021 起，硬门由在线动态 ETA 承接）：对
-        SEE-1736 历史样本完整重放旧静态模型并逐样本记录误差——**可复现
-        诊断，非通过门**。断言只钉机器完整性（fixture 在场、两集分离、
-        逐样本行完整、报告落盘）；精度结论作为数据写在报告里（当前：
-        25 已知通道样本 13 达标 / 12 超差，根因 = 窗口机器负载主导腿时
-        延），不调参、不删样本、不以 skip 伪造通过。"""
-        root, doc = replay_root
-        cal = {s["key"] for s in doc["samples"] if s["set"] == "calibration"}
-        holds = [s for s in doc["samples"] if s["set"] == "holdout"]
-        assert cal and holds
-        # 集合分离按「样本对」判：hold-out 样本（第二轮 run）本身不进
-        # 拟合。同一文件跨轮的历史样本（第一轮 run）是 §SPEC-004 的
-        # project_history 校准源——机制本身，不是自证。
-        assert not any(s["set"] != "holdout" for s in holds)
-        for s in doc["samples"]:
-            assert s["set"] in ("calibration", "holdout")
-        report = []
-        misses = []
-        for s in holds:
-            e = eta.compute_eta(
-                executed=s["executed"], jobs_effective=s["jobs"],
-                project_root=str(root), target_res=s["key"],
-                map_reason="map_fresh", import_missing=False)
-            if e["status"] != "estimated" or e["estimate_s"] is None:
-                misses.append((s["key"], "no_point_estimate", None))
-                report.append({"key": s["key"], "error": None,
-                               "status": e["status"]})
-                continue
-            err = abs(e["estimate_s"] - s["wall_s"]) / s["wall_s"]
-            report.append({"key": s["key"], "actual_wall_s": s["wall_s"],
-                           "estimate_s": e["estimate_s"],
-                           "error": round(err, 4),
-                           "channel": e["channel"]})
-            if err > 0.30:
-                misses.append((s["key"], e["estimate_s"], s["wall_s"]))
-        report_path = HOLDOUT_FIXTURE.parents[3] / "build" / \
-            "eta-holdout-report.json"
-        report_path.parent.mkdir(exist_ok=True)
-        report_path.write_text(
-            json.dumps({"verdict": "failed" if misses else "passed",
-                        "within_30pct": len(report) - len(misses),
-                        "samples": report, "misses": [
-                            {"key": k, "estimate_s": a, "wall_s": w}
-                            for k, a, w in misses]},
-                       ensure_ascii=False, indent=1),
-            encoding="utf-8")
-        # 机器完整性断言（诊断可复现性），不把精度结论当通过门：
-        assert len(report) == len(holds), "逐样本行必须完整"
-
-class TestTailPriorAndAccounting:
-    def test_tail_prior_default_when_no_history(self, tmp_path):
-        from godot_qa_toolkit.mutation.eta import tail_prior
-        s, lo, hi, source = tail_prior(str(tmp_path), "res://x.gd",
-                                       "parallel")
-        assert source == "default_priors"
-        assert s == pytest.approx(0.40)
-        assert lo == pytest.approx(0.15) and hi == pytest.approx(0.65)
-
-    def test_tail_prior_median_from_same_channel_history(self, tmp_path):
-        from godot_qa_toolkit.mutation.eta import record_file_leg, tail_prior
-        for post in (0.2, 0.6, 0.4):
-            record_file_leg(str(tmp_path), "res://x.gd",
-                            {"leg_s": 1.0, "post_run_s": post,
-                             "channel": "parallel", "at": 1.0})
-        s, lo, hi, source = tail_prior(str(tmp_path), "res://x.gd",
-                                       "parallel")
-        assert source == "project_history"
-        assert s == pytest.approx(0.4)          # 中位数
-        assert lo == pytest.approx(0.2) and hi == pytest.approx(0.6)
-
-    def test_tail_prior_channel_filtered(self, tmp_path):
-        from godot_qa_toolkit.mutation.eta import record_file_leg, tail_prior
-        record_file_leg(str(tmp_path), "res://x.gd",
-                        {"leg_s": 1.0, "post_run_s": 5.0,
-                         "channel": "serial", "at": 1.0})
-        s, lo, hi, source = tail_prior(str(tmp_path), "res://x.gd",
-                                       "parallel")
-        assert source == "default_priors"  # 串行样本不进并行尾段先验
-
-    def test_parallel_estimates_account_tail(self, tmp_path):
-        """并行估算：剩余工作时间 + 尾段（对照 §SPEC-023 的无尾段形态）。
-        串行估算器不入尾段（§SPEC-026/D3 本轮不动）。"""
-        from godot_qa_toolkit.mutation.eta_online import OnlineEta
-        eta = OnlineEta(total=20, jobs=4, channel="parallel",
-                        started_monotonic=0.0, tail_s=0.4,
-                        tail_lo=0.15, tail_hi=0.65,
-                        tail_source="default_priors")
-        for i in range(1, 13):
-            snap = eta.record(now=i * 2.0)
-        # 工作段 8×2.0 + 尾段 0.4 + elapsed 24 → total
-        assert snap["remaining_s"] == pytest.approx(8 * 2.0 + 0.4)
-        assert snap["total_estimate_s"] == pytest.approx(24.0 + 8 * 2.0 + 0.4)
-        assert any("tail=0.4s source=default_priors" in r
-                   for r in snap["reasons"]), snap["reasons"]
-
-    def test_serial_estimator_ignores_tail(self):
-        from godot_qa_toolkit.mutation.eta_online import OnlineEta
-        eta = OnlineEta(total=20, jobs=1, channel="serial",
-                        started_monotonic=0.0, tail_s=0.4,
-                        tail_lo=0.15, tail_hi=0.65)
-        for i in range(1, 13):
-            snap = eta.record(now=i * 2.0)
-        assert snap["remaining_s"] == pytest.approx(8 * 2.0)
-        assert not any("tail=" in r for r in snap["reasons"])
-
-    def test_tail_range_widens_range(self):
-        from godot_qa_toolkit.mutation.eta_online import OnlineEta
-        eta = OnlineEta(total=20, jobs=4, channel="parallel",
-                        started_monotonic=0.0, tail_s=0.4,
-                        tail_lo=0.15, tail_hi=0.65)
-        for i in range(1, 13):
-            eta.record(now=i * 2.0)
-        lo, hi = eta.snapshot(now=24.0)["range_s"]
-        assert hi - lo >= 0.5  # 区间含尾段宽度（work 波动 + 尾段区间）
-        assert hi > lo

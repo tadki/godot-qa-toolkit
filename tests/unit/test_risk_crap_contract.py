@@ -13,6 +13,19 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.kol_snapshot import (
+    kol_snapshot,  # noqa: F401 — pytest fixture 注册缝
+    should_skip_without_kol,
+)
+
+_SKIP_NO_KOL = pytest.mark.skipif(
+    should_skip_without_kol(),
+    reason="KOL tree not found (set KOL_ROOT or SEE1288_REPO) — "
+           "real-tree check skipped",
+)
+
+
+
 from godot_qa_toolkit.risk.contract import (
     SCORE_STATUS_VALUES,
     build_shadow_record,
@@ -24,8 +37,6 @@ from godot_qa_toolkit.risk.identity import (
     build_probe_manifest,
     t_census,
 )
-
-from tests.support.kol_snapshot import should_skip_without_kol, kol_snapshot  # noqa: F401 — kol_snapshot 为 pytest fixture 注册缝
 
 DISCLOSURE_FIELDS = {
     "coverage_semantics": "statement_start_line",
@@ -79,6 +90,11 @@ SHADOW_TWO_FUNC_SRC = (
     "\t\treturn 2\n"
     "\treturn 0\n"
 )
+
+
+# --------------------------------------------------------------------------
+# §SPEC-007: CRAP-Line formula — the literal numeric gate
+# --------------------------------------------------------------------------
 
 def test_crap_line_formula_boundaries():
     """cc=6 with c=0/0.5/1 must be exactly 42 / 10.5 / 6."""
@@ -390,3 +406,17 @@ def test_recipe_cli_res_scheme_exclude_survives_colons(tmp_path: Path, monkeypat
         f"entry truncated by colon split: {row}"
     )
     assert row["reason"] == "known flaky"
+
+
+@_SKIP_NO_KOL
+def test_real_kol_selected_eligible_files_are_eligible(kol_snapshot: Path):
+    from godot_qa_toolkit.risk.identity import file_profile
+
+    for rel in (
+        "systems/container/data_source.gd",
+        "systems/item/item_factory.gd",
+        "systems/container/cell/cell_factory.gd",
+    ):
+        src = (kol_snapshot / rel).read_text(encoding="utf-8")
+        profile = file_profile(src, file_label=rel)
+        assert profile["eligible"] is True, (rel, profile)

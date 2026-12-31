@@ -35,18 +35,19 @@ from pathlib import Path
 
 import pytest
 
-from godot_qa_toolkit.measurement.shadowio import (
-    _prepare_shadow,
-)
-from godot_qa_toolkit.measurement.backup import (
+from tests.unit.final_review_fixtures import _prepare_shadow  # noqa: F401
+
+from tests.unit.final_review_fixtures import (  # noqa: F401
     MeasurementError,
     _backup_base,
     _recover_stale_backups,
     _rel_within_root,
 )
-from godot_qa_toolkit.measurement.crapbuild import (
+
+from tests.unit.final_review_fixtures import (  # noqa: F401
     _load_baseline_report,
 )
+
 from godot_qa_toolkit.measurement.orchestrator import (
     run_measurement,
 )
@@ -57,228 +58,7 @@ from godot_qa_toolkit.cli import build_parser
 
 from tests.support.canonical_report import FakeGodot
 
-def _recipe(project: Path) -> dict:
-    recipe, error = build_recipe(project)
-    assert error is None
-    return recipe
-def _shadow_leak_count() -> int:
-    import glob as _g
-    return len(_g.glob(str(Path(tempfile.gettempdir()) / "gqt-shadow-*")))
-def _readonly_dangling_base(project, tmp_path) -> Path:
-    """构造只读目录（0555）内含悬空链接的 base；返回只读目录路径。
-    非 root 环境专用（root 无法构造写位缺失）。"""
-    ro = project / "readonly-outer"
-    ro.mkdir()
-    (ro / "dangling.gd").symlink_to(tmp_path / "nonexistent.gd")
-    os.chmod(ro, 0o555)
-    return ro
-def _spawn_cli_mismatch(tool: str, godot_bin_env: str, project: Path,
-                        tmp_path: Path, monkeypatch):
-    """§SPEC-076 四形态真实 CLI 反例驱动：spawn cwd = tmp_path（CLI cwd，
-    放置诱饵 wrapper/伪二进制），project root（= 子进程 cwd）不含任何
-    godot——校验与拉起条件一致后两形态均须 tool JSON ok=false。"""
-    import io
-    from contextlib import redirect_stdout
 
-    from godot_qa_toolkit.cli import build_parser
-
-    monkeypatch.chdir(tmp_path)
-    recipe_path = tmp_path / "recipe.json"
-    recipe_path.write_text(json.dumps(_recipe(project)), encoding="utf-8")
-    tail = ["measure", "run", str(project / "src_game"),
-            "--project-root", str(project),
-            "--recipe", str(recipe_path), "--out", str(tmp_path / "out.json")]
-    if tool == "measure.diagnose":
-        tail = ["measure", "diagnose", str(project / "src_game"),
-                "--project-root", str(project),
-                "--recipe", str(recipe_path), "--features", "demo",
-                "--out", str(tmp_path / "diag.json")]
-    args = build_parser().parse_args(tail)
-    old_bin = os.environ.get("GQT_GODOT_BIN")
-    old_path = os.environ.get("PATH")
-    os.environ["GQT_GODOT_BIN"] = godot_bin_env
-    os.environ["PATH"] = "/usr/bin:/bin"
-    orig = sp.run
-    sp.run = FakeGodot(project)
-    try:
-        buf = io.StringIO()
-        with redirect_stdout(buf):
-            code = args.func(args)
-    finally:
-        sp.run = orig
-        if old_bin is None:
-            os.environ.pop("GQT_GODOT_BIN", None)
-        else:
-            os.environ["GQT_GODOT_BIN"] = old_bin
-        if old_path is None:
-            os.environ.pop("PATH", None)
-        else:
-            os.environ["PATH"] = old_path
-    assert code == 1
-    payload = json.loads(buf.getvalue())
-    assert payload["tool"] == tool and payload["ok"] is False
-    assert payload["summary"]["error"]
-    return payload
-def _spawn_clean_env(tool_args, project, tmp_path, extra_env=None):
-    """纯净环境（PATH 无 godot、无 GQT_GODOT_BIN，可经 extra_env 覆写）
-    真实 CLI 子进程驱动：断言 exit 1 + 领域 JSON ok=false + stderr 零
-    traceback（具体错误消息断言由调用方追加）。§SPEC-079 B 后启动失败
-    由真实拉起点 spawn_godot 收口，入口不再静态拦截。"""
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path / "home"),
-           "TMPDIR": str(tmp_path / "tmp"), "LANG": "C.UTF-8",
-           "PYTHONPATH": os.environ.get("PYTHONPATH") or str(REPO / "src"), "GQT_PERF_BUDGET_DIR": os.environ.get("GQT_PERF_BUDGET_DIR") or str(tmp_path / "perf")}
-    if extra_env:
-        env.update(extra_env)
-    # C3-R16：同测试可能多次调用 helper（每次都重设干净 env）——幂等。
-    (tmp_path / "home").mkdir(exist_ok=True)
-    (tmp_path / "tmp").mkdir(exist_ok=True)
-    proc = sp.run(
-        [sys.executable, "-m", "godot_qa_toolkit.cli", *tool_args,
-         "--project-root", str(project)],
-        capture_output=True, text=True, timeout=120, env=env,
-        cwd=str(REPO))
-    assert proc.returncode == 1, proc.stderr[-800:]
-    payload = json.loads(proc.stdout)
-    assert payload["ok"] is False
-    assert "Traceback" not in proc.stderr, proc.stderr[-800:]
-    assert proc.stdout.strip(), "stdout 非空"
-    return payload
-def _mutation_target(project):
-    return str(project / "src_game" / "cell.gd")
-def _compile_demo_suite(project, tmp_path):
-    """编译 fixture 的 demo 特性到标准 gherkin/ir（mutate 前置——
-    replay_check 需要已编译 IR；compile 不拉 Godot）。"""
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path / "home"),
-           "TMPDIR": str(tmp_path / "tmp"), "LANG": "C.UTF-8",
-           "PYTHONPATH": os.environ.get("PYTHONPATH") or str(REPO / "src"), "GQT_PERF_BUDGET_DIR": os.environ.get("GQT_PERF_BUDGET_DIR") or str(tmp_path / "perf")}
-    proc = sp.run(
-        [sys.executable, "-m", "godot_qa_toolkit.cli","gherkin", "compile",
-         str(project / "addons" / "gqt_gherkin" / "features" / "demo.feature"),
-         "--project-root", str(project), "--write"],
-        capture_output=True, text=True, timeout=60, env=env,
-        cwd=str(REPO))
-    assert proc.returncode == 0, proc.stderr[-800:]
-def _pseudo_elf(tmp_path):
-    """R34-M1 形态 1：仅 4 字节魔数 + 垃圾（截断/损坏下载常见形态）。"""
-    f = tmp_path / "pseudo-elf-godot"
-    f.write_bytes(b"\x7fELFgarbage-not-a-real-executable")
-    f.chmod(0o755)
-    return f
-def _bad_interpreter_godot(tmp_path):
-    """R34-M1 形态 2：外层 #! 的解释器带执行位但自身非可执行格式。"""
-    interp = tmp_path / "interpreter-not-format"
-    interp.write_text("I only have the executable bit\n")
-    interp.chmod(0o755)
-    outer = tmp_path / "outer-bad-interpreter"
-    outer.write_text(f"#!{interp}\nexit 0\n")
-    outer.chmod(0o755)
-    return outer
-
-def _recipe(project: Path) -> dict:
-    recipe, error = build_recipe(project)
-    assert error is None
-    return recipe
-def _spawn_cli_mismatch(tool: str, godot_bin_env: str, project: Path,
-                        tmp_path: Path, monkeypatch):
-    """§SPEC-076 四形态真实 CLI 反例驱动：spawn cwd = tmp_path（CLI cwd，
-    放置诱饵 wrapper/伪二进制），project root（= 子进程 cwd）不含任何
-    godot——校验与拉起条件一致后两形态均须 tool JSON ok=false。"""
-    import io
-    from contextlib import redirect_stdout
-
-    from godot_qa_toolkit.cli import build_parser
-
-    monkeypatch.chdir(tmp_path)
-    recipe_path = tmp_path / "recipe.json"
-    recipe_path.write_text(json.dumps(_recipe(project)), encoding="utf-8")
-    tail = ["measure", "run", str(project / "src_game"),
-            "--project-root", str(project),
-            "--recipe", str(recipe_path), "--out", str(tmp_path / "out.json")]
-    if tool == "measure.diagnose":
-        tail = ["measure", "diagnose", str(project / "src_game"),
-                "--project-root", str(project),
-                "--recipe", str(recipe_path), "--features", "demo",
-                "--out", str(tmp_path / "diag.json")]
-    args = build_parser().parse_args(tail)
-    old_bin = os.environ.get("GQT_GODOT_BIN")
-    old_path = os.environ.get("PATH")
-    os.environ["GQT_GODOT_BIN"] = godot_bin_env
-    os.environ["PATH"] = "/usr/bin:/bin"
-    orig = sp.run
-    sp.run = FakeGodot(project)
-    try:
-        buf = io.StringIO()
-        with redirect_stdout(buf):
-            code = args.func(args)
-    finally:
-        sp.run = orig
-        if old_bin is None:
-            os.environ.pop("GQT_GODOT_BIN", None)
-        else:
-            os.environ["GQT_GODOT_BIN"] = old_bin
-        if old_path is None:
-            os.environ.pop("PATH", None)
-        else:
-            os.environ["PATH"] = old_path
-    assert code == 1
-    payload = json.loads(buf.getvalue())
-    assert payload["tool"] == tool and payload["ok"] is False
-    assert payload["summary"]["error"]
-    return payload
-def _spawn_clean_env(tool_args, project, tmp_path, extra_env=None):
-    """纯净环境（PATH 无 godot、无 GQT_GODOT_BIN，可经 extra_env 覆写）
-    真实 CLI 子进程驱动：断言 exit 1 + 领域 JSON ok=false + stderr 零
-    traceback（具体错误消息断言由调用方追加）。§SPEC-079 B 后启动失败
-    由真实拉起点 spawn_godot 收口，入口不再静态拦截。"""
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path / "home"),
-           "TMPDIR": str(tmp_path / "tmp"), "LANG": "C.UTF-8",
-           "PYTHONPATH": os.environ.get("PYTHONPATH") or str(REPO / "src"), "GQT_PERF_BUDGET_DIR": os.environ.get("GQT_PERF_BUDGET_DIR") or str(tmp_path / "perf")}
-    if extra_env:
-        env.update(extra_env)
-    # C3-R16：同测试可能多次调用 helper（每次都重设干净 env）——幂等。
-    (tmp_path / "home").mkdir(exist_ok=True)
-    (tmp_path / "tmp").mkdir(exist_ok=True)
-    proc = sp.run(
-        [sys.executable, "-m", "godot_qa_toolkit.cli", *tool_args,
-         "--project-root", str(project)],
-        capture_output=True, text=True, timeout=120, env=env,
-        cwd=str(REPO))
-    assert proc.returncode == 1, proc.stderr[-800:]
-    payload = json.loads(proc.stdout)
-    assert payload["ok"] is False
-    assert "Traceback" not in proc.stderr, proc.stderr[-800:]
-    assert proc.stdout.strip(), "stdout 非空"
-    return payload
-def _mutation_target(project):
-    return str(project / "src_game" / "cell.gd")
-def _compile_demo_suite(project, tmp_path):
-    """编译 fixture 的 demo 特性到标准 gherkin/ir（mutate 前置——
-    replay_check 需要已编译 IR；compile 不拉 Godot）。"""
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path / "home"),
-           "TMPDIR": str(tmp_path / "tmp"), "LANG": "C.UTF-8",
-           "PYTHONPATH": os.environ.get("PYTHONPATH") or str(REPO / "src"), "GQT_PERF_BUDGET_DIR": os.environ.get("GQT_PERF_BUDGET_DIR") or str(tmp_path / "perf")}
-    proc = sp.run(
-        [sys.executable, "-m", "godot_qa_toolkit.cli","gherkin", "compile",
-         str(project / "addons" / "gqt_gherkin" / "features" / "demo.feature"),
-         "--project-root", str(project), "--write"],
-        capture_output=True, text=True, timeout=60, env=env,
-        cwd=str(REPO))
-    assert proc.returncode == 0, proc.stderr[-800:]
-def _pseudo_elf(tmp_path):
-    """R34-M1 形态 1：仅 4 字节魔数 + 垃圾（截断/损坏下载常见形态）。"""
-    f = tmp_path / "pseudo-elf-godot"
-    f.write_bytes(b"\x7fELFgarbage-not-a-real-executable")
-    f.chmod(0o755)
-    return f
-def _bad_interpreter_godot(tmp_path):
-    """R34-M1 形态 2：外层 #! 的解释器带执行位但自身非可执行格式。"""
-    interp = tmp_path / "interpreter-not-format"
-    interp.write_text("I only have the executable bit\n")
-    interp.chmod(0o755)
-    outer = tmp_path / "outer-bad-interpreter"
-    outer.write_text(f"#!{interp}\nexit 0\n")
-    outer.chmod(0o755)
-    return outer
 
 REPO = Path(__file__).parents[2]
 
@@ -292,7 +72,6 @@ func work(n: int) -> int:
 \treturn acc
 """
 
-@pytest.fixture()
 
 
 
@@ -457,174 +236,11 @@ def test_accept_mutate_missing_godot_clean_env(project, tmp_path):
     assert "auto import failed" in error and "auto import needs godot" \
         in error, error
 
-def test_mutation_missing_godot_clean_env(project, tmp_path):
-    payload = _spawn_clean_env(
-        ["mutation", _mutation_target(project)], project, tmp_path)
-    assert payload["tool"] == "mutation"
-    # §SPEC-079 rebase 集成：master O-1 预导入守卫先于 GUT 拉起——缺
-    # godot 时 summary.error 为类目行，精确根因在 failures[0].reason
-    # （import cache 缺失、须先 godot --import）。根因可见即契约。
-    reason = payload["failures"][0]["reason"]
-    # §SPEC-PLANFIRST：plan 先报 binary 缺失（比 import cache 更早更准确，
-    # 两者均为具名错误）
-    assert "godot" in reason and ("binary" in reason
-                                  or "import cache" in reason), reason
 
-def test_mutation_serial_missing_godot_clean_env(project, tmp_path):
-    payload = _spawn_clean_env(
-        ["mutation", "--jobs", "1", _mutation_target(project)],
-        project, tmp_path)
-    assert payload["tool"] == "mutation"
-    reason = payload["failures"][0]["reason"]
-    # §SPEC-PLANFIRST：plan 先报 binary 缺失（比 import cache 更早更准确，
-    # 两者均为具名错误）
-    assert "godot" in reason and ("binary" in reason
-                                  or "import cache" in reason), reason
 
-def test_coverage_measure_missing_godot_clean_env(project, tmp_path):
-    """SEE-1594 S1：映射缺失 + 无 Godot → 映射构建 fail-loud，域 JSON
-    error 指向缺失的 Godot 二进制（映射构建需要真实 Godot）。"""
-    payload = _spawn_clean_env(
-        ["measure", "coverage", _mutation_target(project)], project, tmp_path)
-    assert payload["tool"] == "measure.coverage"
-    assert "godot" in payload["summary"]["error"].lower()
 
-@pytest.mark.parametrize("bad", ["pseudo_elf", "bad_interpreter"])
-@pytest.mark.parametrize("route", [("measure", "run"), ("measure", "diagnose"),
-                                   ("mutation",), ("measure", "coverage"),
-                                   ("gherkin", "run", "--gherkin-probe-keys",
-                                    "demo")])
-def test_pseudo_format_five_routes_domain_json(route, bad, project,
-                                               tmp_path):
-    """§SPEC-079 C：伪 ELF / 坏格式解释器两形态在五命令均领域 JSON
-    ok=false、stderr 零 traceback（measure 系静态前置、三命令拉起点
-    spawn_godot 兜底，双防线收口；SEE-1583 新命令路径）。"""
-    fake = (_pseudo_elf(tmp_path) if bad == "pseudo_elf"
-            else _bad_interpreter_godot(tmp_path))
-    out = tmp_path / "out.json"
-    if route[0] == "measure" and route[-1] in ("run", "diagnose"):
-        recipe_path = tmp_path / "recipe.json"
-        recipe_path.write_text(json.dumps(_recipe(project)),
-                               encoding="utf-8")
-        args = [*route, str(project / "src_game"),
-                "--recipe", str(recipe_path), "--out", str(out)]
-        if route[-1] == "diagnose":
-            args += ["--features", "demo"]
-    elif route[0] == "mutation":
-        args = ["mutation", _mutation_target(project)]
-    elif route == ("measure", "coverage"):
-        args = ["measure", "coverage", _mutation_target(project)]
-    else:
-        args = list(route)
-    payload = _spawn_clean_env(args, project, tmp_path,
-                               extra_env={"GQT_GODOT_BIN": str(fake)})
-    assert payload["tool"] in ("measure.run", "measure.diagnose", "mutation",
-                               "measure.coverage", "gherkin")
-    assert payload["ok"] is False
-    assert payload["summary"]["error"]
 
-def test_shebang_missing_interpreter_rejected_at_precheck(
-        project, tmp_path, monkeypatch):
-    """§SPEC-078 M1：`#!/nonexistent-interpreter` 经 shebang 头校验后
-    须在前置即领域拒绝（不再放行后裸 FileNotFoundError traceback）。"""
-    from godot_qa_toolkit.cli import _godot_bin_ready
-    bad = tmp_path / "bad-interp-godot"
-    bad.write_text("#!/nonexistent-interpreter-for-gqt\nexit 0\n")
-    bad.chmod(0o755)
-    cmd, ok, reason = _godot_bin_ready(project, str(bad))
-    assert cmd == str(bad) and ok is False
-    assert "interpreter not usable" in reason \
-        or "not found" in reason
 
-def test_shebang_env_interpreter_missing_rejected(project, tmp_path):
-    """§SPEC-078 M1：`#!/usr/bin/env <missing>` → env 转交的下一位经
-    PATH 查找不存在 → 拒绝。"""
-    from godot_qa_toolkit.cli import _godot_bin_ready
-    bad = tmp_path / "bad-env-godot"
-    bad.write_text("#!/usr/bin/env definitely-missing-interpreter\n"
-                   "exit 0\n")
-    bad.chmod(0o755)
-    cmd, ok, reason = _godot_bin_ready(project, str(bad))
-    assert ok is False
 
-def test_shebang_env_interpreter_resolved_via_path_ok(project):
-    """§SPEC-078 M1：`#!/usr/bin/env sh` → env 转交 PATH 查找命中 →
-    通过（内核语义一致）。"""
-    from godot_qa_toolkit.cli import _godot_bin_ready
-    cmd, ok, reason = _godot_bin_ready(project, "sh")
-    assert ok is True and reason == ""
 
-def test_entry_relative_godot_bin_project_only_accepted(
-        project, tmp_path, monkeypatch):
-    """§SPEC-078 M2：project-only 相对路径（子进程 cwd 有效）在入口层
-    不得被按 CLI cwd 误拒——canonical 以该二进制继续（FakeGodot 负责
-    GUT 执行）。"""
-    import io
-    from contextlib import redirect_stdout
 
-    from godot_qa_toolkit.cli import build_parser
-
-    wrapper = project / "quiet-godot"
-    wrapper.write_text("#!/bin/sh\nexit 0\n")
-    wrapper.chmod(0o755)
-    monkeypatch.setenv("GQT_GODOT_BIN", "./quiet-godot")
-    # SEE-1623 H4：CLI ok 断言经 union——acceptance 恢复路径显式启用
-    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "0")
-    recipe_path = tmp_path / "recipe.json"
-    recipe_path.write_text(json.dumps(_recipe(project)), encoding="utf-8")
-    args = build_parser().parse_args(["measure", "run", str(project / "src_game"),
-        "--project-root", str(project),
-        "--recipe", str(recipe_path), "--out", str(tmp_path / "out.json")])
-    orig = sp.run
-    sp.run = FakeGodot(project)
-    try:
-        buf = io.StringIO()
-        with redirect_stdout(buf):
-            code = args.func(args)
-    finally:
-        sp.run = orig
-    assert code == 0
-    payload = json.loads(buf.getvalue())
-    assert payload["tool"] == "measure.run" and payload["ok"] is True
-
-def test_flag_relative_godot_bin_project_only_accepted(
-        project, tmp_path, monkeypatch):
-    """§SPEC-078 M2 flag 通道：--godot-bin ./quiet-godot（子进程 cwd
-    有效）不被入口层误拒。"""
-    import io
-    from contextlib import redirect_stdout
-
-    from godot_qa_toolkit.cli import build_parser
-
-    wrapper = project / "quiet-godot"
-    wrapper.write_text("#!/bin/sh\nexit 0\n")
-    wrapper.chmod(0o755)
-    monkeypatch.setenv("PATH", "/usr/bin:/bin")
-    # SEE-1623 H4：CLI ok 断言经 union——acceptance 恢复路径显式启用
-    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "0")
-    recipe_path = tmp_path / "recipe.json"
-    recipe_path.write_text(json.dumps(_recipe(project)), encoding="utf-8")
-    args = build_parser().parse_args(["measure", "run", str(project / "src_game"),
-        "--project-root", str(project),
-        "--recipe", str(recipe_path), "--out", str(tmp_path / "out.json"),
-        "--godot-bin", "./quiet-godot"])
-    # §SPEC-079-rebase：apply_godot_bin_override 把解析后的绝对路径写进
-    # os.environ（绕过 monkeypatch 的 setenv 快照）——必须手动保存/恢复，
-    # 否则假二进制路径泄漏到同进程后续测试（曾致 worker battery 的
-    # godot --import 拿 quiet-godot 跑出空 .godot → O-1 拦截 ×3）。
-    old_bin = os.environ.get("GQT_GODOT_BIN")
-    orig = sp.run
-    sp.run = FakeGodot(project)
-    try:
-        buf = io.StringIO()
-        with redirect_stdout(buf):
-            code = args.func(args)
-    finally:
-        sp.run = orig
-        if old_bin is None:
-            os.environ.pop("GQT_GODOT_BIN", None)
-        else:
-            os.environ["GQT_GODOT_BIN"] = old_bin
-    assert code == 0
-    payload = json.loads(buf.getvalue())
-    assert payload["tool"] == "measure.run" and payload["ok"] is True

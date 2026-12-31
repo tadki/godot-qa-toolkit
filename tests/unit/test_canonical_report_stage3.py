@@ -46,25 +46,7 @@ from tests.unit.canonical_report_fixtures import (  # noqa: F401 — SEE-1831②
     project,
 )  # SEE-1658 S4 单源
 
-def _recipe(project: Path, tmp_path: Path) -> tuple[dict, Path]:
-    from godot_qa_toolkit.measurement.recipe import build_recipe
-    recipe, error = build_recipe(project)
-    assert error is None, error
-    path = tmp_path / "recipe.json"
-    path.write_text(json.dumps(recipe), encoding="utf-8")
-    return recipe, path
-def _targets(project: Path) -> list[str]:
-    return sorted(str(p) for p in (project / "src_game").glob("*.gd"))
 
-def _recipe(project: Path, tmp_path: Path) -> tuple[dict, Path]:
-    from godot_qa_toolkit.measurement.recipe import build_recipe
-    recipe, error = build_recipe(project)
-    assert error is None, error
-    path = tmp_path / "recipe.json"
-    path.write_text(json.dumps(recipe), encoding="utf-8")
-    return recipe, path
-def _targets(project: Path) -> list[str]:
-    return sorted(str(p) for p in (project / "src_game").glob("*.gd"))
 
 TARGET_SRC = """extends RefCounted
 
@@ -87,7 +69,6 @@ func ready_hook() -> void:
 \tset_process(false)
 """
 
-@pytest.fixture()
 
 
 

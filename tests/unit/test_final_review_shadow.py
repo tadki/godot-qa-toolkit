@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 from godot_qa_toolkit.measurement.errors import MeasurementError  # noqa: E402 — SEE-1831② 拆分适配
-from godot_qa_toolkit.measurement.shadowio import _prepare_shadow  # noqa: E402 — SEE-1831② 拆分适配
+from tests.unit.final_review_fixtures import _prepare_shadow  # noqa: E402 — SEE-1831② 拆分适配
 
 from pathlib import Path
 

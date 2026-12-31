@@ -474,53 +474,8 @@ def test_mutate_harness_missing_baseline_red_is_run_error(
     assert all("unmutated baseline round failed" in f["reason"]
                for f in result["failures"])
 
-def test_mutate_baseline_green_runs_mutant_rounds_once(
-        project: Path, tmp_path: Path) -> None:
-    """F-C 性能形态：基线轮每 key 恰一次（非每 mutant 一次）——GUT 调用数
-    = 1 基线 + mutants 轮数。"""
-    suite = _compile(project, tmp_path)
-    import godot_qa_toolkit.gherkin.mutate_runner as mr
-    calls = {"n": 0}
 
-    def fake_run(*a, **k):
-        argv_s = " ".join(str(x) for x in (a[0] if a else []))
-        if "validator.gd" in argv_s:
-            from tests.unit.gherkin_fixtures import fake_validator_process
-            return fake_validator_process()
-        calls["n"] += 1
 
-        class R:
-            pass
-        R.returncode = 1 if calls["n"] > 1 else 0  # 基线绿，mutant 全挂
-        R.stdout = ("* test_s_000_00\n  [Passed]\n" if calls["n"] == 1
-                    else "* test_s_000_00\n  [Failed]\n")
-        R.stderr = ""
-        return R()
-    mr.subprocess.run = fake_run
-    result = run_mutate(project, suite.feature_key)
-    assert result["ok"] is True and result["summary"]["killed"] >= 1
-    assert calls["n"] == 1 + result["summary"]["mutants"]
-
-def test_ghost_types_declaration_is_parse_error() -> None:
-    """F-E 对抗：`# types:` 声明了 Examples 没有的列 = parse error（编译
-    面收口 run 静默绿的 fail-open 形态）。"""
-    with pytest.raises(GherkinSyntaxError,
-                       match="no matching Examples column"):
-        parse("Feature: F\n  Scenario Outline: s\n    Then hp is <hp>\n"
-              "    # types: <hp>:int, <ghost>:float_near:0.0001\n"
-              "    Examples:\n      | hp |\n      | 7 |\n")
-
-def test_ghost_types_declaration_compile_contract() -> None:
-    """F-E 端到端：ghost 声明经 CLI compile → ok:false（JSON 契约面）。"""
-    project = _tmp_project()
-    suite, error = compile_feature(
-        _tmp_feature("Feature: F\n  Scenario Outline: s\n    Then hp is <hp>\n"
-                     "    # types: <hp>:int, <ghost>:int\n"
-                     "    Examples:\n      | hp |\n      | 7 |\n",
-                     project),
-        project, write=False)
-    assert suite is None and error is not None
-    assert "no matching Examples column" in error["reason"]
 
 
 FEATURE = """Feature: F

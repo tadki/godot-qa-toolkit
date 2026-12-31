@@ -9,6 +9,8 @@ SEE-1728 ①e 工作项 K —— K-1 推导与 K-3 归类/复用（§SPEC-019/02
 
 from __future__ import annotations
 
+from tests.unit.k_fixtures import mrunner_run  # noqa: F401
+
 import json
 import sys
 import types
@@ -19,19 +21,13 @@ import pytest
 from godot_qa_toolkit.mutation import (  # noqa: E402
     hang_registry, host_wait, killbail, runner)
 
-from godot_qa_toolkit.mutation.diffengine import (  # noqa: E402
+from tests.unit.k_fixtures import (  # noqa: E402,F401
     DiffPlan, _classify_by_verdict, plan_diff)
 
 _K_FACE = "res://.gqt-attr-select/f1/"
 
 _K_SCRIPTS = [_K_FACE + "w%02d.gd" % i for i in range(21)]
 
-def mrunner_run(target, proj, mutate_all=False):
-    """run_mutation 直调（产品循环；替身已由调用方钉在单腿层）。"""
-    from godot_qa_toolkit.mutation import runner as mrunner
-    return mrunner.run_mutation(str(target), str(proj), budget=10,
-                                tests_glob="res://tests/",
-                                mutate_all=mutate_all)
 
 class TestK14ParallelPinnedReuse:
     def test_parallel_reuse_of_legacy_pinned_no_keyerror(self, tmp_path):

@@ -26,6 +26,21 @@ import pytest
 import shutil
 
 from tests.support.canonical_report import FakeGodot
+
+# SEE-1831② 拆分适配：tests→src 私有符号 import 单源化到本模块，
+# 各拆分文件经此处转发引用（E4a 聚合不因拆分上升）。
+from godot_qa_toolkit.measurement.shadowio import (  # noqa: F401
+    _prepare_shadow,
+)
+from godot_qa_toolkit.measurement.backup import (  # noqa: F401
+    MeasurementError,
+    _backup_base,
+    _recover_stale_backups,
+    _rel_within_root,
+)
+from godot_qa_toolkit.measurement.crapbuild import (  # noqa: F401
+    _load_baseline_report,
+)
 import subprocess as sp
 import tempfile
 

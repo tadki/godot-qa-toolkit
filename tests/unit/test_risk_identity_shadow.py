@@ -145,6 +145,11 @@ def test_lambda_and_inner_class_never_mix_into_host_denominator():
     assert lam_lines, "lambda body has no probes"
     assert not (host_lines & lam_lines)
 
+
+# --------------------------------------------------------------------------
+# §SPEC-008: eligible selection and negative lanes
+# --------------------------------------------------------------------------
+
 def test_eligible_files_satisfy_selection_rules():
     from godot_qa_toolkit.risk.identity import file_profile
 
@@ -405,15 +410,3 @@ def test_run_shadow_from_paths_delegates_to_default_measure(
     assert diag["gherkin_covered_lines"] == 1, "gherkin 臂边入诊断组"
     assert diag["union_covered_lines"] == 3, "并集行集来自单次地图扫描"
 
-@_SKIP_NO_KOL
-def test_real_kol_selected_eligible_files_are_eligible(kol_snapshot: Path):
-    from godot_qa_toolkit.risk.identity import file_profile
-
-    for rel in (
-        "systems/container/data_source.gd",
-        "systems/item/item_factory.gd",
-        "systems/container/cell/cell_factory.gd",
-    ):
-        src = (kol_snapshot / rel).read_text(encoding="utf-8")
-        profile = file_profile(src, file_label=rel)
-        assert profile["eligible"] is True, (rel, profile)

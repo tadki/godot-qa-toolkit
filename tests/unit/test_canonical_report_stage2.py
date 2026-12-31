@@ -46,25 +46,7 @@ from tests.unit.canonical_report_fixtures import (  # noqa: F401 — SEE-1831②
     project,
 )  # SEE-1658 S4 单源
 
-def _recipe(project: Path, tmp_path: Path) -> tuple[dict, Path]:
-    from godot_qa_toolkit.measurement.recipe import build_recipe
-    recipe, error = build_recipe(project)
-    assert error is None, error
-    path = tmp_path / "recipe.json"
-    path.write_text(json.dumps(recipe), encoding="utf-8")
-    return recipe, path
-def _targets(project: Path) -> list[str]:
-    return sorted(str(p) for p in (project / "src_game").glob("*.gd"))
 
-def _recipe(project: Path, tmp_path: Path) -> tuple[dict, Path]:
-    from godot_qa_toolkit.measurement.recipe import build_recipe
-    recipe, error = build_recipe(project)
-    assert error is None, error
-    path = tmp_path / "recipe.json"
-    path.write_text(json.dumps(recipe), encoding="utf-8")
-    return recipe, path
-def _targets(project: Path) -> list[str]:
-    return sorted(str(p) for p in (project / "src_game").glob("*.gd"))
 
 TARGET_SRC = """extends RefCounted
 
@@ -87,7 +69,6 @@ func ready_hook() -> void:
 \tset_process(false)
 """
 
-@pytest.fixture()
 
 
 
@@ -517,62 +498,4 @@ def test_xdg_tmp_dirs_cleaned_on_worker_build_exception(project, tmp_path,
     assert after <= before, "xdg tmp dirs must be cleaned on worker build " \
                             "exception too"
 
-def test_prep_cache_tampered_registry_quarantined(project, tmp_path,
-                                                  monkeypatch):
-    """§SPEC-060c 反例（Revy H-3）：篡改缓存内 registry 的 cc_oracle 必须
-    quarantine + 回落 fresh 重建——伪造 CC 不得进入评分。"""
-    import glob as g
-    import json as j
 
-    from godot_qa_toolkit.measurement import prepcache
-    monkeypatch.setenv("GQT_CANONICAL_PREP_DIR", str(tmp_path / "prep"))
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    fresh = run_measurement(project, _targets(project), recipe)
-    fid = next(r["function_id"] for r in fresh["crap"]["records"])
-    fresh_cc = next(r["cc"] for r in fresh["crap"]["records"]
-                    if r["function_id"] == fid)
-    assert fresh_cc >= 1
-
-    # 直接篡改缓存条目内的 registry 语义内容（绕过 store 接口）
-    entries = g.glob(str(prepcache.prep_dir(project)) + "/*.json")
-    assert entries
-    for path in entries:
-        doc = j.loads(Path(path).read_text(encoding="utf-8"))
-        for e in doc.get("registry", {}).get("entries", []):
-            e["cc_oracle"] = 99
-        Path(path).write_text(j.dumps(doc), encoding="utf-8")
-
-    warm = run_measurement(project, _targets(project), recipe)
-    warm_cc = next(r["cc"] for r in warm["crap"]["records"]
-                   if r["function_id"] == fid)
-    assert warm_cc == fresh_cc, "tampered cached CC must never reach scoring"
-    assert warm["crap"]["records"] == fresh["crap"]["records"]
-    bad = g.glob(str(prepcache.prep_dir(project)) + "/*.bad")
-    assert bad, "tampered entry must be quarantined as .bad"
-
-def test_intolerant_declared_bypasses_gating_and_disclosed(project, tmp_path):
-    """§SPEC-061b：具名声明项旁路失败门控（不门控、不静默），报告逐名
-    披露理由并作为覆盖率盲点声明。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = TwoFailuresConfigFaceGodot(project)
-    report = run_measurement(
-        project, _targets(project), recipe,
-        baseline_failures={("", "test_font_row_height")},
-        intolerant_config={"tests": [{"name": "test_intolerant_probe_shape",
-                                      "reason": "byte-exact source contract "
-                                                "breaks under probe lines"}]})
-    assert report["ok"] is True
-    assert report["failures"]["gated"] is False
-    assert report["failures"]["arms"]["gut_full"]["new"] == []
-    assert report["failures"]["arms"]["gut_full"][
-        "instrumentation_intolerant"] == ["::test_intolerant_probe_shape"]
-    blk = report["instrumentation_intolerant"]
-    assert blk["observed"] == ["::test_intolerant_probe_shape"]
-    assert blk["declared"] == [{"name": "test_intolerant_probe_shape",
-                                "reason": "byte-exact source contract breaks "
-                                          "under probe lines"}]
-    assert blk["coverage_blind_spots"] == ["test_intolerant_probe_shape"]
-    assert blk["note"]
-    assert any(r["score_status"] == "scored"
-               for r in report["crap"]["records"])

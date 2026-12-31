@@ -231,22 +231,26 @@ def install_seam_hooks():
         SKIPPED_HOOKS.append("wb:build_index")
     _set(ls, "merge_heads", make_leaf("wb:merge_heads_commit", ls.merge_heads))
     # §SPEC-074①：写回逐条归因内层叶子（逐条构建 / 逐条落盘 / 索引与
-    # 摘要各建一次 / 逐条全表扫描计数——消除后应为 0 次）
-    _set(lwb, "_make_new_record", make_leaf("wb:make_new_record", lwb._make_new_record))
-    _set(lwb, "_store_built", make_leaf("wb:store_built", lwb._store_built))
-    _set(lwb, "_build_script_lane_index", make_leaf("wb:script_lane_index_build", lwb._build_script_lane_index))
-    _set(lwb, "_build_feature_rel_index", make_leaf("wb:feature_rel_index_build", lwb._build_feature_rel_index))
-    _set(lwb, "_old_script_lane_rec_impl", make_leaf("wb:script_lane_full_scan", lwb._old_script_lane_rec_impl))
-    orig_wt = ls._write_tmp
+    # 摘要各建一次 / 逐条全表扫描计数——消除后应为 0 次）。缝隙在
+    # 基线侧旧代码上可能不存在：容缺记入 skipped_hooks，不炸安装。
+    _safe_leaf(lwb, "_make_new_record", "wb:make_new_record")
+    _safe_leaf(lwb, "_store_built", "wb:store_built")
+    _safe_leaf(lwb, "_build_script_lane_index", "wb:script_lane_index_build")
+    _safe_leaf(lwb, "_build_feature_rel_index", "wb:feature_rel_index_build")
+    _safe_leaf(lwb, "_old_script_lane_rec_impl", "wb:script_lane_full_scan")
+    if hasattr(ls, "_write_tmp"):
+        orig_wt = ls._write_tmp
 
-    def f_wt(dst, payload, durable):
-        r = orig_wt(dst, payload, durable)
-        # 落盘字节并入所在逐条落盘叶子的 workload（不单独成叶，避免嵌套
-        # 双计触发负控）
-        _cnt()["tmp_write_bytes"] += len(payload)
-        return r
+        def f_wt(dst, payload, durable):
+            r = orig_wt(dst, payload, durable)
+            # 落盘字节并入所在逐条落盘叶子的 workload（不单独成叶，避免
+            # 嵌套双计触发负控）
+            _cnt()["tmp_write_bytes"] += len(payload)
+            return r
 
-    _set(ls, "_write_tmp", f_wt)
+        _set(ls, "_write_tmp", f_wt)
+    else:
+        SKIPPED_HOOKS.append("wb:tmp_write_bytes")
 SKIPPED_HOOKS = []
 
 

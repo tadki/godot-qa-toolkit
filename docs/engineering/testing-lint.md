@@ -78,7 +78,7 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 |---|---|---|
 | L1 `__all__` 私有名门 | `__all__` 不得含下划线私有名（Assign / AnnAssign / AugAssign） | `src/` 全树 Python 模块的模块级 `__all__` 赋值 |
 | L2 静态扫描原语单源门 | 项目源枚举、排除集、autoload 解析、preload/load 与 class_name 判定、注释/串剥除只在 `gdscan.py` 定义；`plancheck` 三条具名豁免恰好命中一次 | `src/godot_qa_toolkit/mutation/` 包内（跨域同义面不在本门，清单见规则实现的模块说明；跨域边集由 D3 封口，见下文 D3） |
-| L3 文件长度门 | 单文件 <800 行：存量超线以 (file, 行数) 基线登记（只摘不增；`max_seen` 口径见 [architecture.md](../doc-specs/architecture.md)，条目在 `lint_rules_see1772.py` 的 `_FILE_LENGTH_BASELINE`，当前 22 条实测），新增超线、基线内超过登记值、降回线内或删除后条目未摘各即红 | `src/` 与 `tests/` 全树 Python 文件（splitlines 计数） |
+| L3 文件长度门 | 单文件 <800 行：存量超线以 (file, 行数) 基线登记（只摘不增；`max_seen` 口径见 [architecture.md](../doc-specs/architecture.md)，条目在 `lint_rules_see1772.py` 的 `_FILE_LENGTH_BASELINE`，当前 0 条实测，基线为空），新增超线、基线内超过登记值、降回线内或删除后条目未摘各即红 | `src/` 与 `tests/` 全树 Python 文件（splitlines 计数） |
 | L4 信封单写出口 | 家族内只有 `cli_envelope` 直接写 stdout：`json.dump`、`print(json.dumps)`、`sys.stdout.write/writelines`（含别名与 from-import）即红；写 stderr 的提示不在限制内 | `cli.py` 与 11 个 `cli_*` 模块 |
 | L5 静态命令不拉起 Godot | 禁入 `gutexec`/`coverage`/`mutation`；经 `cli_preflight` 只允许 `_resolve_project_root_or_contract`；域白名单为 `arch`/`complexity`/`registry`/`measurement.classify`/`projectroot`/`scanwalk`/`source_io`，超名单即红 | `cli_measure_static.py`（模块级与函数内延迟导入都查） |
 | L6 兄弟导入形态 | 只准「导入模块、调用时取属性」：禁止模块级 `from .cli_x import 名字`；任何层级不得导入 `cli` 本身；模块级导入图无环 | `cli.py` 之外的 11 个 `cli_*` 模块 |
@@ -97,8 +97,8 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 |---|---|
 | D1 | 依赖红线②守卫：扫描域 `gutexec/` 全部 Python 模块；import 只许标准库、包内子模块互引（`from .` level=1）与 `digest`（`from ..digest import …`、`from .. import digest`、`from godot_qa_toolkit.digest import …` 认；平导入 `import godot_qa_toolkit...` 判红）；模块级与函数内延迟同查（守卫 `test_d1_real_tree_gutexec_boundary`） |
 | D2 | 依赖红线③守卫：扫描域即九个中立叶文件（`digest`/`gd_ast_utils`/`scanwalk`/`source_io`/`fileops`/`grammar_override`/`gdtoolkit_compat`/`run_switches`/`stagetiming`，与 [module-map.md](../architecture/module-map.md) §3.1 同源）；零包内 import，模块级与函数内同查；叶清单增删与 §3.1、§2.1 矩阵同一提交（守卫 `test_d2_real_tree_neutral_leaves`） |
-| D3 / D3-M1 | D3 跨域 import 白名单：九个业务域（`mutation`、`measurement`、`gherkin`、`coverage`、`risk`、`registry`、`complexity`、`arch`、`attrmap`）包内全部 `.py` 之间的跨包 import（模块级或延迟）按 `(源文件, 目标模块 fqn)` 钉语句数，基线 `_CROSS_DOMAIN_BASELINE`（当前 90 键 / 100 句实测）。新增未登记或语句数变多即红；登记边消失或变少为陈旧条目即红（只摘不增）。目标粒度如 `from ..measurement.recipe import build_recipe` 记 `measurement.recipe` 一句；同模块再加一句 import 即语句数 +1 判红（守卫 `test_d3_real_tree_whitelist_matches_exactly`）。D3-M1：§SPEC-011 扩域后覆盖业务域间**及业务域 ↔ 根目录业务共用模块**（`map_decision.py` 等顶层 `.py`）的跨单元 `from` 导入单下划线（非 dunder）私有名即红，公开名与同单元引用不判；目标单元经 `_from_targets` 按真实文件映射解析（合成样本回退 fqn 首段口径）；`gutexec`（源与目标）与入口层文件（`cli.py`/`cli_*.py`/`gutrun.py`/根 `__init__.py`，归 L9）不进本判定（守卫 `test_d3m1_real_tree_no_cross_domain_private_imports` 及 §SPEC-011 新增正反例六则） |
-| D4 | 模块级/类体 import 图判据：扫描域 `src/` 全部 Python 模块，`_module_level_imports`（Module 顶层 + 类体，不含函数体）任一解析环即红（`module_level_cycle_offenders`，守卫 `test_d4_real_tree_module_level_acyclic`）。全 AST 文件级判据：同扫描域，覆盖函数内延迟 import，`ImportFrom` 统一经 `_from_targets` 逐绑定名解析到真实子模块文件；**跨域 SCC 零容忍**——非平凡强连通分量（Tarjan，≥2 节点或自环）含 ≥2 个功能域标签（包目录如 `mutation/` 或顶层文件名如 `map_facts.py`，与 `graph_scan.domain_of` 同口径）即红（守卫 `test_d4_real_tree_file_level_acyclic`、`test_p5_real_tree_zero_cross_domain_scc`），**D3 白名单不构成豁免**（判据不读 `_CROSS_DOMAIN_BASELINE`）。单域非平凡分量由 `single_domain_scc_report` **只单列，不判红也不钉尺寸**（当前实测 `mutation/` 15 与 2、`gherkin/` 4、`gutexec/` 2）；不写「全树无环」。两判据均直接扫真实源码 AST，不设静态 JSON 图基线 |
+| D3 / D3-M1 | D3 跨域 import 白名单：九个业务域（`mutation`、`measurement`、`gherkin`、`coverage`、`risk`、`registry`、`complexity`、`arch`、`attrmap`）包内全部 `.py` 之间的跨包 import（模块级或延迟）按 `(源文件, 目标模块 fqn)` 钉语句数，基线 `_CROSS_DOMAIN_BASELINE`（当前 82 键 / 87 句实测）。新增未登记或语句数变多即红；登记边消失或变少为陈旧条目即红（只摘不增）。目标粒度如 `from ..measurement.recipe import build_recipe` 记 `measurement.recipe` 一句；同模块再加一句 import 即语句数 +1 判红（守卫 `test_d3_real_tree_whitelist_matches_exactly`）。D3-M1：§SPEC-011 扩域后覆盖业务域间**及业务域 ↔ 根目录业务共用模块**（`map_decision.py` 等顶层 `.py`）的跨单元 `from` 导入单下划线（非 dunder）私有名即红，公开名与同单元引用不判；目标单元经 `_from_targets` 按真实文件映射解析（合成样本回退 fqn 首段口径）；`gutexec`（源与目标）与入口层文件（`cli.py`/`cli_*.py`/`gutrun.py`/根 `__init__.py`，归 L9）不进本判定（守卫 `test_d3m1_real_tree_no_cross_domain_private_imports` 及 §SPEC-011 新增正反例六则） |
+| D4 | 模块级/类体 import 图判据：扫描域 `src/` 全部 Python 模块，`_module_level_imports`（Module 顶层 + 类体，不含函数体）任一解析环即红（`module_level_cycle_offenders`，守卫 `test_d4_real_tree_module_level_acyclic`）。全 AST 文件级判据：同扫描域，覆盖函数内延迟 import，`ImportFrom` 统一经 `_from_targets` 逐绑定名解析到真实子模块文件；**跨域 SCC 零容忍**——非平凡强连通分量（Tarjan，≥2 节点或自环）含 ≥2 个功能域标签（包目录如 `mutation/` 或顶层文件名如 `map_facts.py`，与 `graph_scan.domain_of` 同口径）即红（守卫 `test_d4_real_tree_file_level_acyclic`、`test_p5_real_tree_zero_cross_domain_scc`），**D3 白名单不构成豁免**（判据不读 `_CROSS_DOMAIN_BASELINE`）。单域非平凡分量由 `single_domain_scc_report` **只单列，不判红也不钉尺寸**（当前实测 `mutation/` 18 与 2、`gutexec/` 4 与 2、`gherkin/` 4、`attrmap/` 2）；不写「全树无环」。两判据均直接扫真实源码 AST，不设静态 JSON 图基线 |
 | D5 | 建图正门单点：扫描域 `src/godot_qa_toolkit/mutation/` 与 `src/godot_qa_toolkit/attrmap/` 全部 Python 模块；`run_measurement` 的全名直绑（含 as 别名/`*`）、父模块形态与平导入三形态只许 `attrmap/map_generate.py`（`_MAP_TRIGGER_HOLDER`）绑定（守卫 `test_d5_real_tree_map_trigger_single_point`）。建图测量腿唯一经 `attrmap/map_generate.py::measure_map_doc` 触发；其它 `orchestrator` 公共 helper（如 `acquire_lazy_baseline` 公共家在 `measurement.baseline`）不在本门，由 D3/D3-M1 管 |
 
 ```bash
@@ -106,13 +106,13 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_atomization_lint_see1771.py -q
 
 # D4 同源图工具的独立现扫与重放：跨域 SCC=0 时两条命令均退出码 0
-python3 tests/arch/see1771_scc/graph_scan.py --out /tmp/archi-see1782-g.json
+PYTHONPATH="$PWD" python3 tests/arch/see1771_scc/graph_scan.py --out /tmp/archi-see1782-g.json
 python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/archi-see1782-g.json --require-clean
 ```
 
 ## Bazel 适配 lint 与门目标
 
-以下规则的计数与目标数核对基准为 2026-12-27 在 `203a416f` 实测。
+以下规则的计数与目标数核对基准为 2027-01-01 在 `b1b77255` 实测。
 
 **导入与路径写法约定**（grep 判据）：
 
@@ -142,7 +142,7 @@ python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/archi-see1782-g.json -
   `tests/conftest.py` 钩子与 `tools/lint/see1819_cap.py` 都加载它。
 - **计数口径**：默认 `not real_godot`（跳过带该标记的项）下每文件 pytest 收集条数，参数化与 BDD 展开计入。
 - **基线格式**：`tests/test_count_baseline_see1819.txt` 每行 `<上限> <tests/…py>`（单空格分隔），
-  路径严格升序、不重复，空行与 `#` 注释跳过；当前 **102** 条（实测）。格式错误报 `BAD_LINE` / `DUP` / `UNSORTED`。
+  路径严格升序、不重复，空行与 `#` 注释跳过；当前 **101** 条（实测）。格式错误报 `BAD_LINE` / `DUP` / `UNSORTED`。
 - **判定**：未登记文件 ≤18，超出报 `UNLISTED_GT18`（文案同时点名实际条数与上限 `18`）；登记文件 ≤ 登记上限，
   超出报 `CAP_EXCEEDED`。基线 `cap` 只降不升，新文件不加基线。
 - **两个执行面**：
@@ -155,19 +155,20 @@ python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/archi-see1782-g.json -
     末行 `manifest_entries=<N> checked_files=<M> PASS|FAIL`，rc 0 / 1。`STALE_ENTRY`
     只在基线登记文件本次收集为 0（`set(caps) - set(counts)`）时触发，`checked_files`
     是有非 `real_godot` 收集项的文件数（`len(counts)`）。`test_complexity_wp1a_see1546.py`
-    与 `test_risk_see1546.py` 仅部分函数带 `@_SKIP_NO_KOL`（`skipif`），文件其余用例仍收集；
+    与 `test_risk_crap_contract.py`、`test_risk_identity_shadow.py` 仅部分函数带 `@_SKIP_NO_KOL`（`skipif`），文件其余用例仍收集；
     无 KOL tar 且无 KOL 检出时模块级 `pytest.skip` 的 `tests/bdd/test_see1546_wp1a_kol.py` 与
     `test_see1288_fork_cli.py`（均不在基线内）收集为 0，使 `checked_files` 比有 KOL 时少 2
-    （无 KOL 实测 `manifest_entries=102 checked_files=517 PASS`；有 KOL 时上界为 546 个测试文件
-    减 27 个纯 `real_godot` 文件，即 519 个）。
+    （无 KOL 实测 `manifest_entries=101 checked_files=534 PASS`；有 KOL 时上界为 563 个测试文件
+    减 27 个纯 `real_godot` 文件，即 536 个）。
 - **拆分文件现状（均 ≤18 条、不占基线，拆分只移动代码不改断言）**：`tests/unit/` 下
   `test_canonical_input_contract_see1546_part01` 至 `_part16`（16 片）、
   `test_see1811_harden_perf_cov_part01` 至 `_part06`（6 片），以及
   `test_see1806_ledger_renew_part01` / `_part02` 与 `test_see1806_test_marker_part01` / `_part02`
-  （各 2 片，扩展名均为 `.py`）。
+  （各 2 片，扩展名均为 `.py`）。SEE-1831② 另按主题拆出 17 个测试文件与 6 个 `*_fixtures.py` 夹具，同样不占基线、每个 ≤18 条：
+  `test_c3_integration_r2_r4`、`test_canonical_report_spec066`、`test_canonical_report_stage2`、`test_canonical_report_stage3`、`test_final_review_godotbin`、`test_final_review_godotbin2`、`test_final_review_shadow`、`test_final_review_stage2`、`test_gherkin_v2_exempt_flow`、`test_gherkin_v2_stage2`、`test_gut_run_exec_harden`、`test_isolation_runner_shard`、`test_mutation_eta_disclosure`、`test_risk_crap_contract`、`test_see1666_measure_run`、`test_see1668_harden_misc`、`test_see1728_k_narrow`；夹具 `c3_fixtures`、`canonical_report_fixtures`、`eta_fixtures`、`final_review_fixtures`、`gutrun_exec_fixtures`、`k_fixtures`（均在 `tests/unit/`，扩展名 `.py`）。
 
 ```bash
-# 全树 18 条与基线核对（末行 manifest_entries=102 checked_files=<非真机收集文件数> PASS，rc=0）
+# 全树 18 条与基线核对（末行 manifest_entries=101 checked_files=<非真机收集文件数> PASS，rc=0）
 PYTHONPATH="$PWD/src" python3 tools/lint/see1819_cap.py
 ```
 
@@ -182,7 +183,7 @@ PYTHONPATH="$PWD/src" python3 tools/lint/see1819_cap.py
 | `//:gazelle_test` | 官方 `gazelle_test` 生成的 `sh_test` 比对 Gazelle 账本与源树是否同步 | 实测标签含 `external`、`no-cache`、`no-sandbox`，每次执行 |
 | `//:requirements_test` | `tools/lint/requirements_lock_check.py` 离线核对 `.in` 与锁（规则见 [testing-bazel.md](testing-bazel.md)「加依赖与更新锁」） | `requirements: .in=27 lock=27 PASS`；不一致报对应码并 rc=1 |
 | `//:gazelle_python_manifest_test` | `test_suite` 包住官方派生 `go_test` 目标 `:gazelle_python_manifest.test`（不能用 `alias` 替代），校验 `gazelle_python.yaml` 新鲜度 | rc=0（`test_suite` 展开执行该 `go_test`） |
-| `//:kol_targets_manifest_test` | `tools/lint/kol_targets_manifest_check.py` 核对 `KOL_TARGET_LABELS` 与 `bazel/kol_targets_see1819.txt` | `kol_targets: 4 entries PASS`；不一致报 `MISMATCH`、rc=1 |
+| `//:kol_targets_manifest_test` | `tools/lint/kol_targets_manifest_check.py` 核对 `KOL_TARGET_LABELS` 与 `bazel/kol_targets_see1819.txt` | `kol_targets: 5 entries PASS`；不一致报 `MISMATCH`、rc=1 |
 
 ## 未定义名静态门（F821）
 

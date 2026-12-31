@@ -42,7 +42,7 @@ flowchart LR
 |---|---|---|
 | `coverage/mapping.py::_mapping_doc`、`coverage/runner.py::_cov_probes_evidence` | `gqt measure coverage`、`gqt measure risk` | `map_read.view()`：`MapView.doc` 的行表与快照面（经 `coverlink.project_coverage_from_map` 投影）与 `map_path`；不新鲜抛 `MapContractError`，转具名 `CoverageMappingError` |
 | `mutation/prefilter.py::prefilter_resolve_map` | `gqt mutation` | `map_read.view()`：`doc` 与 `map_path`；不可用即下沉披露、回退不过滤 |
-| `mutation/truth_lines.py::ownership_for`、`mutation/planning.py::_line_map_sets`、`mutation/planner.py::site_granularity` | `gqt mutation` | `map_read.view()`：行级真值所需的投影视图（`doc` 或 `projection_inputs`） |
+| `mutation/truth_lines.py::ownership_for`、`mutation/planning_lines.py::_line_map_sets`、`mutation/planner.py::site_granularity` | `gqt mutation` | `map_read.view()`：行级真值所需的投影视图（`doc` 或 `projection_inputs`） |
 | `mutation/equivalent.py::_fresh_verdict_table` | `gqt mutation` | `map_read.view()` 取判定表；同函数另调 `verdict_source.map_baseline_snapshots`（属 B 类，见 3.2） |
 | `cli_measure_risk.py::_risk_targets_outside_map_universe` | `gqt measure risk` | `map_read.view()`：地图宇宙预检 |
 | `mutation/plancheck.py::_map_problem` | `gqt mutation`（plan 检查） | `map_contract.status`：`present` / `fresh` / `factors` / `would_refresh` / `last_cost` |
@@ -56,7 +56,7 @@ flowchart LR
 | `risk/map_measure.py::map_scan_measure`（`risk/shadow.py::run_shadow_from_paths` 调用） | `gqt measure risk` | 直接 `json.loads` 读 `<root>/.qa-cache/attribution-map.json`，不判新鲜。字段：`arms.gut_full.line_to_tests`、`arms.gherkin`、`tests_face`、`arms_state`（`gut_full.probes_fired` 与 `gherkin`）、`instrumentable_lines`、`recipe_hash_pristine`、`file_sha256`。读不到即具名 `run_error`，不伪造覆盖 |
 | `mutation/testscan.py::_attribution_scripts_from_map`（同模块 `explicit_face_warning` 调用） | `gqt mutation`（显式 `--tests` 的选面警示） | 直接 `json.loads` 读同一路径，取 `arms.gut_full.line_to_tests[rel]`；读不到返回 `None`，不警示 |
 | `mutation/truth_select.py::resolve_selection`（含 `_resolve_entry_doc`、`_evaluate`、`_line_group_load`、`_fn_group_load`） | `gqt mutation`（文件级选面） | `map_source.map_path` 加 `load_map` 直读文件；新鲜度用整图判据 `map_fresh.assert_map_fresh`，另查 `file_sha256[rel]` 与文件的绑定和 `arms_valid`；行事实取 `arms.gut_full`。选面元数据带 `mapping.path`，行级与函数级选面按该路径二次装载 |
-| `attrmap/verdict_source.py::map_baseline_snapshots`、`_verify_prepared` | `gqt mutation`（判定基线快照）、prepare 链尾 | `_load_map_doc` / `load_map` 直读加整图判据 `_assert_fresh`；`map_baseline_snapshots` 从判定表取红测条目合成基线，直接调用方是 `mutation/executor_impl.py::_build_chunks`、`mutation/equivalent.py::_fresh_verdict_table` 与 `mutation/runner.py`；`_verify_prepared` 的调用方是 `map_contract.prepare_map_for_baseline` 与 `verdict_source._prepare_build_missing` |
+| `attrmap/verdict_source.py::map_baseline_snapshots`、`_verify_prepared` | `gqt mutation`（判定基线快照）、prepare 链尾 | `_load_map_doc` / `load_map` 直读加整图判据 `_assert_fresh`；`map_baseline_snapshots` 从判定表取红测条目合成基线，直接调用方是 `mutation/executor_impl.py::_build_chunks`、`mutation/equivalent.py::_fresh_verdict_table` 与 `mutation/runner_plan.py`；`_verify_prepared` 的调用方是 `map_contract.prepare_map_for_baseline` 与 `verdict_source._prepare_build_missing` |
 | `attrmap/ledger_query.py::_load_usable_map` | `line_to_features`（无账本时） | 无 heads 时回退 `map_source.read_map_doc_soft` 加 `assert_map_fresh`；有账本不走此分支 |
 
 ### 3.3 C 类：文件只作展示或在场探测，判据走账本
@@ -67,7 +67,7 @@ flowchart LR
 | `attrmap/map_status.py::map_preview_state`（`mutation/runner_dryrun.py::_dry_run_plan_facts` 调用） | `gqt mutation --dry-run` | `load_map` 只探测文件在场与可解析；新鲜度经 `status` |
 | `attrmap/ledger_renew.py::_ledger_baseline` | `refresh` 的账本单轮 | 优先取账本投影；投影不可用时回退读默认导出文件作增量基线 |
 
-不在本盘点内的相关读写：兼容图的生成与整图续新（`map_build.py`、`verdict_source._prepare_*`）是写入方；`map_source.ledger()` 是自动建图事件台账，不是图内容；`cli_measure_risk.py` 与 `mutation/runner.py` 读 `map_source.mode()` 只取开关。
+不在本盘点内的相关读写：兼容图的生成与整图续新（`map_build.py`、`verdict_source._prepare_*`）是写入方；`map_source.ledger()` 是自动建图事件台账，不是图内容；`cli_measure_risk.py` 与 `mutation/runner_plan.py` 读 `map_source.mode()` 只取开关。
 
 ## 4. 字段映射：原大图字段到账本来源
 

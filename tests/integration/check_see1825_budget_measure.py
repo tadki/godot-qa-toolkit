@@ -341,7 +341,14 @@ def _run_load(root: Path, sampler: ProcSampler, report: dict) -> tuple[dict | No
 def _run_mutation(root: Path, sampler: ProcSampler, report: dict) -> tuple[dict | None, str]:
     targets = [str(p) for p in sorted(root.glob("scripts/prod_*.gd"))]
     if not targets:
-        return None, "mutation target prod: no scripts/prod_*.gd files in fixture"
+        # 通用项目（如 KOL 副本）：递归取小体积生产 .gd，避开插件与测试树
+        cands = [p for p in sorted(root.rglob("*.gd"))
+                 if "addons/" not in p.relative_to(root).as_posix()
+                 and "tests/" not in p.relative_to(root).as_posix()
+                 and p.stat().st_size < 20000]
+        targets = [str(p) for p in cands[:2]]
+    if not targets:
+        return None, "mutation target prod: no production .gd files found"
     t0 = time.monotonic()
     executed_total = 0
     last_doc: dict = {"raw_rc": 0}

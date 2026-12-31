@@ -149,3 +149,20 @@ def test_bad_env_value_falls_back_serial(tmp_path, monkeypatch):
     root = _seed_root(tmp_path)
     out = _run(root, monkeypatch)
     assert sorted(out) == ["systems/a.gd", "systems/b.gd"]
+
+
+def test_shared_templates_once_wires_perf_pool_factory(tmp_path, monkeypatch):
+    from godot_qa_toolkit.gutexec import _perf_run
+    from godot_qa_toolkit.measurement import renew_exec
+
+    seen = {}
+    monkeypatch.setattr(ir, "set_template_executor_factory",
+                        lambda f: seen.__setitem__("factory", f))
+    monkeypatch.setattr(ir, "prepare_attr_templates",
+                        lambda root, targets, recipe, causal: {})
+    monkeypatch.setenv("GQT_TEMPLATE_PARALLEL_WORKERS", "2")
+    renew_exec.shared_templates_once(str(tmp_path), ["res://a.gd"], {"recipe_hash": "r"})
+    assert seen["factory"] is _perf_run.attr_template_process_pool
+    monkeypatch.setenv("GQT_TEMPLATE_PARALLEL_WORKERS", "0")
+    renew_exec.shared_templates_once(str(tmp_path), ["res://a.gd"], {"recipe_hash": "r"})
+    assert seen["factory"] is None

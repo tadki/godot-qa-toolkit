@@ -29,6 +29,13 @@ def make_thread_pool(max_workers: int) -> "ThreadPoolExecutor":
     return ThreadPoolExecutor(max_workers=int(max_workers))
 
 
+def attr_template_process_pool(max_workers: int) -> "ProcessPoolExecutor":
+    """attr 模板并行的进程池构造（SEE-1825 实现批 B 生产注入点；本文件
+    是进程池构造白名单落点）。逐文件任务与返回值均可 pickle；任务体
+    只读源码与缓存，无跨进程共享可变状态。"""
+    return ProcessPoolExecutor(max_workers=int(max_workers))
+
+
 def budgeted_pool_factory(factory, *, oom_score_adj: "int | None" = None):
     """包装池工厂：真 `ProcessPoolExecutor` 注入 worker initializer
     （关继承账本 fd + pdeathsig + oom_score_adj），替身工厂只传

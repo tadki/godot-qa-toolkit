@@ -129,6 +129,10 @@ PROBE_ROWS = [
     ("//tests/unit:test_see1825_gazelle_scope_census", "replace",
      "bazel/defs.bzl", '"//tests/unit:test_risk_see1546"', '"//tests/unit:test_risk_see1546_probe"'),
     ("//:gazelle_out_of_scope_lint_test", "append", "tests/unit/test_complexity.py", "AUDIT_VIOLATE", ""),
+    # §SPEC-072④ 新增探针（表内目标标签唯一，其余两类反例已入根门自测
+    # synthetic_audit_selftest r5/r6/r7）：审计器损坏 → 盲区判别测试导入即红
+    ("//tests/unit:test_see1825_scan_audit_blind_spots", "append",
+     "tools/lint/scan_input_decl_audit.py", "SYNTAX_D014_PROBE", ""),
 ]
 
 

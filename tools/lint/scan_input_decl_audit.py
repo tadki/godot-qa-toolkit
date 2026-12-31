@@ -105,8 +105,10 @@ def _norm_rel(p: str) -> str:
 class RepoReadVisitor(ast.NodeVisitor):
     """带函数作用域隔离的 AST 读仓行为提取器（输出字面文件与扫描目录根）。"""
 
-    def __init__(self, file_rel: str):
+    def __init__(self, file_rel: str, const_lists: "dict[str, list] | None" = None):
         self.file_rel = file_rel.replace("\\", "/")
+        self.const_lists = const_lists or {}
+        self.fn_dirs: dict = {}
         self.env: dict[str, tuple] = {}
         self.files: set[str] = set()
         self.scans: set[str] = set()
@@ -141,6 +143,8 @@ class RepoReadVisitor(ast.NodeVisitor):
                 return self._val(node.func.value)
             if nm == "str" and node.args:
                 return self._val(node.args[0])
+            if not node.args and not node.keywords and nm in self.fn_dirs:
+                return ("dir", self.fn_dirs[nm])
             return None
         if isinstance(node, ast.Attribute):
             v = self._val(node.value)
@@ -159,9 +163,15 @@ class RepoReadVisitor(ast.NodeVisitor):
             return None
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
             l = self._val(node.left)
-            if l and isinstance(node.right, ast.Constant) and isinstance(node.right.value, str):
-                p = _norm_rel(os.path.join(l[1], node.right.value))
-                return ("dir", p) if not os.path.splitext(p)[1] else ("file", p)
+            if l:
+                r = node.right
+                if isinstance(r, ast.Constant) and isinstance(r.value, str):
+                    p = _norm_rel(os.path.join(l[1], r.value))
+                    return ("dir", p) if not os.path.splitext(p)[1] else ("file", p)
+                rv = self._val(r)
+                if rv and rv[1]:
+                    p = _norm_rel(os.path.join(l[1], rv[1]))
+                    return ("dir", p) if not os.path.splitext(p)[1] else ("file", p)
         return None
 
     def visit_FunctionDef(self, node):  # noqa: N802
@@ -170,6 +180,12 @@ class RepoReadVisitor(ast.NodeVisitor):
             self.env.pop(a.arg, None)
         for stmt in node.body:
             self.visit(stmt)
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Call) and _attr_or_func_name(sub.func) in ("rglob", "glob"):
+                base = self._val(sub.func.value) if isinstance(sub.func, ast.Attribute) else None
+                if base and base[0] == "dir":
+                    self.fn_dirs[node.name] = base[1]
+                    break
         self.env = saved
 
     def visit_AsyncFunctionDef(self, node):  # noqa: N802
@@ -200,6 +216,20 @@ class RepoReadVisitor(ast.NodeVisitor):
         if isinstance(node.target, ast.Name) and isinstance(node.iter, (ast.List, ast.Tuple)):
             vals = [self._val(e) for e in node.iter.elts]
             vals = [v for v in vals if v is not None]
+        elif (isinstance(node.target, ast.Name) and isinstance(node.iter, ast.Call)
+              and _attr_or_func_name(node.iter.func) in ("rglob", "glob")):
+            base = self._val(node.iter.func.value) if isinstance(node.iter.func, ast.Attribute) else None
+            if base and base[0] == "dir":
+                vals = [("dir", base[1])]
+        elif (isinstance(node.target, ast.Name) and isinstance(node.iter, ast.Call)
+              and _attr_or_func_name(node.iter.func) in self.fn_dirs):
+            vals = [("dir", self.fn_dirs[_attr_or_func_name(node.iter.func)])]
+        elif (isinstance(node.target, ast.Name) and isinstance(node.iter, ast.Name)
+              and node.iter.id in self.const_lists):
+            # §SPEC-072②：拼接路径里的循环变量按其取值来源（模块级常量
+            # 字符串列表）归入实际子目录类别，不再落进伪根。
+            vals = [self._val(ast.Constant(value=s)) for s in self.const_lists[node.iter.id]]
+            vals = [v for v in vals if v is not None]
         for v in vals:
             self.env[node.target.id] = v
             for stmt in node.body:
@@ -226,10 +256,17 @@ class RepoReadVisitor(ast.NodeVisitor):
         elif nm in ("read_text", "read_bytes") and base and base[1]:
             if base[0] == "file" or os.path.splitext(base[1])[1]:
                 self.files.add(base[1])
+            else:
+                self.read_dirs.add(base[1])
         elif nm in ("read_text", "read_bytes") and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.BinOp):
-            dv = self._val(node.func.value.left)
-            if dv and dv[0] == "dir":
-                self.read_dirs.add(dv[1])
+            # §SPEC-072②：全路径可解析时按拼接结果归类，不再落到左值伪根。
+            fv = self._val(node.func.value)
+            if fv and fv[0] == "dir":
+                self.read_dirs.add(fv[1])
+            else:
+                dv = self._val(node.func.value.left)
+                if dv and dv[0] == "dir":
+                    self.read_dirs.add(dv[1])
         elif nm == "open" and node.args:
             av = self._val(node.args[0])
             if av and av[1]:
@@ -248,6 +285,20 @@ class RepoReadVisitor(ast.NodeVisitor):
             av = self._val(node.args[0])
             if av and av[0] == "dir":
                 self.scans.add(av[1])
+        # §SPEC-072①：存在性读可见——按对象归入文件类别或目录类别
+        if nm in ("exists", "is_file", "is_dir", "is_symlink", "iterdir") and base and base[1]:
+            if base[0] == "file" or os.path.splitext(base[1])[1]:
+                self.files.add(base[1])
+            else:
+                self.read_dirs.add(base[1])
+        if (not base) and node.args and nm in ("exists", "isfile", "isdir", "islink",
+                                               "access", "stat", "listdir", "scandir"):
+            av = self._val(node.args[0])
+            if av and av[1]:
+                if av[0] == "file" or os.path.splitext(av[1])[1]:
+                    self.files.add(av[1])
+                else:
+                    self.read_dirs.add(av[1])
         if nm in ("run", "Popen", "check_output") and node.args and isinstance(node.args[0], ast.List):
             for elt in node.args[0].elts:
                 av = self._val(elt)
@@ -263,6 +314,23 @@ class RepoReadVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+def _module_const_string_lists(tree) -> dict:
+    """模块级 ``NAME = ["a", "b", ...]`` 纯字符串字面量列表（供 §SPEC-072②
+    循环变量按取值来源归类）。"""
+    out: dict = {}
+    for node in getattr(tree, "body", []):
+        if not (isinstance(node, ast.Assign) and isinstance(node.value, (ast.List, ast.Tuple))):
+            continue
+        vals = [e.value for e in node.value.elts
+                if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+        if not vals or len(vals) != len(node.value.elts):
+            continue
+        for t in node.targets:
+            if isinstance(t, ast.Name):
+                out[t.id] = vals
+    return out
+
+
 def required_categories_for_source(text: str, file_rel: str,
                                    valid_cats: set[str] | None = None,
                                    repo_root: Path | None = None) -> tuple[set[str], list[str], list[str]]:
@@ -270,7 +338,7 @@ def required_categories_for_source(text: str, file_rel: str,
         tree = ast.parse(text)
     except SyntaxError:
         return set(), [], []
-    v = RepoReadVisitor(file_rel)
+    v = RepoReadVisitor(file_rel, _module_const_string_lists(tree))
     v.visit(tree)
     files = sorted(f for f in v.files if f and not f.startswith("/") and f != file_rel)
     scans = sorted(s for s in v.scans if s is not None and not s.startswith("/"))
@@ -378,8 +446,27 @@ def _real_godot_labels(root: Path) -> set[str]:
     return set()
 
 
-def audit_declarations(repo_root, project_root=None) -> dict:
+def load_over_allowances() -> dict:
+    """§SPEC-072③：过声明保留台账（生成物 ``see1825_over_decl_ledger.py``）。
+    文件缺失或损坏时返回空表（严格口径：过声明一律判红）。"""
+    p = Path(__file__).resolve().parent / "see1825_over_decl_ledger.py"
+    try:
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError):
+        return {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "OVER_ALLOWANCES":
+            try:
+                val = ast.literal_eval(node.value)
+                return val if isinstance(val, dict) else {}
+            except (ValueError, SyntaxError):
+                return {}
+    return {}
+
+
+def audit_declarations(repo_root, project_root=None, over_allowances=None) -> dict:
     root = Path(project_root or repo_root).resolve()
+    allow = load_over_allowances() if over_allowances is None else dict(over_allowances)
     rules = _build_rule_map(root)
     cat_keys = _valid_cats(root)
     real_labels = _real_godot_labels(root)
@@ -408,6 +495,9 @@ def audit_declarations(repo_root, project_root=None) -> dict:
             missing = req - declared if Path(rel or "").name.startswith("test_") else set()
             if missing:
                 reasons.append(f"under_declared_categories={sorted(missing)}")
+            over = sorted(declared - req) if Path(rel or "").name.startswith("test_") else []
+            if over and not set(over) <= set(allow.get(label) or []):
+                reasons.append(f"over_declared_categories={over} (§SPEC-072③ 收窄为精确类别，或进必要且等价台账写明保留理由)")
             if not rule_cats:
                 reasons.append("neither_category_input_nor_external_tag (§SPEC-052 二选一不满足)")
             if not (dep_labels <= build_deps):
@@ -479,10 +569,20 @@ def verify_ledger(repo_root, ledger_path) -> dict:
     lnc = ledger_negative_selftest()
     anc = synthetic_audit_selftest()
     nc_ok = bool(lnc["ok"] and anc["ok"])
+    # §SPEC-072③：过声明必须在保留台账（see1825_over_decl_ledger）写明
+    # 保留类别，未登记的过声明判红。
+    allow = load_over_allowances()
+    over_uncovered = []
+    for e in audit["checked"]:
+        over = [c for c in e["declared_cats"] if c not in e["required_cats"]]
+        if over and not set(over) <= set(allow.get(e["target"]) or []):
+            over_uncovered.append({"target": e["target"], "over": over})
     ok = (not diff["not_in_ledger"] and not diff["in_ledger_but_not_actual"]
-          and not diff["incomplete_rows"] and nc_ok and audit["ok"])
+          and not diff["incomplete_rows"] and nc_ok and audit["ok"]
+          and not over_uncovered)
     return {"ok": ok, "expected_count": len(expected), "ledger_count": len(rows),
             **diff, "audit_ok": audit["ok"], "audit_violations_count": len(audit["violations"]),
+            "over_declared_uncovered": over_uncovered,
             "negative_controls": {"ledger": lnc, "audit": anc, "ok": nc_ok}}
 
 
@@ -533,7 +633,8 @@ def synthetic_audit_selftest() -> dict:
         (root / "src" / "godot_qa_toolkit" / "digest.py").write_text("x = 1\n", encoding="utf-8")
         (root / "bazel").mkdir(exist_ok=True)
         (root / "bazel" / "repo_pkg_filegroups.bzl").write_text(
-            'CAT_SPECS = {"src_all": {"labels": []}, "all": {"labels": []}}\n', encoding="utf-8")
+            'CAT_SPECS = {"src_all": {"labels": []}, "docs_all": {"labels": []}, "all": {"labels": []}}\n',
+            encoding="utf-8")
         (root / "tests" / "unit").mkdir(parents=True)
         body = ("from pathlib import Path\n"
                 "def test_x():\n"
@@ -553,9 +654,28 @@ def synthetic_audit_selftest() -> dict:
         bf.write_text(f'py_test(name="test_c", srcs=["test_c.py"], deps=["{cat_dep_label("all")}"])\n',
                       encoding="utf-8")
         r4 = audit_declarations(root)
-        ok = (not r1["ok"]) and (not r2["ok"]) and r3["ok"] and (not r4["ok"])
+        # §SPEC-072④ 反例三连：存在性读未声明判红；过声明未登记判红；
+        # 过声明被保留台账覆盖判绿。
+        body_e = ("from pathlib import Path\n"
+                  "REPO = Path(__file__).parents[2]\n"
+                  "# gazelle:include_dep {dep}\n"
+                  "def test_c():\n"
+                  "    assert (REPO / 'src').exists()\n")
+        tf.write_text(body_e.format(dep=""), encoding="utf-8")
+        r5 = audit_declarations(root)
+        both = f'["{cat_dep_label("src_all")}", "{cat_dep_label("docs_all")}"]'
+        tf.write_text(body_e.format(dep=f"{cat_dep_label('src_all')},{cat_dep_label('docs_all')}"),
+                      encoding="utf-8")
+        bf.write_text(f'py_test(name="test_c", srcs=["test_c.py"], deps={both})\n', encoding="utf-8")
+        r6 = audit_declarations(root)
+        r7 = audit_declarations(root, over_allowances={"//tests/unit:test_c": ["docs_all"]})
+        ok = ((not r1["ok"]) and (not r2["ok"]) and r3["ok"] and (not r4["ok"])
+              and (not r5["ok"]) and (not r6["ok"]) and r7["ok"])
         return {"unmarked_red": not r1["ok"], "unsynced_deps_red": not r2["ok"],
-                "exact_category_green": r3["ok"], "overbroad_all_red": not r4["ok"], "ok": ok}
+                "exact_category_green": r3["ok"], "overbroad_all_red": not r4["ok"],
+                "undeclared_existence_red": not r5["ok"],
+                "over_declared_uncovered_red": not r6["ok"],
+                "over_declared_ledgered_green": r7["ok"], "ok": ok}
 
 
 def main(argv=None) -> int:

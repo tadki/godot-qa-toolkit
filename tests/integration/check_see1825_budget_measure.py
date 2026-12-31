@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import hashlib
 import os
 import shutil
 import statistics
@@ -44,6 +45,7 @@ sys.path.insert(0, str(_HERE.parent))
 
 import check_see1825_renew_preflight as pf  # noqa: E402
 from tests.support import budget_measure_guards as g  # noqa: E402
+from tests.support import budget_script_guards as bsg  # noqa: E402
 
 SCRIPT_NAME = "see1825_budget_measure"
 SAMPLE_INTERVAL_S = 0.25
@@ -93,6 +95,44 @@ def _summary(report: dict) -> dict:
     return {k: report[k] for k in keep if k in report}
 
 
+_PROTECTED_BODIES_DEFAULT = (
+    "/tmp/see1807-kol-ledger-seed", "/tmp/see1807-d013-new-baseline")
+
+
+def _copy_probes(root: Path) -> tuple[int, list]:
+    hard = 0
+    escapes = []
+    root_s = str(root)
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for name in filenames:
+            p = Path(dirpath) / name
+            try:
+                if p.is_symlink():
+                    rp = os.path.realpath(p)
+                    if rp != root_s and not rp.startswith(root_s + os.sep):
+                        escapes.append(str(p))
+                    continue
+                if p.stat().st_nlink > 1:
+                    hard += 1
+            except OSError:
+                continue
+    return hard, escapes
+
+
+def _engine_face() -> dict:
+    cand = os.environ.get("GQT_GODOT_BIN") or shutil.which("godot") or ""
+    face = {"path": str(cand) if cand else None}
+    if cand and Path(cand).is_file():
+        h = hashlib.sha256()
+        with open(cand, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        face["sha256"] = h.hexdigest()
+    else:
+        face["sha256"] = None
+    return face
+
+
 def _guard(root: Path, report: dict) -> tuple[str | None, str]:
     if ".git" in root.parts or (root / ".git").exists():
         return None, f"project_root must be a plain copy without .git: {root}"
@@ -100,6 +140,16 @@ def _guard(root: Path, report: dict) -> tuple[str | None, str]:
         return None, "project_root must not be the gqt repo itself"
     if root.exists() and not root.is_dir():
         return None, f"project_root is not a directory: {root}"
+    protected = [p for p in os.environ.get(
+        "GQT_PROTECTED_BODIES", ":".join(_PROTECTED_BODIES_DEFAULT)).split(":") if p]
+    reason = bsg.protected_root_reason(str(root), protected)
+    if reason:
+        return None, reason
+    if root.exists():
+        hard, escapes = _copy_probes(root)
+        reason = bsg.copy_integrity_reason(hard, escapes)
+        if reason:
+            return None, reason
     return "ok", ""
 
 def _fixture_env() -> tuple[str, str, str, list[str]]:
@@ -709,8 +759,13 @@ def main() -> int:
         if fix_err:
             return _fail(report, "fixture", fix_err, rc=2)
         root_mode = "small-fixture(auto-built)"
+        notices = bsg.fixture_notice_lines(True)
+        report["fixture_notices"] = notices
+        for ln in notices:
+            print(ln, file=sys.stderr)
     report["project_root"] = str(root)
     report["root_mode"] = root_mode
+    report["engine_face"] = _engine_face()
     limit_c, limit_src = _effective_limit_cores()
     report["limit_cores"] = {"value": limit_c, "source": limit_src}
     out, normal_s, before_for_diff, n_err = _run_normal_load(root, limit_c, report)

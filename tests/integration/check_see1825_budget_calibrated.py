@@ -36,6 +36,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_see1825_budget_measure as bm  # noqa: E402
 from tests.support import budget_measure_guards as bg  # noqa: E402
+from tests.support import budget_script_guards as bsg  # noqa: E402
+
+
+def _load_source_report(calib_raw: dict) -> "dict | None":
+    path = bg.calibration_source_report_path(calib_raw)
+    if not path:
+        return None
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 SCRIPT_NAME = "see1825_budget_calibrated"
 
@@ -267,6 +278,15 @@ def main() -> int:
         return _fail(report, "guard", "project_root must not be the gqt repo itself", rc=2)
     if not root.exists():
         return _fail(report, "guard", f"project_root does not exist: {root}", rc=2)
+    protected = [p for p in os.environ.get(
+        "GQT_PROTECTED_BODIES", ":".join(bm._PROTECTED_BODIES_DEFAULT)).split(":") if p]
+    guard_reason = bsg.protected_root_reason(str(root), protected)
+    if guard_reason:
+        return _fail(report, "guard", guard_reason, rc=2)
+    hard, escapes = bm._copy_probes(root)
+    guard_reason = bsg.copy_integrity_reason(hard, escapes)
+    if guard_reason:
+        return _fail(report, "guard", guard_reason, rc=2)
     report["project_root"] = str(root)
 
     calib = args.calibration
@@ -276,6 +296,17 @@ def main() -> int:
     if not calib or not Path(calib).is_file():
         return _fail(report, "calibration", f"§SPEC-066 calibration JSON not found: {calib}", rc=2)
     calib_doc = Path(calib).read_text(encoding="utf-8")
+    # §SPEC-073②③：装回校准之前先过来源闸（root_mode=existing-copy、
+    # ok=true、failures 为空），不满足以 rc=2 具名拒绝；引擎面期望/实际
+    # 一并给出（期望取来源 066 报告的 engine_face，实际为当前解析）。
+    calib_raw = json.loads(calib_doc)
+    src_report = _load_source_report(calib_raw)
+    admit_err = bsg.source_report_admission_reason(src_report or {})
+    if admit_err:
+        report["calibration_installed_at"] = None
+        return _fail(report, "calibration_source", admit_err, rc=2)
+    report["engine_face"] = {"expected": (src_report or {}).get("engine_face"),
+                             "actual": bm._engine_face()}
     # Owner 2026-12-31 裁决：不改进程环境变量——校准以项目根固定文件显式生效。
     # N1 修复：先删残留做基底原状预检①，预检通过后在两次运行之前重新装回校准，
     # 使全量建账副本（copytree 自带）与增量续新都在校准生效下运行。
@@ -287,6 +318,14 @@ def main() -> int:
     report["preflight"] = pre
     if not pre["fresh"]:
         report["calibration_installed_at"] = None
+        from godot_qa_toolkit.attrmap import ledger_gate as lg
+        raw_mis = lg.records_state(str(root)).get("mismatches") or []
+        detail = bsg.preflight_mismatch_summary(raw_mis,
+                                                report["engine_face"]["expected"],
+                                                report["engine_face"]["actual"])
+        report["preflight_detail"] = detail
+        print("§SPEC-073④ preflight mismatch detail: "
+              + json.dumps(detail, ensure_ascii=False, default=str), file=sys.stderr)
         return _fail(report, "preflight",
                      f"records not fresh before start (带病不跑): {pre['mismatch_kinds']}")
     (root / ".gqt-measured-budget.json").write_text(calib_doc, encoding="utf-8")

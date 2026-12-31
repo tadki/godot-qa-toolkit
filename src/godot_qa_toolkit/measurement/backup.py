@@ -462,18 +462,7 @@ def detect_probe_residue(root: Path, candidates,
     return findings
 
 
-def require_no_probe_residue(root: Path, candidates,
-                             *, hook_relpaths: "tuple[str, ...]" = (),
-                             pg_text: str | None = None,
-                             recovered: int | None = None) -> None:
-    """残留守卫：干净则放行；有残留即具名 MeasurementError，列出受影响
-    文件与启动恢复计数——绝不带残留继续插桩（关键决策 · 中断恢复）。
-    `recovered` 如实出现在错误说明中（恢复记录找到几份就写几份）。"""
-    findings = detect_probe_residue(root, candidates,
-                                    hook_relpaths=hook_relpaths,
-                                    pg_text=pg_text)
-    if not findings:
-        return
+def _raise_residue(findings: "list[str]", recovered) -> None:
     listing = "\n".join(f"  - {f}" for f in findings)
     rec_note = (f"startup recovery restored {recovered} stale backup "
                 f"record(s)" if recovered is not None
@@ -487,6 +476,88 @@ def require_no_probe_residue(root: Path, candidates,
         f"retry:\n{listing}")
 
 
+def require_no_probe_residue(root: Path, candidates,
+                             *, hook_relpaths: "tuple[str, ...]" = (),
+                             pg_text: str | None = None,
+                             recovered: int | None = None) -> None:
+    """残留守卫：干净则放行；有残留即具名 MeasurementError，列出受影响
+    文件与启动恢复计数——绝不带残留继续插桩（关键决策 · 中断恢复）。
+    `recovered` 如实出现在错误说明中（恢复记录找到几份就写几份）。"""
+    findings = detect_probe_residue(root, candidates,
+                                    hook_relpaths=hook_relpaths,
+                                    pg_text=pg_text)
+    if findings:
+        _raise_residue(findings, recovered)
+
+
+def _face_cache_path(root_resolved: Path) -> Path:
+    return root_resolved / ".qa-cache" / "gqt-face-scan-cache.json"
+
+
+def _scan_files_with_cache(root_resolved: Path,
+                           seen_files: "set[Path]") -> "list[str]":
+    """逐文件残留扫描的 mtime_ns+size 键控缓存（SEE-1825 实现批 C）：
+    命中缓存的文件跳过重读；键变（外部改动、本方插桩写入）即重扫；
+    发现残留的文件不写入缓存；文件面全部干净才原子写缓存。缓存缺失
+    或损坏视为全量重扫；中断（未写缓存）后同样全量重扫——异常中断与
+    外部改动均不得漏检。"""
+    cache_path = _face_cache_path(root_resolved)
+    cache = {}
+    try:
+        loaded = json.loads(cache_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            cache = loaded
+    except (OSError, ValueError):
+        cache = {}
+    findings: "list[str]" = []
+    fresh: dict = {}
+    for gf in sorted(seen_files):
+        try:
+            st = gf.stat()
+            try:
+                key = str(gf.resolve().relative_to(root_resolved))
+            except ValueError:
+                key = str(gf)
+        except OSError:
+            continue
+        ent = cache.get(key)
+        if (isinstance(ent, list) and len(ent) == 2
+                and ent[0] == st.st_mtime_ns and ent[1] == st.st_size):
+            fresh[key] = ent
+            continue
+        try:
+            text = gf.read_bytes().decode("utf-8", errors="replace")
+        except OSError:
+            continue
+        if PROBE_RESIDUE_MARK in text:
+            findings.append(key)
+        else:
+            fresh[key] = [st.st_mtime_ns, st.st_size]
+    if not findings:
+        _atomic_write_json(cache_path, fresh)
+    return findings
+
+
+def _atomic_write_json(path: Path, payload) -> None:
+    import tempfile
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent),
+                               prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, sort_keys=True)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def require_clean_stage_face(root: Path, *, recovered: int, rewrite_face,
                              hook_relpaths: "tuple[str, ...]",
                              pg_text_fn=None) -> None:
@@ -497,11 +568,23 @@ def require_clean_stage_face(root: Path, *, recovered: int, rewrite_face,
     恢复由各入口先在自己模块命名空间调用 `_recover_stale_backups` 并把
     计数传入（保持既有测试的 patch 面零变化）；`pg_text_fn` 延迟求值
     （diagnose 腿 2 的 project.godot 读取——保持既有求值顺序：生产面
-    枚举之后、守卫判定之前才读，其余入口不读）。"""
+    枚举之后、守卫判定之前才读，其余入口不读）。
+    SEE-1825 实现批 C：``GQT_FACE_CACHE=1`` 时文件面走 mtime_ns+size
+    键控缓存（`_scan_files_with_cache`，发现残留不缓存、全净才原子写）
+    ——默认关闭，行为与历史逐字一致。"""
     from godot_qa_toolkit.measurement.classify import gd_universe
 
     candidates = [*gd_universe(root), *rewrite_face]
     pg_text = pg_text_fn() if pg_text_fn is not None else None
-    require_no_probe_residue(root, candidates,
-                             hook_relpaths=tuple(hook_relpaths),
-                             pg_text=pg_text, recovered=recovered)
+    if os.environ.get("GQT_FACE_CACHE") != "1":
+        require_no_probe_residue(root, candidates,
+                                 hook_relpaths=tuple(hook_relpaths),
+                                 pg_text=pg_text, recovered=recovered)
+        return
+    root_resolved = root.resolve()
+    seen = _residue_candidate_files(root_resolved, candidates)
+    findings = _scan_files_with_cache(root_resolved, seen)
+    findings.extend(_hook_and_pg_findings(root_resolved, tuple(hook_relpaths),
+                                          pg_text))
+    if findings:
+        _raise_residue(findings, recovered)

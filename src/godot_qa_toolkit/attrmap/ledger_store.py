@@ -17,6 +17,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -256,16 +257,72 @@ def _publish_object(root: str, dst: Path, tmp: str) -> Path:
     return _publish_object_locked(str(root), dst, tmp)
 
 
-def write_object(project_root: str, record: dict) -> Path:
-    """create-if-absent 原子发布：目标已存在直接返回不改写（D8/S2 同 key
-    首写为准）；否则同目录 tmp 写 + fsync + ``os.link`` 原子发布，
-    FileExistsError 复用现有对象；非 POSIX（无 os.link）降级短锁内原子
-    替换。``finally`` 清自身 tmp——零 ``.tmp`` 残留。"""
-    dst = _object_path(project_root, record.get("key"))
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    if dst.is_file():
-        return dst
-    payload = json.dumps(record, ensure_ascii=False, sort_keys=True)
+_DEFERRED_TL = threading.local()
+
+
+def _sync_fs(path: str) -> None:
+    """单文件系统同步屏障（实现批 A 修正）：``syncfs`` 只落该路径所在
+    文件系统的脏页，替代全局 ``os.sync``——后者在 WSL2 数据盘上会造成
+    秒级停顿且随系统脏页量放大（停点 B 前置对比实测 45.8s 离群轮）。
+    内核无 syncfs 时回退 ``os.sync``。"""
+    try:
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            libc.syncfs(fd)
+        finally:
+            os.close(fd)
+        return
+    except (AttributeError, OSError):
+        os.sync()
+
+
+class deferred_publish:
+    """单轮写回批量发布（SEE-1825 实现批 A）：批内 ``write_object`` 只
+    写同目录 tmp（不 fsync、不发布），退出时一次系统同步屏障后按序
+    ``os.link`` 原子发布——对象可见性仍先于 heads 替换（调用方在
+    ``merge_heads`` 之前退出本上下文），「先建后原子发布、提交前不写
+    heads、未跑成即失败」不变量保持且批内失败比逐条发布更干净（零
+    发布、零残留）。root 不匹配的写入不受影响。"""
+
+    def __init__(self, root: str):
+        self.root = str(root)
+        self.pending: list = []
+
+    @property
+    def pending_count(self) -> int:
+        return len(self.pending)
+
+    def __enter__(self):
+        self._prev = getattr(_DEFERRED_TL, "pending", None)
+        _DEFERRED_TL.pending = (self.root, self.pending)
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        _DEFERRED_TL.pending = self._prev
+        if exc_type is None:
+            _sync_fs(self.root)
+            for dst, tmp in self.pending:
+                try:
+                    _publish_object(self.root, dst, tmp)
+                finally:
+                    try:
+                        os.unlink(tmp)
+                    except OSError:
+                        pass
+        else:
+            for _dst, tmp in self.pending:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+        self.pending = []
+        return False
+
+
+def _write_tmp(dst: Path, payload: str, durable: bool) -> str:
     import tempfile
 
     fd, tmp = tempfile.mkstemp(dir=str(dst.parent),
@@ -274,8 +331,37 @@ def write_object(project_root: str, record: dict) -> Path:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(payload)
             f.flush()
-            os.fsync(f.fileno())
-        return _publish_object(str(project_root), dst, tmp)
+            if durable:
+                os.fsync(f.fileno())
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return tmp
+
+
+def write_object(project_root: str, record: dict) -> Path:
+    """create-if-absent 原子发布：目标已存在直接返回不改写（D8/S2 同 key
+    首写为准）；否则同目录 tmp 写 + fsync + ``os.link`` 原子发布，
+    FileExistsError 复用现有对象；非 POSIX（无 os.link）降级短锁内原子
+    替换。``finally`` 清自身 tmp——零 ``.tmp`` 残留。
+    ``deferred_publish`` 语境且 root 匹配时改为只落 tmp 入批（退出时
+    一次屏障后发布）。"""
+    root_s = str(project_root)
+    dst = _object_path(project_root, record.get("key"))
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.is_file():
+        return dst
+    payload = json.dumps(record, ensure_ascii=False, sort_keys=True)
+    defer = getattr(_DEFERRED_TL, "pending", None)
+    if defer is not None and defer[0] == root_s:
+        defer[1].append((dst, _write_tmp(dst, payload, durable=False)))
+        return dst
+    tmp = _write_tmp(dst, payload, durable=True)
+    try:
+        return _publish_object(root_s, dst, tmp)
     finally:
         try:
             os.unlink(tmp)

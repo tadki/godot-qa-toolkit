@@ -4408,7 +4408,6 @@ pytest_test(
     name = "test_see1720_wait_caps_sites",
     srcs = ["test_see1720_wait_caps_sites.py"],
     deps = [
-        "//:cat_root_all_info",
         "//:cat_src_all_info",
         "//tests:conftest",
     ],
@@ -4858,7 +4857,6 @@ pytest_test(
     srcs = ["test_see1756_bump_disclosure.py"],
     deps = [
         "//:cat_docs_all_info",
-        "//:cat_root_all_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
     ],
@@ -6903,7 +6901,6 @@ pytest_test(
     srcs = ["test_see1825_real_godot_lane_consistency.py"],
     deps = [
         "//:cat_bazel_all_info",
-        "//:cat_root_all_info",
         "//:cat_tests_all_info",
         "//tests:conftest",
     ],
@@ -7038,5 +7035,68 @@ pytest_test(
     deps = [
         "//tests:conftest",
         "//tests/support:phase_profile",
+    ],
+)
+
+pytest_test(
+    name = "test_see1825_budget_script_guards",
+    srcs = ["test_see1825_budget_script_guards.py"],
+    deps = [
+        "//tests:conftest",
+        "//tests/support:budget_script_guards",
+    ],
+)
+
+pytest_test(
+    name = "test_see1825_face_cache",
+    srcs = ["test_see1825_face_cache.py"],
+    deps = [
+        "//src/godot_qa_toolkit/coverage:probe",
+        "//src/godot_qa_toolkit/measurement:backup",
+        "//src/godot_qa_toolkit/measurement:errors",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1825_record_share",
+    srcs = ["test_see1825_record_share.py"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1825_template_parallel",
+    srcs = ["test_see1825_template_parallel.py"],
+    deps = [
+        "//src/godot_qa_toolkit/measurement:increment_runner",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1825_writeback_batch",
+    srcs = ["test_see1825_writeback_batch.py"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+# keep_reason: §SPEC-072④ 手写目标——spec 加载 tools/lint 审计器与生成台账，
+# Gazelle 无法解析该导入面，类别依赖由 include_dep 注释钉住
+pytest_test(
+    name = "test_see1825_scan_audit_blind_spots",
+    srcs = ["test_see1825_scan_audit_blind_spots.py"],
+    deps = [
+        "//:cat_src_all_info",
+        "//:cat_tools_all_info",
+        "//tests:conftest",
     ],
 )

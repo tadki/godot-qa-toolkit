@@ -61,6 +61,53 @@ def _attr_template_entry(root: Path, rel: str, src: str, src_sha: str,
     return template, built["probe_lines"], built["block_map"], registry
 
 
+_TEMPLATE_EXECUTOR_FACTORY = None
+
+
+def set_template_executor_factory(factory) -> None:
+    """注入并行执行器工厂（SEE-1825 实现批 B）：factory(workers) 返回
+    带 ``submit`` 与上下文协议的对象；None（默认）时即使设置了
+    ``GQT_TEMPLATE_PARALLEL_WORKERS`` 也走串行——执行器完全可注入，
+    单测进程内跑、不派生子进程。"""
+    global _TEMPLATE_EXECUTOR_FACTORY
+    _TEMPLATE_EXECUTOR_FACTORY = factory
+
+
+def _parallel_workers_from_env() -> int:
+    raw = os.environ.get("GQT_TEMPLATE_PARALLEL_WORKERS", "0")
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return 0
+
+
+def _prepare_one(args: tuple) -> tuple:
+    """单目标文件模板准备（可pickle，供执行器远端执行）：返回
+    ``(rel, item_or_None, err_or_None)``；逐文件隔离语义与串行路径
+    逐字一致（解析失败返回 err 由主进程具名披露，不穿透增量臂）。"""
+    import sys
+
+    path_str, root, recipe, algo, causal = args
+    p = Path(path_str)
+    if not p.is_file():
+        return (path_str, None, None)
+    src = p.read_text(encoding="utf-8")
+    rel = str(p.resolve().relative_to(root))
+    key8 = hashlib.sha1(rel.encode("utf-8")).hexdigest()[:8]
+    src_sha = sha256_text(src)
+    try:
+        template, probe_lines, block_map, registry = _attr_template_entry(
+            root, rel, src, src_sha, recipe, algo, causal)
+    except Exception as e:  # noqa: BLE001 — 逐文件隔离，与全量
+        # _prepare_fresh 的 BLE001 同宽：lark 原始异常不穿透增量臂
+        return (rel, None, f"{type(e).__name__}: {e}")
+    return (rel, {
+        "abs": str(p.resolve()), "src": src, "template": template,
+        "probe_lines": probe_lines, "block_map": block_map,
+        "key8": key8, "registry": registry,
+    }, None)
+
+
 def prepare_attr_templates(root: Path, target_files: list[str],
                            recipe: dict, causal: bool) -> dict:
     """每目标文件准备 attr 模板（prep 缓存优先，未命中现建）；返回
@@ -69,34 +116,50 @@ def prepare_attr_templates(root: Path, target_files: list[str],
     orchestrator._instrument_pair（SEE-1585 教训）。
     SEE-1610 §SPEC-N1：单文件插桩解析失败逐文件隔离（stderr 具名披露后
     跳过）——与全量路径 unmeasured 口径对称；绝不整体硬抛（一个不可插桩
-    文件不得炸掉整个增量臂），也不静默（无披露的缩面 = 假新鲜）。"""
+    文件不得炸掉整个增量臂），也不静默（无披露的缩面 = 假新鲜）。
+    SEE-1825 实现批 B：``GQT_TEMPLATE_PARALLEL_WORKERS``>0 且注入了执行
+    器工厂时按文件粒度并行（文件间相互独立）；默认串行行为不变。生产侧
+    由调用方注入执行器工厂（perf 白名单内构建），本模块不自建进程池。"""
     import sys
 
     algo = _algo_for(causal)
     out: dict[str, dict] = {}
-    for path_str in target_files:
-        p = Path(path_str)
-        if not p.is_file():
-            continue
-        src = p.read_text(encoding="utf-8")
-        rel = str(p.resolve().relative_to(root))
-        key8 = hashlib.sha1(rel.encode("utf-8")).hexdigest()[:8]
-        src_sha = sha256_text(src)
-        try:
-            template, probe_lines, block_map, registry = _attr_template_entry(
-                root, rel, src, src_sha, recipe, algo, causal)
-        except Exception as e:  # noqa: BLE001 — 逐文件隔离，与全量
-            # _prepare_fresh 的 BLE001 同宽：lark 原始异常不穿透增量臂
+    items = [(ps, root, recipe, algo, causal) for ps in target_files]
+    workers = _parallel_workers_from_env()
+    factory = _TEMPLATE_EXECUTOR_FACTORY if workers > 0 else None
+    results: list = []
+
+    def _isolated(it, e):
+        ps = it[0]
+        p = Path(ps)
+        rel = (str(p.resolve().relative_to(root)) if p.is_file() else str(ps))
+        return (rel, None, f"{type(e).__name__}: {e}")
+
+    if factory is not None:
+        with factory(workers) as ex:
+            futures = []
+            for it in items:
+                try:
+                    futures.append((it, ex.submit(_prepare_one, it)))
+                except Exception as e:  # noqa: BLE001 — 执行器层失败同口径隔离
+                    results.append(_isolated(it, e))
+            for it, fut in futures:
+                try:
+                    results.append(fut.result())
+                except Exception as e:  # noqa: BLE001 — 执行器层失败同口径隔离
+                    results.append(_isolated(it, e))
+    else:
+        results = [_prepare_one(it) for it in items]
+    for rel, item, err in results:
+        if err is not None:
             print(f"measure: increment attr template skipped for {rel}: "
-                  f"{type(e).__name__}: {e} — file excluded from this "
+                  f"{err} — file excluded from this "
                   f"increment arm (unmeasured, same as full-face "
                   f"isolation)", file=sys.stderr)
             continue
-        out[rel] = {
-            "abs": str(p.resolve()), "src": src, "template": template,
-            "probe_lines": probe_lines, "block_map": block_map,
-            "key8": key8, "registry": registry,
-        }
+        if item is None:
+            continue
+        out[rel] = item
     return out
 
 def _rerun_stage(root: Path, templates: dict, hook_files: list,

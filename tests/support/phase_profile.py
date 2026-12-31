@@ -355,3 +355,18 @@ def median_of(values: list) -> float:
     if n % 2:
         return vals[mid]
     return round((vals[mid - 1] + vals[mid]) / 2.0, 4)
+
+
+def outlier_reason(b_vals: list, t_vals: list, max_spread: float = 0.30) -> "str | None":
+    """停点 B 前置 1（离群判定）：同一侧轮间（最大-最小）/最小 超过三成
+    → 返回具名该侧的「离群」理由（报告须停下、不出达标结论）；贴着
+    三成以内（含相等）不算离群。"""
+    for side, vals in (("baseline", b_vals), ("treated", t_vals)):
+        v = [float(x) for x in (vals or []) if float(x) > 0]
+        if len(v) >= 2:
+            lo, hi = min(v), max(v)
+            if lo > 0 and (hi - lo) / lo > max_spread:
+                return (f"离群：{side} 侧轮间差 {(hi - lo) / lo:.1%} 超过 "
+                        f"{max_spread:.0%}（min={lo:.3f}s max={hi:.3f}s）— "
+                        f"报告停下，不出达标结论")
+    return None

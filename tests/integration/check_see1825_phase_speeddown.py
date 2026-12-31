@@ -85,7 +85,8 @@ def _guard_source(source: Path, baseline_src: Path, scenario: str) -> str:
     if hl.stdout.strip():
         return "read-only source contains hardlinked files"
     return ""
-def _run_round(idx, version, version_src, scenario, source, ws_root, godot, commit):
+def _run_round(idx, version, version_src, scenario, source, ws_root, godot, commit,
+               small_fixture=False):
     ws = ws_root / f"round{idx}_{version}"
     ws.mkdir(parents=True, exist_ok=True)
     prof = ws / "check_see1825_phase_profile.py"
@@ -97,6 +98,29 @@ def _run_round(idx, version, version_src, scenario, source, ws_root, godot, comm
     if scenario == "small":
         root = ws / "small_fixture"
         args = ["--project-root", str(root), "--scenario", "small", "--small-root", str(root)]
+    elif small_fixture:
+        # 停点 B 前置 3：小夹具上的三场景前后对比——夹具统一由受验侧脚本
+        # 构建（两侧同一夹具），轮内按场景选择性/全量建账。
+        root = ws / "fixture"
+        build_env = dict(os.environ)
+        build_env["PYTHONPATH"] = str(_REPO_ROOT / "src")
+        build_env["GQT_GODOT_BIN"] = godot
+        build_env["GQT_PERF_BUDGET_DIR"] = str(ws / "budget_build")
+        build = subprocess.run(
+            [sys.executable, str(_HERE.parent / "check_see1825_phase_profile.py"),
+             "--project-root", str(root), "--scenario", "small",
+             "--small-root", str(root),
+             "--report", str(ws / "build_report.json"), "--commit", commit],
+            capture_output=True, text=True, timeout=1800, env=build_env, cwd=str(ws))
+        if build.returncode != 0:
+            return {"idx": idx, "version": version, "commit": commit, "rc": build.returncode,
+                    "outer_wall_s": None, "three_stage_total_s": None, "root": str(root),
+                    "load_start": _load1(), "load_end": _load1(), "load_mean": _load1(),
+                    "round_report": {}, "stdout_tail": (build.stdout or "")[-400:],
+                    "stderr_tail": (build.stderr or "")[-400:],
+                    "gates_errors": [f"fixture build rc={build.returncode}: "
+                                     f"{(build.stderr or '')[-200:]}"]}
+        args = ["--project-root", str(root), "--scenario", scenario]
     else:
         root = ws / "copy"
         subprocess.run(["cp", "-a", str(source) + "/.", str(root) + "/"], check=True, timeout=900)
@@ -190,23 +214,27 @@ def _evaluate(rds, scenario):
     reg = pp.stage_regression_ok(st_bm, st_tm, 0.1)
     d3 = pp.compare_rounds(mb3, mt3)
     dow = pp.compare_rounds(mow_b, mow_t)
+    outl = pp.outlier_reason([r["outer_wall_s"] for r in b_r], [r["outer_wall_s"] for r in t_r])
     if scenario == "full":
         gates = {"three_stage_drop": {"min_drop": 0.4, **d3, "met": pp.threshold_met(d3["drop"], 0.4)},
                  "outer_wall_drop": {"min_drop": 0.2, **dow, "met": pp.threshold_met(dow["drop"], 0.2)}}
     else:
         gates = {"outer_wall_drop": {"min_drop": 0.4, **dow, "met": pp.threshold_met(dow["drop"], 0.4)}}
-    all_met = sym["symmetric"] and reg["ok"] and all(g["met"] for g in gates.values())
+    all_met = sym["symmetric"] and reg["ok"] and not outl and all(g["met"] for g in gates.values())
     return {"load_symmetry": sym, "trustworthy": sym["symmetric"], "label": ("负载对称" if sym["symmetric"] else "负载不对称、结果不可信"),
+            "outlier": outl,
             "medians": {"baseline": {"three_stage_total_s": mb3, "outer_wall_s": mow_b, "stages": st_bm},
                         "treated": {"three_stage_total_s": mt3, "outer_wall_s": mow_t, "stages": st_tm}},
             "gates": gates, "stage_regression": reg, "all_met": all_met}
-def _run_sweep(start_idx, scenario, source, ws_root, godot, bsrc, tsrc, bcommit, tcommit):
+def _run_sweep(start_idx, scenario, source, ws_root, godot, bsrc, tsrc, bcommit, tcommit,
+               small_fixture=False):
     order = [("baseline", bsrc, bcommit), ("treated", tsrc, tcommit),
              ("treated", tsrc, tcommit), ("baseline", bsrc, bcommit)]
     rds = []
     for k, (ver, vsrc, cm) in enumerate(order):
         idx = start_idx + k
-        r = _run_round(idx, ver, vsrc, scenario, source, ws_root, godot, cm)
+        r = _run_round(idx, ver, vsrc, scenario, source, ws_root, godot, cm,
+                       small_fixture=small_fixture)
         rds.append(r)
         if r["gates_errors"]:
             return rds, {"idx": idx, "version": ver, "reasons": r["gates_errors"]}
@@ -222,6 +250,8 @@ def main():
     ap.add_argument("--report", required=True)
     ap.add_argument("--retry", action="store_true")
     ap.add_argument("--keep-ws", action="store_true")
+    ap.add_argument("--small-fixture", action="store_true",
+                    help="full/gut/feature 在自建小夹具上跑前后对比（停点 B 前置 3）")
     args = ap.parse_args()
     report = {"script": SCRIPT_NAME, "ok": False, "scenario": args.scenario}
     report["_report_path"] = str(Path(args.report).resolve())
@@ -230,7 +260,7 @@ def main():
     report["negative_control"] = {"ran": True, "flagged": True}
     bsrc = Path(args.baseline_src).resolve()
     source = Path(args.project_root).resolve()
-    gerr = _guard_source(source, bsrc, args.scenario)
+    gerr = _guard_source(source, bsrc, "small" if args.small_fixture else args.scenario)
     if gerr:
         return _fail(report, "guard", gerr, 2)
     tsrc = str(_REPO_ROOT / "src")
@@ -242,8 +272,17 @@ def main():
     report["workspace"] = str(ws_root)
     godot = os.environ.get("GQT_GODOT_BIN") or "/home/jerry/gqt-probe-bin/godot"
     try:
+        warm = _run_round(0, "treated", tsrc, args.scenario, source, ws_root, godot, tcommit,
+                          small_fixture=args.small_fixture)
+        report["warmup"] = {k: v for k, v in warm.items() if k != "round_report"}
+        report["warmup"]["excluded"] = True
+        if warm["gates_errors"]:
+            report["failed_round"] = {"idx": 0, "version": "warmup", "reasons": warm["gates_errors"]}
+            report["rounds"] = [report["warmup"]]
+            report["checks"] = {"warmup_gate": False}
+            return _fail(report, "warmup", "warmup round failed rc/fields gate", 1)
         rds, ferr = _run_sweep(1, args.scenario, source, ws_root, godot, str(bsrc), str(tsrc),
-                               args.baseline_commit, tcommit)
+                               args.baseline_commit, tcommit, small_fixture=args.small_fixture)
         if ferr:
             report["failed_round"] = ferr
             report["rounds"] = _clean_rounds(rds)
@@ -254,7 +293,7 @@ def main():
         all_rds = list(rds)
         if pp.retry_allowed(args.retry, len(sweeps)) and not ev1["all_met"]:
             rds2, ferr2 = _run_sweep(5, args.scenario, source, ws_root, godot, str(bsrc), str(tsrc),
-                                     args.baseline_commit, tcommit)
+                                     args.baseline_commit, tcommit, small_fixture=args.small_fixture)
             if ferr2:
                 report["failed_round"] = ferr2
                 report["rounds"] = _clean_rounds(all_rds + rds2)
@@ -273,6 +312,7 @@ def main():
         report["equivalence"] = eq
         report["rounds"] = _clean_rounds(all_rds)
         report["checks"] = {"round_rc_gate": True, "load_symmetric": chosen["load_symmetry"]["symmetric"],
+                            "no_outlier": not chosen.get("outlier"),
                             "all_thresholds_met": chosen["all_met"], "records_equivalent": eq["equal"]}
         report["failures"] = [k for k, v in report["checks"].items() if not v]
         report["ok"] = not report["failures"]

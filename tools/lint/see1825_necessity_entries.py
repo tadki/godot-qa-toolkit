@@ -672,4 +672,12 @@ ENTRIES = {
         "disposal": "保留（本批补 tools_all 声明，修复审计「存在性读不可见」盲区暴露的过窄声明）",
         "decl": "src_all+tests_all+tools_all（补后一致）",
     },
+    "//tests/unit:test_see1825_scan_audit_blind_spots": {
+        "reads": "spec 加载 tools/lint/see1825_over_decl_ledger.py 与对真仓跑 audit_declarations 核对过声明登记覆盖（§SPEC-072④ 真树一致性）",
+        "purpose": "审计三盲区（存在性读可见/伪根/过声明登记）的判别单测与真树台账覆盖核对",
+        "necessity": "必要：三盲区收口的本批判据本体，含 §SPEC-047 探针行的失效靶",
+        "equivalence": "无：合成树判别 + 真树台账一一对应核对须读真仓",
+        "disposal": "保留（§SPEC-072 随批新增）",
+        "decl": "src_all+tools_all（机器 required 一致；src_all 来自真仓 audit 路径面）",
+    },
 }

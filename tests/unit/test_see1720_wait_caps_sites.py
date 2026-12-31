@@ -10,7 +10,7 @@
 """
 
 
-from __future__ import annotations  # gazelle:include_dep //:cat_root_all_info,//:cat_src_all_info
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import re
 from pathlib import Path

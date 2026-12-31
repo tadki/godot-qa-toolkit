@@ -655,7 +655,8 @@ def _cycle_run_and_commit(root, sel_full, files, *, timeout_s, renew_budget_s,
             run_uuid=ckpt.run_uuid, gut_tmp=gut_tmp,
             gut_part_fn=_run_gut_parts, gh_part_fn=_run_gh_part)
         t_wb = time.monotonic()
-        removed_ids = _write_and_commit(root, fg, fgh, inst_targets, files, pre_state, heads_before, split, csv_paths, env_p)
+        removed_ids = _write_and_commit(root, fg, fgh, inst_targets, files, pre_state, heads_before, split, csv_paths, env_p,
+                                        loaded_records=(heads_before, records_before))
         writeback_s = round(time.monotonic() - t_wb, 3)
         t_re = time.monotonic()
         post = _records_state(root, env_p)
@@ -732,7 +733,8 @@ def _gherkin_keys_allowed(keys: list) -> list:
 
 
 def _write_and_commit(root: str, fg, fgh, inst_targets: list, files, pre_state: dict,
-                      heads_before: dict, split: dict, csv_log_path, env_p, removed_out=None):
+                      heads_before: dict, split: dict, csv_log_path, env_p, removed_out=None,
+                      loaded_records=None):
     paths, replace = _csv_harvest_plan(fg, csv_log_path, fgh=fgh)
     removed_out = [] if removed_out is None else removed_out
     lwb.ingest_probe_facts(
@@ -742,7 +744,7 @@ def _write_and_commit(root: str, fg, fgh, inst_targets: list, files, pre_state: 
         csv_log_path=(paths or None),
         changed_csv_rels=_csv_changed_rels_for_cycle(files, pre_state),
         csv_replace_scripts=replace, removed_out=removed_out,
-        env_subkey_provider=env_p)
+        env_subkey_provider=env_p, loaded_records=loaded_records)
     return list(removed_out or [])
 
 def _facts_int(facts, key: str):

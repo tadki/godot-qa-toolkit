@@ -5,7 +5,7 @@
 保鲜门核对），增删带标记测试只需重跑生成器、无需手改名单条目。
 """
 
-from __future__ import annotations  # gazelle:include_dep //:cat_bazel_all_info,//:cat_root_all_info,//:cat_tests_all_info
+from __future__ import annotations  # gazelle:include_dep //:cat_bazel_all_info,//:cat_tests_all_info
 
 import ast
 import re

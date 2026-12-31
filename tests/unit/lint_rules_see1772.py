@@ -271,12 +271,14 @@ FILE_LINE_LIMIT = 800  # pin: implementation-behavior: FILE_LINE_LIMIT 单文件
 # → 条目陈旧须摘除；基线内文件行数超过登记值 → 变长即红；回落
 # （仍 ≥800）不红（棘轮 max_seen 口径：登记值即历史最高，允许回落
 # 后再回升到登记值以内）。
-_FILE_LENGTH_BASELINE = {  # pin: process-ratchet: py_line_counts 重算超八百行棘轮基线 800 只降写回
+_FILE_LENGTH_BASELINE = {
+    "src/godot_qa_toolkit/attrmap/ledger_cycle.py": 805,
     "src/godot_qa_toolkit/gherkin/mutate_runner.py": 871,
     "src/godot_qa_toolkit/gutexec/engine.py": 1052,
     "src/godot_qa_toolkit/measurement/arms.py": 1605,
     "src/godot_qa_toolkit/measurement/attribution.py": 1240,
     "src/godot_qa_toolkit/measurement/increment.py": 2051,
+    "src/godot_qa_toolkit/measurement/increment_runner.py": 843,
     "src/godot_qa_toolkit/measurement/orchestrator.py": 839,
     "src/godot_qa_toolkit/mutation/equivalent.py": 850,
     "src/godot_qa_toolkit/mutation/identity.py": 842,

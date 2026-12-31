@@ -352,8 +352,10 @@ def _remove_ptr(rec_or_ident, lane: str, ptr: dict, rm_m: list, rm_s: list) -> N
 
 
 def _prepare_base_records(root: str, rem: set, drop_scripts: set, base: dict, ptr: dict,
-                          rm_m: list, rm_s: list) -> None:
-    for rec in ls.current_records(root):
+                          rm_m: list, rm_s: list, records=None) -> None:
+    # SEE-1825 实现批 D：records 由调用方传入同状态的已装载列表时不再
+    # 全量重读（heads 一致性由 ingest_probe_facts 守卫）。
+    for rec in (records if records is not None else ls.current_records(root)):
         ident = _s(rec.get("identity"))
         if _should_drop_record(rec, drop_scripts, root):
             _remove_ptr(rec, rec.get("lane"), ptr, rm_m, rm_s)
@@ -715,7 +717,8 @@ def ingest_probe_facts(project_root, facts, *, instrumented_rels=(), removed_rel
                        dropped_scripts=(), csv_log_path=None, csv_entries=None,
                        changed_csv_rels=(), csv_replace_scripts=None,
                        env_subkey_provider=None, t_start=None,
-                       timeout_s=600, removed_out=None) -> dict:
+                       timeout_s=600, removed_out=None,
+                       loaded_records=None) -> dict:
     """探针 facts 写回账本并一次短锁提交 heads/meta/表项，返回合并后的 `heads`。"""
     root = _s(Path(project_root).resolve())
     inst = _norm_rel_set(instrumented_rels)
@@ -726,20 +729,29 @@ def ingest_probe_facts(project_root, facts, *, instrumented_rels=(), removed_rel
     tables = _changed_csv_snapshots(root, changed_csv_rels)
     csv_doc = _csv_doc_for_ingest(root, csv_log_path, csv_entries, csv_reps, tables, rem_csv)
     heads_before = ls.read_heads(root) or {}
+    shared_records = None
+    if loaded_records is not None:
+        load_heads, load_list = loaded_records
+        if load_heads == heads_before:
+            shared_records = load_list
     base, ptr, rm_m, rm_s = {}, {"method_heads": {}, "script_heads": {}}, [], []
-    _prepare_base_records(root, rem, drop_scripts, base, ptr, rm_m, rm_s)
-    target_files = sorted(toolchain_face.production_gd_universe(root))
-    gd_index = gdself.build_index(root)
-    f = _d(facts)
-    facts_gut, facts_gh = f.get("gut"), f.get("gherkin")
-    extra = _writeback_extra(root, inst, rem, drop_scripts, target_files, gd_index,
-                             env_subkey_provider, csv_doc, facts_gut, facts_gh)
-    if isinstance(facts_gut, dict):
-        _apply_gut_facts(root, facts_gut, base, ptr, extra)
-    if isinstance(facts_gh, dict):
-        _apply_gherkin_facts(root, facts_gh, base, ptr, extra, rm_m, rm_s)
-    # §SPEC-064：确认跑完脚本的已不存在旧身份随事实剔除（未重跑/未确认不连坐）
-    removed_ids = prune_stale_gut_identities(facts_gut, base, ptr, rm_m, rm_s)
+    # SEE-1825 实现批 A：批量发布——所有对象 tmp 先落盘，一次同步屏障后
+    # 在本 with 退出时原子发布；heads 替换（_commit_heads）在发布完成后。
+    with ls.deferred_publish(root):
+        _prepare_base_records(root, rem, drop_scripts, base, ptr, rm_m, rm_s,
+                              records=shared_records)
+        target_files = sorted(toolchain_face.production_gd_universe(root))
+        gd_index = gdself.build_index(root)
+        f = _d(facts)
+        facts_gut, facts_gh = f.get("gut"), f.get("gherkin")
+        extra = _writeback_extra(root, inst, rem, drop_scripts, target_files, gd_index,
+                                 env_subkey_provider, csv_doc, facts_gut, facts_gh)
+        if isinstance(facts_gut, dict):
+            _apply_gut_facts(root, facts_gut, base, ptr, extra)
+        if isinstance(facts_gh, dict):
+            _apply_gherkin_facts(root, facts_gh, base, ptr, extra, rm_m, rm_s)
+        # §SPEC-064：确认跑完脚本的已不存在旧身份随事实剔除（未重跑/未确认不连坐）
+        removed_ids = prune_stale_gut_identities(facts_gut, base, ptr, rm_m, rm_s)
     if removed_out is not None:
         removed_out.extend(removed_ids)
     return _commit_heads(root, heads_before, ptr, rm_m, rm_s, target_files, inst, rem,

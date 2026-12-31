@@ -42,6 +42,7 @@ from tests.unit.lint_rules_see1658_s5_s7 import (
     _s5_offenders,
     _s7_scan_units,
 )
+from tests.unit import lint_parse_cache as _CACHE  # noqa: E402
 
 SUPPORT = TESTS_DIR / "support"
 MARKED_COUNT_PIN = 74  # SEE-1806 §SPEC-009 真机标记开关×通道四组 +4
@@ -134,7 +135,7 @@ def test_s2_no_engine_availability_skips_or_probes_outside_support():
     for rel, p in _iter_test_py():
         if rel in _S2_ALLOW_FILES or rel.startswith("tests/support/"):
             continue
-        text = p.read_text(encoding="utf-8")
+        text = _CACHE.file_text(p)
         if 'pytest.skip("real godot' in text or \
                 'pytest.skip("real GUT' in text or \
                 'pytest.skip("real Godot' in text:
@@ -146,7 +147,7 @@ def test_s2_no_engine_availability_skips_or_probes_outside_support():
                 offenders.append(f"{rel}: 自带探测 {probe}")
         if not _TEST_MODULE.search(rel):
             continue
-        tree = ast.parse(text, filename=rel)
+        tree = _CACHE.parse_file(p, rel)
         imported_support = _support_probe_names(tree)
         offenders += _s2_skip_family_offenders(rel, tree, imported_support)
         offenders += _s2_which_probe_offenders(rel, tree)
@@ -161,7 +162,7 @@ def test_s2_no_engine_availability_skips_or_probes_outside_support():
 def test_s4_no_test_module_imports():
     offenders = []
     for rel, p in _iter_test_py():
-        tree = ast.parse(p.read_text(encoding="utf-8"), filename=rel)
+        tree = _CACHE.parse_file(p, rel)
         for node in ast.walk(tree):
             names = []
             if isinstance(node, ast.Import):
@@ -193,7 +194,7 @@ def test_s6_no_machine_path_literals():
          "本机项目根 Windows 拼法（X:\\GodotProjects|KingOfLikes|Users\\jerry）"),
     )
     for rel, p in _iter_test_py():
-        text = p.read_text(encoding="utf-8")
+        text = _CACHE.file_text(p)
         for lit in banned:
             if lit in text:
                 offenders.append(f"{rel}: {lit}")
@@ -211,8 +212,7 @@ def test_s6_no_machine_path_literals():
 def test_s3_marked_nonfunction_fixtures_whitelisted():
     trees_by_rel = {}
     for rel, p in _iter_test_py():
-        trees_by_rel[rel] = ast.parse(p.read_text(encoding="utf-8"),
-                                      filename=rel)
+        trees_by_rel[rel] = _CACHE.parse_file(p, rel)
     registry = _fixture_registry(trees_by_rel)
     offenders = _s3_offenders(trees_by_rel, registry)
     assert not offenders, "S3 违规：\n" + "\n".join(offenders)

@@ -21,6 +21,7 @@ from tests.unit.lint_rules_see1771 import (  # noqa: E402
     _file_map, _file_level_imports_all, _from_targets,
     _import_names_targets, src_files,
 )
+from tests.unit import lint_parse_cache as _CACHE  # noqa: E402
 
 GRAPH_SCHEMA = "see1771-scc-graph/1"
 
@@ -50,9 +51,15 @@ def domain_of(rel: str) -> str:
 def build_graph(files=None) -> dict:
     """扫描真树 → 图 JSON。边 = (源文件, 目标文件)；同一 import 语句
     解析出多条边时语句证据按 (源文件, 行号) 全局去重（语句计数口径 =
-    支撑图内边的去重语句总数，对齐 §SPEC-005 基线 314）。"""
+    支撑图内边的去重语句总数，对齐 §SPEC-005 基线 314）。同一 files
+    列表（含 files=None 时解析得到的共享列表）重复调用共享派生结果。"""
     if files is None:
         files = src_files()
+    return _CACHE.derived("see1771_scc.build_graph", files,
+                          lambda: _build_graph(files))
+
+
+def _build_graph(files) -> dict:
     fm = _file_map(files)
     file_rels = {rel for rel, _t in files}
     edge_stmts: dict = {}

@@ -42,6 +42,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from tests.unit import lint_parse_cache as _CACHE
+
 DOMAINS = ("mutation", "measurement", "gherkin", "coverage", "risk",
            "registry", "complexity", "arch", "attrmap")
 
@@ -157,15 +159,11 @@ def iter_src_py():
 
 
 def src_files():
-    """[(rel, tree)]：src/ 全树已解析 AST。"""
-    return [(rel, ast.parse(p.read_text(encoding="utf-8")))
-            for rel, p in iter_src_py()]
-
-
-def _import_stmts(tree):
-    """全部 import 语句（模块级与函数内延迟）。"""
-    return (n for n in ast.walk(tree)
-            if isinstance(n, (ast.ImportFrom, ast.Import)))
+    """[(rel, tree)]：src/ 全树已解析 AST（进程内解析一次共享，
+    SEE-1831 §SPEC-004；同一列表对象供各规则共享派生缓存）。"""
+    return _CACHE.derived(
+        "src_files", iter_src_py(),
+        lambda: [(rel, _CACHE.parse_file(p)) for rel, p in iter_src_py()])
 
 
 def _pkg_of(rel: str) -> str:
@@ -262,10 +260,10 @@ def _gutexec_node_hit(rel: str, node) -> "str | None":
 def gutexec_boundary_offenders(files):
     """D1：gutexec/ 内 import 只许标准库、包内子模块互引与 ``digest``。"""
     hits = []
-    for rel, tree in files:
+    for (rel, tree), nodes in zip(files, _CACHE.import_node_lists(files)):
         if not rel.startswith(_GUTEXEC_DIR):
             continue
-        for node in _import_stmts(tree):
+        for node in nodes:
             hit = _gutexec_node_hit(rel, node)
             if hit:
                 hits.append(hit)
@@ -276,10 +274,10 @@ def neutral_leaf_offenders(files):
     """D2：中立叶模块零包内依赖（模块级与函数内同查）。"""
     leaves = set(NEUTRAL_LEAVES)
     hits = []
-    for rel, tree in files:
+    for (rel, tree), nodes in zip(files, _CACHE.import_node_lists(files)):
         if rel not in leaves:
             continue
-        for node in _import_stmts(tree):
+        for node in nodes:
             bad = False
             if isinstance(node, ast.ImportFrom) and (
                     node.level >= 1 or (node.module or "").startswith(
@@ -294,19 +292,25 @@ def neutral_leaf_offenders(files):
 
 
 def cross_domain_counts(files) -> dict:
-    """{(源文件, 目标模块 fqn): import 语句数}（跨业务域，全层级）。"""
-    counts: dict = {}
-    for rel, tree in files:
-        if not rel.startswith("src/godot_qa_toolkit/"):
-            continue
-        if _pkg_of(rel) == "":
-            continue  # 顶层模块与入口层不在域集合内（入口层归 L9/L10）
-        for node in _import_stmts(tree):
-            fqn = _target_fqn(rel, node)
-            if fqn is not None:
-                key = (rel, fqn)
-                counts[key] = counts.get(key, 0) + 1
-    return counts
+    """{(源文件, 目标模块 fqn): import 语句数}（跨业务域，全层级；
+    同一 files 列表重复调用共享派生结果）。"""
+
+    def compute() -> dict:
+        counts: dict = {}
+        for (rel, _tree), nodes in zip(
+                files, _CACHE.import_node_lists(files)):
+            if not rel.startswith("src/godot_qa_toolkit/"):
+                continue
+            if _pkg_of(rel) == "":
+                continue  # 顶层模块与入口层不在域集合内（入口层归 L9/L10）
+            for node in nodes:
+                fqn = _target_fqn(rel, node)
+                if fqn is not None:
+                    key = (rel, fqn)
+                    counts[key] = counts.get(key, 0) + 1
+        return counts
+
+    return _CACHE.derived("see1771.cross_domain_counts", files, compute)
 
 
 def cross_domain_offenders(files):
@@ -459,15 +463,20 @@ def _map_trigger_bound(node) -> "str | None":
 def map_trigger_offenders(files):
     """D5：mutation 与 attrmap 包内 ``run_measurement`` 只许
     attrmap/map_generate.py 绑定（r5 返修：attrmap 自身纳入同一单点守卫，
-    非持有模块直调即红；L5 tidy 后三形态全捕，判定在 _map_trigger_bound）。"""
+    非持有模块直调即红；L5 tidy 后三形态全捕，判定在 _map_trigger_bound）。
+    子串预筛：源文本无 ``measurement`` 的文件不可能命中，直接跳过
+    （预筛只对共享解析树生效，合成树照常全查）。"""
     hits = []
-    for rel, tree in files:
+    for (rel, tree), nodes in zip(files, _CACHE.import_node_lists(files)):
         if not rel.startswith("src/godot_qa_toolkit/mutation/") \
                 and not rel.startswith("src/godot_qa_toolkit/attrmap/"):
             continue
         if rel == _MAP_TRIGGER_HOLDER:
             continue
-        for node in _import_stmts(tree):
+        text = _CACHE.tree_text(tree)
+        if text is not None and "measurement" not in text:
+            continue
+        for node in nodes:
             bound = _map_trigger_bound(node)
             if bound is not None:
                 hits.append(f"{rel}:{node.lineno} 绑定 {bound}"
@@ -551,22 +560,28 @@ def _import_names_targets(rel: str, node, fm: dict) -> list:
 
 
 def _file_edges(files) -> dict:
-    """文件级依赖边（含延迟 import 的模块目标；标准库/解析失败不计）。"""
-    fm = _file_map(files)
-    edges: dict = {}
-    for rel, tree in files:
-        if rel not in fm.values():
-            continue
-        for node in _file_level_imports_all(tree):
-            if isinstance(node, ast.ImportFrom):
-                tgts = _from_targets(rel, node, fm)
-            elif isinstance(node, ast.Import):
-                tgts = _import_names_targets(rel, node, fm)
-            else:
-                tgts = []
-            for tgt in tgts:
-                edges.setdefault(rel, set()).add(tgt)
-    return edges
+    """文件级依赖边（含延迟 import 的模块目标；标准库/解析失败不计；
+    同一 files 列表重复调用共享派生结果）。"""
+
+    def compute() -> dict:
+        fm = _file_map(files)
+        edges: dict = {}
+        for (rel, _tree), nodes in zip(
+                files, _CACHE.import_node_lists(files)):
+            if rel not in fm.values():
+                continue
+            for node in nodes:
+                if isinstance(node, ast.ImportFrom):
+                    tgts = _from_targets(rel, node, fm)
+                elif isinstance(node, ast.Import):
+                    tgts = _import_names_targets(rel, node, fm)
+                else:
+                    tgts = []
+                for tgt in tgts:
+                    edges.setdefault(rel, set()).add(tgt)
+        return edges
+
+    return _CACHE.derived("see1771.file_edges", files, compute)
 
 
 def _domain_label(rel: str) -> str:
@@ -729,7 +744,7 @@ def private_name_cross_domain_offenders(files):
     消费 orchestrator 私有 helper）；本判据按导入名钉。"""
     fm = _file_map(files)
     hits = []
-    for rel, tree in files:
+    for (rel, tree), nodes in zip(files, _CACHE.import_node_lists(files)):
         if not rel.startswith("src/godot_qa_toolkit/"):
             continue
         if _entry_layer_file(rel):
@@ -737,7 +752,7 @@ def private_name_cross_domain_offenders(files):
         if _unit_of_rel(rel) == "gutexec":
             continue
         src_unit = _unit_of_rel(rel)
-        for node in _import_stmts(tree):
+        for node in nodes:
             if not isinstance(node, ast.ImportFrom):
                 continue
             tgts = _from_targets(rel, node, fm)

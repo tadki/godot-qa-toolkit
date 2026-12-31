@@ -68,6 +68,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from tests.unit import lint_parse_cache as _CACHE
+
 
 def iter_src_py():
     """(rel, path)：src/ 全树 Python 文件，rel 带 ``src/`` 仓相对前缀。"""
@@ -77,9 +79,12 @@ def iter_src_py():
 
 
 def src_files():
-    """[(rel, tree)]：src/ 全树已解析 AST（L1 扫描域）。"""
-    return [(rel, ast.parse(p.read_text(encoding="utf-8"), filename=rel))
-            for rel, p in iter_src_py()]
+    """[(rel, tree)]：src/ 全树已解析 AST（L1 扫描域；进程内解析一次
+    共享，SEE-1831 §SPEC-004）。"""
+    return _CACHE.derived(
+        "src_files", iter_src_py,
+        lambda: [(rel, _CACHE.parse_file(p, rel))
+                 for rel, p in iter_src_py()])
 
 
 def mutation_src_files():
@@ -122,9 +127,13 @@ def _all_assign_nodes(tree):
 
 
 def private_export_offenders(files) -> list:
-    """[(rel, tree)] 内 ``__all__`` 私有名违规文案（L1）。"""
+    """[(rel, tree)] 内 ``__all__`` 私有名违规文案（L1）。子串预筛：
+    源文本无 ``__all__`` 的共享解析树不可能命中，直接跳过。"""
     out = []
     for rel, tree in files:
+        text = _CACHE.tree_text(tree)
+        if text is not None and "__all__" not in text:
+            continue
         for stmt in _all_assign_nodes(tree):
             for node in ast.walk(stmt):
                 if (isinstance(node, ast.Constant)
@@ -295,14 +304,15 @@ _FILE_LENGTH_BASELINE = {
 
 def py_line_counts():
     """[(rel, 行数)]：src/ 与 tests/ 全树 Python 文件（splitlines 计数，
-    带 `src/`/`tests/` 仓相对前缀，与 L1/L2 的 rel 形态一致）。"""
+    带 `src/`/`tests/` 仓相对前缀，与 L1/L2 的 rel 形态一致；单文件行数
+    经共享缓存，进程内每文件只读一次）。"""
     root = Path(__file__).parents[2]
     out = []
     for top in ("src", "tests"):
         base = root / top
         for p in sorted(base.rglob("*.py")):
             rel = f"{top}/" + p.relative_to(base).as_posix()
-            out.append((rel, len(p.read_text(encoding="utf-8").splitlines())))
+            out.append((rel, _CACHE.line_count(p)))
     return out
 
 
@@ -375,7 +385,7 @@ def envelope_write_exit_offenders(files) -> list:
     for rel, path in files:
         if rel.endswith("cli_envelope.py"):
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        tree = _CACHE.parse_file(path, rel)
         # Pass 1: 收集 json/sys 别名
         json_aliases = {"json"}
         sys_aliases = {"sys"}
@@ -451,7 +461,7 @@ def static_module_boundary_offenders(rel, path) -> list:
     绝对导入）、经 cli_preflight 使用白名单之外的装载、延迟导入域超出
     白名单 → 红。"""
     out = []
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+    tree = _CACHE.parse_file(path, rel)
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
@@ -512,7 +522,7 @@ def sibling_import_offenders(files) -> list:
     for rel, path in files:
         if rel == CLI_ENTRY:
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        tree = _CACHE.parse_file(path, rel)
         me = rel.rsplit("/", 1)[-1][:-3]
         graph.setdefault(me, set())
         family_names = {"cli_envelope", "cli_preflight", "cli_gherkin",
@@ -573,7 +583,7 @@ CLI_ENTRY_DEFS = {"_add_godot_bin_arg", "_CLI_PROC_ENV_KEYS",
 
 
 def entry_purity_offenders(rel, path) -> list:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+    tree = _CACHE.parse_file(path, rel)
     defined = {n.name for n in tree.body
                if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
     defined |= {t.id for n in tree.body if isinstance(n, ast.Assign)
@@ -607,7 +617,7 @@ def residency_offenders(files) -> list:
     for rel, path in files:
         if rel not in _RESIDENCY:
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        tree = _CACHE.parse_file(path, rel)
         defined = {n.name for n in tree.body
                    if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
         defined |= {t.id for n in tree.body if isinstance(n, ast.Assign)
@@ -666,7 +676,7 @@ def entry_private_import_offenders(files) -> list:
     绑定域包别名，之后再判多级点链访问私有名。"""
     out = []
     for rel, path in files:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        tree = _CACHE.parse_file(path, rel)
         # Phase 1: import 语句实际绑定的名字 → 归一化目标（域相对形态）
         bindings: dict = {}
         for node in ast.walk(tree):
@@ -775,7 +785,10 @@ def layering_offenders(files) -> list:
                 or parts[1] != "godot_qa_toolkit"
                 or parts[2] not in _LAYERING_DOMAIN_DIRS):
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        # 子串预筛：命中文案必然含 ``cli``（源文本无 ``cli`` 不可能命中）。
+        if "cli" not in _CACHE.file_text(path):
+            continue
+        tree = _CACHE.parse_file(path, rel)
         for node in ast.walk(tree):
             for target in _entry_layer_import_names(node):
                 out.append(

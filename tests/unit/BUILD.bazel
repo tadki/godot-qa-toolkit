@@ -35,6 +35,7 @@ py_library(
     name = "lint_rules_see1658",
     srcs = ["lint_rules_see1658.py"],
     visibility = ["//:__subpackages__"],
+    deps = [":lint_parse_cache"],
 )
 
 py_library(
@@ -49,6 +50,7 @@ py_library(
     srcs = ["lint_rules_see1658_s8.py"],
     visibility = ["//:__subpackages__"],
     deps = [
+        ":lint_parse_cache",
         ":lint_rules_see1658",
         ":lint_rules_see1658_s5_s7",
     ],
@@ -58,30 +60,35 @@ py_library(
     name = "lint_rules_see1771",
     srcs = ["lint_rules_see1771.py"],
     visibility = ["//:__subpackages__"],
+    deps = [":lint_parse_cache"],
 )
 
 py_library(
     name = "lint_rules_see1772",
     srcs = ["lint_rules_see1772.py"],
     visibility = ["//:__subpackages__"],
+    deps = [":lint_parse_cache"],
 )
 
 py_library(
     name = "lint_rules_see1773",
     srcs = ["lint_rules_see1773.py"],
     visibility = ["//:__subpackages__"],
+    deps = [":lint_parse_cache"],
 )
 
 py_library(
     name = "lint_rules_see1773_seam",
     srcs = ["lint_rules_see1773_seam.py"],
     visibility = ["//:__subpackages__"],
+    deps = [":lint_parse_cache"],
 )
 
 py_library(
     name = "lint_rules_see1796",
     srcs = ["lint_rules_see1796.py"],
     visibility = ["//:__subpackages__"],
+    deps = [":lint_parse_cache"],
 )
 
 py_library(
@@ -178,6 +185,7 @@ pytest_test(
     name = "test_atomization_lint_see1658",
     srcs = ["test_atomization_lint_see1658.py"],
     deps = [
+        ":lint_parse_cache",
         ":lint_rules_see1658",
         ":lint_rules_see1658_s5_s7",
         "//tests:conftest",
@@ -6246,4 +6254,10 @@ pytest_test(
     name = "test_conftest_dependency_lint",
     srcs = ["test_conftest_dependency_lint.py"],
     deps = ["//tests:conftest"],
+)
+
+py_library(
+    name = "lint_parse_cache",
+    srcs = ["lint_parse_cache.py"],
+    visibility = ["//:__subpackages__"],
 )

@@ -31,6 +31,8 @@ import ast
 import json
 from pathlib import Path
 
+from tests.unit import lint_parse_cache as _CACHE
+
 _ROOT = Path(__file__).parents[2]
 _BASELINE_JSON = Path(__file__).parent / "seam_baseline_see1773.json"
 
@@ -77,9 +79,12 @@ def iter_tests_py():
 
 
 def tests_files():
-    """[(rel, tree)]：tests/ 全树已解析 AST。"""
-    return [(rel, ast.parse(p.read_text(encoding="utf-8"), filename=rel))
-            for rel, p in iter_tests_py()]
+    """[(rel, tree)]：tests/ 全树已解析 AST（进程内解析一次共享，
+    SEE-1831 §SPEC-004；同一列表对象供各规则共享派生缓存）。"""
+    return _CACHE.derived(
+        "tests_files", iter_tests_py,
+        lambda: [(rel, _CACHE.parse_file(p, rel))
+                 for rel, p in iter_tests_py()])
 
 
 def src_module_set():
@@ -89,10 +94,11 @@ def src_module_set():
             .replace("/", ".") for p in src.rglob("*.py")}
 
 
-def _import_aliases(tree, module_set) -> "dict[str, str]":
-    """tests 文件内绑定到 godot_qa_toolkit.* 模块的别名 → 模块路径。"""
+def _aliases_from_import_nodes(import_nodes, module_set) -> "dict[str, str]":
+    """tests 文件内 import 节点 → 绑定到 godot_qa_toolkit.* 模块的别名
+    → 模块路径（原 _import_aliases 的单遍形态，免整树重走）。"""
     aliases: "dict[str, str]" = {}
-    for node in ast.walk(tree):
+    for node in import_nodes:
         if isinstance(node, ast.Import):
             for a in node.names:
                 if a.name in module_set:
@@ -117,18 +123,29 @@ def _string_module_arg(node) -> "str | None":
 
 def seam_references(tree, rel: str, module_set) -> "list[tuple[str, str, str]]":
     """[(test_rel, src 模块路径, 符号)]：四通道私有引用事件列表（不去重，
-    保留同符号多处引用的事件级计数粒度）。"""
-    aliases = _import_aliases(tree, module_set)
-    out: "list[tuple[str, str, str]]" = []
+    保留同符号多处引用的事件级计数粒度；单遍扫描——A/A'/C/D 通道节点
+    先收集，B/C 通道在别名表收齐后统一判定，事件计数与双遍版本一致）。"""
+    import_nodes: list = []
+    attr_nodes: list = []
+    call_nodes: list = []
     for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            import_nodes.append(node)
+        elif isinstance(node, ast.Attribute):
+            attr_nodes.append(node)
+        elif isinstance(node, ast.Call):
+            call_nodes.append(node)
+    aliases = _aliases_from_import_nodes(import_nodes, module_set)
+    out: "list[tuple[str, str, str]]" = []
+    for node in import_nodes:
         if isinstance(node, ast.ImportFrom):
             _ref_importfrom(node, rel, out)
-        elif isinstance(node, ast.Import):
+        else:
             _ref_import(node, rel, out)
-        elif isinstance(node, ast.Attribute):
-            _ref_attribute(node, rel, aliases, out)
-        elif isinstance(node, ast.Call):
-            _ref_call(node, rel, aliases, out)
+    for node in attr_nodes:
+        _ref_attribute(node, rel, aliases, out)
+    for node in call_nodes:
+        _ref_call(node, rel, aliases, out)
     return out
 
 
@@ -217,13 +234,23 @@ def _key(t: tuple[str, str, str]) -> str:
 
 
 def seam_reference_counts(files) -> "dict[tuple[str, str, str], int]":
-    """全 tests 树的四通道引用计数（键集与基线同构）。"""
-    module_set = src_module_set()
-    counts: "dict[tuple[str, str, str], int]" = {}
-    for rel, tree in files:
-        for key, n in _counted(seam_references(tree, rel, module_set)).items():
-            counts[key] = counts.get(key, 0) + n
-    return counts
+    """全 tests 树的四通道引用计数（键集与基线同构；同一 files 列表
+    重复调用共享派生结果；子串预筛：源文本无 ``godot_qa_toolkit`` 的
+    共享解析树四通道全不可能命中，跳过——合成树照常全查）。"""
+
+    def compute() -> "dict[tuple[str, str, str], int]":
+        module_set = src_module_set()
+        counts: "dict[tuple[str, str, str], int]" = {}
+        for rel, tree in files:
+            text = _CACHE.tree_text(tree)
+            if text is not None and "godot_qa_toolkit" not in text:
+                continue
+            for key, n in _counted(
+                    seam_references(tree, rel, module_set)).items():
+                counts[key] = counts.get(key, 0) + n
+        return counts
+
+    return _CACHE.derived("seam.reference_counts", files, compute)
 
 
 def seam_baseline_offenders(files,

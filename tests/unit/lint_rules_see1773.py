@@ -24,6 +24,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from tests.unit import lint_parse_cache as _CACHE
+
 
 def iter_src_py():
     """(rel, path)：src/ 全树 Python 文件，rel 带 ``src/`` 仓相对前缀。"""
@@ -33,9 +35,12 @@ def iter_src_py():
 
 
 def src_files():
-    """[(rel, tree)]：src/ 全树已解析 AST。"""
-    return [(rel, ast.parse(p.read_text(encoding="utf-8"), filename=rel))
-            for rel, p in iter_src_py()]
+    """[(rel, tree)]：src/ 全树已解析 AST（进程内解析一次共享，
+    SEE-1831 §SPEC-004；同一列表对象供各规则共享派生缓存）。"""
+    return _CACHE.derived(
+        "src_files", iter_src_py,
+        lambda: [(rel, _CACHE.parse_file(p, rel))
+                 for rel, p in iter_src_py()])
 
 
 _CLI_MODULE = "src/godot_qa_toolkit/cli.py"
@@ -95,7 +100,11 @@ def _resolve_key(node, consts: "dict[str, str]") -> "str | None":
 
 def env_write_points(tree) -> "list[tuple[int, str]]":
     """[(lineno, key)]：os.environ 写点（Subscript Store 赋值 +
-    ``setdefault`` 调用）；只返回 ``GQT_`` 前缀键。"""
+    ``setdefault`` 调用）；只返回 ``GQT_`` 前缀键。子串预筛：源文本无
+    ``environ`` 不可能有写点（预筛只对共享解析树生效，合成树照常全查）。"""
+    text = _CACHE.tree_text(tree)
+    if text is not None and "environ" not in text:
+        return []
     os_alias = _os_environ_alias(tree)
     consts = _module_const_strs(tree)
     out: "list[tuple[int, str]]" = []
@@ -218,7 +227,8 @@ def gut_ledger_offenders(files) -> "list[str]":
                 f"{name}（E3）—— 累积面唯一持有者是 "
                 "gutexec/diagnostics_ledger._LEDGERS；走 record/snapshot/"
                 "take/clear 显式接口，不得新建并列累积面")
-    bound = {rel: _module_bound_names(tree) for rel, tree in files}
+    bound = {rel: _module_bound_names(tree) for rel, tree in files
+             if rel in {r for r, _n in _GUT_LEDGER_REGISTRY}}
     for (rel, name) in sorted(_GUT_LEDGER_REGISTRY):
         if rel not in bound or name not in bound[rel]:
             problems.append(
@@ -474,27 +484,6 @@ def _module_scope_assigns(tree) -> "dict[str, int]":
     return out
 
 
-def _import_aliases(rel: str, tree,
-                    module_set: "set[str]") -> "dict[str, str]":
-    """本文件的模块别名 → 目标模块路径（godot_qa_toolkit.* 点路径）。
-    覆盖 ``from .pkg import mod as a``、``from . import mod as a``、
-    ``import godot_qa_toolkit.pkg.mod as a``；函数内延迟导入一并收集。
-    无别名的绝对多级属性链（``godot_qa_toolkit.x.y._z``）不在解析面。"""
-    parts = rel[len("src/"):-3].split("/") if rel.startswith("src/") \
-        else rel.split("/")[:-1]
-    pkg = parts[:-1]
-    aliases: "dict[str, str]" = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            _alias_from_bare_import(aliases, node, module_set)
-        elif isinstance(node, ast.ImportFrom) and (
-                node.level == 0
-                and (node.module or "").startswith("godot_qa_toolkit")
-                or node.level > 0):
-            _alias_from_from_import(aliases, node, pkg, module_set)
-    return aliases
-
-
 def _alias_from_bare_import(aliases, node, module_set) -> None:
     """``import godot_qa_toolkit.pkg.mod as a`` 绑定（无别名绑首段）。"""
     for alias in node.names:
@@ -516,46 +505,6 @@ def _alias_from_from_import(aliases, node, pkg, module_set) -> None:
             aliases[alias.asname or alias.name] = full
 
 
-def _has_write(tree, name: str) -> bool:
-    """同模块写点：global 声明 / AugAssign / Subscript Store / 原地
-    变更方法调用（Name 载荷）。"""
-    if _has_global_write(tree, name):
-        return True
-    return _has_stmt_write(tree, name)
-
-
-def _has_global_write(tree, name: str) -> bool:
-    """任一 ``global name`` 声明（global 只为赋值而声明）。"""
-    return any(isinstance(node, ast.Global) and name in node.names
-               for node in ast.walk(tree))
-
-
-def _has_stmt_write(tree, name: str) -> bool:
-    """语句级写点：Name 目标的 AugAssign / Subscript Store / 原地变更
-    方法调用。"""
-    for node in ast.walk(tree):
-        if _name_stmt_write(node, name):
-            return True
-    return False
-
-
-def _name_stmt_write(node, name: str) -> bool:
-    """单个节点的 Name 载荷写点形态。"""
-    if isinstance(node, ast.AugAssign) \
-            and isinstance(node.target, ast.Name) \
-            and node.target.id == name:
-        return True
-    if isinstance(node, ast.Subscript) \
-            and isinstance(node.ctx, ast.Store) \
-            and isinstance(node.value, ast.Name) \
-            and node.value.id == name:
-        return True
-    return (isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and _name_payload(node.func.value) == name
-            and node.func.attr in _MUTATING_METHODS)
-
-
 def _name_payload(node) -> "str | None":
     """原地变更方法调用的接收者 Name 载荷：裸 Name（``x.append``）或
     容器字典桶的 Subscript（``_LEDGERS[scope].clear``——分桶持有者的
@@ -567,109 +516,116 @@ def _name_payload(node) -> "str | None":
     return None
 
 
-def _cross_write_attrs(tree, aliases,
-                       target_names: "set[str]") -> "set[str]":
-    """跨模块写点命中的目标模块属性名集合：Attribute 赋值（Assign）/
-    AugAssign / Subscript Store / 原地变更方法调用，经别名解析落在目标
-    模块的模块级赋值名上。"""
-    hit: "set[str]" = set()
+def _file_write_facts(tree):
+    """单遍扫描的每文件写点事实（SEE-1831 §SPEC-004：每文件一次
+    ast.walk 取代逐名双遍）——(global 名集, 本模块 Name 载荷写点名集,
+    跨模块属性写点事件 [(别名绑定名, 属性)], import 节点列表)。
+
+    本模块写点名 = global 声明 / AugAssign Name / Subscript Store
+    Name / 原地变更方法调用的 Name（或容器桶 Subscript）载荷；跨模块
+    事件 = Attribute 目标的 Assign/AugAssign/Subscript Store 与
+    ``mod.attr.mutate()`` 原地变更——过滤在消费侧按目标名集与别名
+    解析进行（语义与逐名判定一致，见 module_state_candidates）。"""
+    global_names: "set[str]" = set()
+    own_writes: "set[str]" = set()
+    attr_events: "list[tuple[str, str]]" = []
+    imports: list = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Assign):
-            _xw_assign(node, aliases, target_names, hit)
-        else:
-            attr = _xw_stmt_attr(node, aliases, target_names)
-            if attr:
-                hit.add(attr)
-    return hit
+        if isinstance(node, ast.Global):
+            global_names.update(node.names)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            imports.append(node)
+        elif isinstance(node, ast.Assign):
+            for t in node.targets:
+                if isinstance(t, ast.Attribute) \
+                        and isinstance(t.value, ast.Name):
+                    attr_events.append((t.value.id, t.attr))
+        elif isinstance(node, ast.AugAssign):
+            t = node.target
+            if isinstance(t, ast.Name):
+                own_writes.add(t.id)
+            elif isinstance(t, ast.Attribute) \
+                    and isinstance(t.value, ast.Name):
+                attr_events.append((t.value.id, t.attr))
+        elif isinstance(node, ast.Subscript) \
+                and isinstance(node.ctx, ast.Store):
+            v = node.value
+            if isinstance(v, ast.Name):
+                own_writes.add(v.id)
+            elif isinstance(v, ast.Attribute) \
+                    and isinstance(v.value, ast.Name):
+                attr_events.append((v.value.id, v.attr))
+        elif isinstance(node, ast.Call) \
+                and isinstance(node.func, ast.Attribute) \
+                and node.func.attr in _MUTATING_METHODS:
+            payload = _name_payload(node.func.value)
+            if payload is not None:
+                own_writes.add(payload)
+            elif isinstance(node.func.value, ast.Attribute) \
+                    and isinstance(node.func.value.value, ast.Name):
+                attr_events.append(
+                    (node.func.value.value.id, node.func.value.attr))
+    return global_names, own_writes, attr_events, imports
 
 
-def _xw_assign(node, aliases, target_names, hit) -> None:
-    """Assign 的 Attribute 目标写点形态。"""
-    for t in node.targets:
-        if (isinstance(t, ast.Attribute)
-                and isinstance(t.value, ast.Name)
-                and t.attr in target_names
-                and aliases.get(t.value.id)):
-            hit.add(t.attr)
-
-
-def _xw_stmt_attr(node, aliases, target_names) -> "str | None":
-    """AugAssign / Subscript Store / 原地变更方法调用的目标属性名。"""
-    attr = _xw_aug_or_subscript(node, aliases, target_names)
-    if attr:
-        return attr
-    return _xw_mutating_call(node, aliases, target_names)
-
-
-def _xw_aug_or_subscript(node, aliases, target_names) -> "str | None":
-    """AugAssign 的 Attribute 目标 / Subscript Store 的 Attribute 载荷。"""
-    for kind, target, value in _xw_stmt_targets(node):
-        if (isinstance(target, ast.Attribute)
-                and isinstance(value, ast.Name)
-                and target.attr in target_names
-                and aliases.get(value.id)):
-            return target.attr
-    return None
-
-
-def _xw_stmt_targets(node):
-    """节点的 (kind, target, value) 三元组（AugAssign/Subscript 各一）。"""
-    out = []
-    if isinstance(node, ast.AugAssign) \
-            and isinstance(node.target, ast.Attribute):
-        out.append(("aug", node.target, node.target.value))
-    if isinstance(node, ast.Subscript) \
-            and isinstance(node.ctx, ast.Store) \
-            and isinstance(node.value, ast.Attribute):
-        out.append(("sub", node.value, node.value.value))
-    return out
-
-
-def _xw_mutating_call(node, aliases, target_names) -> "str | None":
-    """原地变更方法调用的目标属性名。"""
-    if not (isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Attribute)
-            and isinstance(node.func.value.value, ast.Name)):
-        return None
-    t_rel = aliases.get(node.func.value.value.id)
-    if t_rel and node.func.value.attr in target_names \
-            and node.func.attr in _MUTATING_METHODS:
-        return node.func.value.attr
-    return None
+def _aliases_from_imports(rel: str, imports,
+                          module_set: "set[str]") -> "dict[str, str]":
+    """预收集的 import 节点 → 别名绑定（与逐文件 ast.walk 版本同语义）。"""
+    parts = rel[len("src/"):-3].split("/") if rel.startswith("src/") \
+        else rel.split("/")[:-1]
+    pkg = parts[:-1]
+    aliases: "dict[str, str]" = {}
+    for node in imports:
+        if isinstance(node, ast.Import):
+            _alias_from_bare_import(aliases, node, module_set)
+        elif isinstance(node, ast.ImportFrom) and (
+                node.level == 0
+                and (node.module or "").startswith("godot_qa_toolkit")
+                or node.level > 0):
+            _alias_from_from_import(aliases, node, pkg, module_set)
+    return aliases
 
 
 def module_state_candidates(files) -> "dict[tuple[str, str], int]":
-    """{(rel, name): 行号}：模块级赋值名中存在任一 src 写点者。"""
-    module_set = set()
-    for rel, _tree in files:
-        if rel.startswith("src/"):
-            module_set.add(rel[len("src/"):][:-3].replace("/", "."))
-    assigns = {rel: _module_scope_assigns(tree) for rel, tree in files}
-    candidates: "dict[tuple[str, str], int]" = {}
-    for rel, tree in files:
-        names = assigns[rel]
-        for name in names:
-            if _has_write(tree, name):
-                candidates[(rel, name)] = names[name]
-    for rel, tree in files:
-        aliases = _import_aliases(rel, tree, module_set)
-        if not aliases:
-            continue
-        target_rels = set(aliases.values())
-        per_target: "dict[str, set[str]]" = {}
-        for t_rel in target_rels:
-            t_file = "src/" + t_rel.replace(".", "/") + ".py"
-            if t_file in assigns:
-                per_target[t_rel] = set(assigns[t_file])
-        if not per_target:
-            continue
-        for t_rel, t_names in per_target.items():
-            for attr in _cross_write_attrs(tree, aliases, t_names):
+    """{(rel, name): 行号}：模块级赋值名中存在任一 src 写点者（同一
+    files 列表重复调用共享派生结果；每文件单遍扫描写点事实）。"""
+
+    def compute() -> "dict[tuple[str, str], int]":
+        module_set = set()
+        for rel, _tree in files:
+            if rel.startswith("src/"):
+                module_set.add(rel[len("src/"):][:-3].replace("/", "."))
+        assigns = {rel: _module_scope_assigns(tree) for rel, tree in files}
+        facts = {rel: _file_write_facts(tree) for rel, tree in files}
+        candidates: "dict[tuple[str, str], int]" = {}
+        for rel, tree in files:
+            names = assigns[rel]
+            globals_, own, _attrs, _imports = facts[rel]
+            for name in names:
+                if name in globals_ or name in own:
+                    candidates[(rel, name)] = names[name]
+        for rel, tree in files:
+            _g, _o, attr_events, imports = facts[rel]
+            aliases = _aliases_from_imports(rel, imports, module_set)
+            if not aliases:
+                continue
+            target_rels = set(aliases.values())
+            per_target: "dict[str, set[str]]" = {}
+            for t_rel in target_rels:
                 t_file = "src/" + t_rel.replace(".", "/") + ".py"
-                candidates.setdefault((t_file, attr),
-                                      assigns[t_file][attr])
-    return candidates
+                if t_file in assigns:
+                    per_target[t_rel] = set(assigns[t_file])
+            if not per_target:
+                continue
+            for t_rel, t_names in per_target.items():
+                t_file = "src/" + t_rel.replace(".", "/") + ".py"
+                for aid, attr in attr_events:
+                    if attr in t_names and aliases.get(aid) == t_rel:
+                        candidates.setdefault((t_file, attr),
+                                              assigns[t_file][attr])
+        return candidates
+
+    return _CACHE.derived("see1773.candidates", files, compute)
 
 
 # tests patch 缝事实（不参与 E2 判定，Archi 文档化素材）：src 无写点

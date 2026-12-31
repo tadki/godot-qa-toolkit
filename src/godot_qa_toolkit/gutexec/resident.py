@@ -317,8 +317,8 @@ class WorkerSession:
         return godot_command()
 
     def _project_path(self) -> str:
-        from .engine import godot_project_path
-        return godot_project_path(self.slot_root, self.kind)
+        from . import paths as winpath  # noqa: PLC0415
+        return winpath.godot_project_path(self.slot_root, self.kind)
 
     def _await_boot(self, timeout_s: int = 120) -> None:
         boot = Path(self.slot_root) / WORKER_DIRNAME / "boot"

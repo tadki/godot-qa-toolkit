@@ -13,7 +13,7 @@
 22 tests/unit/test_default_parallel_see1413.py
 38 tests/unit/test_doctor.py
 21 tests/unit/test_eta_dynamic_score.py
-37 tests/unit/test_final_review_r25.py
+19 tests/unit/test_final_review_r25.py
 28 tests/unit/test_fsprobe_see1405.py
 20 tests/unit/test_g6_reconciliation_see1705.py
 24 tests/unit/test_gdself_adversarial_see1405.py

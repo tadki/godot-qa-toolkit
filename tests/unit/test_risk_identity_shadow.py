@@ -1,9 +1,11 @@
-"""SEE-1546 §SPEC-006 identity/probe manifest + §SPEC-008 shadow 选取与车道 + §SPEC-014 性能字段契约（自 test_risk_see1546.py 逐字搬移，SEE-1831②）。
+"""SEE-1546 M2 risk unit tests（本文件承接 identity/probe、shadow 选择与 performance 契约部分）。
 
+SEE-1831② 自原 `test_risk_see1546.py` 按主题拆分：测试函数体与断言逐字搬移，
+分节注释与模块说明按归属回填；`identity_unnamed_probe`（原文件无引用的死函数）
+经登记退役未随迁。原文件模块说明：
 SEE-1546 M2 risk unit tests: function identity/probe manifest (§SPEC-006),
 CRAP-Line formula and state contract (§SPEC-007), shadow selection (§SPEC-008)
-and the performance field contract (§SPEC-014).
-"""
+and the performance field contract (§SPEC-014)."""
 
 
 from __future__ import annotations
@@ -32,6 +34,10 @@ _SKIP_NO_KOL = pytest.mark.skipif(
     reason="KOL tree not found (set KOL_ROOT or SEE1288_REPO) — "
            "real-tree check skipped",
 )
+
+# --------------------------------------------------------------------------
+# §SPEC-006: function identity + probe manifest + instrumentation
+# --------------------------------------------------------------------------
 
 IDENTITY_SRC = (
     "extends RefCounted\n"
@@ -187,6 +193,10 @@ def test_zero_hit_file_stays_unknown_not_true_zero():
     assert state == "unknown"
     assert state != "true_zero_coverage"
 
+# --------------------------------------------------------------------------
+# §SPEC-014: performance field contract (structural)
+# --------------------------------------------------------------------------
+
 def test_shadow_report_performance_fields():
     from godot_qa_toolkit.risk.shadow import (
         PERFORMANCE_FIELDS,
@@ -203,6 +213,10 @@ def test_shadow_report_performance_fields():
     assert perf["complexity"]["head_median_ratio"] == pytest.approx(1.1)
     assert perf["coverage"][0]["head_median_ratio"] == pytest.approx(1.2)
     assert perf["extra_gut_rounds"] == 0
+
+# --------------------------------------------------------------------------
+# Real KOL eligibility spot-check (needs KOL_ROOT)
+# --------------------------------------------------------------------------
 
 def test_probe_without_owner_is_skipped_not_miscounted():
     """A probe line falling outside every function span must be skipped in

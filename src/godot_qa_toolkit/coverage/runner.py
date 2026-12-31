@@ -36,7 +36,7 @@ from godot_qa_toolkit.timing import (
 # 单一解析源（godot_command / godot_project_path）——原硬编码 "godot" 使
 # GQT_GODOT_BIN 对 coverage 无效，且路径转换与二进制类型脱钩。
 from godot_qa_toolkit.gutexec.engine import godot_command, spawn_godot
-from godot_qa_toolkit.gutexec.engine import godot_project_path as _unified_godot_project_path
+from godot_qa_toolkit.gutexec import paths as _winpath_mod  # SEE-1831② 原语随 winpath 层迁（补丁查找处一致）
 from godot_qa_toolkit.registry.lines import (
     EXECUTABLE_NODE_NAMES as _EXECUTABLE_NODE_NAMES,
     IF_BRANCH_NODES as _IF_BRANCH_NODES,
@@ -84,7 +84,7 @@ def _godot_project_path(project_root: str) -> str:
     inject.godot_project_path 统一原语——win64 通道保留既有 /mnt/→Windows
     转换（af728f5 行为逐字节不变）、linux 通道原生不转换；与 mutation
     runner 共用同一份转换原语，勿在此模块再分叉。"""
-    return _unified_godot_project_path(project_root)
+    return _winpath_mod.godot_project_path(project_root)
 
 # user:// 优先：win64@WSL 下项目 res:// 走 UNC 映射（//wsl.localhost/...），
 # 可执行语句的规则/树形节点名（插桩目标）——语句级，不深挖表达式。

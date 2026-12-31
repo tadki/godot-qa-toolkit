@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+import godot_qa_toolkit.gutexec.paths  # noqa: E402 — SEE-1831② 补丁目标随迁
+
 import json
 import os
 import shutil
@@ -93,8 +95,8 @@ class TestMutantEnvWin64ChannelUnchanged:
         cfg_fs = str(tmp_path / "cfg.json")
         user_dir = str(tmp_path / "user")
         env, cfg_fs2 = inject.mutant_env(cfg_fs, user_dir)
-        assert env["GQT_MUTATION_CFG"] == inject._win_path(cfg_fs)
-        assert env["XDG_DATA_HOME"] == inject._win_path(user_dir)
+        assert env["GQT_MUTATION_CFG"] == godot_qa_toolkit.gutexec.paths._win_path(cfg_fs)
+        assert env["XDG_DATA_HOME"] == godot_qa_toolkit.gutexec.paths._win_path(user_dir)
         assert "APPDATA" in env
         assert "WSLENV" in env
         assert "GQT_MUTATION_CFG/w" in env["WSLENV"]

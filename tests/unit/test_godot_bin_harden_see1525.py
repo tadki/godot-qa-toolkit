@@ -28,6 +28,8 @@
 
 from __future__ import annotations
 
+import godot_qa_toolkit.gutexec.paths  # noqa: E402 — SEE-1831② 补丁目标随迁
+
 import contextlib
 import json
 import os
@@ -195,25 +197,25 @@ class TestPathFormHardening:
         既有断言依赖真实 wslpath（无 wslpath 的 CI 上退化为空断言）——
         此处改用 mock，判别与环境无关。"""
         seen: list[str] = []
-        monkeypatch.setattr(inject, "wslpath_win",
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "wslpath_win",
                             lambda p: seen.append(p) or "D:\\x")
-        assert inject.godot_project_path("/home/x/proj",
+        assert godot_qa_toolkit.gutexec.paths.godot_project_path("/home/x/proj",
                                          kind="win64") == "/home/x/proj"
         assert seen == []
 
     def test_mnt_path_is_converted_under_win64(self, monkeypatch):
         seen: list[str] = []
-        monkeypatch.setattr(inject, "wslpath_win",
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "wslpath_win",
                             lambda p: seen.append(p) or "D:\\x")
-        assert inject.godot_project_path("/mnt/d/proj",
+        assert godot_qa_toolkit.gutexec.paths.godot_project_path("/mnt/d/proj",
                                          kind="win64") == "D:\\x"
         assert seen == ["/mnt/d/proj"]
 
     def test_linux_kind_never_converts(self, monkeypatch):
         seen: list[str] = []
-        monkeypatch.setattr(inject, "wslpath_win",
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "wslpath_win",
                             lambda p: seen.append(p) or "D:\\x")
-        assert inject.godot_project_path("/mnt/d/proj",
+        assert godot_qa_toolkit.gutexec.paths.godot_project_path("/mnt/d/proj",
                                          kind="linux") == "/mnt/d/proj"
         assert seen == []
 
@@ -269,7 +271,7 @@ class TestEnvInjectionChannelHardening:
     def _win64_env(self, tmp_path, monkeypatch) -> dict:
         exe = _mk_binary(tmp_path, "godot.exe", WIN64_MAGIC)
         monkeypatch.setenv("GQT_GODOT_BIN", str(exe))
-        monkeypatch.setattr(inject, "wslpath_win", lambda p: "D:\\" + p)
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "wslpath_win", lambda p: "D:\\" + p)
         # SEE-1550：mutant_env(cfg_fs, user_dir)——cfg/user 双值由调用方提供
         env, _ = inject.mutant_env(str(tmp_path / "cfg.json"),
                                    str(tmp_path / "user"))
@@ -310,7 +312,7 @@ class TestWslpathPrimitive:
         monkeypatch.setattr(inject.subprocess, "run",
                             lambda *a, **k: SimpleNamespace(returncode=1,
                                                            stdout=""))
-        assert inject.wslpath_win("/mnt/d/x") is None
+        assert godot_qa_toolkit.gutexec.paths.wslpath_win("/mnt/d/x") is None
 
     def test_returns_none_when_stdout_empty(self, monkeypatch):
         """退出码 0 但 stdout 为空/纯空白 → None（不得返回空串——空串在
@@ -318,7 +320,7 @@ class TestWslpathPrimitive:
         monkeypatch.setattr(inject.subprocess, "run",
                             lambda *a, **k: SimpleNamespace(returncode=0,
                                                            stdout="  \n"))
-        assert inject.wslpath_win("/mnt/d/x") is None
+        assert godot_qa_toolkit.gutexec.paths.wslpath_win("/mnt/d/x") is None
 
     def test_returns_none_on_timeout(self, monkeypatch):
         class _FakeSubprocess:
@@ -328,8 +330,8 @@ class TestWslpathPrimitive:
             def run(*a, **k):
                 raise subprocess.TimeoutExpired(cmd="wslpath", timeout=10)
 
-        monkeypatch.setattr(inject, "subprocess", _FakeSubprocess)
-        assert inject.wslpath_win("/mnt/d/x") is None
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "subprocess", _FakeSubprocess)
+        assert godot_qa_toolkit.gutexec.paths.wslpath_win("/mnt/d/x") is None
 
 
 class TestLaunchPointWiring:

@@ -19,6 +19,8 @@
 
 from __future__ import annotations
 
+import godot_qa_toolkit.gutexec.paths  # noqa: E402 — SEE-1831② 补丁目标随迁
+
 from tests.unit.gutrun_exec_fixtures import (  # noqa: F401
     FakeLegs,
     FakeSession,
@@ -240,7 +242,7 @@ class TestSpec002ColdAnchorArgv:
 
         monkeypatch.setattr(gengine, "spawn_godot", _spawn)
         monkeypatch.setattr(gengine, "godot_command", lambda: "stub-godot")
-        monkeypatch.setattr(gengine, "godot_project_path", lambda p, k=None: p)
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "godot_project_path", lambda p, k=None: p)
         rc, out = _run(_argv(proj, "--jobs", "1"))
         assert rc == 0
         assert len(argvs) == 1, "SEE-1806 批 6 窄修（G5）：恰好拉起一次"
@@ -276,7 +278,7 @@ class TestSpec002ColdAnchorArgv:
                                           "stderr": "",
                                           "returncode": 0})())
         monkeypatch.setattr(gengine, "godot_command", lambda: "stub-godot")
-        monkeypatch.setattr(gengine, "godot_project_path", lambda p, k=None: p)
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "godot_project_path", lambda p, k=None: p)
         monkeypatch.setattr(gengine, "GlobalGodotGate", RecGate)
         rc, out = _run(_argv(proj, "--jobs", "1"))
         assert rc == 0

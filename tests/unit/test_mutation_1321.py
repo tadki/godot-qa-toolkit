@@ -1,5 +1,7 @@
 """SEE-1321 SPEC-003~009：内存注入 / XDG 隔离 / baseline 复用 / 契约兼容单测。"""
 
+import godot_qa_toolkit.gutexec.paths  # noqa: E402 — SEE-1831② 补丁目标随迁
+
 import sys
 from pathlib import Path
 
@@ -48,7 +50,7 @@ class TestSpec006XdgIsolation:
         proj, files = _write_project(tmp_path)
         import godot_qa_toolkit.gutexec.engine as inject_mod
         # 本测试中断言 WSL 侧绝对路径；win64 转换在真机 subprocess 层生效
-        monkeypatch.setattr(inject_mod, "_win_path", lambda p: p)
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "_win_path", lambda p: p)
         run_mutation(files[0], proj, budget=2)
         envs = [c for c in fake_gut["calls"] if c]
         assert envs, "mutant loop must populate _ACTIVE_ENV"
@@ -191,7 +193,7 @@ class TestSpec007MemoryInjection:
         seen = []
         import godot_qa_toolkit.gutexec.engine as inject_mod
         # cfg 路径关掉 wslpath 转换（真机才需要 win64 形式，本测试用 Linux 侧读回）
-        monkeypatch.setattr(inject_mod, "_win_path", lambda p: p)
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "_win_path", lambda p: p)
 
         def capture(root, timeout_s=60, tests_glob=None):
             if runner_mod._ACTIVE_ENV:

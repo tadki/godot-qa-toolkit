@@ -1,9 +1,11 @@
-"""SEE-1546 §SPEC-007 CRAP-Line 公式与状态契约 + 产物 evidence 合同（自 test_risk_see1546.py 逐字搬移，SEE-1831②）。
+"""SEE-1546 M2 risk unit tests（本文件承接 CRAP-Line 公式与状态契约部分）。
 
+SEE-1831② 自原 `test_risk_see1546.py` 按主题拆分：测试函数体与断言逐字搬移，
+分节注释与模块说明按归属回填；`identity_unnamed_probe`（原文件无引用的死函数）
+经登记退役未随迁。原文件模块说明：
 SEE-1546 M2 risk unit tests: function identity/probe manifest (§SPEC-006),
 CRAP-Line formula and state contract (§SPEC-007), shadow selection (§SPEC-008)
-and the performance field contract (§SPEC-014).
-"""
+and the performance field contract (§SPEC-014)."""
 
 
 from __future__ import annotations
@@ -25,7 +27,6 @@ _SKIP_NO_KOL = pytest.mark.skipif(
 )
 
 
-
 from godot_qa_toolkit.risk.contract import (
     SCORE_STATUS_VALUES,
     build_shadow_record,
@@ -37,6 +38,10 @@ from godot_qa_toolkit.risk.identity import (
     build_probe_manifest,
     t_census,
 )
+
+# --------------------------------------------------------------------------
+# §SPEC-007: record disclosure contract
+# --------------------------------------------------------------------------
 
 DISCLOSURE_FIELDS = {
     "coverage_semantics": "statement_start_line",

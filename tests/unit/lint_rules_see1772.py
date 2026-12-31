@@ -280,7 +280,6 @@ FILE_LINE_LIMIT = 800
 _FILE_LENGTH_BASELINE = {
     "src/godot_qa_toolkit/measurement/arms.py": 1606,
     "src/godot_qa_toolkit/mutation/runner.py": 1359,
-    "src/godot_qa_toolkit/gutexec/engine.py": 1063,
 }
 
 

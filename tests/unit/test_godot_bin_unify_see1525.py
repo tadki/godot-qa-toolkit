@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+import godot_qa_toolkit.gutexec.paths  # noqa: E402 — SEE-1831② 补丁目标随迁
+
 import json
 import os
 import subprocess as stdlib_subprocess
@@ -106,31 +108,31 @@ class TestPathFormSameSource:
     不得收到 Windows 形式 --path，win64 通道转换行为逐字节保留。"""
 
     def test_win64_converts_mnt(self, monkeypatch):
-        monkeypatch.setattr(inject, "wslpath_win", lambda p: "D:\\proj")
-        assert inject.godot_project_path("/mnt/d/proj", kind="win64") == "D:\\proj"
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "wslpath_win", lambda p: "D:\\proj")
+        assert godot_qa_toolkit.gutexec.paths.godot_project_path("/mnt/d/proj", kind="win64") == "D:\\proj"
 
     def test_linux_keeps_mnt_raw(self):
-        assert inject.godot_project_path("/mnt/d/proj", kind="linux") == "/mnt/d/proj"
+        assert godot_qa_toolkit.gutexec.paths.godot_project_path("/mnt/d/proj", kind="linux") == "/mnt/d/proj"
 
     def test_kind_none_resolves_via_detect(self, tmp_path, monkeypatch):
         elf = _mk_binary(tmp_path, "godot_lin")
         exe = _mk_binary(tmp_path, "Godot_win64.exe", b"MZ\x90\x00")
-        monkeypatch.setattr(inject, "wslpath_win", lambda p: "D:\\proj")
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "wslpath_win", lambda p: "D:\\proj")
         monkeypatch.setenv("GQT_GODOT_BIN", str(elf))
-        assert inject.godot_project_path("/mnt/d/proj") == "/mnt/d/proj"
+        assert godot_qa_toolkit.gutexec.paths.godot_project_path("/mnt/d/proj") == "/mnt/d/proj"
         monkeypatch.setenv("GQT_GODOT_BIN", str(exe))
         inject.reset_binary_kind_cache()
-        assert inject.godot_project_path("/mnt/d/proj") == "D:\\proj"
+        assert godot_qa_toolkit.gutexec.paths.godot_project_path("/mnt/d/proj") == "D:\\proj"
 
     def test_relative_and_abs_non_mnt_untouched(self):
-        assert inject.godot_project_path("rel/proj", kind="win64") == "rel/proj"
-        assert inject.godot_project_path("/home/x/proj", kind="win64") == "/home/x/proj"
-        assert inject.godot_project_path("rel/proj", kind="linux") == "rel/proj"
+        assert godot_qa_toolkit.gutexec.paths.godot_project_path("rel/proj", kind="win64") == "rel/proj"
+        assert godot_qa_toolkit.gutexec.paths.godot_project_path("/home/x/proj", kind="win64") == "/home/x/proj"
+        assert godot_qa_toolkit.gutexec.paths.godot_project_path("rel/proj", kind="linux") == "rel/proj"
 
     def test_mutation_runner_delegates(self, tmp_path, monkeypatch):
         exe = _mk_binary(tmp_path, "Godot_win64.exe", b"MZ\x90\x00")
         elf = _mk_binary(tmp_path, "godot_lin")
-        monkeypatch.setattr(inject, "wslpath_win", lambda p: "D:\\proj")
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "wslpath_win", lambda p: "D:\\proj")
         monkeypatch.setenv("GQT_GODOT_BIN", str(exe))
         assert mrunner._godot_project_path("/mnt/d/proj") == "D:\\proj"
         monkeypatch.setenv("GQT_GODOT_BIN", str(elf))
@@ -140,7 +142,7 @@ class TestPathFormSameSource:
     def test_coverage_runner_delegates(self, tmp_path, monkeypatch):
         elf = _mk_binary(tmp_path, "godot_lin")
         exe = _mk_binary(tmp_path, "Godot_win64.exe", b"MZ\x90\x00")
-        monkeypatch.setattr(inject, "wslpath_win", lambda p: "D:\\proj")
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "wslpath_win", lambda p: "D:\\proj")
         monkeypatch.setenv("GQT_GODOT_BIN", str(elf))
         assert cov_runner._godot_project_path("/mnt/d/proj") == "/mnt/d/proj"
         monkeypatch.setenv("GQT_GODOT_BIN", str(exe))
@@ -308,7 +310,7 @@ class TestFreezeUnset:
     def test_mutant_env_win64_keyset_frozen(self, tmp_path, monkeypatch):
         monkeypatch.delenv("GQT_GODOT_BIN", raising=False)
         monkeypatch.setenv("PATH", str(tmp_path / "empty"))
-        monkeypatch.setattr(inject, "wslpath_win", lambda p: "D:\\" + p)
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "wslpath_win", lambda p: "D:\\" + p)
         env_extra, cfg = inject.mutant_env(str(tmp_path / "cfg.json"),
                                            str(tmp_path / "user"))
         assert set(env_extra) == {"XDG_DATA_HOME", "APPDATA",
@@ -415,7 +417,7 @@ class TestFixRoundF1F2:
                                                           monkeypatch):
         elf = _mk_binary(tmp_path, "godot_lin")
         exe = _mk_binary(tmp_path, "Godot_w64.exe", b"MZ\x90\x00")
-        monkeypatch.setattr(inject, "wslpath_win", lambda p: "D:\\proj")
+        monkeypatch.setattr(godot_qa_toolkit.gutexec.paths, "wslpath_win", lambda p: "D:\\proj")
         monkeypatch.setenv("GQT_GODOT_BIN", str(elf))
         assert inject.detect_binary_kind() == "linux"
         from godot_qa_toolkit.cli import _apply_godot_bin_or_contract
@@ -423,7 +425,7 @@ class TestFixRoundF1F2:
         assert _apply_godot_bin_or_contract("measure.coverage", ns) is None
         # F-2 主断言：无手动 reset，缓存已随覆盖重判
         assert inject.detect_binary_kind() == "win64"
-        assert inject.godot_project_path("/mnt/d/proj") == "D:\\proj"
+        assert godot_qa_toolkit.gutexec.paths.godot_project_path("/mnt/d/proj") == "D:\\proj"
 
     def test_kind_repinned_after_env_switch_same_process(self, tmp_path,
                                                          monkeypatch):

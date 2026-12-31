@@ -386,3 +386,27 @@ py_binary(
         "//tests/support:budget_measure_guards",
     ],
 )
+
+py_binary(
+    name = "check_see1825_phase_profile",
+    srcs = ["check_see1825_phase_profile.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":check_see1825_renew_preflight",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:ledger_gherkin_leg",
+        "//src/godot_qa_toolkit/measurement:ledger_gut_leg",
+        "//src/godot_qa_toolkit/measurement:renew_exec",
+        "//tests/support:phase_profile",
+    ],
+)
+
+py_binary(
+    name = "check_see1825_phase_speeddown",
+    srcs = ["check_see1825_phase_speeddown.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests/support:phase_profile",
+    ],
+)

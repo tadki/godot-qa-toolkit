@@ -246,3 +246,9 @@ py_library(
     srcs = ["budget_measure_guards.py"],
     visibility = ["//:__subpackages__"],
 )
+
+py_library(
+    name = "phase_profile",
+    srcs = ["phase_profile.py"],
+    visibility = ["//:__subpackages__"],
+)

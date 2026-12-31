@@ -7031,3 +7031,12 @@ pytest_test(
         "@pypi//pytest",
     ],
 )
+
+pytest_test(
+    name = "test_see1825_phase_profile",
+    srcs = ["test_see1825_phase_profile.py"],
+    deps = [
+        "//tests:conftest",
+        "//tests/support:phase_profile",
+    ],
+)

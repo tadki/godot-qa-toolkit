@@ -435,6 +435,12 @@ def acquire(request: dict, snapshot_sampler=None, wait_s: float = 180.0,
                 pass
             if granted_result is not None:
                 return granted_result
+            if request.get("topup_bypass"):
+                # 补额短等即让路：首判未成不空转排队，立即走超时让路分支（D-002 同异常）
+                if ticket_id is not None:
+                    _remove_held(ticket_id)
+                    ticket_id = None
+                raise _acquire_deadline_error(request, wait_s)
             _poll_sleep()
     finally:
         if ticket_id is not None:

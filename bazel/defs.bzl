@@ -28,6 +28,8 @@ KOL_TARGET_LABELS = [
     "//tests/bdd:test_see1546_wp1a_kol",
     "//tests/unit:test_complexity_wp1a_see1546",
     "//tests/unit:test_risk_see1546",
+    "//tests/unit:test_risk_crap_contract",
+    "//tests/unit:test_risk_identity_shadow",
 ]
 
 

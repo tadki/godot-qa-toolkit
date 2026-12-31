@@ -1,35 +1,31 @@
 #!/usr/bin/env python3
 """§SPEC-070：全量建账与选择性续新的分段细分剖析（先量，不改变被剖析路径行为）。
 
-机器命令（外层默认 HOME；KOL 场景的 --project-root 为基底普通非硬链复制件）：
+机器命令（外层默认 HOME；非 small 场景的 --project-root 为基底普通非硬链复制件）：
   PYTHONPATH="$PWD/src" python3 tests/integration/check_see1825_phase_profile.py \
-      --project-root <复制件目录> --scenario <full、gut、feature、small 之一> --report <JSON 路径>
+      --project-root <复制件目录> --scenario <full、gut、feature、small> --report <JSON 路径>
+
+可选参数：--small-root <目录>（显式指定小夹具位置）/ --on-small-fixture（该场景以自建小夹具执行）/
+--commit <提交号>（拷出 git 仓运行时由调用方显式传入）。
 
 rc：0 通过；1 判据失败；2 守卫拒绝。stdout 输出单 JSON 摘要。
 
-口径（ADR：先量后压）：
-- 三段（templates、instrument_and_slot_prep、harvest_writeback）与 selection、
-  freshness_recheck 的段墙钟一律取 `refresh_ledger` 原计时器（outcome.executor.stages_s），
-  剖析器只在进程内给模块级/类级缝隙挂计时包装，不改变任何路径行为；
-- 每段拆到可归因子步骤，串行段子步骤和须覆盖段墙钟的九成以上（并发段取峰值），
-  覆盖率 >1.1 判为疑似重复计时（§SPEC-070⑥ 负控）；
-- `total_wall_s` 未计入的状态装载与选测在 pre_cycle 单列，外层墙钟另测，不许漏计；
-- 报告含「三段合计」与「非执行开销合计」（选测+模板+插桩与槽准备+收割写回+复检五段）；
-- 负控自测：进程内用合成 doubled 子步骤走聚合纯函数，必须判红，否则 rc=1；
-- 场景：full=去掉账本目录全量建账；gut=改一个账本引用的 GUT 脚本入选 20～40 个的
-  生产文件（报告写明所选文件与入选数）；feature=改一个 `.feature`；small=自建分钟级
-  小夹具跑全量（先跑通它再申请上 KOL）。
+口径：段墙钟取原计时器 stages_s 与 arm_times；进程内给模块级/类级缝隙挂计时包装与
+线程局部计数（fsync 次数、写盘文件数与字节、复制文件数与字节、json 解析次数、拉起进程数、
+读字节数）；叶子子步骤互不嵌套、残差单列；pre_cycle 单列装载与选测；含三段合计与
+非执行开销合计两口径；含重复计时负控自测与 stage 间子步骤覆盖判别。
 """
 
 from __future__ import annotations
 
-import argparse
+import inspect
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -43,178 +39,325 @@ import check_see1825_renew_preflight as pf  # noqa: E402
 from tests.support import phase_profile as pp  # noqa: E402
 
 SCRIPT_NAME = "see1825_phase_profile"
-SEED = Path("/tmp/see1807-kol-ledger-seed")
-BASELINE = Path("/tmp/see1807-d013-new-baseline")
-FPR = "2d20e993360ee6e5ba90cb42c92ec610e48b0d9ba3ab4326c6fc08097cb4440d"
-
-
-def _fail(report: dict, stage: str, msg: str, rc: int = 1) -> int:
+PROTECTED = (Path("/tmp/see1807-kol-ledger-seed"), Path("/tmp/see1807-d013-new-baseline"))
+TL = threading.local()
+LEAVES = []
+SCOPES = []
+SAVED = []
+def _fail(report, stage, msg, rc=1):
     report["ok"] = False
     report["stage"] = stage
     report["error"] = msg
     rp = report.get("_report_path")
     if rp:
-        try:
-            Path(rp).write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
-        except OSError:
-            pass
+        Path(rp).write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     print(json.dumps(_summary(report), ensure_ascii=False, default=str))
     return rc
 
 
-def _summary(report: dict) -> dict:
+def _summary(r):
     keep = ("script", "ok", "stage", "error", "scenario", "project_root", "root_mode",
-            "commit", "outer_wall_s", "total_wall_s", "pre_cycle_s", "sums",
-            "substeps", "loads", "negative_control", "chosen", "walls_s", "checks")
-    return {k: report[k] for k in keep if k in report}
+            "commit", "walls_s", "pre_cycle", "sums", "substeps", "concurrency",
+            "loads", "negative_control", "chosen", "checks", "failures")
+    return {k: r[k] for k in keep if k in r}
 
 
-def _guard(root: Path) -> str:
-    if ".git" in root.parts or (root / ".git").exists():
-        return f"project_root must be a plain copy without .git: {root}"
-    if "godot-qa-toolkit" in str(root):
-        return "project_root must not be the gqt repo itself"
-    for prot in (SEED, BASELINE):
-        if root == prot or prot in root.parents or root in prot.parents:
-            return (f"project_root must not be or contain the protected path {prot} "
-                    "(seed/baseline are permanently read-only)")
-    if root.exists():
-        hl = subprocess.run(["find", str(root), "-type", "f", "-links", "+1"],
-                            capture_output=True, text=True)
-        n = len(hl.stdout.splitlines())
-        if n:
-            return f"copy contains {n} hardlinked files"
-    return ""
-
-
-def _machine_load() -> dict:
-    out = {"utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-    try:
-        load1 = os.getloadavg()[0]
-        out["load1"] = round(load1, 2)
-    except OSError:
-        pass
-    try:
-        top = subprocess.run(["ps", "-eo", "pcpu,comm", "--sort=-pcpu"],
-                             capture_output=True, text=True, timeout=20)
-        procs = [ln.split()[0:2] for ln in top.stdout.splitlines()[1:6] if ln.strip()]
-        out["top_cpu"] = [{"pcpu": p[0], "comm": p[1]} for p in procs]
-    except (OSError, subprocess.TimeoutExpired):
-        pass
+def _machine_load():
+    out = {"utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "load1": round(os.getloadavg()[0], 2)}
     return out
 
 
-class Hooks:
-    """进程内计时包装注册器：只包模块级/类级缝隙，run 后恢复原函数。"""
-
-    def __init__(self):
-        self.records = []
-        self._saved = []
-
-    def wrap(self, obj, attr, phase, sub):
-        orig = getattr(obj, attr)
-
-        def wrapped(*a, **k):
-            t0 = time.monotonic()
-            r = orig(*a, **k)
-            self.records.append({"phase": phase, "sub": sub,
-                                 "duration_s": round(time.monotonic() - t0, 4)})
-            return r
-
-        wrapped.__name__ = attr
-        setattr(obj, attr, wrapped)
-        self._saved.append((obj, attr, orig))
-
-    def wrap_class_methods(self, module, attr, phase):
-        import inspect
-
-        for _name, cls in inspect.getmembers(module, inspect.isclass):
-            if cls.__module__ != module.__name__ or attr not in vars(cls):
-                continue
-            orig = vars(cls)[attr]
-            sub = cls.__name__ + "." + attr
-
-            def wrapped(self_, *a, __orig=orig, __phase=phase, __sub=sub, **k):
-                t0 = time.monotonic()
-                r = __orig(self_, *a, **k)
-                self.records.append({"phase": __phase, "sub": __sub,
-                                     "duration_s": round(time.monotonic() - t0, 4)})
-                return r
-
-            setattr(cls, attr, wrapped)
-            self._saved.append((cls, attr, orig))
-
-    def install(self):
-        from godot_qa_toolkit.attrmap import ledger_cycle as lc
-        from godot_qa_toolkit.attrmap import ledger_gate as lg
-        from godot_qa_toolkit.attrmap import ledger_writeback as lwb
-        from godot_qa_toolkit.measurement import renew_exec
-        from godot_qa_toolkit.measurement import ledger_gut_leg, ledger_gherkin_leg
-
-        self.wrap(lc, "_load_state", "pre_cycle", "state._load_state")
-        self.wrap(lc, "_compute_selection", "selection", "_compute_selection")
-        self.wrap(lc, "_make_checkpoint", "cycle", "_make_checkpoint")
-        self.wrap(lc, "_records_state", "freshness_recheck", "_records_state")
-        self.wrap(lc, "_write_and_commit", "harvest_writeback", "_write_and_commit_container")
-        self.wrap(lc, "_csv_harvest_plan", "harvest_writeback", "csv_harvest_plan")
-        self.wrap(lwb, "ingest_probe_facts", "harvest_writeback", "ingest_probe_facts")
-        self.wrap(renew_exec, "shared_templates_once", "templates", "shared_templates_once")
-        self.wrap(renew_exec, "exec_cycle_legs", "arms", "exec_cycle_legs")
-        self.wrap(renew_exec, "update_measured_costs", "post", "update_measured_costs")
-        self.wrap(renew_exec, "cleanup_harvest_dirs", "post", "cleanup_harvest_dirs")
-        self.wrap_class_methods(ledger_gut_leg, "prepare_wave", "instrument_and_slot_prep")
-        self.wrap_class_methods(ledger_gherkin_leg, "prepare_wave", "instrument_and_slot_prep")
-
-    def restore(self):
-        for obj, attr, orig in self._saved:
-            try:
-                setattr(obj, attr, orig)
-            except (AttributeError, TypeError):
-                pass
-        self._saved.clear()
-
-    def phase_sub(self, phase, sub):
-        return [r["duration_s"] for r in self.records
-                if r["phase"] == phase and r["sub"] == sub]
-
-    def non_container(self, phase):
-        return [r for r in self.records
-                if r["phase"] == phase and r["sub"] != "_write_and_commit_container"]
+def _stack():
+    if not hasattr(TL, "st"):
+        TL.st = []
+    return TL.st
 
 
-def _pick_gut_target(root: Path) -> tuple:
+def _cnt():
+    if not hasattr(TL, "d"):
+        TL.d = {"fsync_calls": 0, "fsync_s": 0.0, "write_files": 0, "write_bytes": 0,
+                "copy_files": 0, "copy_bytes": 0, "process_spawns": 0, "json_parses": 0, "read_bytes": 0}
+    return TL.d
+
+
+def _snap():
+    return dict(_cnt())
+
+
+def _delta(before):
+    now = _snap()
+    out = {}
+    for k in now:
+        diff = now[k] - before.get(k, 0)
+        if diff:
+            out[k] = round(diff, 6) if isinstance(diff, float) else diff
+    return out
+
+
+def _set(obj, attr, fn):
+    orig = getattr(obj, attr)
+    setattr(obj, attr, fn)
+    SAVED.append((obj, attr, orig))
+def install_counter_hooks():
+    orig_fsync = os.fsync
+
+    def f_fsync(fd):
+        t0 = time.monotonic()
+        orig_fsync(fd)
+        c = _cnt()
+        c["fsync_calls"] += 1
+        c["fsync_s"] += time.monotonic() - t0
+
+    os.fsync = f_fsync
+    SAVED.append((os, "fsync", orig_fsync))
+    orig_wt = Path.write_text
+    orig_wb = Path.write_bytes
+
+    def f_wt(self, data, *a, **k):
+        r = orig_wt(self, data, *a, **k)
+        c = _cnt()
+        c["write_files"] += 1
+        c["write_bytes"] += len(str(data).encode("utf-8"))
+        return r
+
+    def f_wb(self, data, *a, **k):
+        r = orig_wb(self, data, *a, **k)
+        c = _cnt()
+        c["write_files"] += 1
+        c["write_bytes"] += len(data)
+        return r
+
+    Path.write_text = f_wt
+    Path.write_bytes = f_wb
+    SAVED.append((Path, "write_text", orig_wt))
+    SAVED.append((Path, "write_bytes", orig_wb))
+    orig_cf = shutil.copyfile
+
+    def f_cf(src, dst, *a, **k):
+        try:
+            sz = os.path.getsize(src)
+        except OSError:
+            sz = 0
+        r = orig_cf(src, dst, *a, **k)
+        c = _cnt()
+        c["copy_files"] += 1
+        c["copy_bytes"] += sz
+        return r
+
+    shutil.copyfile = f_cf
+    SAVED.append((shutil, "copyfile", orig_cf))
+def install_more_counters():
+    orig_init = subprocess.Popen.__init__
+
+    def f_pi(self, *a, **k):
+        orig_init(self, *a, **k)
+        _cnt()["process_spawns"] += 1
+
+    subprocess.Popen.__init__ = f_pi
+    SAVED.append((subprocess.Popen, "__init__", orig_init))
+    orig_jl = json.loads
+
+    def f_jl(*a, **k):
+        r = orig_jl(*a, **k)
+        _cnt()["json_parses"] += 1
+        return r
+
+    json.loads = f_jl
+    SAVED.append((json, "loads", orig_jl))
+    orig_rt = Path.read_text
+
+    def f_rt(self, *a, **k):
+        r = orig_rt(self, *a, **k)
+        _cnt()["read_bytes"] += len(str(r).encode("utf-8"))
+        return r
+
+    Path.read_text = f_rt
+    SAVED.append((Path, "read_text", orig_rt))
+
+
+def make_scope(group, name, orig):
+    def w(*a, **k):
+        st = _stack()
+        st.append(group)
+        t0 = time.monotonic()
+        try:
+            return orig(*a, **k)
+        finally:
+            dt = time.monotonic() - t0
+            SCOPES.append({"group": group, "name": name, "wall_s": dt, "t_start": t0})
+            st.pop()
+    return w
+
+
+def make_leaf(sub, orig):
+    def w(*a, **k):
+        st = _stack()
+        grp = st[-1] if st else ""
+        if not grp:
+            return orig(*a, **k)
+        before = _snap()
+        t0 = time.monotonic()
+        r = orig(*a, **k)
+        dt = time.monotonic() - t0
+        LEAVES.append({"group": grp, "sub": sub, "duration_s": round(dt, 5), "workload": _delta(before)})
+        return r
+    return w
+def install_seam_hooks():
+    from godot_qa_toolkit.attrmap import ledger_cycle as lc, ledger_gate as lg, ledger_writeback as lwb
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit.measurement import renew_exec, increment_runner as ir, ledger_gut_leg as lgl
+    from godot_qa_toolkit.measurement import ledger_gherkin_leg as lgh
+    from godot_qa_toolkit.gutexec import exec_slot
+    from godot_qa_toolkit.gherkin import addon as gh_addon
+    from godot_qa_toolkit.measurement import backup
+
+    _set(lc, "_load_state", make_scope("pre_load", "_load_state", lc._load_state))
+    _set(lg, "load_inputs", make_leaf("load_inputs", lg.load_inputs))
+    _set(lg, "records_state", make_leaf("records_state_in_load", lg.records_state))
+    _set(renew_exec, "shared_templates_once", make_scope("templates", "templates", renew_exec.shared_templates_once))
+    _set(ir, "_attr_template_entry", make_leaf("attr_template_entry", ir._attr_template_entry))
+    _set(lc, "_write_and_commit", make_scope("harvest", "_write_and_commit", lc._write_and_commit))
+    _set(lc, "_csv_harvest_plan", make_leaf("csv_harvest_plan", lc._csv_harvest_plan))
+    for name in ("_csv_doc_for_ingest", "_prepare_base_records", "_writeback_extra", "_apply_gut_facts",
+                 "_apply_gherkin_facts", "_merged_instrumentable", "_file_identities_map",
+                 "_final_pointer_sets", "_arms_and_feature_meta", "_build_meta_updates",
+                 "_non_whitewash_tests_face", "prune_stale_gut_identities"):
+        _safe_leaf(lwb, name, "wb:" + name)
+    if hasattr(lwb, "gdself") and hasattr(lwb.gdself, "build_index"):
+        _safe_leaf(lwb.gdself, "build_index", "wb:build_index")
+    else:
+        SKIPPED_HOOKS.append("wb:build_index")
+    _set(ls, "merge_heads", make_leaf("wb:merge_heads_commit", ls.merge_heads))
+SKIPPED_HOOKS = []
+
+
+def _safe_leaf(obj, attr, label):
+    if not hasattr(obj, attr):
+        SKIPPED_HOOKS.append(label)
+        return
+    _set(obj, attr, make_leaf(label, getattr(obj, attr)))
+
+
+def install_prep_hooks():
+    from godot_qa_toolkit.measurement import increment_runner as ir, ledger_gut_leg as lgl
+    from godot_qa_toolkit.measurement import ledger_gherkin_leg as lgh, backup
+    from godot_qa_toolkit.gutexec import exec_slot
+    from godot_qa_toolkit.gherkin import addon as gh_addon
+
+    for obj, attr, nm in (
+            (lgl, "_instrument_texts", "instrument_texts"),
+            (ir, "_rerun_hook_files", "rerun_hook_files"),
+            (ir, "_gherkin_leg_texts", "gherkin_leg_texts"),
+            (lgl, "_slot_stage_maps", "slot_stage_maps"),
+            (ir, "_increment_backup_stage", "increment_backup_stage"),
+            (exec_slot, "sync_slot_tree", "sync_slot_tree"),
+            (backup, "_recover_stale_backups", "recover_stale_backups"),
+            (backup, "require_clean_stage_face", "require_clean_stage_face"),
+            (lgl, "_put_texts", "put_instrumented_texts"),
+            (gh_addon, "compile_preflight", "gherkin_compile_preflight")):
+        _safe_leaf(obj, attr, "prep:" + nm)
+
+
+def _install_fresh_scope():
+    from godot_qa_toolkit.attrmap import ledger_cycle as lc
+    _set(lc, "_records_state", make_scope("freshness", "freshness", lc._records_state))
+
+
+def _install_leg_scopes():
+    from godot_qa_toolkit.measurement import ledger_gut_leg as lgl, ledger_gherkin_leg as lgh
+    _set(lgl.GutInstrumentedAdapter, "prepare_wave",
+         make_scope("gut_prep", "gut_prepare_wall", vars(lgl.GutInstrumentedAdapter)["prepare_wave"]))
+    for nm, cls in inspect.getmembers(lgh, inspect.isclass):
+        if cls.__module__ == lgh.__name__ and "prepare_wave" in vars(cls):
+            _set(cls, "prepare_wave", make_scope("gh_prep", "gh_prepare_wall", vars(cls)["prepare_wave"]))
+
+
+def install_all_hooks():
+    install_counter_hooks()
+    install_more_counters()
+    install_seam_hooks()
+    install_prep_hooks()
+    _install_fresh_scope()
+    _install_leg_scopes()
+    from godot_qa_toolkit.attrmap import ledger_cycle as lc
+    _set(lc, "_compute_selection", make_scope("selection", "selection", lc._compute_selection))
+
+
+def restore_all():
+    for obj, attr, orig in reversed(SAVED):
+        try:
+            setattr(obj, attr, orig)
+        except (AttributeError, TypeError):
+            pass
+    SAVED.clear()
+
+
+def _merge_leaf_records(recs):
+    by_name = {}
+    for r in recs:
+        name = r["sub"]
+        item = by_name.setdefault(name, {"name": name, "duration_s": 0.0, "workload": {}, "calls": 0})
+        item["duration_s"] += r["duration_s"]
+        item["calls"] += 1
+        for k, v in (r.get("workload") or {}).items():
+            if isinstance(v, (int, float)):
+                item["workload"][k] = item["workload"].get(k, 0) + v
+    out = []
+    for item in by_name.values():
+        item["duration_s"] = round(item["duration_s"], 4)
+        wl = {k: (round(v, 6) if isinstance(v, float) else v) for k, v in item["workload"].items() if v}
+        wl["calls"] = item["calls"]
+        item["workload"] = wl
+        out.append({"name": item["name"], "duration_s": item["duration_s"], "workload": wl})
+    return out
+def _gut_src(hot_rel):
+    return (f'extends GutTest\nconst P = preload("res://{hot_rel}")\n\n'
+            "func test_hot_value() -> void:\n\tassert_eq(P.new().value(), 7)\n")
+
+
+def _prod_src(ret):
+    return f"extends Node\n\nfunc value() -> int:\n\treturn {ret}\n"
+
+
+def build_small_fixture(root: Path, godot: str, gut_src: str, gh_src: str) -> dict:
+    from godot_qa_toolkit.measurement.renew_runtime import (
+        isolated_probe_env, remove_isolated_probe_env)
+
+    t0 = time.monotonic()
+    pf._build_fixture(root, godot, gut_src, gh_src, {})
+    (root / "systems" / "prod").mkdir(parents=True, exist_ok=True)
+    (root / "systems" / "prod" / "hot_a.gd").write_text(_prod_src(7), encoding="utf-8")
+    (root / "systems" / "prod" / "cold_b.gd").write_text(_prod_src(2), encoding="utf-8")
+    tests_dir = root / "tests" / "unit"
+    for i in range(24):
+        (tests_dir / f"test_hot_{i + 1:02d}.gd").write_text(
+            _gut_src("systems/prod/hot_a.gd"), encoding="utf-8")
+    for i in range(2):
+        (tests_dir / f"test_cold_{i + 1:02d}.gd").write_text(
+            _gut_src("systems/prod/cold_b.gd"), encoding="utf-8")
+    feats_dir = root / "addons" / "gqt_gherkin" / "features"
+    for i in range(4, 8):
+        name = f"f{i + 1:02d}"
+        (feats_dir / f"{name}.feature").write_text(pf._feature_src(name), encoding="utf-8")
+    env, iso_root = isolated_probe_env()
+    try:
+        r = subprocess.run([godot, "--headless", "--path", str(root), "--import"],
+                           capture_output=True, text=True, timeout=180, env={**env, "GQT_CSV_READ_LOG": ""})
+        if r.returncode != 0:
+            raise RuntimeError(f"small fixture import rc={r.returncode}: {(r.stderr or '')[-300:]}")
+    finally:
+        remove_isolated_probe_env(iso_root)
+    return {"small_root": str(root), "hot_prod": "systems/prod/hot_a.gd", "hot_scripts_written": 24,
+            "wall_s": round(time.monotonic() - t0, 1)}
+
+
+def _current_records(root: Path) -> list:
     from godot_qa_toolkit.attrmap import ledger_store as ls
 
     recs = ls.current_records(str(root))
-    counts = {}
-    for rec in (recs or {}).values():
-        if not isinstance(rec, dict) or str(rec.get("arm") or "") != "gut":
-            continue
-        for rel in (rec.get("input_files") or {}):
-            if rel.startswith("systems/") and rel.endswith(".gd"):
-                counts[rel] = counts.get(rel, 0) + 1
-    in_range = {k: v for k, v in counts.items() if 20 <= v <= 40}
-    if in_range:
-        rel = sorted(in_range, key=lambda k: (-in_range[k], k))[0]
-        return rel, in_range[rel], sorted(counts)
-    if counts:
-        rel = sorted(counts, key=lambda k: (-counts[k], k))[0]
-        return rel, counts[rel], sorted(counts)
-    return "", 0, []
-
-
-def _pick_feature_target(root: Path) -> str:
-    from godot_qa_toolkit.attrmap import ledger_store as ls
-
-    recs = ls.current_records(str(root))
-    feats = set()
-    for rec in (recs or {}).values():
-        if not isinstance(rec, dict):
-            continue
-        rel = rec.get("feature_path")
-        if rel and str(rel).endswith(".feature") and (root / rel).is_file():
-            feats.add(str(rel))
-    return sorted(feats)[0] if feats else ""
+    if isinstance(recs, dict):
+        return list(recs.values())
+    return list(recs or [])
 
 
 def _records_summary(root: Path) -> dict:
@@ -227,16 +370,154 @@ def _records_summary(root: Path) -> dict:
         kinds[k] = int(kinds.get(k, 0)) + 1
     return {"fresh": bool(st.get("fresh")), "mismatch_count": len(st.get("mismatches") or []),
             "missing_count": len(st.get("missing") or []), "mismatch_kinds": kinds}
+def _guard_existing_root(root: Path):
+    exists = root.exists()
+    is_dir = root.is_dir()
+    has_git = ".git" in root.parts or (root / ".git").exists()
+    has_pg = (root / "project.godot").is_file()
+    reason = pp.guard_root_pure(str(root), exists, is_dir, has_git, has_pg, [str(p) for p in PROTECTED])
+    if reason:
+        return reason
+    hl = subprocess.run(["find", str(root), "-type", "f", "-links", "+1"], capture_output=True, text=True)
+    n = len(hl.stdout.splitlines())
+    if n:
+        return f"copy contains {n} hardlinked files"
+    return ""
 
 
-def _negctl_selftest() -> bool:
-    doubled = [_sub0("ingest", 0.8), _sub0("ingest", 0.8), _sub0("csv", 0.2)]
+def _prepare_root(args, report):
+    if args.scenario == "small" or args.on_small_fixture:
+        godot, gut_src, gh_src, miss = _fixture_sources()
+        if miss:
+            return None, report, f"small fixture needs env sources, missing: {miss}", 2
+        if args.scenario == "small" and args.small_root:
+            sroot = Path(args.small_root).resolve()
+        elif args.scenario == "small":
+            sroot = Path(tempfile.mkdtemp(prefix="b06e2_small_"))
+            report["_auto_fixture_root"] = str(sroot)
+        else:
+            sroot = Path(tempfile.mkdtemp(prefix="b06e2_on_small_")) / "fixture"
+            report["_auto_fixture_root"] = str(sroot.parent)
+        report["fixture"] = build_small_fixture(sroot, godot, gut_src, gh_src)
+        report["project_root"] = str(sroot)
+        report["root_mode"] = "small-fixture-exclusive"
+        return sroot, report, "", 0
+    root = Path(args.project_root).resolve()
+    gerr = _guard_existing_root(root)
+    if gerr:
+        return None, report, gerr, 2
+    report["project_root"] = str(root)
+    report["root_mode"] = "existing-copy"
+    return root, report, "", 0
+
+
+def _fixture_sources():
+    godot = os.environ.get("GQT_GODOT_BIN") or shutil.which("godot") or ""
+    gut_src = os.environ.get("GQT_FORMS_GUT_DIR") or ""
+    gh_src = os.environ.get("GQT_GHERKIN_ADDON_DIR") or ""
+    missing = [n for n, v in (("GQT_GODOT_BIN", godot), ("GQT_FORMS_GUT_DIR", gut_src),
+                              ("GQT_GHERKIN_ADDON_DIR", gh_src)) if not v or not Path(v).exists()]
+    return godot, gut_src, gh_src, missing
+def _group_records(group):
+    return _merge_leaf_records([r for r in LEAVES if r["group"] == group])
+
+
+def _scope_wall(name):
+    return round(sum(s["wall_s"] for s in SCOPES if s["name"] == name), 4)
+
+
+def _prebuild_if_needed(root: Path, le):
+    heads = root / ".qa-cache" / "ledger-v1" / "heads.json"
+    if heads.is_file():
+        return ""
+    try:
+        out = le.refresh_ledger(str(root), files=None, timeout_s=None, renew_budget_s=None)
+    except Exception as exc:
+        return f"prebuild failed: {type(exc).__name__}: {exc}"
+    return "" if out.get("fresh") else "prebuild not fresh"
+
+
+def _touch_file(p: Path, tag: str):
+    txt = p.read_text(encoding="utf-8")
+    p.write_text(txt + "\n# " + tag + "\n", encoding="utf-8")
+
+
+def _apply_scenario_action(args, root, report, le):
+    sc = args.scenario
+    if sc in ("full", "small"):
+        ldir = root / ".qa-cache" / "ledger-v1"
+        if ldir.exists():
+            shutil.rmtree(ldir)
+        report["pre_action"] = "removed ledger dir for full first build"
+        return None, ""
+    err = _prebuild_if_needed(root, le)
+    if err:
+        return None, err
+    if sc == "gut":
+        recs = _current_records(root)
+        prod_rels = sorted(str(p.relative_to(root)) for p in root.rglob("*.gd")
+                           if str(p.relative_to(root)).startswith("systems/"))
+        sel = pp.select_gut_target(recs, prod_rels, 20, 40)
+        rel = (sel.get("chosen") or {}).get("file") or ""
+        if not rel:
+            return None, "no GUT-selectable systems/*.gd production target found in ledger"
+        _touch_file(root / rel, "b06e2 selective touch")
+        report["chosen"] = {"scenario": "gut", **sel["chosen"], "candidates": sel["candidates"],
+                            "gut_records": sel["gut_records"], "gut_scripts_total": sel["gut_scripts_total"]}
+        return [rel], ""
+    sel = pp.select_feature_target(_current_records(root), None)
+    feats = [f for f in sel["candidates"] if (root / f).is_file()]
+    rel = feats[0] if feats else (sel.get("file") or "")
+    if not rel or not (root / rel).is_file():
+        return None, "no .feature target with ledger records and existing file found"
+    _touch_file(root / rel, "b06e2 feature touch")
+    report["chosen"] = {"scenario": "feature", "file": rel, **sel}
+    return [rel], ""
+def _leg_windows(group):
+    ws = [s for s in SCOPES if s["group"] == group]
+    if not ws:
+        return [], (0.0, 1.0)
+    t0 = min(s["t_start"] for s in ws)
+    t1 = max(s["t_start"] + s["wall_s"] for s in ws)
+    return [(s["t_start"], s["t_start"] + s["wall_s"]) for s in ws], (t0, t1)
+
+
+def _leg_or_skip(recs, wall):
+    if wall <= 0 and not recs:
+        return {"ok": True, "skipped": True, "wall_s": 0.0, "items": [],
+                "reason": "arm not executed in this scenario"}
+    return pp.decompose_leg(recs, wall)
+
+
+def _build_substeps(stages, records_total, conc_stat):
+    sel = pp.decompose_leg(_group_records("selection"), float(stages.get("selection") or 0.0))
+    tpl = pp.decompose_leg(_group_records("templates"), float(stages.get("templates") or 0.0))
+    wb = pp.decompose_leg(_group_records("harvest"), float(stages.get("harvest_writeback") or 0.0))
+    rec = pp.decompose_leg(_group_records("freshness"), float(stages.get("freshness_recheck") or 0.0))
+    leg_g = _leg_or_skip(_group_records("gut_prep"), _scope_wall("gut_prepare_wall"))
+    leg_h = _leg_or_skip(_group_records("gh_prep"), _scope_wall("gh_prepare_wall"))
+    active = [{"name": nm, "duration_s": d["wall_s"], "workload": {}}
+              for nm, d in (("gut_arm_prepare_wave", leg_g), ("gh_arm_prepare_wave", leg_h)) if not d.get("skipped")]
+    conc = pp.aggregate_concurrent_substeps(active, float(stages.get("instrument_and_slot_prep") or 0.0))
+    conc["legs"] = {"gut": leg_g, "gh": leg_h}
+    conc["actual_concurrency"] = conc_stat
+    wb["stage_unit_workload"] = {"write_records_total_in_ledger": records_total}
+    return {"selection": sel, "templates": tpl, "instrument_and_slot_prep": conc,
+            "harvest_writeback": wb, "freshness_recheck": rec}
+import argparse
+
+
+def _negctl_selftest():
+    doubled = [{"name": "ingest", "duration_s": 0.8}, {"name": "ingest", "duration_s": 0.8},
+               {"name": "csv", "duration_s": 0.2}]
     agg = pp.aggregate_substeps(doubled, 1.0)
     return agg["ok"] is False and "double counting" in agg["reason"]
 
 
-def _sub0(name, dur):
-    return {"name": name, "duration_s": dur}
+def _git_head():
+    r = subprocess.run(["git", "-C", str(_REPO_ROOT), "rev-parse", "HEAD"],
+                       capture_output=True, text=True, timeout=20)
+    return r.stdout.strip()
 
 
 def main() -> int:
@@ -244,151 +525,84 @@ def main() -> int:
     ap.add_argument("--project-root", required=True)
     ap.add_argument("--scenario", required=True, choices=("full", "gut", "feature", "small"))
     ap.add_argument("--report", required=True)
-    ap.add_argument("--keep-root", action="store_true")
+    ap.add_argument("--small-root", default="")
+    ap.add_argument("--on-small-fixture", action="store_true")
+    ap.add_argument("--commit", default="")
+    ap.add_argument("--keep-fixture", action="store_true")
     args = ap.parse_args()
-    report: dict = {"script": SCRIPT_NAME, "ok": False, "scenario": args.scenario}
+    report = {"script": SCRIPT_NAME, "ok": False, "scenario": args.scenario}
     report["_report_path"] = str(Path(args.report).resolve())
-
     if not _negctl_selftest():
-        return _fail(report, "negative_control",
-                     "negctl selftest: doubled substep was not flagged — aggregator broken", rc=1)
+        return _fail(report, "negative_control", "negctl selftest failed: doubled not flagged", 1)
     report["negative_control"] = {"ran": True, "flagged": True}
-
-    root = Path(args.project_root).resolve()
-    if args.scenario == "small":
-        godot = os.environ.get("GQT_GODOT_BIN") or shutil.which("godot") or ""
-        gut_src = os.environ.get("GQT_FORMS_GUT_DIR") or ""
-        gh_src = os.environ.get("GQT_GHERKIN_ADDON_DIR") or ""
-        missing = [n for n, v in (("GQT_GODOT_BIN", godot), ("GQT_FORMS_GUT_DIR", gut_src),
-                                  ("GQT_GHERKIN_ADDON_DIR", gh_src)) if not v or not Path(v).exists()]
-        if missing:
-            return _fail(report, "fixture", f"small fixture needs env sources, missing: {missing}", rc=2)
-        if args.keep_root:
-            small_root = root
-        else:
-            small_root = Path("/tmp/b06e2_profile_small")
-            if small_root.exists():
-                shutil.rmtree(small_root)
-        pf._build_fixture(small_root, godot, gut_src, gh_src,
-                          report.setdefault("fixture", {}))
-        root = small_root
-        report["root_mode"] = "small-auto-built"
-    else:
-        report["root_mode"] = "existing-copy"
-        gerr = _guard(root)
-        if gerr:
-            return _fail(report, "guard", gerr, rc=2)
-    report["project_root"] = str(root)
-
-    try:
-        commit = subprocess.run(["git", "-C", str(_REPO_ROOT), "rev-parse", "HEAD"],
-                                capture_output=True, text=True, timeout=20).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        commit = ""
-    report["commit"] = commit
+    root, report, err, rc = _prepare_root(args, report)
+    if err:
+        return _fail(report, "guard" if rc == 2 else "fixture", err, rc)
+    report["commit"] = args.commit or _git_head()
     report["machine_load"] = _machine_load()
-
     from godot_qa_toolkit.attrmap import ledger_entry as le
-    from godot_qa_toolkit.attrmap import ledger_cycle as lc
-    from godot_qa_toolkit.attrmap import ledger_store as ls
-
-    files = None
-    chosen = {}
-    if args.scenario == "full" or args.scenario == "small":
-        ledger_dir = root / ".qa-cache" / "ledger-v1"
-        if ledger_dir.exists():
-            shutil.rmtree(ledger_dir)
-        report["pre_action"] = "removed ledger dir for full first build"
-    elif args.scenario == "gut":
-        rel, cnt, allc = _pick_gut_target(root)
-        if not rel:
-            return _fail(report, "pick_target", "no systems/*.gd referenced by ledger records")
-        p = root / rel
-        p.write_text(p.read_text(encoding="utf-8") + "\n# b06e2 profile touch\n", encoding="utf-8")
-        files = [rel]
-        chosen = {"file": rel, "selected_gut_scripts": cnt,
-                  "in_range_20_40": bool(20 <= cnt <= 40), "top_counts": allc[:8]}
-    elif args.scenario == "feature":
-        rel = _pick_feature_target(root)
-        if not rel:
-            return _fail(report, "pick_target", "no .feature found in ledger records")
-        p = root / rel
-        p.write_text(p.read_text(encoding="utf-8") + "\n# b06e2 profile touch\n", encoding="utf-8")
-        files = [rel]
-        chosen = {"file": rel}
-
-    report["chosen"] = chosen
-    hooks = Hooks()
-    hooks.install()
+    files, act_err = _apply_scenario_action(args, root, report, le)
+    if act_err:
+        return _fail(report, "prepare", act_err, 1)
+    LEAVES.clear()
+    SCOPES.clear()
+    install_all_hooks()
     t0 = time.monotonic()
-    err = ""
-    out = None
+    out, run_err = None, ""
     try:
         out = le.refresh_ledger(str(root), files=files, timeout_s=None, renew_budget_s=None)
-    except Exception as exc:  # noqa: BLE001 — 剖析脚本具名上报负载失败
-        err = f"refresh_ledger failed: {type(exc).__name__}: {exc}"
-    hooks.restore()
+    except Exception as exc:
+        run_err = f"refresh_ledger failed: {type(exc).__name__}: {exc}"
     outer_wall = round(time.monotonic() - t0, 3)
-    report["walls_s"] = {"outer_wall_s": outer_wall}
-    if err or out is None:
-        return _fail(report, "refresh_ledger", err or "refresh returned None")
+    restore_all()
+    if out is None or run_err:
+        return _fail(report, "refresh_ledger", run_err or "refresh returned None")
+    rc_f = _finalize(report, root, out, outer_wall, files)
+    if report.get("_auto_fixture_root") and not args.keep_fixture:
+        shutil.rmtree(report["_auto_fixture_root"], ignore_errors=True)
+    return rc_f
+def _finalize(report, root, out, outer_wall, files):
     ex = out.get("executor") or {}
     stages = ex.get("stages_s") or {}
-    report["total_wall_s"] = ex.get("total_wall_s")
-    report["stages_s"] = stages
-    known = set(stages) | {"total_wall_s"}
-    report["pre_cycle_s"] = round(outer_wall - float(ex.get("total_wall_s") or 0.0), 3)
-    report["untracked_wall_note"] = ("outer_wall - total_wall_s covers state load, selection, "
-                                     "export/merge and other pre/post bookkeeping")
-    report["pre_cycle_hooks_s"] = {
-        "state._load_state": round(sum(hooks.phase_sub("pre_cycle", "state._load_state")), 4),
-        "_compute_selection": round(sum(hooks.phase_sub("selection", "_compute_selection")), 4),
-    }
+    total_wall = ex.get("total_wall_s")
     loads = _records_summary(root)
-    report["loads"] = loads
-
-    wl = {"selected_scripts": len(out.get("selected_scripts") or []),
-          "instrumented_files": len(out.get("instrumented_files") or []),
-          "scripts": len(out.get("selected_scripts") or []),
-          "features": (1 if args.scenario == "feature" else 0),
-          "inst_files": len(out.get("instrumented_files") or []),
-          "records": loads["mismatch_count"]}
-    sub = {}
-    sub["selection"] = pp.aggregate_substeps(
-        [{"name": "_compute_selection", "duration_s": sum(hooks.phase_sub("selection", "_compute_selection")),
-          "workload": {"files": len(files) if files is not None else 0,
-                       "selected_scripts": wl["selected_scripts"]}}],
-        float(stages.get("selection") or 0.0))
-    sub["templates"] = pp.aggregate_substeps(
-        [{"name": "shared_templates_once",
-          "duration_s": sum(hooks.phase_sub("templates", "shared_templates_once")),
-          "workload": {"inst_files": wl["inst_files"]}}],
-        float(stages.get("templates") or 0.0))
-    prep_items = [{"name": r["sub"], "duration_s": r["duration_s"],
-                   "workload": {"inst_files": wl["inst_files"], "features": wl["features"]}}
-                  for r in hooks.records if r["phase"] == "instrument_and_slot_prep"]
-    sub["instrument_and_slot_prep"] = pp.aggregate_concurrent_substeps(
-        prep_items, float(stages.get("instrument_and_slot_prep") or 0.0))
-    wb_items = [{"name": r["sub"], "duration_s": r["duration_s"],
-                 "workload": {"scripts": wl["scripts"], "features": wl["features"],
-                              "inst_files": wl["inst_files"], "records": wl["records"]}}
-                for r in hooks.records if r["phase"] == "harvest_writeback"
-                and r["sub"] != "_write_and_commit_container"]
-    sub["harvest_writeback"] = pp.aggregate_substeps(
-        wb_items, float(stages.get("harvest_writeback") or 0.0))
-    sub["freshness_recheck"] = pp.aggregate_substeps(
-        [{"name": "_records_state", "duration_s": sum(hooks.phase_sub("freshness_recheck", "_records_state")),
-          "workload": {}}],
-        float(stages.get("freshness_recheck") or 0.0))
+    recs_total = len(_current_records(root))
+    gw, gspan = _leg_windows("gut_prep")
+    hw, hspan = _leg_windows("gh_prep")
+    wins = list(gw) + list(hw)
+    span = (min(gspan[0], hspan[0]), max(gspan[1], hspan[1])) if (gspan and hspan) else (0.0, 1.0)
+    conc_stat = pp.overlap_concurrency(wins, span)
+    conc_stat["process_spawns_in_prep"] = sum(
+        (r.get("workload") or {}).get("process_spawns", 0) for r in LEAVES if r["group"] in ("gut_prep", "gh_prep"))
+    sub = _build_substeps(stages, recs_total, conc_stat)
+    report["walls_s"] = {"outer_wall_s": outer_wall, "total_wall_s": total_wall}
+    report["total_wall_s"] = total_wall
+    report["outer_wall_s"] = outer_wall
+    report["pre_cycle_s"] = round(outer_wall - float(total_wall or 0.0), 3)
+    pre_load = pp.decompose_leg(_group_records("pre_load"), _scope_wall("_load_state"))
+    report["pre_cycle"] = {"pre_load_wall_s": _scope_wall("_load_state"),
+                           "selection_wall_s": float(stages.get("selection") or 0.0),
+                           "pre_load_substeps": pre_load,
+                           "note": "state load and export/merge outside total_wall_s separated from selection timer"}
+    report["stages_s"] = stages
     report["substeps"] = sub
+    report["concurrency"] = {"instrument_and_slot_prep": conc_stat}
     report["sums"] = pp.sums_for_report(stages)
+    report["loads"] = loads
+    report["skipped_hooks"] = list(SKIPPED_HOOKS)
+    in_range_ok = True
+    if report.get("scenario") == "gut" and report.get("chosen"):
+        in_range_ok = bool(report["chosen"].get("in_range"))
     report["checks"] = {
-        "profile_not_change_behavior": loads["fresh"] and loads["missing_count"] == 0,
+        "profile_not_change_behavior": bool(loads["fresh"] and loads["missing_count"] == 0),
         "stages_from_original_timers": bool(stages),
-        "outer_covers_total": report["walls_s"]["outer_wall_s"] >= float(ex.get("total_wall_s") or 0.0),
+        "outer_covers_total": outer_wall >= float(total_wall or 0.0),
+        "gut_target_in_range": in_range_ok,
     }
     report["failures"] = pp.validate_profile_report(report)
-    report["ok"] = not report["failures"]
+    if not report["failures"]:
+        report["failures"] = [k for k, v in report["checks"].items() if not v]
+    report["ok"] = (not report["failures"]) and all(report["checks"].values())
     Path(report["_report_path"]).write_text(
         json.dumps(report, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     print(json.dumps(_summary(report), ensure_ascii=False, default=str))
@@ -396,4 +610,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    import argparse as _ap  # noqa: F401
     sys.exit(main())

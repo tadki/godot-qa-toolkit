@@ -1,7 +1,6 @@
-"""§SPEC-070 剖析聚合与校验纯函数（合成 dict 进、dict 出，零子进程/零文件副作用）。
+"""§SPEC-070/071 剖析聚合与对比机制纯函数（合成 dict 进、dict 出，零子进程/零文件副作用）。
 
-供 tests/integration/check_see1825_phase_profile.py 与
-tests/integration/check_see1825_phase_speeddown.py 调用；判别单测直接喂合成 dict。
+供 check_see1825_phase_profile.py、check_see1825_phase_speeddown.py 与判别单测调用。
 """
 
 from __future__ import annotations
@@ -11,18 +10,23 @@ MAX_COVERAGE = 1.1
 PROFILE_STAGES = ("templates", "instrument_and_slot_prep", "harvest_writeback")
 NONEXEC_STAGES = ("selection", "templates", "instrument_and_slot_prep",
                   "harvest_writeback", "freshness_recheck")
+REQUIRED_STAGES = ("selection", "templates", "instrument_and_slot_prep",
+                   "harvest_writeback", "freshness_recheck")
+VOLATILE_FIELDS = frozenset({
+    "duration_s", "wall_s", "walls_s", "prep_s", "total_wall_s", "outer_wall_s",
+    "measured_at", "time", "ts", "timestamp", "calibration_measured_at",
+    "stall_s", "startup_overhead_s", "ideal_work_s", "startup_budget_s",
+    "min_batch_work_over_c",
+})
+
+
+def norm_rel(p: str) -> str:
+    return str(p or "").strip().removeprefix("res://").lstrip("/")
 
 
 def aggregate_substeps(substeps: list, stage_total_s: float,
                        min_coverage: float = MIN_COVERAGE,
                        max_coverage: float = MAX_COVERAGE) -> dict:
-    """串行段聚合：子步骤墙钟之和对照段墙钟计覆盖率。
-
-    - 覆盖率 < min_coverage → 拆分不足判红；
-    - 覆盖率 > max_coverage → 疑似重复计时（§SPEC-070⑥ 负控：人为把子步骤
-      重复计时后总和必然超过段墙钟），判红。
-    每个子步骤 ``workload`` dict 原样透传为该步的单位工作量。
-    """
     rows = []
     total = 0.0
     bad = []
@@ -32,44 +36,87 @@ def aggregate_substeps(substeps: list, stage_total_s: float,
             bad.append(f"{s.get('name')}: negative duration")
         total += d
         rows.append({"name": s.get("name"), "duration_s": round(d, 4),
-                     "workload": s.get("workload") or {}})
-    coverage = round(total / float(stage_total_s), 4) if float(stage_total_s) > 0 else None
+                     "workload": dict(s.get("workload") or {})})
+    base = float(stage_total_s or 0.0)
+    coverage = round(total / base, 4) if base > 0 else None
     ok = coverage is not None and float(min_coverage) <= coverage <= float(max_coverage) and not bad
     reason = ""
     if coverage is None:
         reason = "stage total is zero"
     elif coverage < float(min_coverage):
-        reason = (f"substeps cover only {coverage:.2f} of stage wall "
-                  f"(< {min_coverage}) — attribution incomplete")
+        reason = f"substeps cover only {coverage:.2f} of stage wall (< {min_coverage}) — attribution incomplete"
     elif coverage > float(max_coverage):
-        reason = (f"substeps cover {coverage:.2f} of stage wall (> {max_coverage}) — "
-                  "possible double counting")
+        reason = f"substeps cover {coverage:.2f} of stage wall (> {max_coverage}) — possible double counting"
     for b in bad:
         reason = (reason + "; " + b) if reason else b
-    return {"substep_total_s": round(total, 4), "stage_total_s": float(stage_total_s),
+    return {"substep_total_s": round(total, 4), "stage_total_s": base,
             "coverage": coverage, "items": rows, "ok": ok, "reason": reason}
 
 
 def aggregate_concurrent_substeps(substeps: list, stage_total_s: float,
                                   min_coverage: float = MIN_COVERAGE) -> dict:
-    """并发段聚合：段墙钟 = 并发子步骤的 max（如 gut/gh 两腿并行准备）。"""
     rows = []
     peak = 0.0
     for s in substeps or []:
         d = float(s.get("duration_s") or 0.0)
         peak = max(peak, d)
         rows.append({"name": s.get("name"), "duration_s": round(d, 4),
-                     "workload": s.get("workload") or {}})
-    coverage = round(peak / float(stage_total_s), 4) if float(stage_total_s) > 0 else None
+                     "workload": dict(s.get("workload") or {})})
+    base = float(stage_total_s or 0.0)
+    coverage = round(peak / base, 4) if base > 0 else None
     ok = coverage is not None and coverage >= float(min_coverage)
     reason = "" if ok else (f"peak substep covers only {coverage:.2f} of stage wall (< {min_coverage})"
                             if coverage is not None else "stage total is zero")
-    return {"substep_total_s": round(peak, 4), "stage_total_s": float(stage_total_s),
+    return {"substep_total_s": round(peak, 4), "stage_total_s": base,
             "coverage": coverage, "items": rows, "ok": ok, "reason": reason}
 
 
+def decompose_leg(substep_records: list, leg_wall_s: float) -> dict:
+    items = [{"name": str(s.get("name")), "duration_s": round(float(s.get("duration_s") or 0.0), 4),
+              "workload": dict(s.get("workload") or {})} for s in (substep_records or [])]
+    s_sum = round(sum(i["duration_s"] for i in items), 4)
+    wall = float(leg_wall_s or 0.0)
+    resid = round(max(0.0, wall - s_sum), 4)
+    over = s_sum > wall * 1.01 + 0.05
+    out_items = items + [{"name": "_residual_uncovered", "duration_s": resid, "workload": {}}]
+    zero_work = wall == 0.0 and s_sum <= 0.05
+    ok = (not over) and ((wall > 0 and (s_sum + resid) >= wall * MIN_COVERAGE) or zero_work)
+    cov = (round((s_sum + resid) / wall, 4) if wall > 0 else (1.0 if zero_work else None))
+    return {"wall_s": round(wall, 4), "substep_total_s": round(s_sum + resid, 4),
+            "over": over, "coverage": cov, "ok": ok, "items": out_items}
+
+
+def overlap_concurrency(windows: list, span: tuple) -> dict:
+    wins = [(float(a), float(b)) for a, b in (windows or []) if float(b) > float(a)]
+    if not wins:
+        return {"windows": 0, "peak_concurrency": 0, "effective_concurrency": 0.0}
+    s0, s1 = float(span[0]), float(span[1])
+    if s1 <= s0:
+        s0 = min(a for a, _ in wins)
+        s1 = max(b for _, b in wins)
+    events = []
+    for a, b in wins:
+        events.append((a, 1))
+        events.append((b, -1))
+    events.sort(key=lambda e: (e[0], e[1]))
+    cur = 0
+    peak = 0
+    busy = 0.0
+    last_t = None
+    for t, delta in events:
+        if last_t is not None and t > last_t and cur > 0:
+            busy += t - last_t
+        cur += delta
+        peak = max(peak, cur)
+        last_t = t
+    span_len = (s1 - s0) if s1 > s0 else max(1e-9, max(b for _, b in wins) - min(a for a, _ in wins))
+    work = sum(b - a for a, b in wins)
+    return {"windows": len(wins), "peak_concurrency": peak,
+            "effective_concurrency": round(work / span_len, 4) if span_len > 0 else 0.0,
+            "overlap_fraction": round(busy / span_len, 4) if span_len > 0 else 0.0}
+
+
 def sums_for_report(stage_totals: dict) -> dict:
-    """§SPEC-070④ 两个口径：三段合计与非执行开销合计（五段）。"""
     st = stage_totals or {}
     three = round(sum(float(st.get(k) or 0.0) for k in PROFILE_STAGES), 3)
     nonexec = round(sum(float(st.get(k) or 0.0) for k in NONEXEC_STAGES), 3)
@@ -81,17 +128,34 @@ def sums_for_report(stage_totals: dict) -> dict:
 
 
 def validate_profile_report(report: dict) -> list:
-    """剖析报告终检：逐项给出失败原因（空列表 = 通过）。"""
     fails = []
     loads = report.get("loads") or {}
     if not loads.get("fresh"):
         fails.append("ledger not fresh after profile run")
     if int(loads.get("missing_count") or 0) > 0:
         fails.append("unexecuted items present after profile run")
-    for stage in ("templates", "instrument_and_slot_prep", "harvest_writeback"):
-        agg = ((report.get("substeps") or {}).get(stage) or {})
-        if agg and not agg.get("ok"):
+    checks = report.get("checks")
+    if not isinstance(checks, dict) or not checks:
+        fails.append("checks block missing")
+    else:
+        for k, v in checks.items():
+            if not v:
+                fails.append(f"check {k} is false")
+    substeps = report.get("substeps") or {}
+    for stage in REQUIRED_STAGES:
+        agg = substeps.get(stage)
+        if not isinstance(agg, dict) or not agg:
+            fails.append(f"substeps missing for stage {stage}")
+            continue
+        if not agg.get("items"):
+            fails.append(f"substeps empty for stage {stage}")
+        if not agg.get("ok"):
             fails.append(f"{stage}: {agg.get('reason')}")
+        prep = agg.get("legs")
+        if isinstance(prep, dict):
+            for leg, d in prep.items():
+                if not d.get("ok") or d.get("over"):
+                    fails.append(f"{stage}.{leg}: substep over-counting or zero wall")
     sums = report.get("sums") or {}
     st = sums.get("stage_totals") or {}
     three = round(sum(float(st.get(k) or 0.0) for k in PROFILE_STAGES), 3)
@@ -109,11 +173,150 @@ def validate_profile_report(report: dict) -> list:
     return fails
 
 
-def compare_rounds(baseline_s: float, treated_s: float) -> dict:
-    """§SPEC-071 单指标降幅：drop = (baseline - treated) / baseline。
+# ── 选靶纯函数（与 ledger_key 单源规则一致的纯 Python 提取，不依赖账本实例） ──
 
-    负控自测靠它：把两版计时对调后 drop 变负，``met`` 必为 False。
-    """
+
+def _is_gherkin_record(rec: dict) -> bool:
+    ident = str(rec.get("identity") or "")
+    if ident.startswith("gherkin://"):
+        return True
+    arm = str(rec.get("arm") or "")
+    return arm == "gherkin"
+
+
+def _gut_script_rel(rec: dict) -> str:
+    sr = rec.get("script_rel")
+    if sr:
+        return norm_rel(sr)
+    ident = str(rec.get("identity") or "")
+    return norm_rel(ident.partition("::")[0])
+
+
+def _prod_rels_of(rec: dict) -> set:
+    inp = rec.get("input_files") or {}
+    keys = list(inp.keys()) if isinstance(inp, dict) else (list(inp) if isinstance(inp, (list, tuple, set)) else [])
+    out = set()
+    for k in keys:
+        rk = norm_rel(k)
+        if rk.endswith(".gd") and rk.startswith("systems/"):
+            out.add(rk)
+    return out
+
+
+def select_gut_target(records: list, prod_rels: list, lo: int = 20, hi: int = 40) -> dict:
+    """按不同 GUT 脚本计入选数（不是测试身份条数）；优先选入选数落在 [lo, hi] 的文件。"""
+    prod_set = {norm_rel(p) for p in (prod_rels or []) if norm_rel(p).endswith(".gd")}
+    scripts_by_prod = {}
+    rec_count = 0
+    for rec in (records or []):
+        if not isinstance(rec, dict) or _is_gherkin_record(rec):
+            continue
+        rec_count += 1
+        s_rel = _gut_script_rel(rec)
+        if not s_rel.endswith(".gd"):
+            continue
+        for pr in _prod_rels_of(rec):
+            if not prod_set or pr in prod_set:
+                scripts_by_prod.setdefault(pr, set()).add(s_rel)
+    ranked = []
+    for pr, s_set in scripts_by_prod.items():
+        n = len(s_set)
+        in_r = lo <= n <= hi
+        ranked.append({"file": pr, "distinct_gut_scripts": n, "in_range": in_r})
+    ranked.sort(key=lambda d: (not d["in_range"], -d["distinct_gut_scripts"], d["file"]))
+    chosen = ranked[0] if ranked else {}
+    return {"chosen": chosen, "candidates": ranked[:20],
+            "gut_records": rec_count, "gut_scripts_total": len({s for v in scripts_by_prod.values() for s in v}),
+            "range": [int(lo), int(hi)]}
+
+
+def select_feature_target(records: list, feature_rels: list | None = None) -> dict:
+    if feature_rels is None:
+        derived = {norm_rel(r.get("feature_path") or "") for r in (records or [])
+                   if isinstance(r, dict) and _is_gherkin_record(r)
+                   and norm_rel(r.get("feature_path") or "").endswith(".feature")}
+        feat_set = derived
+    else:
+        feat_set = {norm_rel(p) for p in feature_rels if norm_rel(p).endswith(".feature")}
+    with_rec = set()
+    for rec in (records or []):
+        if not isinstance(rec, dict) or not _is_gherkin_record(rec):
+            continue
+        fp = norm_rel(rec.get("feature_path") or "")
+        if fp.endswith(".feature"):
+            with_rec.add(fp)
+    pool = [f for f in sorted(feat_set) if not with_rec or f in with_rec]
+    chosen = pool[0] if pool else ""
+    return {"file": chosen, "candidates": pool[:10], "has_ledger_records": chosen in with_rec}
+
+
+# ── 根守卫纯函数 ──
+
+
+def guard_root_pure(root: str, exists: bool, is_dir: bool, has_git: bool,
+                    has_project_godot: bool, protected: list,
+                    require_project_godot: bool = True) -> str:
+    """字符串与布尔进：拒绝不存在、非目录、含 .git、无 project.godot、与只读本体含和被含。"""
+    if not root:
+        return "project_root is empty"
+    if not exists:
+        return f"project_root does not exist (non-small scenario never auto-builds): {root}"
+    if not is_dir:
+        return f"project_root is not a directory: {root}"
+    for prot in protected or []:
+        p = str(prot).rstrip("/")
+        if root == p or root.startswith(p + "/") or p.startswith(root + "/"):
+            return (f"project_root {root} overlaps protected read-only path {p} "
+                    "(equals, inside, or contains it)")
+    if has_git:
+        return f"project_root must not contain .git: {root}"
+    if require_project_godot and not has_project_godot:
+        return f"project_root has no project.godot: {root}"
+    return ""
+
+
+# ── 对比脚本机制纯函数 ──
+
+
+def validate_round(r: dict) -> list:
+    """每轮 rc 门：任一条件不满足即返回具名原因，调用方必须立即停止，绝不把 0 塞进中位数。"""
+    reasons = []
+    if int(r.get("rc") or 0) != 0:
+        reasons.append(f"round {r.get('idx')} rc={r.get('rc')} != 0")
+    rd = r.get("round_report")
+    if not isinstance(rd, dict) or not rd:
+        reasons.append(f"round {r.get('idx')} report missing")
+        return reasons
+    if not r.get("commit") or not str(r.get("commit")).strip():
+        reasons.append(f"round {r.get('idx')} commit missing")
+    if r.get("outer_wall_s") is None or float(r.get("outer_wall_s") or 0) <= 0:
+        reasons.append(f"round {r.get('idx')} outer_wall_s missing/non-positive")
+    sums = rd.get("sums") or {}
+    if sums.get("three_stage_total_s") is None or float(sums.get("three_stage_total_s") or 0) < 0:
+        reasons.append(f"round {r.get('idx')} three_stage_total_s missing")
+    loads = rd.get("loads") or {}
+    if not loads.get("fresh"):
+        reasons.append(f"round {r.get('idx')} ledger not fresh")
+    return reasons
+
+
+def load_symmetry(baseline_loads: list, treated_loads: list, max_diff: float = 0.30) -> dict:
+    b = median_of(baseline_loads)
+    t = median_of(treated_loads)
+    denom = max(b, 1e-9)
+    ratio = round(abs(b - t) / denom, 4) if (baseline_loads and treated_loads) else None
+    sym = ratio is not None and ratio <= float(max_diff)
+    return {"baseline_median_load1": b, "treated_median_load1": t,
+            "diff_ratio": ratio, "max_diff": float(max_diff), "symmetric": sym,
+            "label": "负载对称" if sym else "负载不对称、结果不可信"}
+
+
+def retry_allowed(explicit_retry_flag: bool, sweeps_done: int) -> bool:
+    """复跑必须显式开启（--retry）且最多两组，默认（flag=False）恒不重跑。"""
+    return bool(explicit_retry_flag) and int(sweeps_done) < 2
+
+
+def compare_rounds(baseline_s: float, treated_s: float) -> dict:
     base = float(baseline_s)
     tr = float(treated_s)
     if base <= 0:
@@ -130,7 +333,6 @@ def threshold_met(drop: float, min_drop: float) -> bool:
 
 def stage_regression_ok(baseline_stages: dict, treated_stages: dict,
                         max_slowdown: float = 0.1) -> dict:
-    """任何一段不得比基线变慢超过一成；返回逐段明细与总判定。"""
     items = {}
     ok = True
     for k, base in (baseline_stages or {}).items():

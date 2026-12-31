@@ -86,3 +86,29 @@ def test_ingest_without_shared_load_reads(tmp_path, monkeypatch):
     lwb.ingest_probe_facts(str(root), {"gut": {"test_to_lines": {}},
                                        "gherkin": None})
     assert calls == [1]
+
+
+def test_recheck_does_not_reuse_pre_writeback_load(tmp_path, monkeypatch):
+    """§SPEC-076④（停点 A 风险约束 3 判别）：复检必须做写后全新读取。
+    把 `lk.load_ledger_records` 换成计数器：写回基线复用装载（复检前
+    零调用），随后 `ledger_cycle._records_state` 必须自己触发一次全新
+    读取——若有人把写回前的装载接进复检，计数为 0，本测试判红。"""
+    import godot_qa_toolkit.attrmap.ledger_cycle as lc
+    import godot_qa_toolkit.attrmap.ledger_key as lk
+
+    root = tmp_path / "proj"
+    root.mkdir()
+    _tiny_ledger(root)
+    heads = ls.read_heads(str(root))
+    calls = []
+    real_load = lk.load_ledger_records
+    monkeypatch.setattr(lk, "load_ledger_records",
+                        lambda r, h: (calls.append(1), real_load(r, h))[1])
+    lwb.ingest_probe_facts(str(root), {"gut": {"test_to_lines": {}},
+                                       "gherkin": None},
+                           loaded_records=(heads, []))
+    assert calls == [], "写回基线不应触发全新读取（复用装载）"
+    calls.clear()
+    st = lc._records_state(str(root), None)
+    assert calls == [1], "复检未做写后全新读取（复用写回前装载即判红）"
+    assert isinstance(st, dict) and "fresh" in st

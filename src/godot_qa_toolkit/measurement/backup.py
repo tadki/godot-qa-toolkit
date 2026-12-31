@@ -569,14 +569,14 @@ def require_clean_stage_face(root: Path, *, recovered: int, rewrite_face,
     计数传入（保持既有测试的 patch 面零变化）；`pg_text_fn` 延迟求值
     （diagnose 腿 2 的 project.godot 读取——保持既有求值顺序：生产面
     枚举之后、守卫判定之前才读，其余入口不读）。
-    SEE-1825 实现批 C：``GQT_FACE_CACHE=1`` 时文件面走 mtime_ns+size
-    键控缓存（`_scan_files_with_cache`，发现残留不缓存、全净才原子写）
-    ——默认关闭，行为与历史逐字一致。"""
+    SEE-1825 实现批 C／§SPEC-076①：文件面默认走 mtime_ns+size 键控缓存
+    （`_scan_files_with_cache`，发现残留不缓存、全净才原子写）；默认
+    生效，``GQT_FACE_CACHE=0`` 是关闭/回退开关（走原逐文件全量扫描）。"""
     from godot_qa_toolkit.measurement.classify import gd_universe
 
     candidates = [*gd_universe(root), *rewrite_face]
     pg_text = pg_text_fn() if pg_text_fn is not None else None
-    if os.environ.get("GQT_FACE_CACHE") != "1":
+    if os.environ.get("GQT_FACE_CACHE") == "0":
         require_no_probe_residue(root, candidates,
                                  hook_relpaths=tuple(hook_relpaths),
                                  pg_text=pg_text, recovered=recovered)

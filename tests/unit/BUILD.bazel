@@ -7095,6 +7095,7 @@ pytest_test(
     name = "test_see1825_writeback_batch",
     srcs = ["test_see1825_writeback_batch.py"],
     deps = [
+        "//src/godot_qa_toolkit:map_error_types",
         "//src/godot_qa_toolkit/attrmap",
         "//tests:conftest",
         "@pypi//pytest",
@@ -7111,5 +7112,15 @@ pytest_test(
         "//:cat_tools_all_info",
         "//tests:conftest",
         "//tools/lint:scan_input_decl_audit",
+    ],
+)
+
+pytest_test(
+    name = "test_see1825_writeback_dedupe",
+    srcs = ["test_see1825_writeback_dedupe.py"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests:conftest",
+        "@pypi//pytest",
     ],
 )

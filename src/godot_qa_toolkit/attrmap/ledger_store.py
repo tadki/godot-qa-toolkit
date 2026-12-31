@@ -259,23 +259,59 @@ def _publish_object(root: str, dst: Path, tmp: str) -> Path:
 
 _BATCH_STATE: "dict" = {}
 
+_TMP_SWEEP_MAX_AGE_S = 3600
+
+
+def _sweep_stale_object_tmps(root: str, now: "float | None" = None) -> int:
+    """§SPEC-076⑤：清扫进程被硬杀后遗留在对象目录的 ``.ledger-obj.*.tmp``
+    （零 tmp 残留判据保持）。只清 mtime 早于 1 小时的文件——进行中批次
+    的 tmp 是新鲜的，绝不会误删；返回清扫数。"""
+    import time as _time
+
+    now = _time.time() if now is None else float(now)
+    swept = 0
+    od = objects_dir(str(root))
+    try:
+        entries = list(od.iterdir())
+    except OSError:
+        return 0
+    for p in entries:
+        if not p.name.startswith(".ledger-obj.") or not p.name.endswith(".tmp"):
+            continue
+        try:
+            st = p.stat()
+            if now - st.st_mtime > _TMP_SWEEP_MAX_AGE_S:
+                p.unlink()
+                swept += 1
+        except OSError:
+            continue
+    return swept
+
 
 def _sync_fs(path: str) -> None:
-    """单文件系统同步屏障（实现批 A 修正）：``syncfs`` 只落该路径所在
-    文件系统的脏页，替代全局 ``os.sync``——后者在 WSL2 数据盘上会造成
-    秒级停顿且随系统脏页量放大（停点 B 前置对比实测 45.8s 离群轮）。
-    内核无 syncfs 时回退 ``os.sync``。"""
+    """单文件系统同步屏障（实现批 A 修正；§SPEC-076③ 失败具名）：
+    ``syncfs`` 只落该路径所在文件系统的脏页，替代全局 ``os.sync``——
+    后者在 WSL2 数据盘上会造成秒级停顿且随系统脏页量放大（停点 B 前置
+    对比实测 45.8s 离群轮）。内核无 syncfs 时回退 ``os.sync``；
+    ``syncfs`` 返回失败时抛 ``MapContractError``（调用方整批不发布、
+    不写 heads），绝不静默吞掉失败后照常发布。"""
     try:
         import ctypes
 
         libc = ctypes.CDLL(None, use_errno=True)
+        libc.syncfs.restype = ctypes.c_int
         fd = os.open(path, os.O_RDONLY)
         try:
-            libc.syncfs(fd)
+            rc = libc.syncfs(fd)
         finally:
             os.close(fd)
+        if rc != 0:
+            err = ctypes.get_errno()
+            raise MapContractError(
+                f"deferred batch syncfs failed on {path}: "
+                f"errno={err} — whole batch not published, heads not written")
         return
-    except (AttributeError, OSError):
+    except AttributeError:
         os.sync()
 
 
@@ -296,6 +332,7 @@ class deferred_publish:
         return len(self.pending)
 
     def __enter__(self):
+        _sweep_stale_object_tmps(self.root)
         ident = threading.get_ident()
         self._prev = _BATCH_STATE.get(ident)
         _BATCH_STATE[ident] = (self.root, self.pending)
@@ -308,7 +345,18 @@ class deferred_publish:
         else:
             _BATCH_STATE[ident] = self._prev
         if exc_type is None:
-            _sync_fs(self.root)
+            try:
+                _sync_fs(self.root)
+            except MapContractError:
+                # §SPEC-076③：同步屏障失败 → 整批不发布、不写 heads，
+                # 本批 tmp 全部丢弃后具名上抛。
+                for _dst, tmp in self.pending:
+                    try:
+                        os.unlink(tmp)
+                    except OSError:
+                        pass
+                self.pending = []
+                raise
             for dst, tmp in self.pending:
                 try:
                     _publish_object(self.root, dst, tmp)

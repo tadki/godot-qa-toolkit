@@ -77,3 +77,37 @@ def test_no_tmp_residue_after_success(tmp_path):
     objs = ls.objects_dir(root)
     assert sorted(p.name for p in objs.iterdir() if p.name.endswith(".tmp")) == []
     assert len([p for p in objs.iterdir() if p.name.endswith(".json")]) == 5
+
+
+def test_stale_tmp_swept_on_enter_fresh_tmp_kept(tmp_path, monkeypatch):
+    import os
+    import time
+
+    root = str(tmp_path)
+    objs = ls.objects_dir(root)
+    objs.mkdir(parents=True, exist_ok=True)
+    stale = objs / ".ledger-obj.deadbeef.tmp"
+    stale.write_text("{}", encoding="utf-8")
+    fresh = objs / ".ledger-obj.cafe0000.tmp"
+    fresh.write_text("{}", encoding="utf-8")
+    old = time.time() - ls._TMP_SWEEP_MAX_AGE_S - 60
+    os.utime(stale, (old, old))
+    with ls.deferred_publish(root):
+        assert stale.exists() is False
+        assert fresh.exists() is True
+    assert fresh.exists() is True
+
+
+def test_syncfs_failure_discards_batch_and_raises(tmp_path, monkeypatch):
+    from godot_qa_toolkit.map_error_types import MapContractError
+
+    root = str(tmp_path)
+    monkeypatch.setattr(ls, "_sync_fs",
+                        lambda p: (_ for _ in ()).throw(
+                            MapContractError("syncfs failed probe")))
+    with pytest.raises(MapContractError):
+        with ls.deferred_publish(root):
+            ls.write_object(root, _rec("never_published"))
+    assert ls.read_object(root, "never_published") is None
+    objs = ls.objects_dir(root)
+    assert [p for p in objs.iterdir() if p.name.endswith(".tmp")] == []

@@ -162,7 +162,9 @@ def test_shared_templates_once_wires_perf_pool_factory(tmp_path, monkeypatch):
                         lambda root, targets, recipe, causal: {})
     monkeypatch.setenv("GQT_TEMPLATE_PARALLEL_WORKERS", "2")
     renew_exec.shared_templates_once(str(tmp_path), ["res://a.gd"], {"recipe_hash": "r"})
-    assert seen["factory"] is _perf_run.attr_template_process_pool
+    fq = getattr(seen["factory"], "__qualname__", "")
+    assert "budgeted_pool_factory" in fq
+    assert seen["factory"] is not _perf_run.attr_template_process_pool
     monkeypatch.setenv("GQT_TEMPLATE_PARALLEL_WORKERS", "0")
     renew_exec.shared_templates_once(str(tmp_path), ["res://a.gd"], {"recipe_hash": "r"})
     assert seen["factory"] is None

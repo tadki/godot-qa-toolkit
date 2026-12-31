@@ -315,6 +315,7 @@ def main():
         report["rounds"] = _clean_rounds(all_rds)
         report["checks"] = {"round_rc_gate": True, "load_symmetric": chosen["load_symmetry"]["symmetric"],
                             "no_outlier": not chosen.get("outlier"),
+                            "no_stage_regression": bool(chosen["stage_regression"]["ok"]),
                             "all_thresholds_met": chosen["all_met"], "records_equivalent": eq["equal"]}
         report["failures"] = [k for k, v in report["checks"].items() if not v]
         report["ok"] = not report["failures"]

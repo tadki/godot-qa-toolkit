@@ -452,7 +452,21 @@ def _script_lane_cands(s2l: dict, payload: dict) -> list:
     return sorted(cands)
 
 
+def _build_script_lane_index(base: dict) -> dict:
+    """§SPEC-074②：同一批写回里对账本现有记录的脚本车道索引只建一次
+    （对现有记录的全表扫描次数=1，查找 O(1)，不再随写回记录数放大）。"""
+    out: dict = {}
+    for rec in base.values():
+        if rec.get("lane") == ls.LANE_SCRIPT:
+            out.setdefault(_as_res(rec.get("script")), rec)
+    return out
+
+
 def _old_script_lane_rec(base: dict, sc_res: str) -> dict:
+    return _old_script_lane_rec_impl(base, sc_res)
+
+
+def _old_script_lane_rec_impl(base: dict, sc_res: str) -> dict:
     for rec in base.values():
         if rec.get("lane") == ls.LANE_SCRIPT and _as_res(rec.get("script")) == sc_res:
             return rec
@@ -462,11 +476,17 @@ def _old_script_lane_rec(base: dict, sc_res: str) -> dict:
 def _apply_script_lane_facts(root: str, payload: dict, s2l: dict, base: dict, ptr: dict, extra: dict) -> None:
     inst, rem = extra["inst"], extra["rem"]
     s_fns = _d(payload.get("script_to_functions"))
+    script_idx = None
+    if not extra.get("disable_writeback_dedupe"):
+        script_idx = _build_script_lane_index(base)
     for ident in _script_lane_cands(s2l, payload):
         sc_rel = _norm(ident.partition("::")[0])
         if _script_skipped(sc_rel, extra["drop_scripts"], root):
             continue
-        old = _old_script_lane_rec(base, _as_res(sc_rel))
+        if script_idx is not None:
+            old = script_idx.get(_as_res(sc_rel), {})
+        else:
+            old = _old_script_lane_rec(base, _as_res(sc_rel))
         lines = merge_lines_for_record(old.get("lines"), s2l.get(ident), inst, rem)
         fns = _merge_functions_for(old.get("functions"), s_fns.get(ident), inst)
         csv_rels = sorted(_d(_d(extra["csv_by_script"]).get(sc_rel)).keys())
@@ -486,11 +506,11 @@ def _apply_gut_facts(root: str, payload: dict, base: dict, ptr: dict, extra: dic
 # ───────────────── 5. Gherkin facts 写回 ─────────────────
 
 
-def _feature_rel_of_key(root: str, key: str) -> str:
-    for k, (rel, _sha) in map_facts.features_disk_sha256(Path(root)).items():
-        if k == key:
-            return rel
-    return ""
+def _build_feature_rel_index(root: str) -> dict:
+    """§SPEC-074②：同一批写回里 features 磁盘摘要只算一次，返回
+    ``{feature_key: rel}``；不再随特性记录数逐键重算读盘。"""
+    return {k: rel for k, (rel, _sha) in
+            map_facts.features_disk_sha256(Path(root)).items()}
 
 
 def gherkin_csv_rels(extra, feature_rel):
@@ -532,7 +552,7 @@ def _drop_gherkin_for_rerun_keys(rerun_keys: set, keep_idents: set, base: dict, 
 def _build_one_gherkin(root: str, ident: str, t2l: dict, verdicts: dict, fns_map: dict,
                        fmap: dict, old_base: dict, extra: dict) -> dict:
     fk = _s(map_facts.gherkin_feature_of(ident))
-    fpath = _s(_first(fmap.get(fk), _feature_rel_of_key(root, fk)))
+    fpath = _s(_first(fmap.get(fk), _d(extra.get("feature_rel_by_key")).get(fk)))
     old = _d(old_base.get(ident))
     lines = merge_lines_for_record(old.get("lines"), t2l.get(ident), extra["inst"], extra["rem"])
     fns = _merge_functions_for(old.get("functions"), fns_map.get(ident), extra["inst"])
@@ -546,6 +566,8 @@ def _apply_gherkin_facts(root: str, payload: dict, base: dict, ptr: dict, extra:
     verdicts = _d(payload.get("verdicts"))
     fmap = {_s(k): _s(v) for k, v in _d(payload.get("feature_rels")).items()}
     fns_map = _d(payload.get("test_to_functions"))
+    if "feature_rel_by_key" not in extra:
+        extra["feature_rel_by_key"] = _build_feature_rel_index(root)
     for ident in _gherkin_cands(t2l, verdicts):
         new_rec = _build_one_gherkin(root, ident, t2l, verdicts, fns_map, fmap, base, extra)
         _store_built(root, ident, "method_heads", new_rec, base, ptr)
@@ -718,7 +740,7 @@ def ingest_probe_facts(project_root, facts, *, instrumented_rels=(), removed_rel
                        changed_csv_rels=(), csv_replace_scripts=None,
                        env_subkey_provider=None, t_start=None,
                        timeout_s=600, removed_out=None,
-                       loaded_records=None) -> dict:
+                       loaded_records=None, disable_dedupe=False) -> dict:
     """探针 facts 写回账本并一次短锁提交 heads/meta/表项，返回合并后的 `heads`。"""
     root = _s(Path(project_root).resolve())
     inst = _norm_rel_set(instrumented_rels)
@@ -746,6 +768,7 @@ def ingest_probe_facts(project_root, facts, *, instrumented_rels=(), removed_rel
         facts_gut, facts_gh = f.get("gut"), f.get("gherkin")
         extra = _writeback_extra(root, inst, rem, drop_scripts, target_files, gd_index,
                                  env_subkey_provider, csv_doc, facts_gut, facts_gh)
+        extra["disable_writeback_dedupe"] = disable_dedupe
         if isinstance(facts_gut, dict):
             _apply_gut_facts(root, facts_gut, base, ptr, extra)
         if isinstance(facts_gh, dict):

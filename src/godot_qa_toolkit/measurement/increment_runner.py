@@ -74,7 +74,17 @@ def set_template_executor_factory(factory) -> None:
 
 
 def _parallel_workers_from_env() -> int:
-    raw = os.environ.get("GQT_TEMPLATE_PARALLEL_WORKERS", "0")
+    """模板并行默认并发度（§SPEC-076①，默认生效）：默认
+    ``DEFAULT_TEMPLATE_WORKERS=4``，按 ``min(4, cpu)`` 封顶——依据：KOL
+    全量 229 个目标文件、单文件解析约 0.38s 纯 CPU（lark 解析 GIL 绑定，
+    线程无收益），4 个解析进程在典型 8 核机器上占一半算力、留一半给
+    引擎腿与采样器；解析宽度受 §SPEC-068 预算公式的 stall 判定约束，
+    不会挤占腿超时。
+    ``GQT_TEMPLATE_PARALLEL_WORKERS`` 是关闭/回退开关：显式 ``0`` 走
+    串行原路径，显式正整数覆盖默认值；未设环境变量即默认并行。"""
+    raw = os.environ.get("GQT_TEMPLATE_PARALLEL_WORKERS")
+    if raw is None:
+        return max(1, min(4, os.cpu_count() or 1))
     try:
         return max(0, int(raw))
     except ValueError:
@@ -91,7 +101,13 @@ def _prepare_one(args: tuple) -> tuple:
     p = Path(path_str)
     if not p.is_file():
         return (path_str, None, None)
-    src = p.read_text(encoding="utf-8")
+    try:
+        src = p.read_text(encoding="utf-8")
+    except OSError as e:
+        # §SPEC-076②：源码读取失败与解析失败同口径逐文件隔离披露，
+        # 串行与并行两条路径行为一致。
+        return (str(p.resolve().relative_to(root)) if root else path_str,
+                None, f"OSError: {e}")
     rel = str(p.resolve().relative_to(root))
     key8 = hashlib.sha1(rel.encode("utf-8")).hexdigest()[:8]
     src_sha = sha256_text(src)

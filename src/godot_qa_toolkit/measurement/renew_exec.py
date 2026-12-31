@@ -161,7 +161,8 @@ def shared_templates_once(root: str, inst_targets: list, recipe: dict) -> dict:
     if workers > 0:
         from godot_qa_toolkit.gutexec import _perf_run
 
-        ir.set_template_executor_factory(_perf_run.attr_template_process_pool)
+        ir.set_template_executor_factory(
+            _perf_run.budgeted_pool_factory(_perf_run.attr_template_process_pool))
     else:
         ir.set_template_executor_factory(None)
     return ir.prepare_attr_templates(root, abs_targets, recipe, False)

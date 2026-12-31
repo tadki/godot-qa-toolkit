@@ -100,11 +100,18 @@ def test_cached_files_not_reread(tmp_path, monkeypatch):
     assert reads == []
 
 
-def test_env_off_no_cache_written(tmp_path, monkeypatch):
-    monkeypatch.delenv("GQT_FACE_CACHE", raising=False)
+def test_env_disable_switch_walks_legacy_path(tmp_path, monkeypatch):
+    monkeypatch.setenv("GQT_FACE_CACHE", "0")
     root = _seed(tmp_path)
     _guard(root)
     assert not _cache_path(root).exists()
+
+
+def test_default_on_cache_written_when_env_unset(tmp_path, monkeypatch):
+    monkeypatch.delenv("GQT_FACE_CACHE", raising=False)
+    root = _seed(tmp_path)
+    _guard(root)
+    assert _cache_path(root).is_file()
 
 
 def test_size_change_alone_invalidates(tmp_path, monkeypatch):
@@ -116,3 +123,29 @@ def test_size_change_alone_invalidates(tmp_path, monkeypatch):
                  encoding="utf-8")
     with pytest.raises(MeasurementError):
         _guard(root)
+
+
+def test_cache_on_and_off_same_verdict_dirty(tmp_path, monkeypatch):
+    """§SPEC-076⑥ 差分判别：同一批文件在缓存开、关两条路径下对残留给出
+    相同结论（具名同一文件）。"""
+    root = _seed(tmp_path)
+    (root / "systems" / "dirty.gd").write_text(f"extends Node\n{MARK}\n",
+                                               encoding="utf-8")
+    monkeypatch.setenv("GQT_FACE_CACHE", "1")
+    with pytest.raises(MeasurementError) as on_err:
+        _guard(root)
+    monkeypatch.setenv("GQT_FACE_CACHE", "0")
+    with pytest.raises(MeasurementError) as off_err:
+        _guard(root)
+    assert "dirty.gd" in str(on_err.value)
+    assert "dirty.gd" in str(off_err.value)
+
+
+def test_cache_on_and_off_same_verdict_clean(tmp_path, monkeypatch):
+    root = _seed(tmp_path)
+    monkeypatch.setenv("GQT_FACE_CACHE", "1")
+    _guard(root)
+    monkeypatch.delenv("GQT_FACE_CACHE", raising=False)
+    _guard(root)
+    monkeypatch.setenv("GQT_FACE_CACHE", "0")
+    _guard(root)

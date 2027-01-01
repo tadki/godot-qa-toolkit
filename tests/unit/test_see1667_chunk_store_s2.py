@@ -118,7 +118,8 @@ def test_fn_group_chunk_carries_file_level_store_glob(tmp_path,
 
     class _Sel:
         def resolve_function_selection(self, project_root, f, fid,
-                                       file_selection=None):
+                                       file_selection=None, strict=True,
+                                       facts=None):
             return {"tests_glob": "res://.gqt-attr-select/fngroup/",
                     "source": "runtime_mapping",
                     "reason": "line_mapping_fresh", "tests": []}

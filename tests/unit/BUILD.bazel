@@ -6770,6 +6770,7 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         ":attribution_fixtures",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",

@@ -2,7 +2,7 @@
 
 from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
 
-import json
+import json  # gazelle:include_dep //:cat_tests_all_info
 from pathlib import Path
 
 import pytest
@@ -51,7 +51,8 @@ def dry_proj(tmp_path):
     fx.seed_projection(
         proj, target, {IDENT: {"calc.gd": [3]}},
         scripts=["res://tests/test_x.gd"],
-        instrumentable={"calc.gd": [3]}, identity=_ident(proj))
+        instrumentable={"calc.gd": [3]}, identity=_ident(proj),
+        legacy_compat=True)
     return proj, target
 
 

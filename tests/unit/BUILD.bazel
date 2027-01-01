@@ -5904,6 +5904,7 @@ pytest_test(
     name = "test_timeout_factor_see1420",
     srcs = ["test_timeout_factor_see1420.py"],
     deps = [
+        "//src/godot_qa_toolkit/measurement:baseline",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "//tests/support:gut_leg_fake",

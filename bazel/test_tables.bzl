@@ -30,4 +30,5 @@ REAL_GODOT_LABELS = [
     "//tests/unit:test_see1738_wait_samples_real_forms",
     "//tests/unit:test_see1738_worker_leg_error_isolation",
     "//tests/unit:test_see1756_baseline_dirty_real",
+    "//tests/unit:test_see1836_s3_sentinel_real",
 ]

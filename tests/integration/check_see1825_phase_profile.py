@@ -553,8 +553,15 @@ def _prebuild_if_needed(root: Path, le):
 
 
 def _touch_file(p: Path, tag: str):
+    """场景触碰（幂等）：标记只补一次、内容稳定——夹具档各轮共享同一棵
+    树、轮前仅重置账本，逐轮追加会让每轮文件摘要不同，「基线/受验同输
+    入」被破坏（等价比对把触碰伪差判成 field_diffs，本单 small/gut 实测
+    24 条全是该文件 sha 与派生 key）。幂等后各轮同树同摘要，等价比对
+    才是两版续新语义的真实对照。"""
     txt = p.read_text(encoding="utf-8")
-    p.write_text(txt + "\n# " + tag + "\n", encoding="utf-8")
+    marker = "\n# " + tag + "\n"
+    if not txt.endswith(marker):
+        p.write_text(txt + marker, encoding="utf-8")
 
 
 def _apply_scenario_action(args, root, report, le):

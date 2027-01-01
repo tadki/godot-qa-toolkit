@@ -208,6 +208,7 @@ pytest_test(
 pytest_test(
     name = "test_atomization_lint_see1658",
     srcs = ["test_atomization_lint_see1658.py"],
+    # keep_reason: 真机收集统计需 tests 全树在 runfiles 以盘点带 real_godot 标记的条数
     data = ["//:cat_tests_all_info"],  # keep
     deps = [
         ":lint_parse_cache",
@@ -6080,6 +6081,7 @@ pytest_test(
     ],
 )
 
+# keep_reason: 固定文件聚合包 py_tree 由生成器维护并通过 # keep 保鲜
 # keep
 filegroup(
     name = "py_tree",
@@ -6090,6 +6092,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 固定文件聚合包 recordings_tree 由生成器维护并通过 # keep 保鲜
 # keep
 filegroup(
     name = "recordings_tree",
@@ -6100,6 +6103,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 固定文件聚合包 data_tree 由生成器维护并通过 # keep 保鲜
 # keep
 filegroup(
     name = "data_tree",
@@ -6544,6 +6548,7 @@ pytest_test(
     data = [
         "//:cat_docs_all_info",
         "//:cat_src_all_info",
+        # keep_reason: 终审阶段②需 docs/src 全树在 runfiles 核对契约文档
     ],  # keep
     deps = [
         ":final_review_fixtures",
@@ -6829,6 +6834,7 @@ pytest_test(
     data = [
         "frozen_mutable_state_see1836.json",
         "//:cat_src_all_info",
+        # keep_reason: 冻结门按 __file__ 相对路径直读同名 JSON 基线
     ],  # keep
     deps = [
         ":lint_rules_frozen_see1836",
@@ -6845,6 +6851,7 @@ pytest_test(
     data = [
         "//:cat_src_all_info",
         "//:cat_tests_all_info",
+        # keep_reason: 硬门扫描需全树输入在 runfiles
     ],  # keep
     deps = [
         ":lint_parse_cache",
@@ -7593,6 +7600,7 @@ pytest_test(
     ],
 )
 
+# keep_reason: 固定文件聚合包 pkg_files 由生成器维护并通过 # keep 保鲜
 # keep
 filegroup(
     name = "pkg_files",

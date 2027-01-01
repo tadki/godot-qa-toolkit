@@ -38,6 +38,7 @@ py_library(
     deps = ["//src/godot_qa_toolkit:digest"],
 )
 
+# keep_reason: 固定文件聚合包 py_tree 由生成器维护并通过 # keep 保鲜
 # keep
 filegroup(
     name = "py_tree",
@@ -48,6 +49,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 固定文件聚合包 pkg_files 由生成器维护并通过 # keep 保鲜
 # keep
 filegroup(
     name = "pkg_files",

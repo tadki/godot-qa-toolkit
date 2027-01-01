@@ -20,7 +20,9 @@ py_library(
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
     deps = [
+        # keep_reason: arms.py 用字符串 __import__ 动态加载 arms_exec（gazelle 静态解析不到）
         ":arms_exec",  # keep
+        # keep_reason: arms.py 用字符串 __import__ 动态加载 arms_gate（gazelle 静态解析不到）
         ":arms_gate",  # keep
         ":arms_stage",
         ":attribution",
@@ -333,6 +335,7 @@ py_library(
     ],
 )
 
+# keep_reason: 固定文件聚合包 py_tree 由生成器维护并通过 # keep 保鲜
 # keep
 filegroup(
     name = "py_tree",
@@ -518,6 +521,7 @@ py_library(
     deps = ["//src/godot_qa_toolkit/gutexec"],
 )
 
+# keep_reason: 固定文件聚合包 pkg_files 由生成器维护并通过 # keep 保鲜
 # keep
 filegroup(
     name = "pkg_files",

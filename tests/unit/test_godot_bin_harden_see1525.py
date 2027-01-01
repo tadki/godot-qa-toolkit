@@ -28,6 +28,7 @@
 
 from __future__ import annotations
 
+from godot_qa_toolkit.gutexec import godot_bin_slot  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
 from godot_qa_toolkit.gutexec import paths  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
 from godot_qa_toolkit.measurement import arms_exec  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
 from godot_qa_toolkit.measurement import arms_gate  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
@@ -381,7 +382,8 @@ class TestCliContractHardening:
         captured: dict = {}
 
         def fake_run_coverage(**kwargs):
-            captured["env_bin"] = os.environ.get("GQT_GODOT_BIN")
+            captured["env_bin"] = (godot_bin_slot.get_godot_bin()
+                                   or os.environ.get("GQT_GODOT_BIN"))
             return {"tool": "measure.coverage", "ok": True, "summary": {},
                     "failures": []}
 

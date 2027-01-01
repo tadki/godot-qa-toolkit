@@ -203,33 +203,24 @@ def test_l2_non_mutation_scope_not_flagged():
 
 # ─────────────────────── L3 文件长度门（§SPEC-005） ──────────────────────
 #
-# 单文件 <800 行：存量超线以 (file, 行数) 基线登记；新增超线、基线内
-# 变长、陈旧基线条目各判红。函数长度不做 lint、不以行数为由拆函数
-# （Owner 2026-12-20 裁决），函数复杂度由既有 CRAP 检查承担。
+# 单文件 <800 行：任何文件 ≥800 行即红、799 行即绿，无基线白名单
+# （存量超线文件已全部拆分降线，豁免机制随 SEE-1836⑤ 摘除）。函数长度
+# 不做 lint、不以行数为由拆函数（Owner 2026-12-20 裁决），函数复杂度
+# 由既有 CRAP 检查承担。
 
 from tests.unit.lint_rules_see1772 import (  # noqa: E402
-    _FILE_LENGTH_BASELINE,
     FILE_LINE_LIMIT,
-    file_length_baseline_hygiene,
     file_length_offenders,
-    file_length_offenders_all,
     py_line_counts,
 )
 
 
-def test_l3_real_tree_gate_with_baseline():
-    """交付树正门：基线恰好覆盖当前真实超线集合，零违规、零陈旧条目。"""
+def test_l3_real_tree_gate():
+    """交付树正门：src/tests 全树任何 Python 文件达到 800 行在这里红。"""
     pairs = py_line_counts()
     assert FILE_LINE_LIMIT == 800
-    # 基线可空（存量已全部降线＝零超线）；下方两道核对门不变（SEE-1831②）
-    problems = file_length_offenders_all(pairs)
+    problems = file_length_offenders(pairs)
     assert not problems, "L3 违规：\n" + "\n".join(problems)
-
-
-def test_l3_baseline_equals_current_over_limit_set():
-    """基线 == 当前真实超线集合：不得以基线掩盖新增超线文件。"""
-    over = {rel for rel, n in py_line_counts() if n >= FILE_LINE_LIMIT}
-    assert over == set(_FILE_LENGTH_BASELINE)
 
 
 def test_l3_negative_under_limit_file_clean():
@@ -237,51 +228,10 @@ def test_l3_negative_under_limit_file_clean():
         == []
 
 
-def test_l3_positive_new_over_limit_at_boundary_named():
+def test_l3_positive_over_limit_at_boundary_named():
     hits = file_length_offenders([("src/godot_qa_toolkit/x/newmod.py", 800)])
     assert len(hits) == 1, hits
-    assert "newmod.py" in hits[0] and "800" in hits[0] and "新增" in hits[0]
-
-
-_SYN_BASELINE = {"src/x/base.py": 900}
-
-
-def test_l3_positive_baseline_growth_named():
-    hits = file_length_offenders([("src/x/base.py", 901)],
-                                 baseline=_SYN_BASELINE)
-    assert len(hits) == 1, hits
-    assert "src/x/base.py" in hits[0] and "变长" in hits[0]
-
-
-def test_l3_negative_baseline_at_recorded_count_clean():
-    pairs = [(rel, n) for rel, n in _FILE_LENGTH_BASELINE.items()]
-    assert file_length_offenders(pairs) == []
-
-
-def test_l3_negative_baseline_shrink_but_still_over_limit_clean():
-    assert file_length_offenders([("src/x/base.py", 899)],
-                                 baseline=_SYN_BASELINE) == []
-
-
-def test_l3_hygiene_stale_entry_dropped_below_limit():
-    problems = file_length_baseline_hygiene(
-        [("src/x/base.py", FILE_LINE_LIMIT - 1)], baseline=_SYN_BASELINE)
-    assert len(problems) == 1, problems
-    assert "src/x/base.py" in problems[0] and "摘除" in problems[0]
-    assert "降回线内" in problems[0]
-
-
-def test_l3_hygiene_deleted_file_named():
-    problems = file_length_baseline_hygiene([], baseline=_SYN_BASELINE)
-    assert len(problems) == 1, problems
-    assert "src/x/base.py" in problems[0] and "不存在" in problems[0]
-
-
-def test_l3_offenders_all_includes_both_violation_and_hygiene():
-    pairs = [("src/x/newmod.py", 800), ("src/x/base.py", FILE_LINE_LIMIT - 1)]
-    problems = file_length_offenders_all(pairs, baseline=_SYN_BASELINE)
-    assert sum("newmod.py" in p for p in problems) == 1
-    assert sum("src/x/base.py" in p and "摘除" in p for p in problems) == 1
+    assert "newmod.py" in hits[0] and "800" in hits[0] and "超线" in hits[0]
 
 
 # ───────────── L4–L8 cli 家族边界契约（§SPEC-006 定稿 4.3） ──────────────

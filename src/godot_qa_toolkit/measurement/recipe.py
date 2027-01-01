@@ -315,7 +315,9 @@ def _probe_toolchain(project_root: Path) -> "dict[str, str]":
     if _TOOLCHAIN_CACHE is not None:
         return dict(_TOOLCHAIN_CACHE)
     out: dict[str, str] = {}
-    godot = os.environ.get("GQT_GODOT_BIN") or _shutil.which("godot")
+    from godot_qa_toolkit.gutexec import godot_bin_slot  # noqa: PLC0415
+    godot = godot_bin_slot.session_godot_bin(
+        os.environ.get("GQT_GODOT_BIN")) or _shutil.which("godot")
     if godot:
         try:
             r = run_godot([str(godot), "--version"], timeout=30)

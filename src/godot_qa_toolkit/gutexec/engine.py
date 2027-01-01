@@ -639,6 +639,10 @@ def isolated_godot_env():
             os.makedirs(path, exist_ok=True)
         env = dict(os.environ)
         env.pop(IR_OVERRIDE_ENV, None)
+        # SEE-1836-s3 §SPEC-010：入口层会话槽（--godot-bin / env 解析出的
+        # 绝对路径）不再经进程级 os.environ 传递，派生 env 在此显式并入。
+        from . import godot_bin_slot  # noqa: PLC0415
+        godot_bin_slot.merge_into_env(env)
         env.update(native)
         env["TMP"] = native["TMPDIR"]
         env["TEMP"] = native["TMPDIR"]
@@ -673,17 +677,21 @@ def isolated_godot_env():
 
 
 def resolved_godot_path() -> str | None:
-    """目标二进制的解析路径：GQT_GODOT_BIN 显式优先，否则 PATH 首匹配。
+    """目标二进制的解析路径：会话槽（--godot-bin / env 解析出的绝对路径）
+    > GQT_GODOT_BIN env 显式 > PATH 首匹配。
 
     公共解析入口（SEE-1772 §SPEC-003 转正，原名 ``_resolved_godot_path``）：
     fsprobe 等包外消费方依赖解析结果时从本模块导入此名，不再触碰私有名。
+    SEE-1836-s3 §SPEC-010：入口层的覆盖值改走会话槽（godot_bin_slot，
+    不再写进程级 os.environ），读取按「会话槽优先、回退外部环境变量」。
     显式 env 指向不存在/不可读路径 → BinaryConfigError（LOW-1：显式配置
     错误必须响亮且带契约形态，静默回退 win64 会把配置错误藏进 verdict）。
     """
-    _iso_mod = __import__('godot_qa_toolkit.gutexec.paths', fromlist=["x"])  # noqa: PLC0415
-    ENV_GODOT_BIN = _iso_mod.ENV_GODOT_BIN
-    _require_usable_binary = _iso_mod._require_usable_binary
-    explicit = os.environ.get(ENV_GODOT_BIN, "").strip()
+    from . import godot_bin_slot  # noqa: PLC0415
+    from .paths import (  # noqa: PLC0415
+        ENV_GODOT_BIN, _require_usable_binary)
+    explicit = godot_bin_slot.session_godot_bin(
+        os.environ.get(ENV_GODOT_BIN, "").strip())
     if explicit:
         return _require_usable_binary(explicit, ENV_GODOT_BIN)
     for d in os.environ.get("PATH", "").split(os.pathsep):

@@ -13,9 +13,7 @@ import pytest
 from godot_qa_toolkit.mutation.ops import Mutant
 from godot_qa_toolkit.mutation import reporting
 from godot_qa_toolkit.mutation.reporting import (
-    _mutant_record,
     _record_invalid_mutants,
-    _valid_mutants,
     line_text_of,
     survivors_projection,
 )

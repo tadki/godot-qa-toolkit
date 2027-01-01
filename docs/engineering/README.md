@@ -24,7 +24,7 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 | 车道 | 怎么选 | 用例 | 引擎 | 进 CI |
 |---|---|---|---|---|
 | 快车道 | 默认，`pytest tests/`；Bazel 形态 `bazel test --test_tag_filters=-real_godot //...`（见 [testing-bazel.md](testing-bazel.md)） | 未标记 `real_godot` 的全部用例，含录制回放用例 | conftest 注入的 stub，不拉真引擎 | Bazel 选测目标必需检查 `Fast pytest (affected)`（非 Draft PR，Draft 跳过、转 ready 触发）；原生全量对照 `native-fast-pytest`（每天一次北京时间 12:00 定时，非必需） |
-| 真机组 | 显式选 `real_godot`；Bazel 形态 `bazel test --test_tag_filters=real_godot //... --local_test_jobs=4`；正式跑法经运行器 `isolation_runner standalone`（见 [testing-gate.md](testing-gate.md)） | 带 `real_godot` marker 的用例（`tests/real/` 17 个目标 + 原 10 个纯真机目标，共 27 目标 74 条），含重录比对 | 真实 Godot（引擎与 GUT 由 `bazel/real_inputs.bzl` 固定） | Bazel 选测目标必需检查 `Real-Godot tests (affected)`（非 Draft PR）；原生全量运行器 `ci-realmachine` 每天一次北京时间 12:00 定时（非必需） |
+| 真机组 | 显式选 `real_godot`；Bazel 形态 `bazel test --test_tag_filters=real_godot //... --local_test_jobs=4`；正式跑法经运行器 `isolation_runner standalone`（见 [testing-gate.md](testing-gate.md)） | 带 `real_godot` marker 的用例（`tests/real/` 17 个目标 + 其余 11 个真机目标，共 28 目标 75 条），含重录比对 | 真实 Godot（引擎与 GUT 由 `bazel/real_inputs.bzl` 固定） | Bazel 选测目标必需检查 `Real-Godot tests (affected)`（非 Draft PR）；原生全量运行器 `ci-realmachine` 每天一次北京时间 12:00 定时（非必需） |
 
 - **默认只跑快车道。** 未传 `-m` 时选择式是 `not real_godot`；命令行传了 `-m`
   就以传入的为准。两组不相交，并集是全部用例。
@@ -50,9 +50,10 @@ PR 改代码和对应分册，两者不一致时以代码为准。
   Bazel 真机目标由目标 `env` 自动注入 `GQT_GODOT_BIN` 与 `GQT_FORMS_GUT_CMDLN`，
   不依赖宿主的 `PATH` 与家目录回退。
 
-2026-12-28 于 `6bfd5ba7` 实测：真机组经 `python3 -m pytest -m real_godot --collect-only -q`
-收集 **74 条**、分布在 **27 个文件**（叠加 `addopts` 的 `-q` 后输出 27 行「文件: 条数」汇总，求和 74，
-退出码 0；`MARKED_COUNT_PIN = 74`，见 [testing-lint.md](testing-lint.md) 的 S1）。
+真机组现收集 **75 条**、分布在 **28 个文件**（2027-01-02 于 `1fd54cca` 核对：条数由 S1 用例在 Bazel 下
+实收集对账钉值 `MARKED_COUNT_PIN = 75`，见 [testing-lint.md](testing-lint.md) 的 S1；文件数由
+`_iter_marked_files()` 实测。原生 `python3 -m pytest -m real_godot --collect-only -q` 叠加 `addopts`
+的 `-q` 后输出「文件: 条数」汇总，逐行求和应等于钉值）。
 钉死的只有真机组条数；快车道与全量收集条数随宿主能否找到 KOL 树（`KOL_ROOT` 或 `SEE1288_REPO`、
 本地快照 tar，或并排 `KingOfLikes-Godot` 目录）浮动，不写死总数，两组数字都以三向收集对账为准。
 
@@ -78,7 +79,7 @@ PR 改代码和对应分册，两者不一致时以代码为准。
   必需检查仍是旧名 `Fast pytest (unit + BDD, Python 3.12)`；取舍见
   [ADR-0032](../adr/0032-bazel-ledger-selection-and-two-tier-ci.md)）：
   - `Fast pytest (affected)`（job `affected-fast-pytest`，快车道选测）
-  - `Real-Godot tests (affected)`（job `affected-real-godot`，27 个真机目标选测）
+  - `Real-Godot tests (affected)`（job `affected-real-godot`，28 个真机目标选测）
 - `.github/workflows/ci-bazel-prewarm.yml` 只由 `schedule`（`17 3 * * *` UTC）与
   `workflow_dispatch` 触发（无 `pull_request`），预热 master 作用域的三窄缓存供 PR
   经 `restore-keys` 公共前缀读取；旧原生检查 `ci-pytest.yml` 在本 PR 换门中退役删除。

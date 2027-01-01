@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/`
 > **关联契约**：[契约入口](../contract.md)；公共信封与边界见 [envelope.md](../contracts/envelope.md)
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）；其余决策记录见[文档索引](../README.md)
-> **核对基准**：第 2.3 节为 2027-01-01，源码 `b1b77255`；其余节为 2026-12-23，源码 `8330e037`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：第 2.3 节为 2027-01-01，源码 `f33bd1a4`；其余节为 2026-12-23，源码 `8330e037`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -144,7 +144,7 @@ flowchart LR
 
 ### 2.3 业务包内按职责拆出的模块
 
-原模块保留公开入口；搬走的名字经模块级静态再导出，或经模块级 `__getattr__` 转发（`measurement/arms.py`、`mutation/runner.py`、`gutexec/engine.py` 三个原模块），仍可从原模块取到。定义处如下（2027-01-01 源码 `b1b77255`）：
+原模块保留公开入口；搬走的名字经模块级静态再导出，或经模块级 `__getattr__` 转发（`measurement/arms.py`、`mutation/runner.py`、`gutexec/engine.py` 三个原模块），仍可从原模块取到。定义处如下（2027-01-01 源码 `f33bd1a4`）：
 
 | 新模块 | 职责 |
 |---|---|
@@ -166,7 +166,8 @@ flowchart LR
 | `mutation/identity_certificate.py` | 击杀证书的构建与校验、killer 闭包与依赖闭包哈希、动态调用判定（原模块 `identity.py`） |
 | `gherkin/mutate_ir.py` | 变异 IR、mutant 轮执行链失真与 kill 归因判定、测试流计数、豁免记账、豁免收口与基线失败两类合同（原模块 `mutate_runner.py`） |
 | `gherkin/mutate_worker.py` | worker 逐轮细节：读行超时、verdict 归一、轮异常归类（原模块 `mutate_runner.py`） |
-| `gutexec/paths.py` | 二进制定位与可执行性校验：`GQT_GODOT_BIN` 常量与写点、shebang 与 ELF 探测、`godot_project_path`（原模块 `engine.py`，见 [gutexec.md](gutexec.md) 第 2 节） |
+| `gutexec/paths.py` | 二进制定位与可执行性校验：`GQT_GODOT_BIN` 常量与入槽解析、shebang 与 ELF 探测、`godot_project_path`（原模块 `engine.py`，见 [gutexec.md](gutexec.md) 第 2 节） |
+| `gutexec/godot_bin_slot.py` | Godot 二进制覆盖值的进程内会话槽：注入、取值、子进程环境并入与分片装载恢复，不写进程环境变量；所有权与读写者见 [module-map.md](module-map.md) 第 4.1 节 |
 | `gutexec/isolation.py` | 临时文件登记表、`make_user_dir` 与 pid 标记目录清扫（原模块 `engine.py`，见 [gutexec.md](gutexec.md) 第 2 节） |
 
 ## 3. 依赖与红线

@@ -685,11 +685,12 @@ def main() -> int:
     restore_all()
     if out is None or run_err:
         return _fail(report, "refresh_ledger", run_err or "refresh returned None")
-    rc_f = _finalize(report, root, out, outer_wall, files)
+    rc_f = _finalize(report, root, out, outer_wall, files,
+                     skip_coverage=getattr(args, "skip_coverage", False))
     if report.get("_auto_fixture_root") and not args.keep_fixture:
         shutil.rmtree(report["_auto_fixture_root"], ignore_errors=True)
     return rc_f
-def _finalize(report, root, out, outer_wall, files):
+def _finalize(report, root, out, outer_wall, files, skip_coverage=False):
     ex = out.get("executor") or {}
     stages = ex.get("stages_s") or {}
     total_wall = ex.get("total_wall_s")
@@ -727,8 +728,8 @@ def _finalize(report, root, out, outer_wall, files):
         "outer_covers_total": outer_wall >= float(total_wall or 0.0),
         "gut_target_in_range": in_range_ok,
     }
-    report["failures"] = pp.validate_profile_report(report, baseline=args.skip_coverage)
-    if args.skip_coverage:
+    report["failures"] = pp.validate_profile_report(report, baseline=skip_coverage)
+    if skip_coverage:
         report["coverage_gate"] = "baseline-skip (§SPEC-075④)"
     if not report["failures"]:
         report["failures"] = [k for k, v in report["checks"].items() if not v]

@@ -11,6 +11,7 @@ from tests.support.phase_profile import (
     median_of,
     outlier_reason,
     outlier_retry_allowed,
+    same_code_band_met,
     same_code_guard,
     validate_round,
 )
@@ -44,6 +45,17 @@ def test_same_code_guard():
     assert same_code_guard("aaa", "aaa") == ""
     r = same_code_guard("5901c81c", "b18b0f1e")
     assert r and "same-code" in r and "5901c81c" in r
+
+
+def test_same_code_band_met_noise_gate():
+    """§SPEC-075③：同码组判据是 ±10% 噪声带——带内（含贴边）为过，
+    超带判红；降幅缺失（None）不得放行。"""
+    assert same_code_band_met(0.0)
+    assert same_code_band_met(0.08)
+    assert same_code_band_met(-0.10)
+    assert not same_code_band_met(0.11)
+    assert not same_code_band_met(-0.25)
+    assert not same_code_band_met(None)
 
 
 def test_dirty_tree_guard():

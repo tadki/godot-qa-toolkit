@@ -223,7 +223,7 @@ def _equivalence(base_round, treated_round):
     return base_res
 
 
-def _evaluate(rds, scenario):
+def _evaluate(rds, scenario, same_code=False):
     b_r = [r for r in rds if r["version"] == "baseline"]
     t_r = [r for r in rds if r["version"] == "treated"]
     sym = pp.load_symmetry([r["load_mean"] for r in b_r], [r["load_mean"] for r in t_r], 0.30)
@@ -244,15 +244,23 @@ def _evaluate(rds, scenario):
     d3 = pp.compare_rounds(mb3, mt3)
     dow = pp.compare_rounds(mow_b, mow_t)
     outl = pp.outlier_reason([r["outer_wall_s"] for r in b_r], [r["outer_wall_s"] for r in t_r])
-    if scenario == "full":
+    if same_code:
+        # §SPEC-075③ 真同码：两侧同一份代码，降幅是纯噪声——按 ±10%
+        # 噪声带判；场景降幅门槛与逐段回归门不适用（同码抖动必然穿透
+        # 它们），负载对称与离群门照常。
+        gates = {"noise_band_10pct": {"max_abs_drop": 0.1, **dow,
+                                      "met": pp.same_code_band_met(dow["drop"], 0.1)}}
+        all_met = sym["symmetric"] and not outl and all(g["met"] for g in gates.values())
+    elif scenario == "full":
         gates = {"three_stage_drop": {"min_drop": 0.4, **d3, "met": pp.threshold_met(d3["drop"], 0.4)},
                  "outer_wall_drop": {"min_drop": 0.2, **dow, "met": pp.threshold_met(dow["drop"], 0.2)}}
+        all_met = sym["symmetric"] and reg["ok"] and not outl and all(g["met"] for g in gates.values())
     else:
         # Owner 裁决（裁决卡 01a2ce48）：gut 门槛四成、feature 门槛两成
         # （任一段不变慢超一成、记录等价、复跑规则不变）。
         min_drop = 0.4 if scenario == "gut" else 0.2
         gates = {"outer_wall_drop": {"min_drop": min_drop, **dow, "met": pp.threshold_met(dow["drop"], min_drop)}}
-    all_met = sym["symmetric"] and reg["ok"] and not outl and all(g["met"] for g in gates.values())
+        all_met = sym["symmetric"] and reg["ok"] and not outl and all(g["met"] for g in gates.values())
     return {"load_symmetry": sym, "trustworthy": sym["symmetric"], "label": ("负载对称" if sym["symmetric"] else "负载不对称、结果不可信"),
             "outlier": outl,
             "medians": {"baseline": {"three_stage_total_s": mb3, "outer_wall_s": mow_b, "stages": st_bm},
@@ -369,7 +377,7 @@ def main():
             report["rounds"] = _clean_rounds(rds)
             report["checks"] = {"round_rc_gate": False}
             return _fail(report, "round_rc_gate", "round failed rc/fields gate — stopped immediately", 1)
-        ev1 = _evaluate(rds, args.scenario)
+        ev1 = _evaluate(rds, args.scenario, same_code=bool(args.same_code))
         sweeps = [{"sweep": 1, **ev1}]
         all_rds = list(rds)
         if pp.outlier_retry_allowed(args.retry, len(sweeps), bool(ev1.get("outlier"))) \
@@ -382,7 +390,7 @@ def main():
                 report["rounds"] = _clean_rounds(all_rds + rds2)
                 report["checks"] = {"round_rc_gate": False}
                 return _fail(report, "round_rc_gate", "retry round failed rc gate", 1)
-            ev2 = _evaluate(rds2, args.scenario)
+            ev2 = _evaluate(rds2, args.scenario, same_code=bool(args.same_code))
             sweeps.append({"sweep": 2, **ev2})
             all_rds += rds2
         chosen = sweeps[1] if (len(sweeps) > 1 and sweeps[1]["all_met"]) else sweeps[0]
@@ -396,8 +404,15 @@ def main():
         report["rounds"] = _clean_rounds(all_rds)
         report["checks"] = {"round_rc_gate": True, "load_symmetric": chosen["load_symmetry"]["symmetric"],
                             "no_outlier": not chosen.get("outlier"),
-                            "no_stage_regression": bool(chosen["stage_regression"]["ok"]),
-                            "all_thresholds_met": chosen["all_met"], "records_equivalent": eq["equal"]}
+                            "records_equivalent": eq["equal"]}
+        if args.same_code:
+            # §SPEC-075③：同码组判据 = ±10% 噪声带 + 负载对称（等价照常）；
+            # 场景降幅门槛与逐段回归门不适用。
+            report["checks"]["noise_band_10pct"] = bool(
+                chosen["gates"].get("noise_band_10pct", {}).get("met"))
+        else:
+            report["checks"]["no_stage_regression"] = bool(chosen["stage_regression"]["ok"])
+            report["checks"]["all_thresholds_met"] = chosen["all_met"]
         report["failures"] = [k for k, v in report["checks"].items() if not v]
         report["ok"] = not report["failures"]
         Path(report["_report_path"]).write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str), encoding="utf-8")

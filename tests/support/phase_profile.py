@@ -349,6 +349,13 @@ def same_code_guard(baseline_commit: str, treated_commit: str) -> str:
     return ""
 
 
+def same_code_band_met(drop: "float | None", max_abs: float = 0.10) -> bool:
+    """§SPEC-075③ 真同码噪声带：同一份代码两侧的降幅是纯噪声——
+    ``|drop| ≤ max_abs``（默认 ±10%）为过；场景降幅门槛与逐段回归门
+    不适用于同码组（同码抖动必然穿透它们），负载对称与离群门照常。"""
+    return drop is not None and abs(float(drop)) <= float(max_abs)
+
+
 def dirty_tree_guard(porcelain_lines: int) -> str:
     """§SPEC-075④ 证据守卫：受验工作区不干净（有未提交改动）时拒绝
     出报告——报告里的受验提交号必须就是实际运行的代码所在提交。"""

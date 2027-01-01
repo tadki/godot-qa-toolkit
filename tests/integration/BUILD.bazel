@@ -414,6 +414,8 @@ py_binary(
     visibility = ["//:__subpackages__"],
     deps = [
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:renew_runtime",
+        "//src/godot_qa_toolkit/runplan:measured_capacity",
         "//tests/support:phase_profile",
     ],
 )

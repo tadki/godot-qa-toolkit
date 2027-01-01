@@ -9,6 +9,8 @@ import pytest
 from godot_qa_toolkit.mutation import executor
 from godot_qa_toolkit.mutation.runner import run_mutation
 import godot_qa_toolkit.mutation.runner as runner_mod
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 GD_TARGET = "func add(a, b):\n\treturn a + b\n"
 GD_NO_OPS = "extends Node\n\nfunc noop():\n\tpass\n"
@@ -59,7 +61,7 @@ def no_gut(monkeypatch):
         state["calls"] += 1
         return (0, "pass")
 
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project", probe)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(probe))
     return state
 
 
@@ -172,8 +174,8 @@ class TestBaselineReuseInvalidation:
             lambda root, g, t: {"rc": 1, "tail": "noise", "elapsed": 5.0})
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass")))
         d = executor.run_mutation_files(
             files, proj, budget=2, timeout_s=60, dry_run=False,
             tests_glob="res://tests/unit/save/", jobs=4)
@@ -200,7 +202,7 @@ class TestSliceRunErrorNotSwallowed:
                 return (4, "GQT_BEACON_FAIL: disk hash mismatch")
             return (0, "pass")
 
-        monkeypatch.setattr(runner_mod, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         d = executor.run_mutation_files(
             [files[0]], proj, budget=3, timeout_s=60, dry_run=False,
             tests_glob="res://tests/unit/save/", jobs=4)
@@ -252,8 +254,8 @@ class TestPrewarmPayload:
             lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass")))
         executor.run_mutation_files(
             files, proj, budget=2, timeout_s=60, dry_run=False,
             tests_glob="res://tests/unit/save/", jobs=999)

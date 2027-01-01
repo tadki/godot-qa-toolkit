@@ -18,6 +18,8 @@ from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation.diffengine import budget_on_retry, \
     untouched_ranges
 from godot_qa_toolkit.mutation.ops import Mutant
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 def _pin_cold(monkeypatch):
     from godot_qa_toolkit.mutation.identity import COLD_SCHEME
@@ -109,7 +111,7 @@ class TestDiffDefaultOn:
             calls1["n"] += 1
             return (1, "* test_x\n\t\ttest_x [Failed]")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(kill_all))
         runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob=_materialize_selection(proj, ["test_x.gd"]))
         calls2 = {"n": 0}
@@ -118,7 +120,7 @@ class TestDiffDefaultOn:
             calls2["n"] += 1
             return (1, "* test_x\n\t\ttest_x [Failed]")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", counting_kill_all)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(counting_kill_all))
         r2 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob=_materialize_selection(proj, ["test_x.gd"]))
         # 差分默认开启（无 --mutate-all / --resume）：killed 全复用
@@ -132,7 +134,7 @@ class TestDiffDefaultOn:
         def kill_all(root, timeout_s=60, tests_glob=None):
             return (1, "* test_x\n\t\ttest_x [Failed]")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(kill_all))
         runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob=_materialize_selection(proj, ["test_x.gd"]))
         calls2 = {"n": 0}
@@ -141,7 +143,7 @@ class TestDiffDefaultOn:
             calls2["n"] += 1
             return (1, "* test_x\n\t\ttest_x [Failed]")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", counting_kill_all)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(counting_kill_all))
         r2 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob=_materialize_selection(proj, ["test_x.gd"]), mutate_all=True)
         # --mutate-all：全部位点重跑（executed == retry_total == 3）
@@ -173,7 +175,7 @@ class TestDiffDefaultOn:
         ams._fresh_recipe_hash.cache_clear()
         ams._test_scripts_by_name.cache_clear()
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(kill_all))
         runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob=_materialize_selection(proj, ["test_x.gd"]),
                              select_mode="line", reuse_coverage=False)
@@ -228,7 +230,7 @@ class TestBudgetOnRetryEndToEnd:
         # （共享快照/预算重试/prefilter 复用）——显式回退 cold 源；
         # map 源行为由 test_c2_verdict_source_see1631.py 专属覆盖。
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(mk_kill_all()))
         _seed_map()
         full = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                     tests_glob=_materialize_selection(proj, ["test_x.gd"]),
@@ -238,7 +240,7 @@ class TestBudgetOnRetryEndToEnd:
         # 只改 func two 的函数体 → 该 scope 全跑；one 的 killed 复用
         target.write_text(src.replace("return a + 2", "return a + 22"))
         _seed_map()
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(mk_kill_all()))
         r2 = runner_batch.run_mutation(str(target), str(proj), budget=1,
                                   tests_glob=_materialize_selection(proj, ["test_x.gd"]),
                                   reuse_coverage=False)

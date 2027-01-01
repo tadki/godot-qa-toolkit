@@ -16,6 +16,8 @@ import pytest
 from godot_qa_toolkit.mutation import executor
 from godot_qa_toolkit.mutation.runner import run_mutation
 import godot_qa_toolkit.mutation.runner as runner_mod
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 GD_TARGET = "func add(a, b):\n\treturn a + b\n"
 
@@ -45,7 +47,7 @@ def fake_gut(monkeypatch):
         state["globs"].append(tests_glob)
         return (0, "pass")
 
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project", fake_run)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake_run))
     return state
 
 
@@ -148,7 +150,7 @@ class TestSpec006XdgIsolation:
             scripts.append(runner_mod._ACTIVE_SCRIPT)
             return (0, "pass")
 
-        monkeypatch.setattr(runner_mod, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         run_mutation(files[0], proj, budget=2)
         # beacon 宿主脚本按 PID 隔离命名（.gqt_beacon_host_<pid>.gd，
         # SEE-1550 磁盘影子注入宿主）
@@ -159,8 +161,8 @@ class TestSpec006XdgIsolation:
         proj, files = _write_project(tmp_path)
         # CI 密闭：无 godot——patch GUT 调用 seam，行为断言只看模块态复位
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass")))
         executor.run_mutation_files([files[0]], proj, budget=1,
                                         select_mode="full")
         assert runner_mod._ACTIVE_ENV is None
@@ -183,7 +185,7 @@ class TestSpec007MemoryInjection:
                 return (0, "pass [passed]")
             return (1, "* test_kill_x\n    [Failed]: caught\n")
 
-        monkeypatch.setattr(runner_mod, "_run_gut_on_project", disk_guard)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(disk_guard))
         result = run_mutation(files[0], proj, budget=2)
         assert snapshot["at_run"] == original, "disk must stay original"
         assert result["summary"]["killed"] == result["summary"]["mutants"]
@@ -208,7 +210,7 @@ class TestSpec007MemoryInjection:
                 seen.append((cfg, disk))
             return (0, "pass [passed]")
 
-        monkeypatch.setattr(runner_mod, "_run_gut_on_project", capture)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(capture))
         run_mutation(files[0], proj, budget=2)
         assert seen, "mutant beacon cfg must be handed over"
         for cfg, disk in seen:
@@ -222,8 +224,8 @@ class TestSpec005AdaptiveTimeoutAnchor:
     def test_precomputed_baseline_anchors_timeout(self, tmp_path, monkeypatch):
         proj, files = _write_project(tmp_path)
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass")))
         pre = {"rc": 0, "tail": "", "elapsed": 10.0}
         result = run_mutation(files[0], proj, budget=1, timeout_s=20,
                               precomputed_baseline=pre)
@@ -255,8 +257,8 @@ class TestSpec003Jobs:
         # mock seam（真 worker 是独立进程、丢失 monkeypatch）
         with monkeypatch.context() as mp:
             mp.setattr(executor, "_worker_pool", _SerialPool)
-            mp.setattr(runner_mod, "_run_gut_on_project",
-                       lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
+            mp.setattr(_gqt_cold, "run_once",
+                       _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass")))
             result = executor.run_mutation_files(
                 files, proj, budget=2, timeout_s=60, dry_run=False,
                 tests_glob="res://tests/unit/save/", jobs=2)
@@ -267,8 +269,8 @@ class TestSpec003Jobs:
         proj, files = _write_project(tmp_path)
         # CI 密闭：串行单文件路径内部 run_mutation 的 GUT 调用同样必须遮蔽
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass")))
         calls = {"n": 0}
         monkeypatch.setattr(
             executor, "prewarm_import", lambda root: calls.__setitem__("n", calls["n"] + 1))
@@ -314,8 +316,8 @@ class TestSpec008BaselineReuse:
         monkeypatch.setattr(
             executor, "_run_baseline_snapshot", counting_snapshot)
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass")))
         result = executor.run_mutation_files(
             files, proj, budget=1, timeout_s=60, dry_run=False,
             tests_glob="res://tests/unit/save/", jobs=1)
@@ -326,8 +328,8 @@ class TestSpec009ContractCompat:
     def test_single_file_shape_unchanged(self, tmp_path, monkeypatch):
         proj, files = _write_project(tmp_path)
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass")))
         result = run_mutation(files[0], proj, budget=1)
         assert set(result) == {"tool", "ok", "summary", "failures"}
         assert result["summary"]["file"].endswith("calc.gd")
@@ -335,8 +337,8 @@ class TestSpec009ContractCompat:
     def test_new_fields_only_added(self, tmp_path, monkeypatch):
         proj, files = _write_project(tmp_path)
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass")))
         s = run_mutation(files[0], proj, budget=1)["summary"]
         assert "scoped" in s and "baseline_reused" in s
 

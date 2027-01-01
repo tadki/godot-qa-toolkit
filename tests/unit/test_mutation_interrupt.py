@@ -19,6 +19,8 @@ import pytest
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation import shadow, shadowpool
 from godot_qa_toolkit.mutation.runner import run_mutation
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 
 def _write_project(tmp_path):
@@ -48,7 +50,7 @@ def test_run_mutation_restores_on_exception_after_write(tmp_path, monkeypatch):
             return (0, "baseline pass [passed]")
         return (0, "mutant run [passed]")
 
-    monkeypatch.setattr(mrunner, "_run_gut_on_project", fake_run)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake_run))
     monkeypatch.setattr(mrunner, "_classify_mutant_run", crash_classify)
     with pytest.raises(RuntimeError):
         run_mutation(str(target), str(proj), budget=2)
@@ -65,7 +67,7 @@ def test_run_mutation_restores_on_keyboard_interrupt(tmp_path, monkeypatch):
     def fake_run(root, timeout_s=60, tests_glob=None):
         return (0, "pass [passed]")
 
-    monkeypatch.setattr(mrunner, "_run_gut_on_project", fake_run)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake_run))
     monkeypatch.setattr(mrunner, "_classify_mutant_run", crash_classify)
     with pytest.raises(KeyboardInterrupt):
         run_mutation(str(target), str(proj), budget=2)
@@ -141,7 +143,7 @@ class TestSlotReturnGuarantees:
             import subprocess
             raise subprocess.TimeoutExpired(cmd="godot", timeout=timeout_s)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", timeout_run)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(timeout_run))
         result = run_mutation(str(target), str(proj), budget=2, timeout_s=60)
         assert result["summary"]["run_error"] is True
         assert target.read_text() == before, "中止契约路径真实仓必须零写入"
@@ -151,10 +153,10 @@ class TestSlotReturnGuarantees:
         proj, target = _write_project(tmp_path)
         before = target.read_text()
         monkeypatch.setattr(
-            mrunner, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None:
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None:
                 (1, "ERROR: Attempt to open script 'res://addons/gut/gut_cmdln.gd' "
-                    "resulted in error 'File not found'"),
+                    "resulted in error 'File not found'")),
         )
         result = run_mutation(str(target), str(proj), budget=2)
         assert result["summary"]["run_error"] is True
@@ -166,8 +168,8 @@ class TestSlotReturnGuarantees:
         proj, target = _write_project(tmp_path)
         before = {p.name for p in proj.iterdir()}
         monkeypatch.setattr(
-            mrunner, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         run_mutation(str(target), str(proj), budget=2)
         after = {p.name for p in proj.iterdir()}
         new_names = after - before

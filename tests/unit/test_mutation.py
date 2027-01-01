@@ -15,6 +15,7 @@ from godot_qa_toolkit.mutation.runner import (
 
 from godot_qa_toolkit.mutation import worker_channel as _wc_mod
 from godot_qa_toolkit.mutation import runner as _runner_mod
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 
 def _pin_cold(monkeypatch):
@@ -107,7 +108,7 @@ class TestRunMutation:
                 return (0, "all pass [passed]")
             return (1, f"* test_kill_{calls['n']}\n    [Failed]: caught\n")
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake_run)
         )
         result = run_mutation(str(target), str(proj), budget=5)
         assert result["ok"] is True
@@ -119,8 +120,8 @@ class TestRunMutation:
         # Baseline and every mutant run: tests pass → mutants survive.
         # SEE-1550 L4 beacon：survived 必须有 GUT 运行流证据（[passed]）。
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"),
+            "godot_qa_toolkit.gutexec.cold.run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")),
         )
         result = run_mutation(str(target), str(proj), budget=5)
         assert result["ok"] is False
@@ -131,8 +132,8 @@ class TestRunMutation:
         proj, target = self._write_project(tmp_path)
         before = target.read_text()
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"),
+            "godot_qa_toolkit.gutexec.cold.run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")),
         )
         run_mutation(str(target), str(proj), budget=3)
         assert target.read_text() == before
@@ -153,7 +154,7 @@ class TestRunMutation:
 
         timeout_run.calls = 0
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", timeout_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(timeout_run)
         )
         result = run_mutation(str(target), str(proj), budget=3)
         assert result["ok"] is True, "两次卡住的位点判击杀 → 满足 ok 门"
@@ -182,7 +183,7 @@ class TestRunMutation:
                 else (0, "pass [passed]")
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", mixed
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(mixed)
         )
         result = run_mutation(str(target), str(proj), budget=4)
         s = result["summary"]
@@ -196,8 +197,8 @@ class TestRunMutation:
         # baseline run hits the same failure, so run_mutation aborts early.
         proj, target = self._write_project(tmp_path)
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (1, "ERROR: Attempt to open script 'res://addons/gut/gut_cmdln.gd' resulted in error 'File not found'"),
+            "godot_qa_toolkit.gutexec.cold.run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (1, "ERROR: Attempt to open script 'res://addons/gut/gut_cmdln.gd' resulted in error 'File not found'")),
         )
         result = run_mutation(str(target), str(proj), budget=3)
         assert result["ok"] is False
@@ -220,7 +221,7 @@ class TestRunMutation:
             raise subprocess.TimeoutExpired(cmd="godot", timeout=timeout_s)
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", timeout_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(timeout_run)
         )
         result = run_mutation(str(target), str(proj), budget=2, timeout_s=60)
         assert result["ok"] is False
@@ -239,7 +240,7 @@ class TestRunMutation:
             return (1, "fail")
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake_run)
         )
         run_mutation(str(target), str(proj), budget=1)
         # _run_gut_on_project itself constructs the command; assert indirectly by
@@ -271,7 +272,7 @@ class TestRunMutation:
             return baseline if calls["n"] == 1 else mutant_same
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake_run)
         )
         result = run_mutation(str(target), str(proj), budget=2, tests_glob=glob)
         s = result["summary"]
@@ -292,7 +293,7 @@ class TestRunMutation:
         glob = self._materialize_selection(proj, ["test_a.gd"])
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake_run)
         )
         result = run_mutation(str(target), str(proj), budget=2, tests_glob=glob)
         s = result["summary"]
@@ -325,7 +326,7 @@ class TestRunMutationInterruptRecovery:
             raise RuntimeError("simulated SIGTERM mid-loop")
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", crash_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(crash_run)
         )
         with pytest.raises(RuntimeError):
             run_mutation(str(target), str(proj), budget=2)
@@ -342,7 +343,7 @@ class TestRunMutationInterruptRecovery:
             raise KeyboardInterrupt
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", crash_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(crash_run)
         )
         with pytest.raises(KeyboardInterrupt):
             run_mutation(str(target), str(proj), budget=2)
@@ -385,7 +386,7 @@ class TestSpec017InjectionFailureVisibility:
             return (3, stdout + "\n--- gqt: stderr ---\n" + stderr)
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake_run)
         )
         result = run_mutation(str(target), str(proj), budget=1)
         s = result["summary"]
@@ -408,7 +409,7 @@ class TestSpec017InjectionFailureVisibility:
             return (4, stdout + "\n--- gqt: stderr ---\n" + stderr)
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake_run)
         )
         result = run_mutation(str(target), str(proj), budget=1)
         s = result["summary"]
@@ -430,7 +431,7 @@ class TestSpec017InjectionFailureVisibility:
             return (4, merged)
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake_run)
         )
         run_mutation(str(target), str(proj), budget=1)
         assert "test_running" in captured["tail"]
@@ -451,7 +452,7 @@ class TestSpec017InjectionFailureVisibility:
             return (3, stdout + "\n--- gqt: stderr ---\n" + stderr)
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake_run)
         )
         result = run_mutation(str(target), str(proj), budget=5)
         s = result["summary"]
@@ -516,7 +517,7 @@ class TestLaunchFailureGuard:
                     "---- Run Summary ----\n- test_new\n  [Failed] boom\n")
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake)
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake))
         result = run_mutation(str(target), str(proj), budget=3)
         s = result["summary"]
         assert s["run_errors"] == 0, "含无关告警的正常轮不得被吞成 run_error"
@@ -535,7 +536,7 @@ class TestLaunchFailureGuard:
             return (1, self.LAUNCH_FAIL)
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake)
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake))
         result = run_mutation(str(target), str(proj), budget=3)
         s = result["summary"]
         assert s["killed"] == 0, "启动失败绝不能计入 kill"
@@ -564,7 +565,7 @@ class TestLaunchFailureGuard:
                     "Run Summary\n")
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake)
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake))
         result = run_mutation(str(target), str(proj), budget=3,
                               tests_glob=glob)
         s = result["summary"]
@@ -583,7 +584,7 @@ class TestLaunchFailureGuard:
             return (1, self.NOISE + "* test_old\n  [Failed] pre-existing\n")
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake)
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake))
         result = run_mutation(str(target), str(proj), budget=3,
                               tests_glob=glob)
         s = result["summary"]
@@ -606,8 +607,8 @@ class TestSurvivorSummarySEE1416:
     def test_one_survivor_appears_in_summary(self, tmp_path, monkeypatch):
         proj, target = self._write_project(tmp_path)
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            "godot_qa_toolkit.gutexec.cold.run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         result = run_mutation(str(target), str(proj), budget=2)
         s = result["summary"]
         assert "survivors" in s
@@ -630,7 +631,7 @@ class TestSurvivorSummarySEE1416:
             return (1, "* test_kill\n    [Failed]: caught\n")
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake)
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake))
         result = run_mutation(str(target), str(proj), budget=3)
         assert result["summary"]["survivors"] == []
         assert "survivors_truncated" not in result["summary"]
@@ -638,8 +639,8 @@ class TestSurvivorSummarySEE1416:
     def test_more_than_five_survivors_truncated(self, tmp_path, monkeypatch):
         proj, target = self._write_project(tmp_path)
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            "godot_qa_toolkit.gutexec.cold.run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         src = ("func add(a, b):\n"
                "\treturn a + b\n"
                "\treturn a - b\n"
@@ -665,8 +666,8 @@ class TestMutantRecordColumnsSEE1416:
         target = proj / "calc.gd"
         target.write_text(src)
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            "godot_qa_toolkit.gutexec.cold.run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         result = run_mutation(str(target), str(proj), budget=3)
         for f in result["failures"]:
             assert "column" in f and "operator" in f and "line_text" in f

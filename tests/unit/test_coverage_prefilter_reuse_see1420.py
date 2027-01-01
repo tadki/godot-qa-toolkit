@@ -21,6 +21,8 @@ from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation import truth_select
 from godot_qa_toolkit.mutation.identity import identity_pack
 from godot_qa_toolkit.gutexec.engine import detect_binary_kind
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 IDENT = "test_x.gd::t1"  # 运行时注册表裸名形态（选面侧按名查表）
 GLOB = "res://tests/"
@@ -130,7 +132,7 @@ class TestCoveragePrefilter:
                 return (0, "baseline ok")
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         # S2.1：显式 --tests 不再消费 map 派生 prefilter——行为钉走
         # selection 真实解析路径（行级选面 + 新鲜映射）
         r = runner_batch.run_mutation(str(target), str(proj), budget=10,
@@ -157,7 +159,7 @@ class TestCoveragePrefilter:
                 return (0, "baseline ok")
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(kill_all))
         r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  select_mode="line", reuse_coverage=True)
         assert r["ok"] is True  # covered 全 killed + uncovered 显式跳过
@@ -177,7 +179,7 @@ class TestCoveragePrefilter:
                 return (0, "baseline ok")
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(kill_all))
         r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob=GLOB,
                                  reuse_coverage=True)
@@ -205,7 +207,7 @@ class TestCoveragePrefilter:
             return (1, KILL_TAIL)
 
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  select_mode="line", reuse_coverage=True)
         s = r["summary"]
@@ -233,7 +235,7 @@ class TestCoveredVerdictConsistency:
 
             return kill_all
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(mk_kill_all()))
         # 只覆盖 add 体（行 2）→ covered 位点 = 3；位点行全可插桩（D3）。
         # 种子先行：auto 选面（mode=auto）在两腿都需要新鲜映射；
         # 全量对照腿显式关断 prefilter（reuse_coverage=False）。
@@ -245,7 +247,7 @@ class TestCoveredVerdictConsistency:
         # 可插桩但无映射测试的行（行 5）在全量腿同样 uncovered 跳过；
         # covered 位点（行 2 × 3）两腿 verdict 集合逐位一致。
         assert full["summary"]["killed"] == 3
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(mk_kill_all()))
         filtered = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                         select_mode="line", mutate_all=True,
                                         reuse_coverage=True)
@@ -274,7 +276,7 @@ class TestExplicitTestsNoMapPrefilter:
                 return (0, "baseline ok")
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(kill_all))
         r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob=GLOB,
                                  reuse_coverage=True)
@@ -304,7 +306,7 @@ class TestCaliperBypassesPrefilter:
                 return (0, "baseline ok")
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob=GLOB,
                                  select_ids=[sid], reuse_coverage=True)

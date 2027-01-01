@@ -15,6 +15,7 @@ from godot_qa_toolkit.mutation.runner import (
     _collect_mutations,
     run_mutation,
 )
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 
 class TestTernaryMutations:
@@ -170,7 +171,7 @@ class TestCostControl:
             raise AssertionError("dry-run must not invoke GUT")
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", boom
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(boom)
         )
         result = run_mutation(str(target), str(proj), dry_run=True)
         assert result["ok"] is True
@@ -186,7 +187,7 @@ class TestCostControl:
             return (0, "pass")
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake_run)
         )
         run_mutation(str(target), str(proj), tests_glob="res://tests/save/")
         assert captured["tests_glob"] == "res://tests/save/"
@@ -200,7 +201,7 @@ class TestCostControl:
             return (0, "pass")
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake_run)
         )
         # baseline 耗时 10s（fake），timeout_per_test=20 → 自适应上限 ≥ 20
         result = run_mutation(str(target), str(proj), timeout_s=20)
@@ -253,7 +254,7 @@ class TestValidityClassification:
             return dirty if calls["n"] > 1 else dirty
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake_run
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(fake_run)
         )
         glob = self._materialize_selection(proj, ["test_a.gd"])
         result = run_mutation(str(target), str(proj), budget=2, tests_glob=glob)
@@ -267,8 +268,8 @@ class TestValidityClassification:
         proj, target = self._write_project(tmp_path)
         dirty = (1, "* test_old_flaky\n[Failed]: boom\n")  # 无汇总
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: dirty,
+            "godot_qa_toolkit.gutexec.cold.run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: dirty),
         )
         glob = self._materialize_selection(proj, ["test_a.gd"])
         result = run_mutation(str(target), str(proj), budget=2,
@@ -284,8 +285,8 @@ class TestValidityClassification:
     def test_clean_baseline_survived_not_suspect(self, tmp_path, monkeypatch):
         proj, target = self._write_project(tmp_path)
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass"),
+            "godot_qa_toolkit.gutexec.cold.run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass")),
         )
         result = run_mutation(str(target), str(proj), budget=2)
         assert result["summary"].get("suspect", 0) == 0

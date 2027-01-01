@@ -6827,7 +6827,7 @@ pytest_test(
     name = "test_atomization_lint_frozen_see1836",
     srcs = ["test_atomization_lint_frozen_see1836.py"],
     data = [
-        "tests/unit/frozen_mutable_state_see1836.json",
+        "frozen_mutable_state_see1836.json",
         "//:cat_src_all_info",
     ],  # keep
     deps = [

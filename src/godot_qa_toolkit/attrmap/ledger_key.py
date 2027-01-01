@@ -224,9 +224,15 @@ def _preload_targets_of(root, rel, content_rels, index) -> set:
 
 
 def _prod_preload_rels(root, lines, prod_fold, content_rels,
-                       gd_index) -> set:
+                       gd_index, batch_cache=None) -> set:
     """生产代码 preload/load 的一层内容资源（SEE-1823 D-001 窄口径：
-    仅 records ``lines`` 内生产 .gd 的直接静态引用，不继续下钻）。"""
+    仅 records ``lines`` 内生产 .gd 的直接静态引用，不继续下钻）。
+    §SPEC-074②（迁移派单补充约束二）：按被扫描生产文件路径做批内缓存
+    ——同一批写回里同一生产文件的 preload 目标扫描只做一次，每条记录
+    再按自己的 ``lines`` 键汇总是各自并集；键 ``(preload, rel)`` 覆盖该
+    结果实际依赖的全部输入（content_rels 与索引批内恒定），同一脚本
+    两条记录命中不同生产文件时结果各自正确，绝不按脚本键共用。默认
+    ``batch_cache=None`` 行为与历史逐字一致。"""
     from godot_qa_toolkit import gdself
 
     if not lines or not prod_fold:
@@ -235,7 +241,15 @@ def _prod_preload_rels(root, lines, prod_fold, content_rels,
     out: set = set()
     for raw in lines or {}:
         rel = norm_rel(raw)
-        if rel.casefold() in prod_fold:
+        if rel.casefold() not in prod_fold:
+            continue
+        if isinstance(batch_cache, dict):
+            key = ("preload", rel)
+            if key not in batch_cache:
+                batch_cache[key] = _preload_targets_of(root, rel,
+                                                       content_rels, index)
+            out |= batch_cache[key]
+        else:
             out |= _preload_targets_of(root, rel, content_rels, index)
     return out
 
@@ -295,11 +309,23 @@ def _declared_rels_of(identity, rel, decl_deps) -> list:
     return declared_rels
 
 
-def _gut_extra_assets(root, rel, lines, prod_fold, gd_index, sha_cache, csv_read_rels) -> set:
-    assets = _bfs_helpers_assets(root, rel, prod_fold, gd_index)[1]
+def _gut_extra_assets(root, rel, lines, prod_fold, gd_index, sha_cache,
+                      csv_read_rels, batch_cache=None,
+                      bfs_assets=None) -> set:
+    """GUT 记录输入超集资产面：helper BFS 资产 ∪ 该脚本 CSV ∪ 生产
+    preload 一层内容资源。§SPEC-074②：``bfs_assets`` 传入调用方已算好
+    的 BFS 资产集时不再重跑 BFS（消除批内同脚本双算；调用方交副本，
+    本函数复制后合并、不改写来件）；``batch_cache`` 下沉到按生产文件
+    的 preload 缓存（见 ``_prod_preload_rels``）。两参缺省（默认）时与
+    历史行为逐字一致。"""
+    if bfs_assets is not None:
+        assets = set(bfs_assets)
+    else:
+        assets = _bfs_helpers_assets(root, rel, prod_fold, gd_index)[1]
     assets |= _csv_input_rels(root, rel, csv_read_rels)
     assets |= _prod_preload_rels(root, lines, prod_fold,
-                                 production_content_rels(root, sha_cache), gd_index)
+                                 production_content_rels(root, sha_cache),
+                                 gd_index, batch_cache=batch_cache)
     return assets
 
 
@@ -363,11 +389,16 @@ def collect_record_inputs(root, identity, lane, lines, *,
     if not str(identity).startswith("gherkin://"):
         helpers, assets = _cached(("bfs", rel), lambda: _bfs_helpers_assets(
             root, rel, prod_fold, gd_index))
-        assets |= _cached(("extra", rel, tuple(sorted(hit_lines)),
-                           tuple(sorted(csv_read_rels or ()))),
-                          lambda: _gut_extra_assets(root, rel, hit_lines,
-                                                    prod_fold, gd_index,
-                                                    sha_cache, csv_read_rels))
+        extra = _cached(("extra", rel, tuple(sorted(hit_lines)),
+                         tuple(sorted(csv_read_rels or ()))),
+                        lambda: _gut_extra_assets(root, rel, hit_lines,
+                                                  prod_fold, gd_index,
+                                                  sha_cache, csv_read_rels,
+                                                  batch_cache=cache,
+                                                  bfs_assets=assets))
+        # 缓存返回的 BFS 资产集不得原地并改：同脚本下一条记录还要用
+        # 原集，污染会让不同 hit_lines 的记录串入彼此的 extra 资产。
+        assets = set(assets) | extra
     declared_rels = _declared_rels_of(identity, rel, decl_deps)
     csv_superset = _gherkin_csv_superset(identity, csv_read_rels)
     all_rels = ({rel} | helpers | set(hit_lines)

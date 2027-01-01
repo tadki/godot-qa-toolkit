@@ -4,7 +4,8 @@
 - 缓存键为 mtime_ns+size：外部改动必然键变 → 重扫必检出；
 - 发现残留不写缓存；缓存缺失/损坏 → 全量重扫；
 - 干净复跑跳过已缓存文件内容重读（缓存真实生效）；
-- 默认（未设 GQT_FACE_CACHE）零写入行为不变。
+- 默认（未设 GQT_FACE_CACHE）走原逐文件全量扫描、不写缓存（D-021：
+  KOL 规模计时缓存无实质收益，默认关；显式 ``=1`` 才开启）。
 """
 import json
 import os
@@ -107,11 +108,12 @@ def test_env_disable_switch_walks_legacy_path(tmp_path, monkeypatch):
     assert not _cache_path(root).exists()
 
 
-def test_default_on_cache_written_when_env_unset(tmp_path, monkeypatch):
+def test_default_off_no_cache_when_env_unset(tmp_path, monkeypatch):
+    """D-021：默认（未设 GQT_FACE_CACHE）走原路径，不写缓存文件。"""
     monkeypatch.delenv("GQT_FACE_CACHE", raising=False)
     root = _seed(tmp_path)
     _guard(root)
-    assert _cache_path(root).is_file()
+    assert not _cache_path(root).exists()
 
 
 def test_size_change_alone_invalidates(tmp_path, monkeypatch):

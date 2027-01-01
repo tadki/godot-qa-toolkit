@@ -426,6 +426,7 @@ py_binary(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:backup",
+        "//src/godot_qa_toolkit/measurement:classify",
         "//src/godot_qa_toolkit/measurement:increment_runner",
     ],
 )

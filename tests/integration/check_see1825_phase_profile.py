@@ -181,12 +181,15 @@ def make_scope(group, name, orig):
     def w(*a, **k):
         st = _stack()
         st.append(group)
+        prev_scope = getattr(TL, "scope_name", "")
+        TL.scope_name = name
         t0 = time.monotonic()
         try:
             return orig(*a, **k)
         finally:
             dt = time.monotonic() - t0
             SCOPES.append({"group": group, "name": name, "wall_s": dt, "t_start": t0})
+            TL.scope_name = prev_scope
             st.pop()
     return w
 
@@ -195,15 +198,24 @@ def make_leaf(sub, orig):
     def w(*a, **k):
         st = _stack()
         grp = st[-1] if st else ""
-        if not grp:
+        if not grp or getattr(TL, "leaf_active", False):
+            # 两种情形只透传：不在被剖析段内；或已处于另一叶子内——外层
+            # 叶子时长已完整包含本调用，再单记一叶会把嵌套双计进叶子之和
+            # （热树预热轮 instrument_and_slot_prep.gh 过计的根因，本单
+            # §SPEC-074① 修复）。thread-local 守卫：两腿并行互不误伤。
             return orig(*a, **k)
-        before = _snap()
-        t0 = time.monotonic()
-        r = orig(*a, **k)
-        dt = time.monotonic() - t0
-        LEAVES.append({"group": grp, "sub": sub, "duration_s": round(dt, 5), "workload": _delta(before),
-                       "scope_name": st[-1] if st else ""})
-        return r
+        TL.leaf_active = True
+        try:
+            before = _snap()
+            t0 = time.monotonic()
+            r = orig(*a, **k)
+            dt = time.monotonic() - t0
+            LEAVES.append({"group": grp, "sub": sub, "duration_s": round(dt, 5),
+                           "workload": _delta(before),
+                           "scope_name": getattr(TL, "scope_name", "") or (st[-1] if st else "")})
+            return r
+        finally:
+            TL.leaf_active = False
     return w
 def install_seam_hooks():
     from godot_qa_toolkit.attrmap import ledger_cycle as lc, ledger_gate as lg, ledger_writeback as lwb
@@ -593,33 +605,58 @@ def _leg_or_skip(recs, wall):
 
 
 APPLY_GLUE_SCOPES = ("apply_gut_method", "apply_script_lane", "apply_gherkin")
+HARVEST_TOP_SCOPE = "_write_and_commit"
+SEL_GLUE_SCOPES = ("selection",)
 
 
-def _apply_glue_records():
-    """§SPEC-074①：「其余」子步——apply 循环体内未被细粒度叶子覆盖的
-    胶水时间 = apply 范围墙钟 − 该范围内已挂叶子的时长（逐条构建、
-    逐条落盘等各自的归因不重复计入）。"""
+def _scope_glue_records(scope_names, group, label_prefix, nested_scope_names=()):
+    """§SPEC-074①：「其余」子步——scope 范围墙钟 − 该范围内已挂叶子的
+    时长＝未细化的胶水时间（逐条构建、逐条落盘等各自的归因不重复计入；
+    选测段的 build_index 经全局 gdself 单点挂叶，胶水补齐剩余）。
+    ``nested_scope_names``：时间上包含于本 scope 内的子 scope，其墙钟已
+    由各自子步（含其胶水）承载，从本 scope 的覆盖基数中扣除以免双计。"""
     out = []
     leaves_by_scope = {}
     for r in LEAVES:
-        leaves_by_scope.setdefault(r.get("scope_name") or "", 0.0)
-        leaves_by_scope[r.get("scope_name") or ""] += r["duration_s"]
+        name = r.get("scope_name") or ""
+        leaves_by_scope[name] = leaves_by_scope.get(name, 0.0) + r["duration_s"]
     for s in SCOPES:
-        if s["name"] in APPLY_GLUE_SCOPES and s["group"] == "harvest":
-            glue = round(max(0.0, s["wall_s"] - leaves_by_scope.get(s["name"], 0.0)), 4)
-            if glue > 0:
-                out.append({"name": f"wb:{s['name']}_glue", "duration_s": glue, "workload": {}})
+        if s["name"] not in scope_names or s["group"] != group:
+            continue
+        covered = leaves_by_scope.get(s["name"], 0.0)
+        s_end = s["t_start"] + s["wall_s"]
+        for t in SCOPES:
+            if t["name"] in nested_scope_names and t["group"] == group \
+                    and t["t_start"] >= s["t_start"] \
+                    and t["t_start"] + t["wall_s"] <= s_end + 1e-9:
+                covered += t["wall_s"]
+        glue = round(max(0.0, s["wall_s"] - covered), 4)
+        if glue > 0:
+            out.append({"name": f"{label_prefix}:{s['name']}_glue",
+                        "duration_s": glue, "workload": {}})
     return out
 
 
+def _apply_glue_records():
+    return (_scope_glue_records(APPLY_GLUE_SCOPES, "harvest", "wb")
+            + _scope_glue_records((HARVEST_TOP_SCOPE,), "harvest", "wb",
+                                  nested_scope_names=APPLY_GLUE_SCOPES))
+
+
 def _build_substeps(stages, records_total, conc_stat):
-    sel = pp.decompose_leg(_group_records("selection"), float(stages.get("selection") or 0.0))
+    sel = pp.decompose_leg(_group_records("selection") + _scope_glue_records(
+        SEL_GLUE_SCOPES, "selection", "sel"),
+        float(stages.get("selection") or 0.0))
     tpl = pp.decompose_leg(_group_records("templates"), float(stages.get("templates") or 0.0))
     wb = pp.decompose_leg(_group_records("harvest") + _apply_glue_records(),
                           float(stages.get("harvest_writeback") or 0.0))
     rec = pp.decompose_leg(_group_records("freshness"), float(stages.get("freshness_recheck") or 0.0))
-    leg_g = _leg_or_skip(_group_records("gut_prep"), _scope_wall("gut_prepare_wall"))
-    leg_h = _leg_or_skip(_group_records("gh_prep"), _scope_wall("gh_prepare_wall"))
+    leg_g = _leg_or_skip(_group_records("gut_prep") + _scope_glue_records(
+        ("gut_prepare_wall",), "gut_prep", "prep"),
+        _scope_wall("gut_prepare_wall"))
+    leg_h = _leg_or_skip(_group_records("gh_prep") + _scope_glue_records(
+        ("gh_prepare_wall",), "gh_prep", "prep"),
+        _scope_wall("gh_prepare_wall"))
     active = [{"name": nm, "duration_s": d["wall_s"], "workload": {}}
               for nm, d in (("gut_arm_prepare_wave", leg_g), ("gh_arm_prepare_wave", leg_h)) if not d.get("skipped")]
     conc = pp.aggregate_concurrent_substeps(active, float(stages.get("instrument_and_slot_prep") or 0.0))

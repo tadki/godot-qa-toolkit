@@ -90,8 +90,11 @@ def test_validate_report_red_on_missing_stage_items_and_false_check():
     r2["checks"]["c2"] = False
     assert any("check c2 is false" in f for f in validate_profile_report(r2))
     r3 = _clean_report()
-    r3["substeps"]["templates"] = {"ok": True, "items": []}
+    r3["substeps"]["templates"] = {"ok": True, "items": [], "wall_s": 5.0}
     assert any("substeps empty for stage templates" in f for f in validate_profile_report(r3))
+    r4 = _clean_report()
+    r4["substeps"]["templates"] = {"ok": True, "items": [], "wall_s": 0.0}
+    assert not any("substeps empty" in f for f in validate_profile_report(r4))
 
 
 def test_validate_report_red_on_not_fresh_negctl_and_sum():

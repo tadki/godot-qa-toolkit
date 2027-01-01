@@ -179,6 +179,7 @@ def _clean_rounds(rounds):
     out = []
     for r in rounds:
         d = {k: v for k, v in r.items() if k != "round_report"}
+        d["stage_totals"] = dict((r.get("round_report") or {}).get("sums", {}).get("stage_totals") or {})
         out.append(d)
     return out
 
@@ -263,6 +264,74 @@ def _evaluate(rds, scenario, same_code=False):
             "medians": {"baseline": {"three_stage_total_s": mb3, "outer_wall_s": mow_b, "stages": st_bm},
                         "treated": {"three_stage_total_s": mt3, "outer_wall_s": mow_t, "stages": st_tm}},
             "gates": gates, "stage_regression": reg, "all_met": all_met}
+
+
+def _evaluate_merged(all_rds, scenario, same_code):
+    """D-029 多组交替合并判定：全部轮先过 rc 门，再按
+    ``pp.reject_side_outliers`` 每侧剔除离群轮（至少留 3 轮，留不够判
+    测量不足）；中位数、降幅、段回归、负载对称、门槛只看留下的轮，
+    门槛本身不变；离群检查以剔除规则为准（不再用同侧最快最慢三成规则）。"""
+    bad = [r for r in all_rds if int(r.get("rc") or 0) != 0]
+    sides = {"baseline": [], "treated": []}
+    for r in all_rds:
+        if int(r.get("rc") or 0) == 0 and r.get("outer_wall_s"):
+            sides.setdefault(str(r.get("version")), []).append(r)
+    kept = {}
+    rejected = []
+    insufficient = None
+    for ver in ("baseline", "treated"):
+        rs = sides.get(ver) or []
+        vals = [float(r["outer_wall_s"]) for r in rs]
+        kidx, rej, _med, ins = pp.reject_side_outliers(vals, keep_min=3)
+        kept[ver] = [rs[i] for i in kidx]
+        for oi, oval, reason in rej:
+            rejected.append({"idx": rs[oi].get("idx"), "version": ver,
+                             "outer_wall_s": oval, "reason": reason})
+        if ins and insufficient is None:
+            insufficient = {"version": ver, "kept": len(kidx),
+                            "reason": "剔除后不足 3 轮——测量不足，加跑一组"}
+    kept_b, kept_t = kept["baseline"], kept["treated"]
+    base = {"measurement_sufficient": insufficient is None and bool(kept_b) and bool(kept_t),
+            "insufficient": insufficient, "rejected": rejected,
+            "kept_counts": {"baseline": len(kept_b), "treated": len(kept_t)},
+            "round_rc_ok": not bad,
+            "kept_round_idx": {"baseline": [r.get("idx") for r in kept_b],
+                               "treated": [r.get("idx") for r in kept_t]}}
+    if not base["measurement_sufficient"]:
+        return base
+    sym = pp.load_symmetry([r["load_mean"] for r in kept_b], [r["load_mean"] for r in kept_t], 0.30)
+    mb3 = pp.median_of([r["three_stage_total_s"] for r in kept_b])
+    mt3 = pp.median_of([r["three_stage_total_s"] for r in kept_t])
+    mow_b = pp.median_of([r["outer_wall_s"] for r in kept_b])
+    mow_t = pp.median_of([r["outer_wall_s"] for r in kept_t])
+    st_b, st_t = {}, {}
+    for r in kept_b:
+        for k, v in (r.get("stage_totals") or {}).items():
+            st_b.setdefault(k, []).append(v)
+    for r in kept_t:
+        for k, v in (r.get("stage_totals") or {}).items():
+            st_t.setdefault(k, []).append(v)
+    reg = pp.stage_regression_ok({k: pp.median_of(v) for k, v in st_b.items()},
+                                 {k: pp.median_of(v) for k, v in st_t.items()}, 0.1)
+    d3 = pp.compare_rounds(mb3, mt3)
+    dow = pp.compare_rounds(mow_b, mow_t)
+    if same_code:
+        gates = {"noise_band_10pct": {"max_abs_drop": 0.1, **dow,
+                                      "met": pp.same_code_band_met(dow["drop"], 0.1)}}
+    elif scenario == "full":
+        gates = {"three_stage_drop": {"min_drop": 0.4, **d3, "met": pp.threshold_met(d3["drop"], 0.4)},
+                 "outer_wall_drop": {"min_drop": 0.2, **dow, "met": pp.threshold_met(dow["drop"], 0.2)}}
+    else:
+        min_drop = 0.4 if scenario == "gut" else 0.2
+        gates = {"outer_wall_drop": {"min_drop": min_drop, **dow, "met": pp.threshold_met(dow["drop"], min_drop)}}
+    all_met = sym["symmetric"] and reg["ok"] and all(g["met"] for g in gates.values())
+    base.update({"load_symmetry": sym, "trustworthy": sym["symmetric"],
+                 "label": ("负载对称" if sym["symmetric"] else "负载不对称、结果不可信"),
+                 "outlier": None,
+                 "medians": {"baseline": {"three_stage_total_s": mb3, "outer_wall_s": mow_b, "stages": {k: pp.median_of(v) for k, v in st_b.items()}},
+                             "treated": {"three_stage_total_s": mt3, "outer_wall_s": mow_t, "stages": {k: pp.median_of(v) for k, v in st_t.items()}}},
+                 "gates": gates, "stage_regression": reg, "all_met": all_met})
+    return base
 def _run_sweep(start_idx, scenario, source, ws_root, godot, bsrc, tsrc, bcommit, tcommit,
                small_fixture="", fixture_root=None, ledger_snapshot=None):
     order = [("baseline", bsrc, bcommit), ("treated", tsrc, tcommit),
@@ -288,6 +357,8 @@ def main():
     ap.add_argument("--report", required=True)
     ap.add_argument("--retry", action="store_true")
     ap.add_argument("--keep-ws", action="store_true")
+    ap.add_argument("--extend", default="",
+                    help="D-029 多组交替：并入上一份同场景同提交对报告再判定（剔除离群轮后合并评估）")
     ap.add_argument("--small-fixture", action="store_true",
                     help="full/gut/feature 在自建小夹具上跑前后对比（停点 B 前置 3）；与 --fixture 互斥的旧别名")
     ap.add_argument("--fixture", default="", choices=("", "small", "mid"),
@@ -341,6 +412,34 @@ def main():
                           "baseline_src": str(bsrc), "treated_src": tsrc,
                           "same_code": bool(args.same_code),
                           "fixture_scale": fixture_scale or "kol-copy"}
+    prev_report = None
+    prev_rounds = []
+    start_idx = 1
+    if args.extend:
+        try:
+            prev_report = json.loads(Path(args.extend).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            return _fail(report, "guard", f"--extend previous report unreadable: {e}", 2)
+        pv = prev_report.get("versions") or {}
+        mism = []
+        if prev_report.get("scenario") != args.scenario:
+            mism.append(f"scenario {prev_report.get('scenario')!r} != {args.scenario!r}")
+        if str(pv.get("treated_commit")) != str(tcommit):
+            mism.append(f"treated_commit {pv.get('treated_commit')} != {tcommit}")
+        if str(pv.get("baseline_commit")) != str(bcommit):
+            mism.append(f"baseline_commit {pv.get('baseline_commit')} != {bcommit}")
+        if bool(pv.get("same_code")) != bool(args.same_code):
+            mism.append("same_code flag differs")
+        if (pv.get("fixture_scale") or "kol-copy") != (fixture_scale or "kol-copy"):
+            mism.append("fixture_scale differs")
+        if mism:
+            return _fail(report, "guard",
+                         "--extend previous report mismatch: " + "; ".join(mism), 2)
+        prev_rounds = prev_report.get("rounds") or []
+        start_idx = 1 + max([int(r.get("idx") or 0) for r in prev_rounds] or [0])
+        report["extend_source"] = args.extend
+        report["invocations"] = list(prev_report.get("invocations") or []) + [
+            {"source_report": args.extend, "rounds_idx": [r.get("idx") for r in prev_rounds]}]
     report["load_at_start"] = _load1()
     ws_root = Path(tempfile.mkdtemp(prefix="b06e2_speeddown_ws_"))
     report["workspace"] = str(ws_root)
@@ -366,14 +465,51 @@ def main():
             if ledger_dir.is_dir():
                 shutil.rmtree(ledger_snapshot, ignore_errors=True)
                 shutil.copytree(ledger_dir, ledger_snapshot)
-        rds, ferr = _run_sweep(1, args.scenario, source, ws_root, godot, str(bsrc), str(tsrc),
+        rds, ferr = _run_sweep(start_idx, args.scenario, source, ws_root, godot, str(bsrc), str(tsrc),
                                bcommit, tcommit, small_fixture=fixture_scale,
                                fixture_root=fx_root, ledger_snapshot=ledger_snapshot)
         if ferr:
             report["failed_round"] = ferr
-            report["rounds"] = _clean_rounds(rds)
+            report["rounds"] = _clean_rounds(list(prev_rounds) + list(rds))
             report["checks"] = {"round_rc_gate": False}
             return _fail(report, "round_rc_gate", "round failed rc/fields gate — stopped immediately", 1)
+        if args.extend:
+            all_rds = list(prev_rounds) + list(rds)
+            evm = _evaluate_merged(all_rds, args.scenario, same_code=bool(args.same_code))
+            report.setdefault("invocations", []).append(
+                {"rounds_idx": [r.get("idx") for r in rds], "head": tcommit,
+                 "load_at_start": report.get("load_at_start")})
+            report["evaluation"] = evm
+            report["rejected_rounds"] = evm.get("rejected") or []
+            by_idx = {r.get("idx"): r for r in all_rds}
+            kept_b = [by_idx[i] for i in evm.get("kept_round_idx", {}).get("baseline") or []]
+            kept_t = [by_idx[i] for i in evm.get("kept_round_idx", {}).get("treated") or []]
+            if evm.get("measurement_sufficient"):
+                eq = _equivalence(kept_b[-1], kept_t[-1])
+            else:
+                eq = {"equal": False, "baseline_identities": None, "treated_identities": None,
+                      "field_diffs": [], "field_diff_count": 0,
+                      "reason": "measurement insufficient — equivalence not judged"}
+            report["equivalence"] = eq
+            report["rounds"] = _clean_rounds(all_rds)
+            ms = bool(evm.get("measurement_sufficient"))
+            report["checks"] = {"round_rc_gate": bool(evm.get("round_rc_ok")),
+                                "measurement_sufficient": ms,
+                                "load_symmetric": bool((evm.get("load_symmetry") or {}).get("symmetric")) if ms else False,
+                                "no_outlier": ms,
+                                "records_equivalent": bool(eq.get("equal"))}
+            if ms:
+                if args.same_code:
+                    report["checks"]["noise_band_10pct"] = bool(
+                        (evm.get("gates") or {}).get("noise_band_10pct", {}).get("met"))
+                else:
+                    report["checks"]["no_stage_regression"] = bool((evm.get("stage_regression") or {}).get("ok"))
+                    report["checks"]["all_thresholds_met"] = bool(evm.get("all_met"))
+            report["failures"] = [k for k, v in report["checks"].items() if not v]
+            report["ok"] = not report["failures"]
+            Path(report["_report_path"]).write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+            print(json.dumps(_summary(report), ensure_ascii=False, default=str))
+            return 0 if report["ok"] else 1
         ev1 = _evaluate(rds, args.scenario, same_code=bool(args.same_code))
         sweeps = [{"sweep": 1, **ev1}]
         all_rds = list(rds)

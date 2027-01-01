@@ -12,6 +12,7 @@ from tests.support.phase_profile import (
     median_of,
     outlier_reason,
     outlier_retry_allowed,
+    reject_side_outliers,
     same_code_band_met,
     same_code_guard,
     validate_round,
@@ -72,6 +73,28 @@ def test_round_args_skip_coverage_kol_and_fixture():
     for t in (kol_t, fix_t, warm):
         assert "--skip-coverage" not in t
     assert "--fixture" in warm and "--small-root" in warm and "--scenario" in warm
+
+
+def test_reject_side_outliers_one_slow_round():
+    """D-029：同侧一个慢轮偏离本侧中位数超三成被剔除，中位只看留下的轮。"""
+    kept, rej, med, ins = reject_side_outliers([6.9, 7.0, 6.95, 14.7])
+    assert ins is False and len(kept) == 3 and len(rej) == 1
+    assert rej[0][0] == 3 and rej[0][1] == 14.7
+    assert med == median_of([6.9, 7.0, 6.95])
+
+
+def test_reject_side_outliers_two_slow_insufficient():
+    """D-029：两个慢轮把留下的轮挤到不足 3 → 测量不足。"""
+    kept, rej, med, ins = reject_side_outliers([6.9, 7.0, 14.7, 15.0])
+    assert ins is True and len(kept) == 2 and len(rej) == 2
+
+
+def test_reject_side_outliers_no_outlier_identical():
+    """D-029：无离群时不剔除任何轮，中位与全量一致。"""
+    vals = [7.0, 7.1, 6.95, 7.05]
+    kept, rej, med, ins = reject_side_outliers(vals)
+    assert ins is False and rej == [] and len(kept) == len(vals)
+    assert med == median_of(vals)
 
 
 def test_dirty_tree_guard():

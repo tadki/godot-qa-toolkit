@@ -97,6 +97,30 @@ def templates_decomposition(parent_items, stage_wall_s, n_templates_files=0,
     return decompose_leg(items, wall)
 
 
+def reject_side_outliers(values, keep_min: int = 3, max_dev: float = 0.30) -> tuple:
+    """D-029 多组交替剔除规则：同侧各轮的外层墙钟偏离本侧中位数超过
+    ``max_dev`` 的轮剔除，重算中位并迭代到稳定；每侧至少保留 ``keep_min``
+    轮，留不够判「测量不足」。返回 ``(kept_idx, rejected, median,
+    insufficient)``——``rejected`` 为 ``(原索引, 值, 原因)`` 列表，
+    ``median`` 只由留下的轮计算。每次迭代只剔偏离最大的一轮，避免把好轮
+    一次性带走。"""
+    vals = [float(v) for v in (values or [])]
+    idxs = list(range(len(vals)))
+    rejected = []
+    while idxs:
+        med = median_of([vals[i] for i in idxs])
+        far = [i for i in idxs if med > 0 and abs(vals[i] - med) / med > max_dev]
+        if not far:
+            return idxs, rejected, med, len(idxs) < keep_min
+        worst = max(far, key=lambda i: abs(vals[i] - med))
+        rejected.append((worst, vals[worst],
+                         f"偏离本侧中位数 {med} 超过 {max_dev:.0%}"))
+        idxs.remove(worst)
+        if len(idxs) < keep_min:
+            return idxs, rejected, median_of([vals[i] for i in idxs]), True
+    return [], rejected, 0.0, True
+
+
 def parallel_templates_active(n_targets: int, workers: int, min_files) -> bool:
     """并行模板判定纯函数：基线旧模块缺阈值常量时 min_files 为 None，
     一律判非并行（串行原路径），避免跨版本 AttributeError。"""

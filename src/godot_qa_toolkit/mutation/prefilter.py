@@ -3,7 +3,7 @@
 apply_coverage_prefilter 的唯一生产消费方是 mutation（planner/executor
 共用）。B07b 起解析链改接统一账本公开接口：
 
-- 行事实与选面推导走 `ledger_query.select_face_covered_lines` 单源
+- 行事实与选面推导走账本统一门面 `select_face_covered_lines` 单源
   （与 `measure coverage`/`measure risk` 三入口同一实体，零第二份）；
 - `/2` 派生缓存绑定包改绑**账本指纹**（`ledger_entry.ledger_fingerprint`：
   账本读门组装单源的排序稳定 sha256，任一记录/目标/环境漂移即变）——

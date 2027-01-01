@@ -107,7 +107,7 @@ def arms_valid(states: dict) -> bool:
 def in_selection_face(s, face) -> bool:
     """选面边界匹配（SEE-1623 M9 口径单源，F7 下沉中立叶）：目录以
     `face/` 为前缀或单文件精确相等。原 `coverage.mapping.filter_selection_face`
-    内嵌闭包与 `attrmap.ledger_query._in_face` 的唯一定义点。"""
+    内嵌闭包与账本查询层同名内部函数的唯一定义点。"""
     s = str(s)
     prefix = face if face.endswith("/") else face + "/"
     return s == face or s.startswith(prefix)

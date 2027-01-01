@@ -286,10 +286,13 @@ def project_file_coverage(
             f"target {rel} is outside the project's production scope "
             "universe bound by the ledger; pass a production .gd target "
             "or run `gqt measure map-update` to refresh the ledger")
-    # B07b 单源：「按选面求覆盖行」实体计算全仓仅 `ledger_query
-    # .select_face_covered_lines` 一处（coverage/risk/prefilter 三入口共用）。
+    # B07b 单源：「按选面求覆盖行」实体计算全仓仅账本统一门面
+    # `ledger_entry.select_face_covered_lines_from_pack` 纯推导层一处
+    # （coverage/risk/prefilter 三入口共用）；窄修 N1：复用上面已装载的
+    # all_pack，不再重复装载。
     all_pack = _mapping_ledger_probe(root_s, rel, [], None)
-    res = _le.select_face_covered_lines(root_s, rel, tests_glob=tests_glob)
+    res = _le.select_face_covered_lines_from_pack(all_pack,
+                                                  tests_glob=tests_glob)
     if res["empty_face"]:
         # SEE-1623 M9：空选择面具名哨兵（文案单源 map_facts，F7）。
         from godot_qa_toolkit.map_facts import empty_selection_face_message

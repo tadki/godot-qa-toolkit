@@ -52,7 +52,6 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
     from pathlib import Path as _P
 
     from godot_qa_toolkit.attrmap import ledger_entry as _le
-    from godot_qa_toolkit.attrmap import ledger_query as _lq
     from godot_qa_toolkit.coverage.union import UNION_VERSION, union_file
     from godot_qa_toolkit.digest import canonical_json
 
@@ -107,9 +106,9 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
 
     def _gut_projection(rel: str, tests_glob: "str | None") -> tuple:
         """GUT 臂 face 过滤投影（两车道共用；不写覆盖缓存）。B07b：选面
-        推导走 `ledger_query.select_face_covered_lines` 单源（与
-        `measure coverage`、mutation 预筛同一实体，本文件不再有第二份）；
-        窄修 F3：投影吃闭包一次批量装载的覆盖包，经纯推导层
+        推导走账本统一门面 `ledger_entry.select_face_covered_lines(_from_pack)`
+        单源（与 `measure coverage`、mutation 预筛同一实体，本文件不再有
+        第二份）；窄修 F3：投影吃闭包一次批量装载的覆盖包，经纯推导层
         `select_face_covered_lines_from_pack` 零二次装载（装载/记录过期
         判定不随目标数与车道数增长）。"""
         pack = (packs or {}).get(rel)
@@ -131,7 +130,7 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
         if not (pack.get("execution") or {}).get("arms_valid"):
             # 原投影链 arms_valid 拒绝门保留（臂无效 → 具名 run_error）。
             return None, None, "projection_failed: attribution map arms invalid"
-        res = (_lq.select_face_covered_lines_from_pack(
+        res = (_le.select_face_covered_lines_from_pack(
                    pack, tests_glob=tests_glob)
                if from_pack else
                _le.select_face_covered_lines(root_s, rel,

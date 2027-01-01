@@ -91,6 +91,11 @@ EXPECTED_SIGNATURES = {
         {"tests_glob": None, "scripts": None},
         ["tests_glob", "scripts"],
     ),
+    "select_face_covered_lines_from_pack": (
+        ["pack", "tests_glob", "scripts"],
+        {"tests_glob": None, "scripts": None},
+        ["tests_glob", "scripts"],
+    ),
     "verdict_facts": (
         ["project_root", "tests_glob"], {"tests_glob": None}, ["tests_glob"]),
     "verdict_baseline_snapshots": (

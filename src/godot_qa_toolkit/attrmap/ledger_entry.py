@@ -24,6 +24,7 @@ __all__ = [
     "refresh_ledger",
     "select_and_renew",
     "select_face_covered_lines",
+    "select_face_covered_lines_from_pack",
     "select_tests",
     "target_universe",
     "verdict_baseline_snapshots",
@@ -87,6 +88,19 @@ def select_face_covered_lines(project_root, rel, *, tests_glob=None,
 
     return ledger_query.select_face_covered_lines(
         project_root, rel, tests_glob=tests_glob, scripts=scripts)
+
+
+def select_face_covered_lines_from_pack(pack, *, tests_glob=None,
+                                        scripts=None) -> dict:
+    """按选面求覆盖行——纯推导层（薄委托
+    `ledger_query.select_face_covered_lines_from_pack`）：直接吃已装载
+    覆盖包（`file_probe_coverage(_batch)` 系列包）零二次装载，热路径
+    消费方与单文件接口共用同一实体。返回形状与
+    `select_face_covered_lines` 一致。"""
+    from godot_qa_toolkit.attrmap import ledger_query
+
+    return ledger_query.select_face_covered_lines_from_pack(
+        pack, tests_glob=tests_glob, scripts=scripts)
 
 
 def ledger_fingerprint(project_root) -> str:

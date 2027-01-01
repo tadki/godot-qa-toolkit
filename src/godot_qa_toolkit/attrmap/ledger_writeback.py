@@ -386,7 +386,8 @@ def _make_new_record(root: str, lane: str, arm: str, ident: str, opt: dict, extr
         feature_path=opt.get("feature_path"),
         production_rels=extra["target_files"], env_subkey_provider=extra["env_provider"],
         decl_deps=extra["decl_deps"], gd_index=extra["gd_index"], sha_cache=extra["sha_cache"],
-        csv_read_rels=opt["csv_read_rels"])
+        csv_read_rels=opt["csv_read_rels"],
+        batch_cache=extra.get("batch_cache"))
 
 
 # ───────────────── 4. GUT 两车道 facts 写回 ─────────────────
@@ -769,6 +770,7 @@ def ingest_probe_facts(project_root, facts, *, instrumented_rels=(), removed_rel
         extra = _writeback_extra(root, inst, rem, drop_scripts, target_files, gd_index,
                                  env_subkey_provider, csv_doc, facts_gut, facts_gh)
         extra["disable_writeback_dedupe"] = disable_dedupe
+        extra["batch_cache"] = None if disable_dedupe else {}
         if isinstance(facts_gut, dict):
             _apply_gut_facts(root, facts_gut, base, ptr, extra)
         if isinstance(facts_gh, dict):

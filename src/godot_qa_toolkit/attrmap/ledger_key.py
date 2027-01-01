@@ -315,7 +315,7 @@ def collect_record_inputs(root, identity, lane, lines, *,
                           script_rel=None, feature_path=None,
                           production_rels=(), gd_index=None,
                           decl_deps=None, sha_cache=None,
-                          csv_read_rels=None) -> dict:
+                          csv_read_rels=None, batch_cache=None) -> dict:
     """R1 收紧超集 → {rel: sha}（+ ``\\u0000decl_deps`` 保留键）。
 
     五类来源（定案 4.1 精确定义）：测试脚本本身、helper/mock BFS
@@ -335,18 +335,37 @@ def collect_record_inputs(root, identity, lane, lines, *,
     # 生产文件同时失效全部记录、选择性续新无法收敛。
     hit_lines = {str(k): v for k, v in (lines or {}).items() if v}
     helpers, assets = set(), set()
-    prod_fold = {norm_rel(p).casefold() for p in (production_rels or ())}
+    cache = batch_cache if isinstance(batch_cache, dict) else None
+
+    def _cached(key, compute):
+        """§SPEC-074②（停点 B 二审第 4 项）：批内缓存——同一批写回里
+        同一脚本/同一输入集合的重复计算只算一次；``batch_cache=None``
+        （默认）行为与历史逐字一致。键为纯函数的完整输入元组。"""
+        if cache is None:
+            return compute()
+        if key not in cache:
+            cache[key] = compute()
+        return cache[key]
+
+    pf_key = ("prod_fold", tuple(sorted(production_rels or ())))
+    prod_fold = _cached(pf_key, lambda: {
+        norm_rel(p).casefold() for p in (production_rels or ())})
     if not str(identity).startswith("gherkin://"):
-        helpers, assets = _bfs_helpers_assets(root, rel, prod_fold, gd_index)
-        assets |= _gut_extra_assets(root, rel, hit_lines, prod_fold, gd_index,
-                                    sha_cache, csv_read_rels)
+        helpers, assets = _cached(("bfs", rel), lambda: _bfs_helpers_assets(
+            root, rel, prod_fold, gd_index))
+        assets |= _cached(("extra", rel, tuple(sorted(hit_lines)),
+                           tuple(sorted(csv_read_rels or ()))),
+                          lambda: _gut_extra_assets(root, rel, hit_lines,
+                                                    prod_fold, gd_index,
+                                                    sha_cache, csv_read_rels))
     declared_rels = _declared_rels_of(identity, rel, decl_deps)
     csv_superset = _gherkin_csv_superset(identity, csv_read_rels)
     all_rels = ({rel} | helpers | set(hit_lines)
                 | set(declared_rels) | assets | csv_superset)
     inputs = collect_input_digests(root, sorted(all_rels),
                                    sha_cache=sha_cache)
-    inputs[DECL_RESERVED_KEY] = decl_deps_digest(sorted(declared_rels))
+    dd_key = ("decl_digest", tuple(sorted(declared_rels)))
+    inputs[DECL_RESERVED_KEY] = _cached(dd_key, lambda: decl_deps_digest(sorted(declared_rels)))
     return inputs
 
 

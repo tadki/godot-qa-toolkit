@@ -86,8 +86,31 @@ def _guard_source(source: Path, baseline_src: Path, scenario: str) -> str:
     if hl.stdout.strip():
         return "read-only source contains hardlinked files"
     return ""
+def _reset_ledger_from_snapshot(fixture_root: Path, snapshot: Path) -> None:
+    """把夹具根的账本恢复到快照态（版本隔离：每轮都从同一账本状态
+    出发；夹具文件本身保持热树，避免冷扫描把 prep 顶出十秒量级）。"""
+    ledger_dir = fixture_root / ".qa-cache" / "ledger-v1"
+    shutil.rmtree(ledger_dir, ignore_errors=True)
+    if snapshot.is_dir():
+        shutil.copytree(snapshot, ledger_dir)
+
+
+def _snapshot_round_ledger(fixture_root: Path, ws_root: Path, idx: int) -> "Path | None":
+    """轮结束的账本态快照（等价比对用它当该轮 root——每轮独立账本，
+    等价不再空转）。"""
+    ledger_dir = fixture_root / ".qa-cache" / "ledger-v1"
+    if not ledger_dir.is_dir():
+        return None
+    snap_root = ws_root / f"eq_round{idx}"
+    shutil.rmtree(snap_root, ignore_errors=True)
+    (snap_root / ".qa-cache").mkdir(parents=True)
+    shutil.copytree(ledger_dir, snap_root / ".qa-cache" / "ledger-v1")
+    return snap_root
+
+
 def _run_round(idx, version, version_src, scenario, source, ws_root, godot, commit,
-               small_fixture="", expect_commit=""):
+               small_fixture="", expect_commit="", fixture_root=None,
+               ledger_snapshot=None):
     ws = ws_root / f"round{idx}_{version}"
     ws.mkdir(parents=True, exist_ok=True)
     prof = ws / "check_see1825_phase_profile.py"
@@ -96,13 +119,24 @@ def _run_round(idx, version, version_src, scenario, source, ws_root, godot, comm
     shutil.copy2(_HERE.parent / "check_see1825_renew_preflight.py", pre)
     budget_dir = ws / "budget"
     budget_dir.mkdir(exist_ok=True)
-    if scenario == "small":
+    if scenario == "small" and not small_fixture:
         root = ws / "small_fixture"
         args = ["--project-root", str(root), "--scenario", "small", "--small-root", str(root)]
+    elif small_fixture and fixture_root is not None:
+        # §SPEC-075①②（停点 B 二审）：夹具只建一次（预热轮 idx=0，
+        # --fixture 档位 + --small-root 共享根，绝不删除）；各轮共享同
+        # 一热夹具根，轮前把账本恢复到预热后的快照态（版本隔离），以
+        # existing-copy 方式跑场景——prep 走热树，等价比对用每轮结束
+        # 时的独立账本快照（_snapshot_round_ledger），不再空转。
+        root = fixture_root
+        if idx == 0:
+            args = ["--project-root", str(root), "--fixture", small_fixture,
+                    "--scenario", scenario, "--small-root", str(root)]
+        else:
+            if ledger_snapshot is not None:
+                _reset_ledger_from_snapshot(fixture_root, ledger_snapshot)
+            args = ["--project-root", str(root), "--scenario", scenario]
     elif small_fixture:
-        # §SPEC-075①②：夹具档轮——profiler 每轮在独占根上确定性重建
-        # 夹具（同参数内容一致）并按场景选择性/全量建账；根留工作目录
-        # 内供等价比对，随工作目录整体清理。
         root = ws / "fixture"
         args = ["--project-root", str(root), "--fixture", small_fixture,
                 "--scenario", scenario, "--small-root", str(root)]
@@ -133,6 +167,11 @@ def _run_round(idx, version, version_src, scenario, source, ws_root, godot, comm
          "load_mean": round((l_start + l_end) / 2.0, 3),
          "round_report": {"sums": sums, "loads": rd.get("loads") or {}, "commit": rd.get("commit")},
          "stdout_tail": (proc.stdout or "")[-400:], "stderr_tail": (proc.stderr or "")[-400:]}
+    if fixture_root is not None and proc.returncode == 0:
+        snap = _snapshot_round_ledger(fixture_root, ws_root, idx)
+        if snap is not None:
+            r["eq_root"] = str(snap)
+            r["root"] = str(snap)
     r["gates_errors"] = pp.validate_round(r, expect_commit=expect_commit)
     return r
 def _clean_rounds(rounds):
@@ -213,14 +252,15 @@ def _evaluate(rds, scenario):
                         "treated": {"three_stage_total_s": mt3, "outer_wall_s": mow_t, "stages": st_tm}},
             "gates": gates, "stage_regression": reg, "all_met": all_met}
 def _run_sweep(start_idx, scenario, source, ws_root, godot, bsrc, tsrc, bcommit, tcommit,
-               small_fixture=False):
+               small_fixture="", fixture_root=None, ledger_snapshot=None):
     order = [("baseline", bsrc, bcommit), ("treated", tsrc, tcommit),
              ("treated", tsrc, tcommit), ("baseline", bsrc, bcommit)]
     rds = []
     for k, (ver, vsrc, cm) in enumerate(order):
         idx = start_idx + k
         r = _run_round(idx, ver, vsrc, scenario, source, ws_root, godot, cm,
-                       small_fixture=small_fixture, expect_commit=cm)
+                       small_fixture=small_fixture, expect_commit=cm,
+                       fixture_root=fixture_root, ledger_snapshot=ledger_snapshot)
         rds.append(r)
         if r["gates_errors"]:
             return rds, {"idx": idx, "version": ver, "reasons": r["gates_errors"]}
@@ -294,8 +334,10 @@ def main():
     if not godot:
         return _fail(report, "guard", "GQT_GODOT_BIN not set — engine path must come from env (no machine-local default)", 2)
     try:
+        fx_root = (ws_root / "fixture") if fixture_scale else None
         warm = _run_round(0, "treated", tsrc, args.scenario, source, ws_root, godot, tcommit,
-                          small_fixture=fixture_scale, expect_commit=tcommit)
+                          small_fixture=fixture_scale, expect_commit=tcommit,
+                          fixture_root=fx_root)
         report["warmup"] = {k: v for k, v in warm.items() if k != "round_report"}
         report["warmup"]["excluded"] = True
         if warm["gates_errors"]:
@@ -303,8 +345,16 @@ def main():
             report["rounds"] = [report["warmup"]]
             report["checks"] = {"warmup_gate": False}
             return _fail(report, "warmup", "warmup round failed rc/fields gate", 1)
+        ledger_snapshot = None
+        if fixture_scale and fx_root is not None:
+            ledger_snapshot = ws_root / "ledger_snapshot"
+            ledger_dir = fx_root / ".qa-cache" / "ledger-v1"
+            if ledger_dir.is_dir():
+                shutil.rmtree(ledger_snapshot, ignore_errors=True)
+                shutil.copytree(ledger_dir, ledger_snapshot)
         rds, ferr = _run_sweep(1, args.scenario, source, ws_root, godot, str(bsrc), str(tsrc),
-                               bcommit, tcommit, small_fixture=fixture_scale)
+                               bcommit, tcommit, small_fixture=fixture_scale,
+                               fixture_root=fx_root, ledger_snapshot=ledger_snapshot)
         if ferr:
             report["failed_round"] = ferr
             report["rounds"] = _clean_rounds(rds)
@@ -316,7 +366,8 @@ def main():
         if pp.outlier_retry_allowed(args.retry, len(sweeps), bool(ev1.get("outlier"))) \
                 and not ev1["all_met"]:
             rds2, ferr2 = _run_sweep(5, args.scenario, source, ws_root, godot, str(bsrc), str(tsrc),
-                                     bcommit, tcommit, small_fixture=fixture_scale)
+                                     bcommit, tcommit, small_fixture=fixture_scale,
+                                     fixture_root=fx_root, ledger_snapshot=ledger_snapshot)
             if ferr2:
                 report["failed_round"] = ferr2
                 report["rounds"] = _clean_rounds(all_rds + rds2)

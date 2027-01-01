@@ -73,6 +73,14 @@ def set_template_executor_factory(factory) -> None:
     _TEMPLATE_EXECUTOR_FACTORY = factory
 
 
+TEMPLATE_PARALLEL_MIN_FILES = 200
+"""§SPEC-076①（D-020）：模板并行启用的目标文件数阈值。量测依据：
+mid 90 文件并行回归（templates 3.16 vs 2.69s）、small 26 文件回归
+（3.28 vs 2.43s）——池构建+序列化固定开销 ~1.3s 只有在解析总量足够
+大时被摊薄；阈值 200 使 26/90 文件走串行原路径（消除回归），KOL
+全量 429 大文件仍走并行。最终数值随 §SPEC-077 KOL 计时复核。"""
+
+
 def _parallel_workers_from_env() -> int:
     """模板并行默认并发度（§SPEC-076①，默认生效）：默认
     ``DEFAULT_TEMPLATE_WORKERS=4``，按 ``min(4, cpu)`` 封顶——依据：KOL

@@ -142,12 +142,14 @@ def make_record(project_root: str, *, lane: str, arm: str, identity: str,
                 env_subkey=None, env_subkey_provider=None,
                 command_shape=None, decl_deps=None,
                 gd_index=None, sha_cache=None,
-                csv_read_rels=None,
+                csv_read_rels=None, batch_cache=None,
                 source: str = PROBE_SOURCE) -> dict:
     """组装一条记录：输入超集摘要 + 两面子键 + key 单源计算（计算细节
     单源在 ledger_key；本函数只做装配与边界校验，避免存储层重复实现）。
     ``gd_index``/``sha_cache`` 透传给输入超集收集（批量写回必须共享同
-    一索引与摘要缓存——绝不逐记录重建索引，H-1）。"""
+    一索引与摘要缓存——绝不逐记录重建索引，H-1）。
+    ``batch_cache``（§SPEC-074②）：批内复用 prod_fold/BFS/声明摘要等
+    重复计算；None（默认）行为与历史逐字一致。"""
     from godot_qa_toolkit.attrmap.ledger_key import collect_record_inputs, compute_record_key
 
     root = str(Path(project_root).resolve())
@@ -155,7 +157,8 @@ def make_record(project_root: str, *, lane: str, arm: str, identity: str,
     inputs = collect_record_inputs(
         root, identity, lane, lines, feature_path=feature_path,
         production_rels=production_rels, decl_deps=decl_deps,
-        gd_index=gd_index, sha_cache=sha_cache, csv_read_rels=csv_read_rels)
+        gd_index=gd_index, sha_cache=sha_cache, csv_read_rels=csv_read_rels,
+        batch_cache=batch_cache)
     if command_shape is None:
         command_shape = {"lane": lane, "arm": arm,
                          "runner": ("gherkin" if arm == ARM_GHERKIN

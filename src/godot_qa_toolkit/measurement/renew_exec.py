@@ -158,7 +158,12 @@ def shared_templates_once(root: str, inst_targets: list, recipe: dict) -> dict:
 
     abs_targets = [str(Path(root) / r.removeprefix("res://")) for r in inst_targets]
     workers = ir._parallel_workers_from_env()
-    if workers > 0:
+    # §SPEC-076①（停点 B 二审第 6 项，D-020）：并行只在目标文件数达到
+    # 阈值时启用——量测：mid 90 文件并行回归（3.16 vs 2.69s）、small 26
+    # 文件并行回归（3.28 vs 2.43s），池构建+序列化开销 ~1.3s 在小解析
+    # 量下吃掉收益；KOL 全量 429 大文件（单文件 ~200ms）远超阈值。
+    # GQT_TEMPLATE_PARALLEL_WORKERS=0 强制串行、正整数覆盖默认并发。
+    if workers > 0 and len(abs_targets) >= ir.TEMPLATE_PARALLEL_MIN_FILES:
         from godot_qa_toolkit.gutexec import _perf_run
 
         ir.set_template_executor_factory(

@@ -63,12 +63,15 @@ def test_aggregate_concurrent_and_overlap_concurrency():
 
 
 def test_decompose_leg_residual_and_overcount():
-    d = decompose_leg([_sub("a", 0.4, {"n": 2}), _sub("b", 0.3)], 1.0)
-    assert d["ok"] is True and d["coverage"] == 1.0
-    assert d["items"][-1]["name"] == "_residual_uncovered"
-    assert abs(d["items"][-1]["duration_s"] - 0.3) < 1e-6
+    d = decompose_leg([_sub("a", 0.4, {"n": 2}), _sub("b", 0.5)], 1.0)
+    assert d["ok"] is True and d["coverage"] == 0.9
+    assert d["substep_total_s"] == 0.9
+    assert d["residual_s"] == 0.1 and d["residual_ratio"] == 0.1
+    assert all(i["name"] != "_residual_uncovered" for i in d["items"])
     over = decompose_leg([_sub("a", 0.8), _sub("a2", 0.6)], 1.0)
     assert over["over"] is True and over["ok"] is False
+    poor = decompose_leg([_sub("a", 0.5)], 1.0)
+    assert poor["ok"] is False and poor["residual_ratio"] == 0.5
 
 
 def test_sums_and_validate_report_clean():

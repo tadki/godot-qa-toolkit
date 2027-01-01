@@ -417,3 +417,15 @@ py_binary(
         "//tests/support:phase_profile",
     ],
 )
+
+py_binary(
+    name = "check_see1825_writeback_probe",
+    srcs = ["check_see1825_writeback_probe.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:backup",
+        "//src/godot_qa_toolkit/measurement:increment_runner",
+    ],
+)

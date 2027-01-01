@@ -72,18 +72,23 @@ def aggregate_concurrent_substeps(substeps: list, stage_total_s: float,
 
 
 def decompose_leg(substep_records: list, leg_wall_s: float) -> dict:
+    """§SPEC-074①（停点 B 二审第 3 项）：`_residual_uncovered` 不计入
+    子步之和——`substep_total_s` 只含真实子步；残差单列 `residual_s` 与
+    `residual_ratio`（≤0.3 才算覆盖合格）；`coverage` 按真实子步计算。"""
     items = [{"name": str(s.get("name")), "duration_s": round(float(s.get("duration_s") or 0.0), 4),
               "workload": dict(s.get("workload") or {})} for s in (substep_records or [])]
     s_sum = round(sum(i["duration_s"] for i in items), 4)
     wall = float(leg_wall_s or 0.0)
     resid = round(max(0.0, wall - s_sum), 4)
     over = s_sum > wall * 1.01 + 0.05
-    out_items = items + [{"name": "_residual_uncovered", "duration_s": resid, "workload": {}}]
     zero_work = wall == 0.0 and s_sum <= 0.05
-    ok = (not over) and ((wall > 0 and (s_sum + resid) >= wall * MIN_COVERAGE) or zero_work)
-    cov = (round((s_sum + resid) / wall, 4) if wall > 0 else (1.0 if zero_work else None))
-    return {"wall_s": round(wall, 4), "substep_total_s": round(s_sum + resid, 4),
-            "over": over, "coverage": cov, "ok": ok, "items": out_items}
+    ratio = round(resid / wall, 4) if wall > 0 else 0.0
+    cov = (round(s_sum / wall, 4) if wall > 0 else (1.0 if zero_work else None))
+    ok = (not over) and ((wall > 0 and s_sum >= wall * MIN_COVERAGE and ratio <= 0.3)
+                         or zero_work)
+    return {"wall_s": round(wall, 4), "substep_total_s": s_sum,
+            "residual_s": resid, "residual_ratio": ratio,
+            "over": over, "coverage": cov, "ok": ok, "items": items}
 
 
 def overlap_concurrency(windows: list, span: tuple) -> dict:

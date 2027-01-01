@@ -161,10 +161,25 @@ def test_shared_templates_once_wires_perf_pool_factory(tmp_path, monkeypatch):
     monkeypatch.setattr(ir, "prepare_attr_templates",
                         lambda root, targets, recipe, causal: {})
     monkeypatch.setenv("GQT_TEMPLATE_PARALLEL_WORKERS", "2")
+    monkeypatch.setattr(ir, "TEMPLATE_PARALLEL_MIN_FILES", 1)
     renew_exec.shared_templates_once(str(tmp_path), ["res://a.gd"], {"recipe_hash": "r"})
     fq = getattr(seen["factory"], "__qualname__", "")
     assert "budgeted_pool_factory" in fq
     assert seen["factory"] is not _perf_run.attr_template_process_pool
     monkeypatch.setenv("GQT_TEMPLATE_PARALLEL_WORKERS", "0")
+    renew_exec.shared_templates_once(str(tmp_path), ["res://a.gd"], {"recipe_hash": "r"})
+    assert seen["factory"] is None
+
+
+def test_shared_templates_once_below_threshold_serial(tmp_path, monkeypatch):
+    import godot_qa_toolkit.measurement.renew_exec as renew_exec
+
+    seen = {}
+    monkeypatch.setattr(ir, "set_template_executor_factory",
+                        lambda f: seen.__setitem__("factory", f))
+    monkeypatch.setattr(ir, "prepare_attr_templates",
+                        lambda root, targets, recipe, causal: {})
+    monkeypatch.delenv("GQT_TEMPLATE_PARALLEL_WORKERS", raising=False)
+    monkeypatch.setattr(ir, "TEMPLATE_PARALLEL_MIN_FILES", 200)
     renew_exec.shared_templates_once(str(tmp_path), ["res://a.gd"], {"recipe_hash": "r"})
     assert seen["factory"] is None

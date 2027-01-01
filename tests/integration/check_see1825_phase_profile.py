@@ -470,6 +470,14 @@ def _prepare_root(args, report):
         elif args.fixture == "mid":
             sroot = Path(tempfile.mkdtemp(prefix="b06e2_mid_")) / "fixture"
             report["_auto_fixture_root"] = str(sroot.parent)
+        elif args.fixture == "small" and args.small_root:
+            # §SPEC-075④（停点 B 二审第 1 项）：--fixture small 与 mid 同
+            # 口径认 --small-root，且绝不删除（等价比对要在同一棵树上
+            # 读到两侧账本，自动建+删会让等价空转 0=0）。
+            sroot = Path(args.small_root).resolve()
+        elif args.fixture == "small":
+            sroot = Path(tempfile.mkdtemp(prefix="b06e2_fixture_small_")) / "fixture"
+            report["_auto_fixture_root"] = str(sroot.parent)
         else:
             sroot = Path(tempfile.mkdtemp(prefix="b06e2_on_small_")) / "fixture"
             report["_auto_fixture_root"] = str(sroot.parent)

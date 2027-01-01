@@ -3146,6 +3146,7 @@ pytest_test(
         "//src/godot_qa_toolkit:stagetiming",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -3855,8 +3856,10 @@ pytest_test(
     srcs = ["test_see1668_baseline_break_trigger.py"],
     deps = [
         "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 

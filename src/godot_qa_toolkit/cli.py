@@ -625,7 +625,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     from godot_qa_toolkit.gutexec import perf as _perf
-    from godot_qa_toolkit.gutexec import godot_bin_slot as _slot
+    from godot_qa_toolkit.gutexec import godot_bin_slot
+    saved_godot_bin = godot_bin_slot.get_godot_bin()
     try:
         gated = _perf.cli_entry_gate(args)  # SEE-1802 2B：统一入口门
         if gated is not None:
@@ -638,10 +639,12 @@ def main(argv: list[str] | None = None) -> int:
         return emit_error(_drift_tool_name(args), str(e))
     finally:
         _perf.release_entry_plan()  # 2B 返修高 1：早退未消费租约兜底释放
-        # SEE-1836-s3 §SPEC-010：会话槽随 CLI 调用结束复位——替代旧
-        # 保存-恢复机制，防跨命令泄漏（同一进程内默认/显式调用交错时
-        # 各自行为与在新进程里一致）。
-        _slot.reset_godot_bin()
+        # SEE-1836-s3 §SPEC-010：恢复调用前的会话槽值——进程入口无预置
+        # 槽时走 reset_godot_bin（等价复位）；嵌入用法有预置槽则原值恢复。
+        if saved_godot_bin is None:
+            godot_bin_slot.reset_godot_bin()
+        else:
+            godot_bin_slot.set_godot_bin(saved_godot_bin)
 
 
 if __name__ == "__main__":

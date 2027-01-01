@@ -4,20 +4,16 @@
 用例在 ``test_atomization_lint_*``，随 pytest 全量执行（ci-pytest 快车道）。
 规则代号 E1–E4（SEE-1773）。
 
-E1 ``env_switch_registry_offenders``——env 开关登记完整性（§SPEC-001 A3
-的 lint 化）。背景：CLI 旗标开关已上收 ``run_switches`` 会话槽（不再写
-``os.environ``）；``src/`` 内剩余的 ``os.environ`` 写点（子进程继承面）
-必须逐键登记进 ``cli.py`` ``_CLI_PROC_ENV_KEYS`` 进程级恢复枚举，新增开
-关漏登记即红。扫描域：``src/`` 全树 Python 模块的 os.environ 写点
-（Subscript Store 赋值与 ``setdefault`` 调用；``pop``/``del``/``clear``
-是恢复/清理语义不算写点）。键名取 Str 常量，或经本文件模块级字符串常量
-赋值回溯（``_ENV_X = "GQT_..."`` 形态）；恢复枚举自身的循环变量赋值
-（键为 Name 无常量绑定）不命中。判定两条：
-- src 写点的每个 ``GQT_*`` 键 ∈ ``_CLI_PROC_ENV_KEYS``；
-- 枚举条目必须有 src 写点，或在 ``_DEFENSIVE_RESTORE_KEYS`` 防御性恢复
-  登记（无写点但保留恢复的有意条目，如 ``GQT_ATTRIBUTION_MAP_MODE``），
-  陈旧枚举条目即红。
-非 ``GQT_`` 前缀键（如 ``PATH``）不在本门扫描域。
+E1 ``env_switch_registry_offenders``——env 写点零容忍（SEE-1836-s3
+§SPEC-011）。CLI 旗标与 Godot 二进制覆盖值已分别上收 ``run_switches``
+与 ``gutexec.godot_bin_slot`` 会话槽；``src/`` 内对 ``os.environ`` 的
+任何写点（赋值、删除、``update``、``pop``、``setdefault``、``clear``）
+均判红，不再按 ``GQT_`` 前缀或键名开豁免。旧的 ``cli.py``
+``_CLI_PROC_ENV_KEYS`` 恢复枚举与 ``_DEFENSIVE_RESTORE_KEYS`` 防御登记
+机制随写点清零一并退役。扫描域：``src/`` 全树 Python 模块的 os.environ
+写点；键名取 Str 常量或模块级字符串常量回溯（``_ENV_X = "GQT_..."``
+形态），仅用于违规文案点名。合法用法零命中：读外部传入配置、给子进程
+传 ``env=``、``tests/`` 注入配置环境变量均不在判定面。
 """
 from __future__ import annotations
 
@@ -41,24 +37,6 @@ def src_files():
         "src_files", iter_src_py,
         lambda: [(rel, _CACHE.parse_file(p, rel))
                  for rel, p in iter_src_py()])
-
-
-_CLI_MODULE = "src/godot_qa_toolkit/cli.py"
-
-# SEE-1836-s3 §SPEC-011：E1 改零容忍后枚举/防御恢复登记机制退役
-# （_CLI_PROC_ENV_KEYS 与 _DEFENSIVE_RESTORE_KEYS 随 cli 写点清零一并移除）。
-# 兼容别名：旧用例经这两个名字断言「机制退役后不存在」，返回空集/None。
-
-
-def _defensive_restore_keys():
-    return set()
-
-
-def restore_enum_keys(files) -> "tuple[str, ...] | None":
-    """``cli.py`` 顶层 ``_CLI_PROC_ENV_KEYS`` 元组常量；SEE-1836-s3 §SPEC-011
-    写点清零后 cli 不再承载该枚举——恒返回 None（E1 零容忍语义：枚举机制
-    已退役，任何 src 写点直接判红）。"""
-    return None
 
 
 def _module_const_strs(tree) -> "dict[str, str]":
@@ -151,13 +129,6 @@ def env_write_points(tree) -> "list[tuple[int, str]]":
         else:
             out.append((lineno, "<environ>"))
     return out
-
-
-def restore_enum_keys(files) -> "tuple[str, ...] | None":
-    """``cli.py`` 顶层 ``_CLI_PROC_ENV_KEYS`` 元组常量；SEE-1836-s3
-    §SPEC-011 写点清零后 cli 不再承载该枚举——恒返回 None（E1 零容忍
-    语义：枚举机制已退役，任何 src 写点直接判红）。"""
-    return None
 
 
 def env_switch_registry_offenders(files) -> "list[str]":

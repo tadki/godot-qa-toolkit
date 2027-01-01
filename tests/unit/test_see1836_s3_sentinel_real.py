@@ -103,7 +103,7 @@ def _make_sentinel(tmp_path: Path, real: str) -> "tuple[Path, Path]":
     sentinel.write_text(
         "#!/bin/sh\n"
         f"printf '%s\\n' \"$*\" >> \"{argv_log}\"\n"
-        f"exec {real} \"$@\"\n", encoding="utf-8")
+        f"exec \"{real}\" \"$@\"\n", encoding="utf-8")
     sentinel.chmod(0o755)
     return sentinel, argv_log
 

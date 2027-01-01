@@ -24,6 +24,10 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+
+from .paths import ENV_GODOT_BIN
+
 __all__ = ["set_godot_bin", "get_godot_bin", "reset_godot_bin",
            "merge_into_env", "session_godot_bin", "use_godot_bin"]
 
@@ -32,8 +36,8 @@ __all__ = ["set_godot_bin", "get_godot_bin", "reset_godot_bin",
 _ACTIVE_GODOT_BIN: "str | None" = None
 
 
-def set_godot_bin(path: str) -> None:
-    """注入当前 run 解析后的 godot 二进制绝对路径（入口解析门专用）。"""
+def set_godot_bin(path: "str | None") -> None:
+    """注入当前 run 解析后的 godot 二进制绝对路径；None = 清空会话槽。"""
     global _ACTIVE_GODOT_BIN
     _ACTIVE_GODOT_BIN = path
 
@@ -66,24 +70,19 @@ def merge_into_env(env: dict) -> dict:
     写点清零后子进程不再天然继承，各派生点构造 env 后调用本函数补上。
     槽为空时零动作（子进程回退自身 PATH 语义）。"""
     if _ACTIVE_GODOT_BIN is not None:
-        env["GQT_GODOT_BIN"] = _ACTIVE_GODOT_BIN
+        env[ENV_GODOT_BIN] = _ACTIVE_GODOT_BIN
     return env
 
 
+@contextmanager
 def use_godot_bin(value: "str | None"):
     """任务作用域装载/恢复上下文（worker 分片/任务入口专用）：进入装载
     payload 携带的槽快照、退出恢复调用前态——池复用 worker 不跨任务
     泄漏（与 ``_chunk_worker`` 里相邻的 changed_events / run_switches
     装载同语义；父层盖章单源见 ``mutation.merging.stamp_godot_bin``）。"""
-    from contextlib import contextmanager
-
-    @contextmanager
-    def _ctx():
-        saved = _ACTIVE_GODOT_BIN
-        set_godot_bin(value)
-        try:
-            yield _ACTIVE_GODOT_BIN
-        finally:
-            set_godot_bin(saved)
-
-    return _ctx()
+    saved = _ACTIVE_GODOT_BIN
+    set_godot_bin(value)
+    try:
+        yield _ACTIVE_GODOT_BIN
+    finally:
+        set_godot_bin(saved)

@@ -55,8 +55,8 @@ def _fresh_kind_cache():
 
 @pytest.fixture(autouse=True)
 def _env_guard(monkeypatch):
-    # apply_godot_bin_override 直接写 os.environ——经 monkeypatch 登记恢复
-    # 点，防真实全局 GQT_GODOT_BIN（~/.bashrc 导出）跨用例泄漏。
+    # 本机 ~/.bashrc 全局导出 GQT_GODOT_BIN——经 monkeypatch 登记恢复
+    # 点，防外部用户配置跨用例泄漏（src 内已无 os.environ 写点）。
     monkeypatch.setenv("GQT_GODOT_BIN", os.getenv("GQT_GODOT_BIN", ""))
     yield
 

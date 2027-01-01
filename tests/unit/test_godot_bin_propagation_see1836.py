@@ -39,8 +39,8 @@ def _fresh_kind_cache():
 
 @pytest.fixture(autouse=True)
 def _env_guard(monkeypatch):
-    # apply_godot_bin_override 直接写 os.environ——经 monkeypatch 登记恢复
-    # 点，防真实全局 GQT_GODOT_BIN（~/.bashrc 导出）跨用例泄漏。
+    # 本机 ~/.bashrc 全局导出 GQT_GODOT_BIN——经 monkeypatch 登记恢复
+    # 点，防外部用户配置跨用例泄漏（src 内已无 os.environ 写点）。
     monkeypatch.setenv("GQT_GODOT_BIN", os.getenv("GQT_GODOT_BIN", ""))
     yield
 
@@ -140,13 +140,13 @@ def test_toolchain_face_interleaved_bin_changes_hash(tmp_path):
     bin_a = tmp_path / "godot_a"
     bin_a.write_text(f"""#!/bin/sh
 if [ "$1" = "--version" ]; then echo "4.6.2-stable.official.wrap_a"; exit 0; fi
-exec {real} "$@"
+exec "{real}" "$@"
 """)
     bin_a.chmod(0o755)
     bin_b = tmp_path / "godot_b"
     bin_b.write_text(f"""#!/bin/sh
 if [ "$1" = "--version" ]; then echo "4.6.2-stable.official.wrap_b"; exit 0; fi
-exec {real} "$@"
+exec "{real}" "$@"
 """)
     bin_b.chmod(0o755)
 

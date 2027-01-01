@@ -18,9 +18,10 @@
 - 读者：``mutation.runner_dryrun._check_baseline_requested``、
   ``mutation.truth_select._intolerant_tests_config``、
   ``measurement.orchestrator.fail_on_red_baseline``。
-- ``GQT_GODOT_BIN``（gutexec 解析链写回）与 ``GQT_ATTRIBUTION_MAP_MODE``
-  （用户配置、cli 仅防御性恢复）不经本模块，继续走
-  ``cli._CLI_PROC_ENV_KEYS`` 进程级恢复枚举。
+- ``GQT_GODOT_BIN`` 的覆盖值已改走 ``gutexec.godot_bin_slot`` 会话槽，
+  派生子进程由 ``merge_into_env`` 并入各自 env 字典；
+  ``GQT_ATTRIBUTION_MAP_MODE`` 仍为用户外部配置读取面。E1 写点零容忍
+  后 ``cli.py`` 不再持有 ``_CLI_PROC_ENV_KEYS`` 进程级恢复枚举。
 """
 
 from __future__ import annotations

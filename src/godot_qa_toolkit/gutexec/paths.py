@@ -57,14 +57,14 @@ def resolve_env_godot_bin_relative(base_dir: str) -> str | None:
     cwd 漂移窗口。绝对路径与裸名原样入槽。空值/未设置 → 会话槽清零
     （None = 无显式路径，不向子进程注入空串）。进程级 os.environ 零写点。"""
     explicit = os.environ.get(ENV_GODOT_BIN, "").strip()
-    from .godot_bin_slot import set_godot_bin  # noqa: PLC0415
+    from . import godot_bin_slot  # noqa: PLC0415
     if explicit and not os.path.isabs(explicit) and _is_path_form(explicit):
-        set_godot_bin(_require_usable_binary(explicit, ENV_GODOT_BIN,
-                                             base_dir))
+        godot_bin_slot.set_godot_bin(_require_usable_binary(
+            explicit, ENV_GODOT_BIN, base_dir))
     elif explicit:
-        set_godot_bin(explicit)
+        godot_bin_slot.set_godot_bin(explicit)
     else:
-        set_godot_bin(None)
+        godot_bin_slot.set_godot_bin(None)
     return explicit or None
 
 
@@ -89,9 +89,9 @@ def apply_godot_bin_override(explicit_path: str | None,
     if not stripped:
         raise BinaryConfigError(
             "--godot-bin requires a non-empty path to a godot binary")
-    from .godot_bin_slot import set_godot_bin  # noqa: PLC0415
-    set_godot_bin(_require_usable_binary(stripped, "--godot-bin",
-                                         base_dir))
+    from . import godot_bin_slot  # noqa: PLC0415
+    godot_bin_slot.set_godot_bin(_require_usable_binary(
+        stripped, "--godot-bin", base_dir))
 
 
 def _kind_of_executable(path: str) -> str:

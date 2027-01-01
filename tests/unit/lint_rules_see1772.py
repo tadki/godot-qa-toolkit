@@ -46,8 +46,7 @@ L4–L8 cli 家族边界契约（§SPEC-006，五条）。扫描域：``cli.py``
   属性」；禁止模块级 ``from .cli_x import 名字``；任何层级不得导入
   ``cli`` 本身；模块级导入图无环。
 - L7 ``entry_purity_offenders``：``cli.py`` 顶层只定义 build_parser/
-  main/_add_godot_bin_arg/_drift_tool_name/_CLI_PROC_ENV_KEYS，其余一律
-  再导出。
+  main/_add_godot_bin_arg/_drift_tool_name，其余一律再导出。
 - L8 ``residency_offenders``：驻留清单——``cli_envelope`` 8 个、
   ``cli_preflight`` 4 个顶层定义名精确钉死，多一个少一个都红。
 
@@ -510,9 +509,9 @@ def sibling_import_offenders(files) -> list:
     return out
 
 
-# L7 入口纯度：cli.py 顶层只定义 5 个入口名，其余只能是再导出
-CLI_ENTRY_DEFS = {"_add_godot_bin_arg", "_CLI_PROC_ENV_KEYS",
-                  "_drift_tool_name", "main", "build_parser"}
+# L7 入口纯度：cli.py 顶层只定义 4 个入口名，其余只能是再导出
+CLI_ENTRY_DEFS = {"_add_godot_bin_arg", "_drift_tool_name",
+                  "main", "build_parser"}
 
 
 def entry_purity_offenders(rel, path) -> list:
@@ -527,8 +526,8 @@ def entry_purity_offenders(rel, path) -> list:
     bad = defined - CLI_ENTRY_DEFS
     if bad:
         return [f"{rel}: 顶层定义 {sorted(bad)} 超出入口纯度清单 —— 入口只定义 "
-                "build_parser/main/_add_godot_bin_arg/_drift_tool_name/"
-                "_CLI_PROC_ENV_KEYS，其余一律再导出（SEE-1772-L7/§SPEC-006）"]
+                "build_parser/main/_add_godot_bin_arg/_drift_tool_name，"
+                "其余一律再导出（SEE-1772-L7/§SPEC-006）"]
     return []
 
 

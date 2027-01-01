@@ -226,7 +226,6 @@ class TestSpec002ColdAnchorArgv:
 
         def _spawn(argv, **k):
             argvs.append(list(argv))
-            from godot_qa_toolkit.gutexec.cold import _frame_tail
             return type("C", (), {"stdout": "* test_x\n[Passed]\n",
                                   "stderr": "", "returncode": 0})()
 

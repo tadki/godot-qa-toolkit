@@ -103,7 +103,7 @@ def ensure_import_cache(project_root: str | Path, *, timeout: float = 300.0,
     from godot_qa_toolkit.gutexec.engine import godot_command, run_godot
     from godot_qa_toolkit.gutexec import perf as _perf
     # SEE-1836-s3 目标55：与同函数其余 gutexec 导入同款函数内惰性。
-    from godot_qa_toolkit.gutexec.godot_bin_slot import merge_into_env
+    from godot_qa_toolkit.gutexec import godot_bin_slot
 
     cmd = godot_bin or godot_command()
     try:
@@ -113,7 +113,7 @@ def ensure_import_cache(project_root: str | Path, *, timeout: float = 300.0,
             proc = run_godot(
                 [cmd, "--headless", "--import", "--path", str(root)],
                 timeout=timeout, cwd=str(root),
-                env=merge_into_env(dict(os.environ)))
+                env=godot_bin_slot.merge_into_env(dict(os.environ)))
     except _perf.EngineSlotDenied as e:
         raise ImportBootstrapError(
             f"auto import denied by perf budget for {root}: {e} "

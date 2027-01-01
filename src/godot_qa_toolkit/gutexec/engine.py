@@ -641,8 +641,8 @@ def isolated_godot_env():
         env.pop(IR_OVERRIDE_ENV, None)
         # SEE-1836-s3 §SPEC-010：入口层会话槽（--godot-bin / env 解析出的
         # 绝对路径）不再经进程级 os.environ 传递，派生 env 在此显式并入。
-        from .godot_bin_slot import merge_into_env  # noqa: PLC0415
-        merge_into_env(env)
+        from . import godot_bin_slot  # noqa: PLC0415
+        godot_bin_slot.merge_into_env(env)
         env.update(native)
         env["TMP"] = native["TMPDIR"]
         env["TEMP"] = native["TMPDIR"]
@@ -687,12 +687,10 @@ def resolved_godot_path() -> str | None:
     显式 env 指向不存在/不可读路径 → BinaryConfigError（LOW-1：显式配置
     错误必须响亮且带契约形态，静默回退 win64 会把配置错误藏进 verdict）。
     """
-    _iso_mod = __import__('godot_qa_toolkit.gutexec.paths', fromlist=["x"])  # noqa: PLC0415
-    _slot_mod = __import__('godot_qa_toolkit.gutexec.godot_bin_slot',
-                           fromlist=["x"])  # noqa: PLC0415
-    ENV_GODOT_BIN = _iso_mod.ENV_GODOT_BIN
-    _require_usable_binary = _iso_mod._require_usable_binary
-    explicit = _slot_mod.session_godot_bin(
+    from . import godot_bin_slot  # noqa: PLC0415
+    from .paths import (  # noqa: PLC0415
+        ENV_GODOT_BIN, _require_usable_binary)
+    explicit = godot_bin_slot.session_godot_bin(
         os.environ.get(ENV_GODOT_BIN, "").strip())
     if explicit:
         return _require_usable_binary(explicit, ENV_GODOT_BIN)

@@ -67,8 +67,8 @@ def stamp_godot_bin(payloads: "list[dict]") -> "list[dict]":
     调用方的漏盖。工作进程侧装载单源是 :func:`use_godot_bin`（在
     ``_chunk_worker`` 入口的 with 块，与 changed_events / run_switches
     同语义）。"""
-    from godot_qa_toolkit.gutexec.godot_bin_slot import get_godot_bin
-    bin_ = get_godot_bin()
+    from godot_qa_toolkit.gutexec import godot_bin_slot
+    bin_ = godot_bin_slot.get_godot_bin()
     for p in payloads:
         p["godot_bin"] = bin_
     return payloads
@@ -117,7 +117,7 @@ def _chunk_worker(payload: dict) -> dict:
     # changed_events / run_switches 同语义：进入装载、任务结束恢复调用
     # 前态；父层盖章单源在下方 stamp_godot_bin，executor/caliper 两个
     # 构造方各自调用）。
-    from godot_qa_toolkit.gutexec.godot_bin_slot import use_godot_bin
+    from godot_qa_toolkit.gutexec import godot_bin_slot
     worker_ctx = {
         "binary_kind": binary_kind, "timeout_factor": timeout_factor,
         "identity": identity, "progress": payload.get("progress"),
@@ -130,7 +130,7 @@ def _chunk_worker(payload: dict) -> dict:
     }
     with (use_prepare_events(payload.get("changed_events")),
           use_active_switches(payload.get("run_switches")),
-          use_godot_bin(payload.get("godot_bin"))):
+          godot_bin_slot.use_godot_bin(payload.get("godot_bin"))):
         if payload.get("serial"):
             out = _run_worker_mutation(
                 payload, serial=True, worker_ctx=worker_ctx)

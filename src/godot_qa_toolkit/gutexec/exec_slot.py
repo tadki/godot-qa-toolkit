@@ -135,8 +135,8 @@ def rep_env_for(run_root, run_uuid: str, idx: int, rep: int) -> tuple:
     xdg = tempfile.mkdtemp(
         prefix=f"gqt-shard-{run_uuid[:8]}-{idx}-r{rep}-")
     env = dict(os.environ)
-    from .godot_bin_slot import merge_into_env as _merge_godot_bin  # noqa: PLC0415
-    _merge_godot_bin(env)
+    from . import godot_bin_slot  # noqa: PLC0415
+    godot_bin_slot.merge_into_env(env)
     env["XDG_DATA_HOME"] = xdg
     return env, xdg
 

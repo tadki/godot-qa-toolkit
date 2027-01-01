@@ -100,7 +100,6 @@ _SRC_PREFIX = "godot_qa_toolkit"
 
 _PROVEN_TIERS = ("private", "reexported", "defined_public")
 _INSTANCE_TIER = "instance"
-
 _UNRESOLVED = "(unresolved)"
 _NONCONST = "(nonconst)"
 

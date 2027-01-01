@@ -243,15 +243,35 @@ def test_c2_inject_one_applies_group_concurrency_cap():
 # CL2 — measure run 行映射可用性校验新鲜度
 # --------------------------------------------------------------------------
 def test_c2_attribution_usable_rejects_stale_map(tmp_path):
+    """B07b 账本口径：attribution_usable 判「账本在场 fresh + 臂有效 +
+    导出文件时间锚」——账本缺席或记录过期 → False（不得冒充本轮证据）。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit import toolchain_face
+    from godot_qa_toolkit.digest import sha256_file
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "utils").mkdir()
+    (proj / "utils" / "calc.gd").write_text("func a():\n\treturn 1\n")
     amap = tmp_path / "map.json"
-    amap.write_text(json.dumps({
-        "arms_state": {"gut_full": {"state": "valid", "bundles": 1,
-                                    "pairs": 3, "probes_fired": 3}}}),
-        encoding="utf-8")
+    amap.write_text("{}", encoding="utf-8")
     now = time.time()
+    # 账本缺席 → False
+    assert cli._attribution_usable(str(amap), now, str(proj)) is False
+    # 账本在但导出文件时间锚陈旧 → False
+    root_s = str(proj)
+    universe = toolchain_face.production_gd_universe(root_s)
+    ls.put_records(root_s, [], meta_updates={
+        "arms_state": {"gut_full": {"state": "valid", "bundles": 3,
+                                    "pairs": 12, "probes_fired": 12,
+                                    "vacuous": False}},
+        "file_sha256": {rel: sha256_file(proj / rel) for rel in universe
+                        if (proj / rel).is_file()},
+        "tests_face": {}, "feature_sha256": {}})
+    ls.merge_heads(root_s, {"target_files": universe,
+                            "instrumentable_lines": {}, "file_identities": {}})
     old = now - 3600
     os.utime(amap, (old, old))
-    assert cli._attribution_usable(str(amap), now) is False, \
+    assert cli._attribution_usable(str(amap), now, str(proj)) is False, \
         "陈旧映射不得冒充本轮可用证据"
     os.utime(amap, (now, now))
-    assert cli._attribution_usable(str(amap), now) is True
+    assert cli._attribution_usable(str(amap), now, str(proj)) is True

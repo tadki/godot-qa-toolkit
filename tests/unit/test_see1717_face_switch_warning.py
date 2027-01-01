@@ -49,6 +49,32 @@ def _project(tmp_path: Path) -> Path:
         "extends RefCounted\n")
     (root / "project.godot").write_text(
         'config_version=5\n[application]\nconfig/name="see1717-face"\n')
+    # B07b 账本口径：testscan 归因脚本集走账本行事实（两身份覆盖行 12）
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit import toolchain_face
+    from godot_qa_toolkit.digest import sha256_file
+    root_s = str(root)
+    recs = [
+        ls.make_record(root_s, lane="test", arm="gut_full",
+                       identity="res://tests/unit/keeper/test_a.gd::t1",
+                       script="res://tests/unit/keeper/test_a.gd",
+                       lines={"utils/tiny.gd": [12]}, verdict="green"),
+        ls.make_record(root_s, lane="test", arm="gut_full",
+                       identity="res://tests/unit/excluded/test_b.gd::t2",
+                       script="res://tests/unit/excluded/test_b.gd",
+                       lines={"utils/tiny.gd": [12]}, verdict="green"),
+    ]
+    universe = toolchain_face.production_gd_universe(root_s)
+    ls.put_records(root_s, recs, meta_updates={
+        "arms_state": {"gut_full": {"state": "valid", "bundles": 1,
+                                    "pairs": 2, "probes_fired": 3,
+                                    "vacuous": False}},
+        "file_sha256": {rel: sha256_file(root / rel) for rel in universe
+                        if (root / rel).is_file()},
+        "tests_face": {}, "feature_sha256": {}})
+    ls.merge_heads(root_s, {"target_files": universe,
+                            "instrumentable_lines": {"utils/tiny.gd": [12]},
+                            "file_identities": {}})
     return root
 
 

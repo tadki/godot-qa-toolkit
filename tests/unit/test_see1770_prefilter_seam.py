@@ -181,6 +181,9 @@ def test_serial_and_parallel_prefilter_lambdas_equivalent(
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     proj = _proj(tmp_path)
     _write_map(proj, {UNIT: {TARGET: [4]}})
+    # B07b 账本口径：行事实种账本（行 4 覆盖；5/6 可插桩未覆盖）。
+    fx.line_facts_map(proj, {UNIT: {TARGET: [4]}},
+                      instrumentable={TARGET: [4, 5, 6]})
     calls = _spy_prefilter(monkeypatch)
     captured, _real = _capture_prefilter_lambdas(monkeypatch)
     mutants = _mutants(proj)
@@ -198,7 +201,7 @@ def test_serial_and_parallel_prefilter_lambdas_equivalent(
     assert _lines(keep_s) == _lines(keep_p)
     assert set(_lines(keep_s)) == {4}
     assert set(_lines(unc_s)) == {5, 6}
-    assert len(calls) >= 2, "both paths must route through coverlink"
+    assert len(calls) >= 2, "both paths must route through prefilter"
     for call in calls:
         assert call["project_root"] == str(proj)
         assert call["tests_glob"] == GLOB

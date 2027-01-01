@@ -108,20 +108,34 @@ def test_map_update_no_map_reports_create_and_named_error(tmp_path,
 
 # ─────────────────────────────── P3 ───────────────────────────────
 def test_prefilter_resolved_path_loads_doc_via_contract_view(tmp_path):
-    """覆盖前置过滤拿到"已解析路径"时：doc 一律取自契约视图，文件路径
-    不再被当项目根裸装载（4d8cb1b 上 read_doc_at 对任何路径都抛
-    BaselineSourceError → prefilter 链裸崩）。"""
+    """覆盖前置过滤拿到"已解析路径"时：B07b 账本口径——resolved 路径
+    仅作 selection 元数据透传，行事实来源是账本（doc 恒 None）；账本
+    在场时不追加 no-attribution-map 原因。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit import toolchain_face
+    from godot_qa_toolkit.digest import sha256_file
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)
     map_file = _write_map(proj, doc)
+    # 种 fresh 账本（无记录；tests_face 盘扫由 `_make_project` 文件覆盖）
+    root_s = str(proj)
+    universe = toolchain_face.production_gd_universe(root_s)
+    ls.put_records(root_s, [], meta_updates={
+        "arms_state": {"gut_full": {"state": "valid", "bundles": 1,
+                                    "pairs": 0, "probes_fired": 1,
+                                    "vacuous": False}},
+        "file_sha256": {rel: sha256_file(proj / rel) for rel in universe
+                        if (proj / rel).is_file()},
+        "tests_face": {}, "feature_sha256": {}})
+    ls.merge_heads(root_s, {"target_files": universe,
+                            "instrumentable_lines": {}, "file_identities": {}})
     from godot_qa_toolkit.mutation.prefilter import prefilter_resolve_map
 
     reasons: list = []
-    resolved, loaded = prefilter_resolve_map(str(proj), str(map_file),
+    resolved, loaded = prefilter_resolve_map(root_s, str(map_file),
                                               reasons)
     assert resolved == str(map_file)
-    assert loaded is not None, reasons
-    assert loaded.get("schema_version") == doc["schema_version"]
+    assert loaded is None
     assert reasons == []
 
 

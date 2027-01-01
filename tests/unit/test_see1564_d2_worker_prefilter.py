@@ -24,6 +24,8 @@ from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 from godot_qa_toolkit.mutation.worker_channel import WORKER_SCHEME
 import godot_qa_toolkit.mutation.runner as runner_mod
 import godot_qa_toolkit.mutation.worker_channel as worker_channel_mod
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 SRC = ("func add(a, b):\n"
        "\treturn a + b\n"
@@ -100,9 +102,9 @@ def _install_worker_fakes(monkeypatch):
         return raw, []
 
     monkeypatch.setattr(worker_channel_mod, "execute_worker_branch", shim)
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project",
-                        lambda root, timeout_s=60, tests_glob=None:
-                            (1, KILL_TAIL))
+    monkeypatch.setattr(_gqt_cold, "run_once",
+                        _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None:
+                            (1, KILL_TAIL)))
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
     monkeypatch.setattr(executor, "_run_baseline_snapshot",
                         lambda *a, **k: {"rc": 0, "tail": "pass",

@@ -26,6 +26,8 @@ import godot_qa_toolkit.mutation.runner as runner_mod
 from godot_qa_toolkit.mutation.executor import run_mutation_files
 from godot_qa_toolkit.mutation.runner import run_mutation
 from godot_qa_toolkit.coverage.runner import run_coverage
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 GD_TARGET = ("func add(a, b):\n"
              "\tif a > b:\n"
@@ -158,9 +160,9 @@ def _seed_prior(proj, target, verdict, index=0):
 @pytest.fixture()
 def killing_gut(monkeypatch):
     monkeypatch.setattr(
-        runner_mod, "_run_gut_on_project",
-        lambda root, timeout_s=60, tests_glob=None:
-            (1, "* test_killed_by_probe\n\t[Failed]\n"))
+        _gqt_cold, "run_once",
+        _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None:
+            (1, "* test_killed_by_probe\n\t[Failed]\n")))
 
 
 def _run_parallel(proj, target, monkeypatch, budget=10):

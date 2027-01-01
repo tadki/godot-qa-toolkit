@@ -1145,8 +1145,10 @@ pytest_test(
     name = "test_cost_priors_see1571",
     srcs = ["test_cost_priors_see1571.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -1795,8 +1797,10 @@ pytest_test(
     srcs = ["test_intrafile_pool_1321.py"],
     deps = [
         ":attribution_fixtures",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2241,8 +2245,10 @@ pytest_test(
     name = "test_resume_v2_see1420",
     srcs = ["test_resume_v2_see1420.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -2365,8 +2371,10 @@ pytest_test(
     name = "test_see1550_preimport_guard",
     srcs = ["test_see1550_preimport_guard.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2427,8 +2435,10 @@ pytest_test(
     deps = [
         ":attribution_fixtures",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -2442,6 +2452,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -2489,6 +2500,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2498,8 +2510,10 @@ pytest_test(
     srcs = ["test_see1576_r7_selection.py"],
     deps = [
         ":attribution_fixtures",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -6223,6 +6237,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )

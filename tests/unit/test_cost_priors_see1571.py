@@ -17,6 +17,8 @@ import pytest
 
 from godot_qa_toolkit.mutation import cost_priors, executor
 import godot_qa_toolkit.mutation.runner as runner_mod
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 GD_WIDE = (
     "func f(a, b):\n"
@@ -182,8 +184,8 @@ class TestExecutorWiring:
     def _sealed(self, monkeypatch):
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
 
     def test_small_target_auto_serial_with_priors(
             self, tmp_path, monkeypatch, capsys, pin_perf_cores):

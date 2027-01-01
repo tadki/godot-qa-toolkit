@@ -16,6 +16,8 @@ from godot_qa_toolkit.timing import TimingStore
 
 from tests.bdd._support import fail_step as _fail
 from tests.bdd._support import make_gut_project
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 scenarios("features/see1356_timing.feature")
 
@@ -50,7 +52,7 @@ def when_run(bdd_state: dict, monkeypatch: pytest.MonkeyPatch) -> None:
         time.sleep(0.01)
         return 0, ""
 
-    monkeypatch.setattr(mut, "_run_gut_on_project", fake_run_gut)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake_run_gut))
     bdd_state["result"] = runner_batch.run_mutation(
         bdd_state["target"],
         bdd_state["root"],

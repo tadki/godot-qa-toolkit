@@ -14,6 +14,8 @@ import pytest
 from godot_qa_toolkit.mutation import executor
 import godot_qa_toolkit.mutation.runner as runner_mod
 from godot_qa_toolkit.mutation.executor import run_mutation_files
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 WEAK_DIR_FILES = 12
 
@@ -140,9 +142,9 @@ def test_summary_carries_test_selection(tmp_path, monkeypatch):
                         lambda *a, **k: {"rc": 0, "tail": "pass",
                                          "elapsed": 5.0})
     monkeypatch.setattr(
-        runner_mod, "_run_gut_on_project",
-        lambda root_, timeout_s=60, tests_glob=None:
-            (1, "* test_killed_by_probe\n\t[Failed]\n"))
+        _gqt_cold, "run_once",
+        _wrap_gut_fake(lambda root_, timeout_s=60, tests_glob=None:
+            (1, "* test_killed_by_probe\n\t[Failed]\n")))
 
     result = run_mutation_files([str(target)], str(root), budget=10,
                                 timeout_s=60, jobs=4,

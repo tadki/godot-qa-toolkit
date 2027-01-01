@@ -37,15 +37,15 @@ def test_e4a_new_private_reference_is_red():
 
 def test_e4a_count_rise_is_red_and_drop_prompts_shrink():
     """负例+卫生：同键引用计数上升即红；下降允许但提示摘基线值。"""
-    key = "tests/unit/test_see1606_h1_hardener.py" \
-        "|godot_qa_toolkit.mutation.runner|_run_gut_on_project"
+    key = "tests/unit/attribution_fixtures.py" \
+        "|godot_qa_toolkit.attrmap.map_source|_current_report_recipe_hash"
     baseline = load_baseline()
     assert key in baseline, "在场断言：基线键形态"
     base = baseline[key]
     files = _see1773_tests_files()
     cur = seam_reference_counts(files).get(
-        ("tests/unit/test_see1606_h1_hardener.py",
-         "godot_qa_toolkit.mutation.runner", "_run_gut_on_project"), 0)
+        ("tests/unit/attribution_fixtures.py",
+         "godot_qa_toolkit.attrmap.map_source", "_current_report_recipe_hash"), 0)
     assert cur >= 1, "在场断言：真实引用计数"
     risen = dict(baseline)
     risen[key] = max(cur - 1, 0)  # 基线低于真实计数 → 上升红
@@ -520,11 +520,12 @@ def test_see1831_w2832_dual_path_and_prefilter(tmp_path, _see1831_src_cache):
 
 
 def test_see1831_baseline_state_machine_and_cap():
-    """四向棘轮 + 总量硬顶 + 建议 base 值（交付口径第 3 条）；硬顶常量与
-    门首基线总量逐值相符。"""
+    """四向棘轮 + 总量硬顶 + 建议 base 值（交付口径第 3 条）；硬顶常量钉死
+    2091 不改，基线总量不超过它且非空（随改写批收紧递减）。"""
     baseline = load_patch_baseline()
-    assert baseline and _INITIAL_EVENT_CAP == sum(baseline.values()) > 0, \
-        "总量硬顶必须等于门首基线总处数且非零"
+    assert baseline and _INITIAL_EVENT_CAP == 2091 and \
+        0 < sum(baseline.values()) <= _INITIAL_EVENT_CAP, \
+        "总量硬顶必须钉死 2091 且当前基线总量不超硬顶"
     key = f"private|{_SEE1831_REL}|{_SEE1831_COLD}|_seam_chain"
     ev = {key: 1}
     base = {key: 1, f"private|{_SEE1831_REL}|{_SEE1831_COLD}|_gone": 2}

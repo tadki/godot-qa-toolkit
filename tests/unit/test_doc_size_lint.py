@@ -20,19 +20,29 @@ def _real_rep():
     return dsl.evaluate(_ROOT)
 
 
-def test_doc_size_real_tree_green_and_main(_real_rep, capsys):
-    """真实树正门：判据退出码 0、四量输出齐全，带扫描域在场守卫。"""
+def _assert_presence_sentinels(root: Path, rep: dict) -> None:
+    """防沙箱缺文件的哨兵 + 下限：全被跳过必红；正常增删文件/字节不红。"""
+    assert (root / "README.md").is_file(), "缺根 README.md"
+    assert (root / "CLAUDE.md").is_file(), "缺根 CLAUDE.md"
+    assert (root / "docs/contract.md").is_file(), "缺 docs/contract.md"
+    assert (root / "src/godot_qa_toolkit/__init__.py").is_file(), \
+        "缺 src/godot_qa_toolkit/__init__.py"
+    assert rep["py_files"] >= 200, f"src .py 文件数过低 {rep['py_files']}"
+    assert rep["current_files"] >= 70, \
+        f"现状文件数过低 {rep['current_files']}"
+    assert rep["P"] >= 1_900_000, f"P 过低 {rep['P']}"
+
+
+def test_doc_size_real_tree_green_and_main(_real_rep, tmp_path, capsys):
+    """真实树正门：判据退出码 0、四量输出齐全，带哨兵与下限在场守卫。"""
     rep = _real_rep
-    assert rep["py_files"] >= 180, f"扫描域失效：src .py 数 {rep['py_files']}"
-    assert rep["current_files"] >= 60, \
-        f"扫描域失效：现状文件数 {rep['current_files']}"
-    assert rep["P"] > 1_500_000 and rep["T"] > 500_000
     assert rep["unclassified"] == [], rep["unclassified"]
     assert rep["T"] <= rep["limit"] and rep["exit_code"] == 0, rep
-    # 钉住本步交付树实测读数，证明 Bazel 沙箱与主机读到同一棵完整树
-    # （第⑤-2 步文档篇改写后，定稿系数时同步更新这两个数）。
-    assert (rep["P"], rep["T"], rep["py_files"], rep["current_files"]) == (
-        1982766, 1070764, 210, 77), rep
+    _assert_presence_sentinels(_ROOT, rep)
+    # 负对照：空目录（全部文件被跳过）必须触发哨兵/下限红。
+    empty_rep = dsl.evaluate(tmp_path)
+    with pytest.raises(AssertionError):
+        _assert_presence_sentinels(tmp_path, empty_rep)
     rc = dsl.main(["--root", str(_ROOT)])
     out = capsys.readouterr().out
     assert rc == 0
@@ -150,10 +160,8 @@ def test_doc_size_synthetic_unclassified_fails_and_names(tmp_path, capsys):
     assert "misc/extra.md" in out and "tests/unit/helper.md" in out
 
 
-def test_doc_size_ratio_constant_is_provisional_ceil(_real_rep):
-    """R_WAN 为交付头实测 T/P 只入不舍到万分位（压线起步，待文档篇后定稿）。"""
-    assert isinstance(dsl.RATIO_WAN, int) and 1000 < dsl.RATIO_WAN < 9999
-    t, p = _real_rep["T"], _real_rep["P"]
-    expected_rw = (t * 10000 + p - 1) // p
-    assert dsl.RATIO_WAN == expected_rw, (dsl.RATIO_WAN, expected_rw, t, p)
-    assert _real_rep["T"] <= _real_rep["limit"], "压线系数须保证当前树在限内"
+def test_doc_size_ratio_constant_positive(_real_rep):
+    """临时比例系数常量为正整数且当前树在限内（待文档篇后由定稿提交填定）。"""
+    assert isinstance(dsl.RATIO_WAN, int) and not isinstance(dsl.RATIO_WAN, bool)
+    assert dsl.RATIO_WAN > 0
+    assert _real_rep["T"] <= _real_rep["limit"]

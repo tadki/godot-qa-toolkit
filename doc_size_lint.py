@@ -11,8 +11,8 @@ P（纯代码大小，`src/godot_qa_toolkit` 递归全部 `.py`，含 `__init__.
     P = 0
     for path in sorted((root / "src/godot_qa_toolkit").rglob("*.py")):
         data = path.read_bytes()
-        text = data.decode("utf-8")          # 严格 UTF-8；行按 splitlines() 切
-        lines = text.splitlines()            # 每行不含行尾换行符
+        text = data.decode("utf-8")          # 严格 UTF-8
+        lines = text.split("\n")             # 按换行符切，与 tokenize 行号同口径（末空行不计）
         cut = {}                             # 行号 -> 行尾注释起始字符列
         doc_rows = set()                     # 块首字符串覆盖的行号
         prev = None                          # 最近一个有效 token 的 string
@@ -33,7 +33,7 @@ P（纯代码大小，`src/godot_qa_toolkit` 递归全部 `.py`，含 `__init__.
                 continue                     # docstring 整行剔除
             if idx in cut:
                 line = line[:cut[idx]]       # 去行尾注释（按字符列切）
-            s = line.rstrip(" \t")           # 去行尾空格/制表符
+            s = line.rstrip(" \t\r")         # 去行尾空格/制表符/CR（兼容 CRLF）
             if s:                            # 空行（含去注释后全空白）剔除
                 P += len(s.encode("utf-8"))  # 保留缩进，不计换行符
 
@@ -67,9 +67,10 @@ import json
 import tokenize
 from pathlib import Path
 
-# 比例系数：本步按交付头实测 T / P 只入不舍到万分位填入（待文档篇之后定稿）。
-# 定稿在文档篇（§SPEC-011）完成后的最后一个提交里进行。
-RATIO_WAN = 5401
+# 比例系数（待文档篇之后定稿）：暂取当前头实测 ceil(T/P)=5401 上浮 5% 到
+# 整数万分位（向上取整），给文档篇正常增长留余量；定稿时改回最终头的
+# ceil(T/P)（不加余量），由文档篇后最后一个提交完成。
+RATIO_WAN = 5672
 
 _SRC_SUBDIR = ("src", "godot_qa_toolkit")
 _GROWTH_PREFIXES = (
@@ -91,7 +92,7 @@ _SKIP = frozenset({
 def code_size_of_bytes(data: bytes) -> int:
     """按模块说明的精确规则计单个 `.py` 文件的纯代码字节数（P 分量）。"""
     text = data.decode("utf-8")
-    lines = text.splitlines()
+    lines = text.split("\n")
     n = len(lines)
     if n == 0:
         return 0
@@ -122,7 +123,7 @@ def code_size_of_bytes(data: bytes) -> int:
         c = cut.get(i)
         if c is not None:
             line = line[:c]
-        s = line.rstrip(" \t")
+        s = line.rstrip(" \t\r")
         if s:
             total += len(s.encode("utf-8"))
     return total

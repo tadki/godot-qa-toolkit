@@ -28,11 +28,10 @@ measurement/classify、gutexec/workspace 槽克隆排除集——归 SEE-1771，
   第一批授权；收敛另行立项。
 
 L3 ``file_length_offenders``——单文件 <800 行（§SPEC-005）。扫描域：
-``src/`` 与 ``tests/`` 全树 Python 文件。判定：不在基线且 ≥800 行 =
-新增超线；基线内文件行数超过登记值 = 变长。存量超线文件以
-``_FILE_LENGTH_BASELINE`` 登记（只摘不增）；文件删除或降回线内 =
-条目陈旧，由 ``file_length_baseline_hygiene`` 判红。函数长度不做
-lint（Owner 2026-12-20 裁决）；行数口径与基线语义见 L3 节的注释。
+``src/`` 与 ``tests/`` 全树 Python 文件。判定：任何文件 ≥800 行即红、
+799 行即绿，无基线白名单（存量超线文件已全部拆分降线，豁免机制随
+SEE-1836⑤ 摘除）。函数长度不做 lint（Owner 2026-12-20 裁决）；
+行数口径见 L3 节的注释。
 
 L4–L8 cli 家族边界契约（§SPEC-006，五条）。扫描域：``cli.py`` 与 11 个
 ``cli_*`` 模块（L5 只看 ``cli_measure_static.py``，L7 只看 ``cli.py``）。
@@ -265,21 +264,6 @@ def offenders(files, exempt=_L2_EXEMPT) -> list:
 
 FILE_LINE_LIMIT = 800
 
-# 存量超线基线（初建于交付头 871ae05a；cli.py 条目于 §SPEC-001 拆分
-# 降回 641 行后摘除；随并入 master b7708162 的
-# SEE-1769 增量在 4665c371 重述——cli/runner/planning/equivalent/
-# test_risk/test_see1564 六条计数上抬与 executor.py 新条目均为并入侧
-# 既有事实，非本批增长；orchestrator/truth_select/test_c3_integration
-# 三条在 SEE-1773 A3 交付随其授权结构化增量重述为交付头真实行数——
-# mutate_runner 一条在返修2 分桶交付随其授权增量重述为 871（同口径）；
-# 钉当前值，后续任何增长立即红；splitlines 口径）：只登记当前真实
-# ≥800 行的文件，不得用来掩盖新增超线文件。文件降回 <800 行或被删除
-# → 条目陈旧须摘除；基线内文件行数超过登记值 → 变长即红；回落
-# （仍 ≥800）不红（棘轮 max_seen 口径：登记值即历史最高，允许回落
-# 后再回升到登记值以内）。
-_FILE_LENGTH_BASELINE = {
-}
-
 
 def py_line_counts():
     """[(rel, 行数)]：src/ 与 tests/ 全树 Python 文件（splitlines 计数，
@@ -295,47 +279,17 @@ def py_line_counts():
     return out
 
 
-def file_length_offenders(pairs, baseline=_FILE_LENGTH_BASELINE) -> list:
-    """L3 违规文案（行数对 [(rel, n)]）：不在基线的 ≥800 行文件 = 新增
-    超线；基线内文件行数超过登记值 = 基线内变长。"""
+def file_length_offenders(pairs) -> list:
+    """L3 违规文案（行数对 [(rel, n)]）：任何文件 ≥800 行即超线，无基线
+    豁免（800 红、799 绿）。"""
     out = []
     for rel, n in pairs:
-        if rel in baseline:
-            if n > baseline[rel]:
-                out.append(
-                    f"{rel}: 行数 {n} 超过基线登记值 {baseline[rel]}"
-                    " —— 基线内文件继续变长即红（SEE-1772-L3/§SPEC-005）")
-        elif n >= FILE_LINE_LIMIT:
+        if n >= FILE_LINE_LIMIT:
             out.append(
-                f"{rel}: 单文件 {n} 行 ≥ {FILE_LINE_LIMIT} 且不在存量基线"
-                " —— 新增超线即红（SEE-1772-L3/§SPEC-005）；拆文件收敛，"
-                "或经 Leader/Owner 裁决后再登记基线")
+                f"{rel}: 单文件 {n} 行 ≥ {FILE_LINE_LIMIT}"
+                " —— 超线即红（SEE-1772-L3/§SPEC-005）；拆文件收敛，"
+                "行数门不允许白名单豁免")
     return out
-
-
-def file_length_baseline_hygiene(pairs,
-                                 baseline=_FILE_LENGTH_BASELINE) -> list:
-    """L3 基线卫生自检：条目对应文件已删除或已降回 <800 行 = 条目陈旧，
-    须摘除登记（只摘不增——基线不得新增条目掩盖新增超线文件）。"""
-    counts = dict(pairs)
-    out = []
-    for rel in baseline:
-        n = counts.get(rel)
-        if n is None:
-            out.append(f"L3 基线条目 {rel} 对应文件已不存在"
-                       "（条目陈旧：摘除基线登记）")
-        elif n < FILE_LINE_LIMIT:
-            out.append(f"L3 基线条目 {rel} 现为 {n} 行"
-                       f"（< {FILE_LINE_LIMIT}）—— 条目陈旧：文件已降回"
-                       "线内，摘除基线登记")
-    return out
-
-
-def file_length_offenders_all(pairs,
-                              baseline=_FILE_LENGTH_BASELINE) -> list:
-    """L3 全量违规文案：超线违规 + 基线卫生自检。"""
-    return file_length_offenders(pairs, baseline) \
-        + file_length_baseline_hygiene(pairs, baseline)
 
 
 # ───────────── L4–L8 cli 家族边界契约（§SPEC-006，5 条） ─────────────

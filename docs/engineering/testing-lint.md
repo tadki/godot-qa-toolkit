@@ -55,8 +55,10 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 位置是 `tests/unit/test_atomization_lint_see1773.py`（E1–E3）与
 `tests/unit/test_atomization_lint_seam_see1773.py`（E4a–E4c）；规则实现
 在 `tests/unit/lint_rules_see1773.py`（E1–E3）与
-`tests/unit/lint_rules_see1773_seam.py`（E4，扫描域 tests/ 全树）。E1、E2-F 与 L3 行数门
-的取舍与取代关系见 [ADR-0036](../adr/0036-block-implicit-channels-and-drop-file-length-baseline.md)。
+`tests/unit/lint_rules_see1773_seam.py`（E4，扫描域 tests/ 全树）。取舍与取代关系：E1 见
+[ADR-0036](../adr/0036-env-readonly-and-godot-bin-override-via-session-slot.md)，E2-F 见
+[ADR-0037](../adr/0037-mutable-state-registry-only-shrinks-frozen-at-69.md)，L3 行数门见
+[ADR-0038](../adr/0038-file-length-gate-drops-baseline-whitelist.md)。
 
 | 规则 | 查什么 |
 |---|---|

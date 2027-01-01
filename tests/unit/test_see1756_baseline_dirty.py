@@ -129,25 +129,42 @@ class TestAbortPurgesThisRunsEntries:
         (proj / "addons" / "gut").mkdir(parents=True)
         (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub")
         (proj / "addons" / "gut" / "gut.gd").write_text("extends Node\n")
+        (proj / "tests").mkdir(exist_ok=True)
+        (proj / "tests" / "test_a.gd").write_text(
+            "extends GutTest\nfunc test_red():\n\tpass\n")
         target = proj / "calc.gd"
         target.write_text(SRC)
         _, _, tagged, _ = build_manifest(SRC, "x.gd",
                                          _collect_mutations(SRC, "x.gd"))
 
-        # 外部腿条件：基线脏（rc=1 含 Run Summary 的 test_red 失败），变异腿
-        # 仍只出同一基线红（差集为空且无跳过 marker）→ 真身分类按契约抛
-        # BaselineRedUnskipped 中止整个 run（在第 298 行 clock 赋值之后触发）。
+        # 外部腿条件：基线脏、变异腿仍只出基线红且无 skip marker → 真身在循环
+        # 内抛 BaselineRedUnskipped 并 purge 文件条目。单脚本选面 + kill_bail
+        # 使 _skip_decision 放行到循环，clock 在进 _loop_legs 即被使用。
         from tests.support.gut_leg_fake import LegScript, make_leg_result
         _red_tail = "* test_red\n\t\ttest_red [Failed]\nRun Summary\n"
         monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once",
                             LegScript([make_leg_result(1, _red_tail, status="failed")]))
         store = ResumeStoreV2(str(proj), str(target), "res://tests/")
-        r = mrunner._run_mutant_loop_with_aborts(
-            target, str(proj), SRC, "", tagged, None, 60,
-            store2=store, prior_entries={}, scopes={"func:add": "h"})
+        _loop_fn = mrunner._run_mutant_loop_with_aborts
+        r = _loop_fn(
+            target, str(proj), SRC, "", tagged, "res://tests/test_a.gd", 60,
+            store2=store, prior_entries={}, scopes={"func:add": "h"},
+            kill_bail=True)
         assert r["ok"] is False
         assert r["summary"]["run_error"] is True
         assert store.load_entries() == {}, "中止后本轮判定零落库"
+
+        # 基线启动失败中止信封的 tail 截断契约：failures[0].reason 为固定前缀
+        # + tail 前 200 字符；走循环中止出口，不新增模块私有引用。
+        _lf_tail = ("Godot Engine v4.6\nAttempt to open script res://x.gd File not found\n"
+                    + "E" * 400)
+        monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once",
+                            lambda req: make_leg_result(1, _lf_tail, status="launch_error"))
+        _r_lf = _loop_fn(
+            target, str(proj), SRC, "", tagged, None, 60,
+            store2=store, prior_entries={}, scopes={"func:add": "h"})
+        assert _r_lf["failures"][0]["reason"] == \
+            f"godot launch failed on baseline run: {_lf_tail.strip()[:200]}"
 
 
 class TestFileLevelPurge:

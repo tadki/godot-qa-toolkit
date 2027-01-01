@@ -1488,14 +1488,17 @@
    "remaining_scope_note": "strengthen 仅清 _run_gut_on_project 3 处；_run_baseline 1 处与 _run_cold_legs 2 处因确定性时钟精确 tick 断言两类生产配合解决不了，保留待 Leader 裁决"
   },
   {
-   "batch": "b5i_fix_site2",
+   "batch": "fix_lost_both",
    "files": [
     "tests/unit/test_see1756_baseline_dirty.py"
    ],
    "removed_keys_in_step": [],
-   "baseline_total_now": 1836,
    "patch_baseline_total_before": 1836,
-   "patch_baseline_total_after": 1836
+   "patch_baseline_total_after": 1836,
+   "baseline_total_now": 1836,
+   "e4a_total_before": null,
+   "e4a_total_after": 2179,
+   "note": "修复阶段一对照丢失的 2 个位点：1756 用例改走越过 clock 的真实 BaselineRedUnskipped 中止，并在同用例补 tail[:200] 切片契约行为断言（干净树绿、双变异注入均 exit 1 实测）"
   }
  ],
  "baseline_after": {

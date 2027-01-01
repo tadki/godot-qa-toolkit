@@ -128,7 +128,17 @@ def src_namespace(files_s):
             mset.add(mod)
             table: dict = {}
             for st in getattr(tree, "body", []):
-                for b in _top_level_binders(st, 3, mset):
+                # 快路径：直接 binder 免函数调用；只有 Try/If 需要递归
+                # 下钻（延迟导出门面）。
+                if st.__class__ in (ast.Try, ast.If):
+                    binders = _top_level_binders(st, 3, mset)
+                elif isinstance(st, (ast.Import, ast.ImportFrom, ast.Assign,
+                                     ast.AnnAssign, ast.FunctionDef,
+                                     ast.AsyncFunctionDef, ast.ClassDef)):
+                    binders = (st,)
+                else:
+                    binders = ()
+                for b in binders:
                     if isinstance(b, (ast.FunctionDef, ast.AsyncFunctionDef)):
                         table[b.name] = "def"
                     elif isinstance(b, ast.ClassDef):

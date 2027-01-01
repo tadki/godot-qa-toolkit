@@ -166,6 +166,43 @@ def _gate_nodes(nodes):
     return out
 
 
+# 函数形参表预计算缓存（按 files_t 列表对象强引用）：func 分支的
+# func_args/func_params/func_kwonly 事实与内联逐字相同，只是在共享候选
+# 遍历（_COLLECT_CACHE）上一次性派生，首算热环内免 10K 级逐函数构建。
+_FUNCINFO_CACHE: dict = {}
+
+
+def _gate_funcinfo(files_t):
+    key = id(files_t)
+    hit = _FUNCINFO_CACHE.get(key)
+    if hit is not None and hit[0] is files_t:
+        return hit[1]
+    out: dict = {}
+    for rel, tree in files_t:
+        args: dict = {}
+        params: dict = {}
+        kwonly: dict = {}
+        for tag, node, _f in collect_patch_nodes(tree):
+            if tag != "func":
+                continue
+            a_node = node.args
+            if not a_node.kwonlyargs and not a_node.posonlyargs:
+                names = [a.arg for a in a_node.args]
+                args[node.name] = names
+                params[node.name] = tuple(names)
+                continue
+            names = [a.arg for a in a_node.posonlyargs + a_node.args]
+            args[node.name] = names
+            params[node.name] = frozenset(names) \
+                | frozenset(a.arg for a in a_node.kwonlyargs)
+            if a_node.kwonlyargs:
+                kwonly[node.name] = tuple(a.arg for a in a_node.kwonlyargs)
+        if args:
+            out[rel] = (args, params, kwonly)
+    _FUNCINFO_CACHE[key] = (files_t, out)
+    return out
+
+
 def _file_has_emit_candidates(nodes) -> bool:
     """文件候选里是否含可能发事件的类别（活跃 call / Store-Del attr /
     声明表或 modules 写赋值）。结果按 nodes 列表对象缓存（强引用持
@@ -228,6 +265,7 @@ def patch_gate_events(files_t=None, files_s=None,
     mset_tests = _tests_module_set(files_t)
     # 解析器外层构造、闭包共享（r 作形参会让文件自扫描生自指事件）。
     r = _Resolver(ns, mset, _SEAM_REGISTRY, mset_tests)
+    fileinfo = _gate_funcinfo(files_t)
 
     def compute_events():
         events: dict = {}
@@ -274,6 +312,12 @@ def patch_gate_events(files_t=None, files_s=None,
             if not _file_has_emit_candidates(nodes):
                 continue  # 无调用/属性写/声明表候选的文件不可能产生补丁事件
             r.reset(tree, rel)
+            fi = fileinfo.get(rel)
+            if fi is not None:
+                # func 分支的形参事实由 _gate_funcinfo 预计算（逐字同构）。
+                r.func_args.update(fi[0])
+                r.func_params.update(fi[1])
+                r.func_kwonly.update(fi[2])
             for tag, node, func in _gate_nodes(nodes):
                 # 高频标签内联（判定语义与 _feed_node 逐字一致，r.func
                 # 同步、局部导入键 (func, name) 才能命中）。
@@ -344,27 +388,8 @@ def patch_gate_events(files_t=None, files_s=None,
                         r_emit("unattributed", _UNRESOLVED, sym)
                     continue
                 if tag == "func":
-                    a_node = node.args
-                    # 快路径：无 posonly/kwonly 的常见形态免列表拼接与
-                    # frozenset。位置索引含仅位置形参（posonly 只能按位
-                    # 置传，idx 对齐调用点实参序）；kw-only 单列（W32）。
-                    if not a_node.kwonlyargs and not a_node.posonlyargs:
-                        names = [a.arg for a in a_node.args]
-                        r_func_args[node.name] = names
-                        r_func_params[node.name] = tuple(names)
-                        continue
-                    names = [a.arg for a in a_node.posonlyargs + a_node.args]
-                    r_func_args[node.name] = names
-                    # 纯位置参数存元组（`in` 同义）；有 kw-only/pos-only
-                    # 才付 frozenset 并集成本。
-                    r_func_params[node.name] = \
-                        tuple(names) if not a_node.kwonlyargs \
-                        and not a_node.posonlyargs \
-                        else frozenset(names) \
-                        | frozenset(a.arg for a in a_node.kwonlyargs)
-                    if a_node.kwonlyargs:
-                        r_func_kwonly[node.name] = tuple(
-                            a.arg for a in a_node.kwonlyargs)
+                    # 形参事实由 _gate_funcinfo 在文件开头整表装载（预计
+                    # 算逐字同构），热环内免逐函数构建。
                     continue
                 if tag == "class":
                     r_classes_add(node.name)
@@ -400,16 +425,27 @@ def patch_gate_events(files_t=None, files_s=None,
                         tkey = (func, t.id)
                         if value.__class__ is _A_NAME:
                             vid = value.id
-                            v = r_mod_get((func, vid)) or r_mod_get((None, vid)) \
-                                or r_local_get((func, vid)) \
-                                or r_local_get((None, vid)) \
-                                or r_loop_get((func, vid)) \
-                                or r_loop_get((None, vid))
-                            if v is not None:
-                                r.local_alias[tkey] = v
-                                continue
-                            inst = r_inst_get((func, vid)) \
-                                or r_inst_get((None, vid))
+                            if func is None:
+                                # 模块级赋值：两作用域键相同，免重复键构
+                                # 造与同一键的重复查找。
+                                v = r_mod_get((None, vid)) \
+                                    or r_local_get((None, vid)) \
+                                    or r_loop_get((None, vid))
+                                if v is not None:
+                                    r.local_alias[tkey] = v
+                                    continue
+                                inst = r_inst_get((None, vid))
+                            else:
+                                v = r_mod_get((func, vid)) or r_mod_get((None, vid)) \
+                                    or r_local_get((func, vid)) \
+                                    or r_local_get((None, vid)) \
+                                    or r_loop_get((func, vid)) \
+                                    or r_loop_get((None, vid))
+                                if v is not None:
+                                    r.local_alias[tkey] = v
+                                    continue
+                                inst = r_inst_get((func, vid)) \
+                                    or r_inst_get((None, vid))
                             if inst is not None:
                                 r.instances[tkey] = inst
                                 continue
@@ -428,8 +464,10 @@ def patch_gate_events(files_t=None, files_s=None,
                             vf = value.func
                             if vf.__class__ is _A_NAME:
                                 vid2 = vf.id
-                                bind2 = r_symsrc_get((func, vid2)) \
-                                    or r_symsrc_get((None, vid2))
+                                key_f2 = (func, vid2)
+                                key_n2 = (None, vid2)
+                                bind2 = r_symsrc_get(key_f2) \
+                                    or r_symsrc_get(key_n2)
                                 bmod2, _, bcls2 = bind2.rpartition(".") \
                                     if bind2 else ("", "", "")
                                 t2 = ns.get(bmod2) if bind2 else None
@@ -438,14 +476,14 @@ def patch_gate_events(files_t=None, files_s=None,
                                     r.instances[tkey] = bmod2
                                 elif vid2 in r_classes_local \
                                         or vid2 in _BUILTIN_LOCAL_FACTORIES \
-                                        or r_mod_get((func, vid2)) \
-                                        or r_mod_get((None, vid2)) \
-                                        or r_local_get((func, vid2)) \
-                                        or r_local_get((None, vid2)) \
-                                        or r_sym_std_get((func, vid2)) \
-                                        or r_sym_std_get((None, vid2)) \
-                                        or r_sym_tests_get((func, vid2)) \
-                                        or r_sym_tests_get((None, vid2)):
+                                        or r_mod_get(key_f2) \
+                                        or r_mod_get(key_n2) \
+                                        or r_local_get(key_f2) \
+                                        or r_local_get(key_n2) \
+                                        or r_sym_std_get(key_f2) \
+                                        or r_sym_std_get(key_n2) \
+                                        or r_sym_tests_get(key_f2) \
+                                        or r_sym_tests_get(key_n2):
                                     # W26：已知的测试侧工厂（tests 导入
                                     # 符号、本文件类、std/mock 名、内建
                                     # 构造器）保持自建语义。

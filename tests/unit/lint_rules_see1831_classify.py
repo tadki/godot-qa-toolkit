@@ -339,7 +339,8 @@ def _call_target_and_symbol(node, r: _Resolver):
     ``patch.object`` 认 (接收者, 名字)。"""
     func = node.func
     args = list(node.args)
-    kws = {k.arg: k.value for k in node.keywords if k.arg}
+    kws = {k.arg: k.value for k in node.keywords if k.arg} \
+        if node.keywords else {}
     name_attr = func.attr if isinstance(func, ast.Attribute) \
         else (func.id if isinstance(func, ast.Name) else None)
     if name_attr is None:
@@ -563,20 +564,21 @@ def _feed_node(r: _Resolver, tag, node, func) -> None:
             return
         base = node.module or ""
         for a in node.names:
-            full = f"{base}.{a.name}" if base else a.name
-            bind = a.asname or a.name
-            if base == "unittest.mock" and a.name in ("mock", "patch"):
+            an = a.name
+            bind = a.asname or an
+            full = base + "." + an if base else an
+            if base == "unittest.mock" and an in ("mock", "patch"):
                 r.sym_std[(None, bind)] = True
             elif full in r.mset:
                 r.mod_alias[(None, bind)] = full
             elif full in r.mset_tests or base == "tests" \
                     or base.startswith("tests."):
                 r.mod_alias[(None, bind)] = full
-            elif base == "unittest" and a.name == "mock":
+            elif base == "unittest" and an == "mock":
                 r.sym_std[(None, bind)] = True
-            elif base == "sys" and a.name == "modules":
+            elif base == "sys" and an == "modules":
                 r.sym_modules[(None, bind)] = True
-            elif base == "importlib" and a.name == "import_module":
+            elif base == "importlib" and an == "import_module":
                 r.sym_import_fn[(None, bind)] = True
             elif base.startswith(_SRC_PREFIX):
                 r.sym_src[(None, bind)] = full

@@ -39,6 +39,10 @@ def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
     for m in executed_list:
         fid = _fid_of_line(registry, getattr(m, "line", -1))
         groups.setdefault(fid, []).append(m)
+    # B08-1：账本事实包恰一次装载；逐 fid 调 resolve_function_selection
+    # （组装单源；fn 组数增长不放大底层记录装载）。
+    facts = truth_select.selection_facts(
+        str(Path(project_root).resolve()), rel)
     file_selection = {
         "source": "runtime_mapping", "zero_ref": False,
         "tests": selection_meta.get("tests") or [],
@@ -50,7 +54,8 @@ def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
     for fid, mutants in sorted(groups.items(), key=lambda kv: str(kv[0])):
         try:
             sel = truth_select.resolve_function_selection(
-                project_root, f, fid or "", file_selection=file_selection)
+                project_root, f, fid or "",
+                file_selection=file_selection, facts=facts)
         except truth_select.MutationSelectionError:
             raise
         group_glob = sel.get("tests_glob") or file_glob
@@ -84,11 +89,13 @@ def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
 
 def _line_map_sets(f, project_root, selection_meta, executed_list,
                    src=None) -> tuple:
-    """S2.3 守卫（runtime_mapping 必携带 resolved map path——缺失 = 具名
-    fail-loud，绝不回退默认路径重猜）+ 映射装载 + 行/名双表。
+    """S2.3 守卫（runtime_mapping 必携带账本标识——缺失 = 具名 fail-loud，
+    绝不回退默认重猜）+ 账本行事实包装载 + 行/名双表。
 
-    SEE-1691 §SPEC-001：续行位点按折叠后的语句起始行取行事实（cov 键是
-    语句起始行），结果按原位点行键控——分组签名/披露键保持位点原行。"""
+    B08-1：数据源 = `ledger_entry.file_probe_coverage`（零旧图、零
+    `view().doc`）。SEE-1691 §SPEC-001：续行位点按折叠后的语句起始行取
+    行事实（cov 键是语句起始行），结果按原位点行键控——分组签名/披露键
+    保持位点原行。"""
     from godot_qa_toolkit.mutation import truth_select
 
     mapping_path = (selection_meta.get("mapping") or {}).get("path")
@@ -96,14 +103,19 @@ def _line_map_sets(f, project_root, selection_meta, executed_list,
         raise truth_select.MutationSelectionError(
             "selection_metadata_inconsistent",
             "line_group_chunks: source=runtime_mapping without a resolved "
-            "map path — refusing to re-guess the default attribution map")
+            "ledger identity — refusing to re-guess the default "
+            "attribution map")
     rel = _res_path_of(f, project_root).removeprefix("res://")
-    # C3-R18（定案 22）：doc 装载走契约只读视图（零裸读/零路径查找）。
+    # B08-1：账本行事实经统一公开接口（读门异常 → 具名 fail-loud）。
     from godot_qa_toolkit.map_error_types import MapContractError
-    from godot_qa_toolkit.attrmap.map_read import view as _mc_view
+
+    def _le():
+        return __import__('importlib').import_module(
+            'godot_qa_toolkit.attrmap.ledger_entry')  # see1819-bazel-adaptation
 
     try:
-        doc = _mc_view(str(Path(project_root).resolve())).doc
+        pack = _le().file_probe_coverage(str(Path(project_root).resolve()),
+                                         rel)
     except MapContractError as e:  # noqa: BLE001 — 不可用即 fail-loud
         raise truth_select.MutationSelectionError(
             "line_selection_map_unusable", str(e)) from e
@@ -112,10 +124,10 @@ def _line_map_sets(f, project_root, selection_meta, executed_list,
     folded, _unattributed = fold_for_file(
         str(Path(project_root).resolve()), rel, want, src=src)
     lookup = {folded.get(ln, ln) for ln in want}
-    by_line_folded = truth_select._line_script_sets(doc, rel, lookup)
+    by_line_folded = truth_select._line_script_sets(pack, lookup)
     # SEE-1610 §SPEC-IMPL：test 级 allowlist 数据（身份 + script 车道）。
     from godot_qa_toolkit.mutation.truth_lines import line_identity_sets
-    idents_folded, lane = line_identity_sets(doc, rel, lookup)
+    idents_folded, lane = line_identity_sets(pack, lookup)
     by_line = {ln: by_line_folded.get(folded.get(ln, ln), set())
                for ln in want}
     idents = {ln: idents_folded.get(folded.get(ln, ln), []) for ln in want}

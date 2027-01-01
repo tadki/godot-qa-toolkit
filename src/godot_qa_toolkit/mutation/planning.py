@@ -548,6 +548,23 @@ def _warn_serial_fallback(file: str, reason: str | None) -> None:
           file=sys.stderr)
 
 
+def line_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
+                      selection_meta, baseline, timeout_factor,
+                      timeout_s, budget, mutate_all, attention, *, run_id,
+                      identity, worker_channel, total_sites, src=None,
+                      jobs=None, face=None):
+    """行组切分公开缝（B08-1：零旧图探针走公开名；实体本体 =
+    `planning_lines._line_group_chunks`，零第二实现）。"""
+    from godot_qa_toolkit.mutation.planning_lines import \
+        _line_group_chunks as _impl
+    return _impl(
+        f, project_root, file_glob, binary_kind, executed_list,
+        selection_meta, baseline, timeout_factor, timeout_s, budget,
+        mutate_all, attention, run_id=run_id, identity=identity,
+        worker_channel=worker_channel, total_sites=total_sites, src=src,
+        jobs=jobs, face=face)
+
+
 def _slice_retry_ids(f, project_root, budget, timeout_s, glob, binary_kind,
                      ids, baseline, timeout_factor, raw_total,
                      attention, jobs, run_id=None, identity=None,

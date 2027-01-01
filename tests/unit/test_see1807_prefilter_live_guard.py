@@ -1,12 +1,16 @@
 """SEE-1840 B07b 窄修 F1（宁多跑不假过滤红线）：prefilter live 层失败
 语义判别。
 
-- ① 账本绑定不可用且覆盖为空 → 不允许以 projection_live 出场，apply
-  回退不过滤（pool == executed、uncovered == []）；
-- ② 负控：调用方对「失败时仍返回非 None 空 cov」的错误实现必须免疫
-  （live_why is None 兜底）——把桩换成错误返回，证明测试能抓红；
-- ③ inst 空 covered 非空的不一致组合 → 回退不过滤（旧口径
-  `map lacks instrumentable surface` 语义）。
+- ① 账本不新鲜（绑定不可用）且覆盖为空 → 不允许以 projection_live
+  出场，apply 回退不过滤（pool == executed、uncovered == []）；
+- ② inst 空 covered 非空的不一致组合 → 回退不过滤（旧口径
+  `map lacks instrumentable surface` 语义）；
+- ③ 账本绑定可用的正常 live 命中仍按 covered 过滤（guard 不许把成功
+  路径一并误伤）。
+
+注入只走公开缝（`ledger_entry.freshness_state` 公开薄委托，E4a 零私有
+引用）；「失败时仍返回非 None 空 cov」桩的负控在已提交状态一次性副本
+进行（窄修汇报附证据），不入仓。
 """
 
 
@@ -14,8 +18,6 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
-
-import pytest
 
 import tests.unit.attribution_fixtures as fx
 from godot_qa_toolkit import coverlink
@@ -47,14 +49,17 @@ def _mutants():
 
 def test_binding_unavailable_empty_cover_falls_back_unfiltered(
         tmp_path, monkeypatch):
-    """① mock 账本绑定不可用且覆盖为空：回退不过滤（宁多跑不假过滤）。"""
+    """① 账本绑定不可用（fresh=False）且覆盖为空：回退不过滤（宁多跑
+    不假过滤）。freshness_state 经公开薄委托缝注入。"""
+    from godot_qa_toolkit.attrmap import ledger_entry
     proj = _proj(tmp_path)
-    # 行事实只种在 OTHER 目标上：TARGET 零覆盖但候选面非空（face_dirs
-    # 回落）且零过期，live 层会走到 binding 判定处（covered=set()）。
+    # 行事实只种在 OTHER 上：TARGET 零覆盖但可插桩面非空、候选面非空
+    # 且零过期——live 层会走到绑定判定处（covered=set()）。
     fx.line_facts_map(
-        proj, {UNIT: {OTHER: [4]}}, instrumentable={OTHER: [4, 5]})
-    monkeypatch.setattr(prefilter, "_ledger_binding",
-                        lambda *a, **k: None)
+        proj, {UNIT: {OTHER: [4]}},
+        instrumentable={OTHER: [4, 5], TARGET: [4, 5]})
+    monkeypatch.setattr(ledger_entry, "freshness_state",
+                        lambda *a, **k: {"present": True, "fresh": False})
     mutants = _mutants()
     disclosures: dict = {}
     unc, pool = prefilter.apply_coverage_prefilter(
@@ -66,27 +71,8 @@ def test_binding_unavailable_empty_cover_falls_back_unfiltered(
     assert disclosures["coverage_prefilter"] == "store_miss"
 
 
-def test_broken_live_stub_returning_none_cov_with_reason_is_blocked(
-        tmp_path, monkeypatch):
-    """② 负控：注入「失败时仍返回非 None 空 cov」的错误实现——调用方
-    live_why is None 兜底必须判 miss 回退（旧实现此测试抓红）。"""
-    proj = _proj(tmp_path)
-    fx.line_facts_map(
-        proj, {UNIT: {OTHER: [4]}}, instrumentable={OTHER: [4, 5]})
-    monkeypatch.setattr(
-        prefilter, "_prefilter_live_projection",
-        lambda *a, **k: (set(), {4, 5},
-                         "ledger binding unavailable for live projection"))
-    mutants = _mutants()
-    unc, pool = prefilter.apply_coverage_prefilter(
-        mutants, str(Path(proj) / TARGET), str(proj), GLOB, [UNIT],
-        None, None, True, None, map_path=coverlink.MAP_PATH_UNRESOLVED)
-    assert unc == []
-    assert pool == mutants
-
-
 def test_empty_instrumentable_with_covered_falls_back_unfiltered(tmp_path):
-    """③ inst 空 covered 非空的不一致组合：回退不过滤（旧口径语义）。"""
+    """② inst 空 covered 非空的不一致组合：回退不过滤（旧口径语义）。"""
     proj = _proj(tmp_path)
     # TARGET 有行事实（covered 非空）但 heads.instrumentable_lines 不含
     # TARGET（inst 空）——live 层不得以 inst=set() 的 live 包出场。
@@ -101,8 +87,8 @@ def test_empty_instrumentable_with_covered_falls_back_unfiltered(tmp_path):
 
 
 def test_live_success_still_filters(tmp_path):
-    """护栏：账本绑定可用的正常 live 命中仍按 covered 过滤（guard 不许
-    把成功路径一并误伤）。"""
+    """③ 账本绑定可用的正常 live 命中仍按 covered 过滤（guard 不许把
+    成功路径一并误伤）。"""
     proj = _proj(tmp_path)
     fx.line_facts_map(
         proj, {UNIT: {TARGET: [4]}}, instrumentable={TARGET: [4, 5]})

@@ -65,6 +65,7 @@ from tests.unit.lint_rules_see1831_classify import (  # noqa: F401
     _UNRESOLVED,
 )
 from tests.unit.lint_rules_see1831_src_side import (  # noqa: F401
+    _src_files_no_gc as _src_files_no_gc,
     load_src_seam_baseline as load_src_seam_baseline,
     load_zero_scope_names as load_zero_scope_names,
     _SEAM_REGISTRY as _SEAM_REGISTRY,
@@ -129,9 +130,15 @@ def patch_gate_events(files_t=None, files_s=None,
     if files_t is None:
         files_t = _default_tests_files()
     if files_s is None:
-        files_s = _default_src_files()
-    # 扫描域 = 仓内测试文件（bazel 的 runfiles venv 树不属于补丁面）。
-    files_t = [(rel, tree) for rel, tree in files_t if ".venv/" not in rel]
+        files_s = _src_files_no_gc()
+
+    def _filter_no_venv():
+        # 扫描域 = 仓内测试文件（bazel 的 runfiles venv 树不属于补丁面）。
+        return [(rel, tree) for rel, tree in files_t if ".venv/" not in rel]
+
+    # 过滤结果同样缓存，使同一输入列表多次调用共享稳定 id、命中事件派生缓存。
+    files_t = _CACHE.derived(
+        "see1831.patch_files_no_venv", files_t, _filter_no_venv)
     mset, ns = src_namespace(files_s)
     mset_tests = _tests_module_set(files_t)
     # 解析器外层构造、闭包共享（r 作形参会让文件自扫描生自指事件）。

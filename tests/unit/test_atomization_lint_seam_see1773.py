@@ -133,10 +133,11 @@ def test_e4c_stale_allowlist_entry_is_red(monkeypatch):
 # 基线按 f6be5edd 生成，本文件零基线事件。
 
 import textwrap  # noqa: E402
+import pytest as _pytest_self  # noqa: E402
 
 from tests.unit import lint_parse_cache as _SEE1831_CACHE  # noqa: E402
-from tests.unit.lint_rules_see1773 import (  # noqa: E402
-    src_files as _see1831_src_files,
+from tests.unit.lint_rules_see1831_src_side import (  # noqa: E402
+    _src_files_no_gc as _see1831_src_files,
 )
 from tests.unit.lint_rules_see1831 import (  # noqa: E402
     _INITIAL_EVENT_CAP,
@@ -161,6 +162,12 @@ def _see1831_gate(code):
     """合成样本走与真实文件同一条判定路径（真实 src 命名空间）。"""
     return patch_gate_events([(_SEE1831_REL, ast.parse(code))],
                              _see1831_src_files())
+
+
+@_pytest_self.fixture(scope="module")
+def _see1831_src_cache():
+    """门自检共享 src 解析缓存预热（首次解析属缓存加载，pytest 单列 setup）。"""
+    return _see1831_src_files()
 
 
 _SEE1831_W_POS = [
@@ -235,7 +242,7 @@ _SEE1831_W_POS = [
 ]
 
 
-def test_see1831_wtable_positive_hits():
+def test_see1831_wtable_positive_hits(_see1831_src_cache):
     """W1–W19、W21：判定面必命中，档位/模块/符号逐行断言（交付口径
     第 13 条）。"""
     for wid, code, expect in _SEE1831_W_POS:
@@ -246,7 +253,7 @@ def test_see1831_wtable_positive_hits():
         assert len(ev) == 1, f"{wid}: 多余事件 {dict(ev)}"
 
 
-def test_see1831_wtable_zero_events():
+def test_see1831_wtable_zero_events(_see1831_src_cache):
     """W15/W20/W22/W23/W24：合法与边界写法零事件（含实例档的 self 与
     非经典型排除、不存在的私有名不判、标准库出口不判、只读不判）。"""
     zero_rows = [
@@ -287,7 +294,7 @@ def test_see1831_wtable_zero_events():
                 f"{wid}: 禁止档位被命中 {dict(ev)}"
 
 
-def test_see1831_shared_cache_and_prefilter_equal(tmp_path):
+def test_see1831_shared_cache_and_prefilter_equal(tmp_path, _see1831_src_cache):
     """每个必命中例经共享解析缓存与直接 ast.parse 逐项相等；预筛开与关
     结果相等（交付口径第 10 条）。"""
     fs = _see1831_src_files()
@@ -394,7 +401,7 @@ def test_see1831_src_side_seam_rule():
     assert load_src_seam_baseline()
 
 
-def test_see1831_conservation_and_clearance_scripts():
+def test_see1831_conservation_and_clearance_scripts(_see1831_src_cache):
     """守恒与清零两脚本（判定函数由自检直接调用，交付口径第 5 条）：迁
     移对配上通过；未配对新键红；聚合上升红；补丁减少不算失败；清零谓词
     交集空/非空、键换宿主仍被计入。"""
@@ -449,7 +456,7 @@ def test_see1831_conservation_and_clearance_scripts():
         assert k.split("|", 3)[3] in names, k
 
 
-def test_see1831_real_tree_gate_green():
+def test_see1831_real_tree_gate_green(_see1831_src_cache):
     """真实树正门 + 扫描域在场守卫 + 门输出为空（§SPEC-007 判据语义）。"""
     files = _see1773_tests_files()
     assert len(files) >= 600, "扫描域在场守卫"

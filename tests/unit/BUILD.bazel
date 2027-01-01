@@ -181,10 +181,11 @@ pytest_test(
     ],
     deps = [
         ":lint_parse_cache",
-        ":lint_rules_see1773",
         ":lint_rules_see1773_seam",
         ":lint_rules_see1831",
+        ":lint_rules_see1831_src_side",
         "//tests:conftest",
+        "@pypi//pytest",
     ],
 )
 

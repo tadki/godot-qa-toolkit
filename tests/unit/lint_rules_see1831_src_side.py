@@ -39,6 +39,20 @@ _SEAM_REGISTRY = {
 }
 
 
+def _src_files_no_gc():
+    """共享 src_files() 包装：冷解析期间暂停自动 GC（显式 freeze_once 仍照旧
+    执行），免去全树 AST 分配触发的自动代际扫描；缓存命中时代价可忽略。"""
+    import gc
+    was = gc.isenabled()
+    if was:
+        gc.disable()
+    try:
+        return _default_src_files()
+    finally:
+        if was:
+            gc.enable()
+
+
 def load_src_seam_baseline() -> "dict[str, int]":
     data = json.loads(_SRC_BASELINE_JSON.read_text(encoding="utf-8"))
     return data["baseline"]
@@ -160,28 +174,31 @@ def src_seam_by_value_imports(files_s) -> "dict[str, int]":
 
     预筛：文件文本不含任一登记接缝名则整文件跳过（接缝名是按值导入的
     必要标识符，标识符级严格超集），绝大多数 src 文件免 walk。"""
-    mset, _ns = src_namespace(files_s)
-    seam_names = {n for names in _SEAM_REGISTRY.values() for n in names}
-    counts: dict = {}
-    for rel, tree in files_s:
-        if not rel.startswith(f"src/{_SRC_PREFIX}/"):
-            continue
-        text = _CACHE.tree_text(tree)
-        if text is not None and not any(n in text for n in seam_names):
-            continue
-        importer = _tail_module(rel)
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.ImportFrom):
+    def compute():
+        mset, _ns = src_namespace(files_s)
+        seam_names = {n for names in _SEAM_REGISTRY.values() for n in names}
+        counts: dict = {}
+        for rel, tree in files_s:
+            if not rel.startswith(f"src/{_SRC_PREFIX}/"):
                 continue
-            target = _resolve_from_module(importer, node, mset)
-            if target is None:
+            text = _CACHE.tree_text(tree)
+            if text is not None and not any(n in text for n in seam_names):
                 continue
-            for name in _SEAM_REGISTRY.get(target, ()):
-                for a in node.names:
-                    if a.name == name:
-                        key = f"{importer}|{target}|{name}"
-                        counts[key] = counts.get(key, 0) + 1
-    return counts
+            importer = _tail_module(rel)
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.ImportFrom):
+                    continue
+                target = _resolve_from_module(importer, node, mset)
+                if target is None:
+                    continue
+                for name in _SEAM_REGISTRY.get(target, ()):
+                    for a in node.names:
+                        if a.name == name:
+                            key = f"{importer}|{target}|{name}"
+                            counts[key] = counts.get(key, 0) + 1
+        return counts
+
+    return _CACHE.derived("see1831.src_seam_by_value_imports", files_s, compute)
 
 
 def src_seam_import_offenders(files_s=None,
@@ -189,7 +206,7 @@ def src_seam_import_offenders(files_s=None,
     """门首提交后登记的接缝名不得被别的模块按值导入；既有按值导入处进
     只减不增基线（规则代码从 JSON 读取，不在代码里另写集合）。"""
     if files_s is None:
-        files_s = _default_src_files()
+        files_s = _src_files_no_gc()
     if baseline is None:
         baseline = load_src_seam_baseline()
     counts = src_seam_by_value_imports(files_s)
@@ -216,7 +233,7 @@ def bearer_modules(files_s=None, origin_names=None) -> "set[str]":
     """承接模块：当前 src 树顶层含有任一原始定义名（def/class）的模块
     （动态闭包，方案 §2.6；不绑模块名）。"""
     if files_s is None:
-        files_s = _default_src_files()
+        files_s = _src_files_no_gc()
     if origin_names is None:
         origin_names = set(load_zero_scope_names()["names"])
     _, ns = src_namespace(files_s)
@@ -248,7 +265,7 @@ def clearance_offenders(events, origin_names=None, bearers=None) -> dict:
     if origin_names is None:
         origin_names = set(load_zero_scope_names()["names"])
     if bearers is None:
-        bearers = bearer_modules(files_s=_default_src_files(),
+        bearers = bearer_modules(files_s=_src_files_no_gc(),
                                  origin_names=origin_names)
     scope = clearance_scope(events, origin_names, bearers)
     return {"remaining": scope, "remaining_keys": len(scope),

@@ -122,6 +122,31 @@ def _tests_module_set(files_t) -> "set[str]":
     return out
 
 
+_EMIT_CAND_CACHE: dict = {}
+
+
+def _file_has_emit_candidates(nodes) -> bool:
+    """文件候选里是否含可能发事件的类别（call / Store-Del attr / List 赋值）。
+    结果按 nodes 列表对象缓存（强引用持 nodes 防 id 复用）。"""
+    key = id(nodes)
+    hit = _EMIT_CAND_CACHE.get(key)
+    if hit is not None and hit[0] is nodes:
+        return hit[1]
+    flag = False
+    for tag, node, _f in nodes:
+        if tag == "call":
+            flag = True
+            break
+        if tag == "attr" and node.ctx.__class__ is not _A_LOAD:
+            flag = True
+            break
+        if tag == "assign" and node.value.__class__ is ast.List:
+            flag = True
+            break
+    _EMIT_CAND_CACHE[key] = (nodes, flag)
+    return flag
+
+
 def patch_gate_events(files_t=None, files_s=None,
                       prefilter=True) -> "dict[str, int]":
     """全 tests 树的重绑事件计数（键＝档|测试文件|src 模块|符号）。
@@ -164,7 +189,6 @@ def patch_gate_events(files_t=None, files_s=None,
         r_func_args = r.func_args
         r_func_params = r.func_params
         r_classes_add = r.classes_local.add
-        r_callsites_list = r.callsites_list
         r_mod_get = r.mod_alias.get
         r_local_get = r.local_alias.get
         r_loop_get = r.loop_alias.get
@@ -183,16 +207,16 @@ def patch_gate_events(files_t=None, files_s=None,
             nodes = collect_patch_nodes(tree)
             if not prefilter:
                 nodes = _with_all_calls(tree, nodes)
+            if not _file_has_emit_candidates(nodes):
+                continue  # 无调用/属性写/声明表候选的文件不可能产生补丁事件
             r.reset(tree, rel)
-            for tag, node, func in nodes:
+            work_nodes = [item for item in nodes if item[0] != "callany"]
+            for tag, node, func in work_nodes:
                 # 高频标签内联（判定语义与 _feed_node 逐字一致，r.func
                 # 同步、局部导入键 (func, name) 才能命中）。
                 if func is not cur_func:
                     r.func = func
                     cur_func = func
-                if tag == "callany":  # 分发按标签频次排（callany 最多）
-                    r_callsites_list.append(node)
-                    continue
                 if tag == "attr":
                     if node.ctx.__class__ is _A_LOAD:
                         continue
@@ -432,6 +456,10 @@ def patch_gate_events(files_t=None, files_s=None,
                         pass  # tests 包内符号导入：不绑定（W25 由模块名绑定承接）
                     else:
                         r_sym_std[(None, bind)] = True
+            if r.deferred:
+                r.callsites_list.extend(
+                    item[1] for item in nodes if item[0] == "callany")
+                r.func = nodes[-1][2] if nodes else None
             _resolve_deferred(r)
             for k, v in r.events.items():
                 events[k] = events.get(k, 0) + v

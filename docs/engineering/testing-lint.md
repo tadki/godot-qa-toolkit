@@ -55,7 +55,8 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 位置是 `tests/unit/test_atomization_lint_see1773.py`（E1–E3）与
 `tests/unit/test_atomization_lint_seam_see1773.py`（E4a–E4c）；规则实现
 在 `tests/unit/lint_rules_see1773.py`（E1–E3）与
-`tests/unit/lint_rules_see1773_seam.py`（E4，扫描域 tests/ 全树）。
+`tests/unit/lint_rules_see1773_seam.py`（E4，扫描域 tests/ 全树）。E1、E2-F 与 L3 行数门
+的取舍与取代关系见 [ADR-0036](../adr/0036-block-implicit-channels-and-drop-file-length-baseline.md)。
 
 | 规则 | 查什么 |
 |---|---|
@@ -177,8 +178,8 @@ python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/archi-see1782-g.json -
     与 `test_risk_crap_contract.py`、`test_risk_identity_shadow.py` 仅部分函数带 `@_SKIP_NO_KOL`（`skipif`），文件其余用例仍收集；
     无 KOL tar 且无 KOL 检出时模块级 `pytest.skip` 的 `tests/bdd/test_see1546_wp1a_kol.py` 与
     `test_see1288_fork_cli.py`（均不在基线内）收集为 0，使 `checked_files` 比有 KOL 时少 2
-    （无 KOL 实测 `manifest_entries=101 checked_files=534 PASS`；有 KOL 时上界为 563 个测试文件
-    减 27 个纯 `real_godot` 文件，即 536 个）。
+    （无 KOL 实测 `manifest_entries=101 checked_files=534 PASS`，是测试文件为 563 个时的读数；
+    有 KOL 时上界为测试文件数减纯 `real_godot` 文件数，2027-01-02 于 `1fd54cca` 为 568 − 28 = 540 个）。
 - **拆分文件现状（均 ≤18 条、不占基线，拆分只移动代码不改断言）**：`tests/unit/` 下
   `test_canonical_input_contract_see1546_part01` 至 `_part16`（16 片）、
   `test_see1811_harden_perf_cov_part01` 至 `_part06`（6 片），以及

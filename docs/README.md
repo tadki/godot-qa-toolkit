@@ -115,6 +115,7 @@
 | [ADR-0031](adr/0031-ledger-single-source-read-gate-and-no-full-fallback.md) | 账本路径以逐记录判据为单源、环境子键分三层并取消全量回退（修订 ADR-0029 第 3、4 点） |
 | [ADR-0032](adr/0032-bazel-ledger-selection-and-two-tier-ci.md) | 账本选测与两层 CI（取代 ADR-0014，关闭 Nx / Turborepo 旧提议） |
 | [ADR-0033](adr/0033-python-baseline-312.md) | Python 基线收敛为 3.12 |
+| [ADR-0036](adr/0036-block-implicit-channels-and-drop-file-length-baseline.md) | 封堵环境变量与全局状态暗道：环境变量只读、Godot 二进制覆盖值改走会话槽、模块级状态登记表冻结；取消行数门基线白名单 |
 
 ### 3.5 操作指南
 

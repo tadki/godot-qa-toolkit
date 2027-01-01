@@ -139,10 +139,37 @@ def _tests_module_set(files_t) -> "set[str]":
 
 _EMIT_CAND_CACHE: dict = {}
 
+# 文件级活跃 call 名单（标识符级必要条件）：判定面可能由这些名字的调用
+# 发事件。getattr 与裸 import_module 调用在本门从不发事件（前者只属 E4a
+# 通道；后者只有作为赋值值或 setattr 接收者才被消费，两种形态各自带来
+# assign/call(setattr) 活跃候选），不进名单。
+_EMIT_CALL_NAMES = frozenset({
+    "setattr", "delattr", "patch", "object", "setitem", "dict", "update"})
+_MODULES_CALL_NAMES = frozenset({"setitem", "dict", "update"})
+
+# 门侧工作视图缓存（按 nodes 列表对象强引用）：滤掉 callany（只作形参特
+# 化调用点，循环尾统一物化）与私有名 Load 属性读（E4a B 通道候选，门内
+# ctx=Load 直接 continue），使首算热环免每 run 重建过滤列表。
+_GATE_NODES_CACHE: dict = {}
+
+
+def _gate_nodes(nodes):
+    key = id(nodes)
+    hit = _GATE_NODES_CACHE.get(key)
+    if hit is not None and hit[0] is nodes:
+        return hit[1]
+    out = [item for item in nodes
+           if item[0] != "callany"
+           and not (item[0] == "attr"
+                    and item[1].ctx.__class__ is _A_LOAD)]
+    _GATE_NODES_CACHE[key] = (nodes, out)
+    return out
+
 
 def _file_has_emit_candidates(nodes) -> bool:
-    """文件候选里是否含可能发事件的类别（call / Store-Del attr / List 赋值）。
-    结果按 nodes 列表对象缓存（强引用持 nodes 防 id 复用）。"""
+    """文件候选里是否含可能发事件的类别（活跃 call / Store-Del attr /
+    声明表或 modules 写赋值）。结果按 nodes 列表对象缓存（强引用持
+    nodes 防 id 复用）。"""
     key = id(nodes)
     hit = _EMIT_CAND_CACHE.get(key)
     if hit is not None and hit[0] is nodes:
@@ -150,8 +177,13 @@ def _file_has_emit_candidates(nodes) -> bool:
     flag = False
     for tag, node, _f in nodes:
         if tag == "call":
-            flag = True
-            break
+            f = node.func
+            na = f.attr if f.__class__ is _A_ATTRIBUTE else \
+                (f.id if f.__class__ is _A_NAME else None)
+            if na in _EMIT_CALL_NAMES:
+                flag = True
+                break
+            continue
         if tag == "attr" and node.ctx.__class__ is not _A_LOAD:
             flag = True
             break
@@ -242,8 +274,7 @@ def patch_gate_events(files_t=None, files_s=None,
             if not _file_has_emit_candidates(nodes):
                 continue  # 无调用/属性写/声明表候选的文件不可能产生补丁事件
             r.reset(tree, rel)
-            work_nodes = [item for item in nodes if item[0] != "callany"]
-            for tag, node, func in work_nodes:
+            for tag, node, func in _gate_nodes(nodes):
                 # 高频标签内联（判定语义与 _feed_node 逐字一致，r.func
                 # 同步、局部导入键 (func, name) 才能命中）。
                 if func is not cur_func:
@@ -314,8 +345,14 @@ def patch_gate_events(files_t=None, files_s=None,
                     continue
                 if tag == "func":
                     a_node = node.args
-                    # 位置索引含仅位置形参（posonly 只能按位置传，idx
-                    # 对齐调用点实参序）；kw-only 单列（W32 关键字归属）。
+                    # 快路径：无 posonly/kwonly 的常见形态免列表拼接与
+                    # frozenset。位置索引含仅位置形参（posonly 只能按位
+                    # 置传，idx 对齐调用点实参序）；kw-only 单列（W32）。
+                    if not a_node.kwonlyargs and not a_node.posonlyargs:
+                        names = [a.arg for a in a_node.args]
+                        r_func_args[node.name] = names
+                        r_func_params[node.name] = tuple(names)
+                        continue
                     names = [a.arg for a in a_node.posonlyargs + a_node.args]
                     r_func_args[node.name] = names
                     # 纯位置参数存元组（`in` 同义）；有 kw-only/pos-only
@@ -439,7 +476,7 @@ def patch_gate_events(files_t=None, files_s=None,
                         (nf.id if nf.__class__ is _A_NAME else None)
                     # modules 映射的 setitem/patch.dict/update 写形态
                     # （W35–W39/W41/W47）。
-                    if na in ("setitem", "dict", "update") \
+                    if na in _MODULES_CALL_NAMES \
                             and _call_sys_modules_write(node, r):
                         continue
                     # 仅 setattr 内联；delattr 留在 classify 唯一活路径

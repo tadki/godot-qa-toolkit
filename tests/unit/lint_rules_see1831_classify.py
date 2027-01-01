@@ -229,9 +229,13 @@ def _string_patch_target(dotted, r: _Resolver):
 def _import_module_call_p(call, r: _Resolver) -> bool:
     """是否 import_module 调用（W33：按导入绑定解析，不看函数名字面）——
     裸名须绑定 ``from importlib import import_module [as 别名]``；属性形
-    态须根名绑定 ``import [.]importlib [as 别名]``（含中间属性链）。"""
+    态须根名绑定 ``import [.]importlib [as 别名]``（含中间属性链）。
+    性能：绑定表为空时裸名形态直接否决（首算热路径，绝大多数文件无
+    importlib 辅助导入）。"""
     func = call.func
     if isinstance(func, ast.Name):
+        if not r.sym_import_fn:
+            return False
         return bool(r.sym_import_fn.get((r.func, func.id))
                     or r.sym_import_fn.get((None, func.id)))
     if isinstance(func, ast.Attribute):

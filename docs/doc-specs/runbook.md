@@ -10,7 +10,7 @@
 | 回答的问题 | 这个任务怎么跑通、报错了怎么排 |
 | 存放路径 | `docs/runbook/*.md`；本仓的运维页在 `.dev/docs/` |
 | 语言 | `docs/runbook/` 用英文（与 `--help` 输出一致）；`.dev/docs/` 用中文 |
-| 篇幅上限 | 单篇 ≤200 行且 ≤20KB |
+| 篇幅上限 | 不设单篇上限；位置属现状类，计入文档总量（见[文档维护指引](../doc-maintenance.md)入口） |
 
 ## 写作契约
 
@@ -43,7 +43,7 @@
 - Output & exit codes 只写使用者需要看的键和退出码，字段全表链接到机器契约。
 - Failure semantics 用「症状 → 原因 → 处置」表，处置给命令。
 - Command reference 与 `gqt <命令> --help` 逐项一致，并写明对齐的版本；`--help` 变了，同一提交更新。
-- 超限按任务或子命令拆分，并在 `docs/runbook/README.md` 登记新分册。
+- 需要拆分时按任务或子命令拆，并在 `docs/runbook/README.md` 登记新分册。
 
 ## 格式模板
 
@@ -90,7 +90,7 @@
 
 ## 自检清单
 
-- [ ] ≤200 行且 ≤20KB。
+- [ ] 文档总量未超限（检查命令见[文档维护指引](../doc-maintenance.md)第 5 节）。
 - [ ] 各段齐全且顺序正确。
 - [ ] 每条示例命令实跑通过。
 - [ ] Command reference 与 `--help` 逐项一致。

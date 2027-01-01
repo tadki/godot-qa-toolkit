@@ -72,18 +72,22 @@ def test_binding_unavailable_empty_cover_falls_back_unfiltered(
 
 
 def test_empty_instrumentable_with_covered_falls_back_unfiltered(tmp_path):
-    """② inst 空 covered 非空的不一致组合：回退不过滤（旧口径语义）。"""
+    """② inst 空 covered 非空的不一致组合：回退不过滤（旧口径语义），
+    且披露为 store_miss（不得以 projection_live 出场）。"""
     proj = _proj(tmp_path)
     # TARGET 有行事实（covered 非空）但 heads.instrumentable_lines 不含
     # TARGET（inst 空）——live 层不得以 inst=set() 的 live 包出场。
     fx.line_facts_map(
         proj, {UNIT: {TARGET: [4]}}, instrumentable={OTHER: [4, 5]})
     mutants = _mutants()
+    disclosures: dict = {}
     unc, pool = prefilter.apply_coverage_prefilter(
         mutants, str(Path(proj) / TARGET), str(proj), GLOB, [UNIT],
-        None, None, True, None, map_path=coverlink.MAP_PATH_UNRESOLVED)
+        None, None, True, disclosures,
+        map_path=coverlink.MAP_PATH_UNRESOLVED)
     assert unc == []
     assert pool == mutants
+    assert disclosures["coverage_prefilter"] == "store_miss", disclosures
 
 
 def test_live_success_still_filters(tmp_path):

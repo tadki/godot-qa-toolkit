@@ -197,12 +197,14 @@ class TestA05ProjectionBinding:
         assert source == "projection_store"
         assert cov == {2} and inst == {2, 3}
 
-    def test_line_fact_change_misses_store(self, tmp_path, monkeypatch):
-        """B07b 改钉（D18 账本 create-if-absent 不变量）：行事实篡改经
-        同身份写入不生效（key 由输入内容决定、对象 create-if-absent）——
-        store 命中的 {2} 是账本真值；「行事实漂移 → miss」语义由输入
-        漂移（文件内容变化 → key 变 → 记录过期 → stale 回退）承接
-        （见 `test_prefilter_stale_map_falls_back_with_reasons`）。"""
+    def test_same_identity_line_fact_rewrite_keeps_store_truth(
+            self, tmp_path, monkeypatch):
+        """B07b 改钉（D18 账本 create-if-absent 不变量；窄修 F8 (c) 改名
+        对齐断言）：行事实篡改经同身份写入不生效（key 由输入内容决定、
+        对象 create-if-absent）——store 命中的 {2} 是账本真值。「行事实
+        漂移 → miss」语义由输入漂移（文件内容变化 → key 变 → 记录过期 →
+        stale 回退）承接（见 `test_prefilter_stale_map_falls_back_
+        unfiltered_with_reasons`）。"""
         proj = _proj(tmp_path)
         self._projected_once(proj, monkeypatch)
         fx.line_facts_map(proj, {UNIT: {TARGET: [3]}},

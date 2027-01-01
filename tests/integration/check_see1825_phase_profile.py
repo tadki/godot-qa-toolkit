@@ -360,9 +360,11 @@ def _merge_leaf_records(recs):
         item["workload"] = wl
         out.append({"name": item["name"], "duration_s": item["duration_s"], "workload": wl})
     return out
-def _gut_src(hot_rel):
-    return (f'extends GutTest\nconst P = preload("res://{hot_rel}")\n\n'
-            "func test_hot_value() -> void:\n\tassert_eq(P.new().value(), 7)\n")
+def _gut_src(hot_rel, n_funcs=1):
+    funcs = "\n\n".join(
+        f"func test_hot_value_{i}() -> void:\n\tassert_eq(P.new().value(), 7)"
+        for i in range(max(1, int(n_funcs))))
+    return (f'extends GutTest\nconst P = preload("res://{hot_rel}")\n\n{funcs}\n')
 
 
 def _prod_src(ret):
@@ -409,9 +411,11 @@ MID_PROD_FILES = ("systems/prod/hot_a.gd", "systems/prod/bulk_a.gd",
 
 def build_mid_fixture(root: Path, godot: str, gut_src: str, gh_src: str) -> dict:
     """§SPEC-075①：确定性中夹具——账本记录量级为 KOL 的一成到四成
-    （约 520～2100 条），含「同一脚本多条记录」形态；源内容全部由
-    常量模板生成，同参数两次生成文件清单与摘要一致；只读 KOL 源目录
-    addons 下两个目录作引擎侧来源，不写 KOL 源目录。"""
+    （约 520～2100 条；30 hot 脚本×3 用例 + 120 bulk 脚本×2 用例 +
+    48 feature ≈ 616 条），含「同一脚本多条记录」形态（hot 脚本各 3 条、
+    bulk 脚本各 2 条）；源内容全部由常量模板生成，同参数两次生成文件
+    清单与摘要一致；只读 KOL 源目录 addons 下两个目录作引擎侧来源，
+    不写 KOL 源目录。"""
     from godot_qa_toolkit.measurement.renew_runtime import (
         isolated_probe_env, remove_isolated_probe_env)
 
@@ -422,16 +426,17 @@ def build_mid_fixture(root: Path, godot: str, gut_src: str, gh_src: str) -> dict
     for name in MID_PROD_FILES[1:]:
         (root / name).write_text(_prod_src(len(name)), encoding="utf-8")
     tests_dir = root / "tests" / "unit"
-    # 30 个脚本引用 hot_a（gut 选靶落在 20～40 区间）+ 60 个分摊 bulk
+    # 30 个脚本引用 hot_a（gut 选靶落在 20～40 区间），各 3 条用例——
+    # 「同一脚本多条记录」形态；bulk 120 脚本各 2 条用例分摊 6 个生产文件
     for i in range(30):
         (tests_dir / f"test_hot_{i + 1:02d}.gd").write_text(
-            _gut_src("systems/prod/hot_a.gd"), encoding="utf-8")
+            _gut_src("systems/prod/hot_a.gd", 3), encoding="utf-8")
     bulk_cycle = MID_PROD_FILES[1:]
-    for i in range(60):
+    for i in range(120):
         (tests_dir / f"test_bulk_{i + 1:02d}.gd").write_text(
-            _gut_src(bulk_cycle[i % len(bulk_cycle)]), encoding="utf-8")
+            _gut_src(bulk_cycle[i % len(bulk_cycle)], 2), encoding="utf-8")
     feats_dir = root / "addons" / "gqt_gherkin" / "features"
-    for i in range(24):
+    for i in range(48):
         name = f"m{i + 1:02d}"
         (feats_dir / f"{name}.feature").write_text(pf._feature_src(name), encoding="utf-8")
     env, iso_root = isolated_probe_env()
@@ -443,8 +448,10 @@ def build_mid_fixture(root: Path, godot: str, gut_src: str, gh_src: str) -> dict
     finally:
         remove_isolated_probe_env(iso_root)
     return {"fixture_scale": "mid", "small_root": str(root),
-            "hot_prod": "systems/prod/hot_a.gd", "gut_scripts_written": 90,
-            "features_written": 24, "wall_s": round(time.monotonic() - t0, 1)}
+            "hot_prod": "systems/prod/hot_a.gd", "gut_scripts_written": 150,
+            "features_written": 48,
+            "hot_same_script_records": 90, "bulk_same_script_records": 240,
+            "wall_s": round(time.monotonic() - t0, 1)}
 
 
 def _current_records(root: Path) -> list:

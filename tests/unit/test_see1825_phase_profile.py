@@ -1,10 +1,11 @@
-"""§SPEC-070/071 剖析与对比纯函数判别测试（15 条 ≤18，零 skip，零子进程，零仓库文件读取）。"""
+"""§SPEC-070/071 剖析与对比纯函数判别测试（17 条 ≤18，零 skip，零子进程，零仓库文件读取）。"""
 
 from __future__ import annotations
 
 from tests.support.phase_profile import (
     aggregate_concurrent_substeps,
     aggregate_substeps,
+    build_round_args,
     compare_rounds,
     decompose_leg,
     guard_root_pure,
@@ -16,6 +17,7 @@ from tests.support.phase_profile import (
     select_gut_target,
     stage_regression_ok,
     sums_for_report,
+    templates_decomposition,
     threshold_met,
     validate_profile_report,
     validate_round,
@@ -196,3 +198,27 @@ def test_stage_regression_and_median():
     reg = stage_regression_ok({"a": 10.0, "b": 20.0}, {"a": 10.5, "b": 23.0}, 0.1)
     assert reg["ok"] is False and reg["items"]["a"]["over"] is False
     assert median_of([3.0, 1.0, 2.0]) == 2.0 and median_of([4.0, 1.0]) == 2.5 and median_of([]) == 0.0
+
+
+def test_templates_parallel_pool_item_and_serial_unchanged():
+    """D-026：并行池路径父进程无叶子时出一项「进程池整体准备」且覆盖 1；
+    串行路径叶子已覆盖墙钟时不加该项、不过计、行为不变。"""
+    par = templates_decomposition([], 4.0, n_templates_files=429, workers=4, parallel=True)
+    assert len(par["items"]) == 1 and par["coverage"] == 1.0 and par["ok"] is True
+    it = par["items"][0]
+    assert "process_pool" in it["name"] and "glue" not in it["name"]
+    assert it["workload"]["n_templates_files"] == 429 and it["workload"]["workers"] == 4
+    assert it["workload"]["per_file_timing_recovered"] is False
+    par2 = templates_decomposition([_sub("tpl:leaf", 1.5)], 4.0, n_templates_files=429,
+                                   workers=4, parallel=True)
+    assert [i["name"] for i in par2["items"]].count("process_pool_prepare") == 1
+    ser = templates_decomposition([_sub("tpl:leaf", 4.0)], 4.0, parallel=False)
+    assert [i["name"] for i in ser["items"]] == ["tpl:leaf"]
+    assert ser["over"] is False and ser["ok"] is True
+
+
+def test_templates_leaves_exceed_wall_red():
+    """叶子之和超过段墙钟判红（防过计门不被并行池项绕过）。"""
+    r = templates_decomposition([_sub("tpl:leaf", 0.8), _sub("tpl:leaf2", 0.8)],
+                                1.0, n_templates_files=10, workers=4, parallel=True)
+    assert r["over"] is True and r["ok"] is False

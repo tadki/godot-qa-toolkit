@@ -71,6 +71,46 @@ def aggregate_concurrent_substeps(substeps: list, stage_total_s: float,
             "coverage": coverage, "items": rows, "ok": ok, "reason": reason}
 
 
+def templates_decomposition(parent_items, stage_wall_s, n_templates_files=0,
+                            workers=1, parallel=False) -> dict:
+    """D-026 并行模板段归因：进程池 worker 内的叶子不会回传父进程——父进程
+    可见叶子照旧保留，剩余未覆盖墙钟记为一项进程池整体准备（名字含
+    process_pool、不叫 glue），workload 写明模板文件数、池 worker 数及
+    「未逐文件回收计时」（per_file_timing_recovered=False）。串行路径
+    不加该项；覆盖、残差、不过计全部沿用 decompose_leg 原口径（叶子之和
+    超墙钟仍判 over 与 ok=False）。"""
+    items = [{"name": str(s.get("name")),
+              "duration_s": round(float(s.get("duration_s") or 0.0), 4),
+              "workload": dict(s.get("workload") or {})} for s in (parent_items or [])]
+    wall = float(stage_wall_s or 0.0)
+    if parallel and wall > 0:
+        covered = sum(i["duration_s"] for i in items)
+        rem = round(max(0.0, wall - covered), 4)
+        if rem > 0:
+            items.append({
+                "name": "process_pool_prepare",
+                "duration_s": rem,
+                "workload": {"n_templates_files": int(n_templates_files or 0),
+                             "workers": int(workers or 1),
+                             "per_file_timing_recovered": False},
+            })
+    return decompose_leg(items, wall)
+
+
+def build_round_args(scenario: str, version: str, root_str: str,
+                     fixture_scale: str = "", warmup: bool = False) -> list:
+    """轮参数纯函数（§SPEC-075④＋D-026 批次裁决）：KOL 普通复制件分支与
+    夹具 existing-copy 分支里，基线轮一律追加 --skip-coverage（基线旧代码
+    缺新剖析缝隙，不做覆盖与残差校验），受验轮一律不带；预热轮走夹具
+    生成参数且不带 --skip-coverage。"""
+    args = ["--project-root", str(root_str), "--scenario", str(scenario)]
+    if fixture_scale and warmup:
+        args += ["--fixture", str(fixture_scale), "--small-root", str(root_str)]
+    elif version == "baseline":
+        args.append("--skip-coverage")
+    return args
+
+
 def decompose_leg(substep_records: list, leg_wall_s: float) -> dict:
     """§SPEC-074①（停点 B 二审第 3 项）：`_residual_uncovered` 不计入
     子步之和——`substep_total_s` 只含真实子步；残差单列 `residual_s` 与

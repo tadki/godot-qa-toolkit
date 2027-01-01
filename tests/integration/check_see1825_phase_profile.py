@@ -230,7 +230,21 @@ def install_seam_hooks():
     _set(lc, "_load_state", make_scope("pre_load", "_load_state", lc._load_state))
     _set(lg, "load_inputs", make_leaf("load_inputs", lg.load_inputs))
     _set(lg, "records_state", make_leaf("records_state_in_load", lg.records_state))
-    _set(renew_exec, "shared_templates_once", make_scope("templates", "templates", renew_exec.shared_templates_once))
+    orig_tpl_once = renew_exec.shared_templates_once
+
+    def _tpl_once_recorder(root, inst_targets, recipe):
+        # D-026：进程池 worker 内的叶子留在 worker 内存——这里只记录父进程
+        # 可知的规模与池宽度（不改函数行为与返回值），供并行段整体准备项用。
+        from godot_qa_toolkit.measurement import increment_runner as _ir
+
+        _TPL_META["n"] = len(inst_targets or [])
+        _TPL_META["workers"] = int(_ir._parallel_workers_from_env())
+        res = orig_tpl_once(root, inst_targets, recipe)
+        _TPL_META["built"] = len(res or {})
+        return res
+
+    _set(renew_exec, "shared_templates_once",
+         make_scope("templates", "templates", _tpl_once_recorder))
     _set(ir, "_attr_template_entry", make_leaf("attr_template_entry", ir._attr_template_entry))
     _set(lc, "_write_and_commit", make_scope("harvest", "_write_and_commit", lc._write_and_commit))
     _set(lc, "_csv_harvest_plan", make_leaf("csv_harvest_plan", lc._csv_harvest_plan))
@@ -279,6 +293,7 @@ def install_seam_hooks():
     else:
         SKIPPED_HOOKS.append("wb:tmp_write_bytes")
 SKIPPED_HOOKS = []
+_TPL_META = {"n": 0, "built": 0, "workers": 1}
 
 
 def _safe_leaf(obj, attr, label):
@@ -658,10 +673,18 @@ def _apply_glue_records():
 
 
 def _build_substeps(stages, records_total, conc_stat):
+    from godot_qa_toolkit.measurement import increment_runner as _ir_mod
+
+    tpl_wall = float(stages.get("templates") or 0.0)
+    tpl_par = (_TPL_META.get("n", 0) >= _ir_mod.TEMPLATE_PARALLEL_MIN_FILES
+               and _TPL_META.get("workers", 0) > 0)
     sel = pp.decompose_leg(_group_records("selection") + _scope_glue_records(
         SEL_GLUE_SCOPES, "selection", "sel"),
         float(stages.get("selection") or 0.0))
-    tpl = pp.decompose_leg(_group_records("templates"), float(stages.get("templates") or 0.0))
+    tpl = pp.templates_decomposition(
+        _group_records("templates"), tpl_wall,
+        n_templates_files=_TPL_META.get("built") or _TPL_META.get("n", 0),
+        workers=_TPL_META.get("workers", 1), parallel=tpl_par)
     wb = pp.decompose_leg(_group_records("harvest") + _apply_glue_records(),
                           float(stages.get("harvest_writeback") or 0.0))
     rec = pp.decompose_leg(_group_records("freshness"), float(stages.get("freshness_recheck") or 0.0))

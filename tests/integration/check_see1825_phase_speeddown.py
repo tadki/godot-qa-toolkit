@@ -128,25 +128,22 @@ def _run_round(idx, version, version_src, scenario, source, ws_root, godot, comm
         # 一热夹具根，轮前把账本恢复到预热后的快照态（版本隔离），以
         # existing-copy 方式跑场景——prep 走热树，等价比对用每轮结束
         # 时的独立账本快照（_snapshot_round_ledger），不再空转。
+        # 轮参数统一由纯函数 pp.build_round_args 构造（基线轮跳过覆盖门）。
         root = fixture_root
-        if idx == 0:
-            args = ["--project-root", str(root), "--fixture", small_fixture,
-                    "--scenario", scenario, "--small-root", str(root)]
-        else:
-            if ledger_snapshot is not None:
-                _reset_ledger_from_snapshot(fixture_root, ledger_snapshot)
-            args = ["--project-root", str(root), "--scenario", scenario]
-            if version == "baseline":
-                # §SPEC-075④：基线轮跳过覆盖与残差校验（报告标明），其余照常
-                args.append("--skip-coverage")
+        if idx != 0 and ledger_snapshot is not None:
+            _reset_ledger_from_snapshot(fixture_root, ledger_snapshot)
+        args = pp.build_round_args(scenario, version, str(root),
+                                   fixture_scale=small_fixture, warmup=(idx == 0))
     elif small_fixture:
         root = ws / "fixture"
-        args = ["--project-root", str(root), "--fixture", small_fixture,
-                "--scenario", scenario, "--small-root", str(root)]
+        args = pp.build_round_args(scenario, version, str(root),
+                                   fixture_scale=small_fixture, warmup=True)
     else:
         root = ws / "copy"
         subprocess.run(["cp", "-a", str(source) + "/.", str(root) + "/"], check=True, timeout=900)
-        args = ["--project-root", str(root), "--scenario", scenario]
+        # D-026 批次裁决：KOL 分支基线轮同样跳过覆盖与残差校验（基线旧代码
+        # 没有新剖析缝隙），受验轮照常校验；报告 coverage_gate 标明跳过。
+        args = pp.build_round_args(scenario, version, str(root), fixture_scale="")
     report_p = ws / "round_report.json"
     args = args + ["--commit", commit]
     env = dict(os.environ)

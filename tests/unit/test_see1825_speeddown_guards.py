@@ -6,6 +6,7 @@
 - 预热轮不计入中位数与离群判定（median_of 已钉）。
 """
 from tests.support.phase_profile import (
+    build_round_args,
     dirty_tree_guard,
     expected_commit_guard,
     median_of,
@@ -56,6 +57,21 @@ def test_same_code_band_met_noise_gate():
     assert not same_code_band_met(0.11)
     assert not same_code_band_met(-0.25)
     assert not same_code_band_met(None)
+
+
+def test_round_args_skip_coverage_kol_and_fixture():
+    """§SPEC-075④/D-026 批次：KOL 模式与夹具模式下基线轮（非预热）都带
+    --skip-coverage，受验轮不带；预热轮构造夹具参数不带 skip。"""
+    kol_b = build_round_args("gut", "baseline", "/tmp/src_kol", fixture_scale="")
+    kol_t = build_round_args("gut", "treated", "/tmp/src_kol", fixture_scale="")
+    fix_b = build_round_args("gut", "baseline", "/tmp/fix", fixture_scale="mid", warmup=False)
+    fix_t = build_round_args("gut", "treated", "/tmp/fix", fixture_scale="mid", warmup=False)
+    warm = build_round_args("full", "treated", "/tmp/fix", fixture_scale="mid", warmup=True)
+    for b in (kol_b, fix_b):
+        assert "--skip-coverage" in b and "--scenario" in b and "--project-root" in b
+    for t in (kol_t, fix_t, warm):
+        assert "--skip-coverage" not in t
+    assert "--fixture" in warm and "--small-root" in warm and "--scenario" in warm
 
 
 def test_dirty_tree_guard():

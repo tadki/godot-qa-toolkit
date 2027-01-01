@@ -25,6 +25,7 @@ REAL_GODOT_LABELS = [
     "//tests/real:test_spec053_gut_dirs_res_form_see1656_real",
     "//tests/unit:test_c3r21_d2_same_basename_build_see1645",
     "//tests/unit:test_see1550_worker_battery",
+    "//tests/unit:test_see1836_s3_sentinel_real",
     "//tests/unit:test_see1606_p2r1_d2_battery",
     "//tests/unit:test_see1738_hang_real_forms",
     "//tests/unit:test_see1738_wait_samples_real_forms",

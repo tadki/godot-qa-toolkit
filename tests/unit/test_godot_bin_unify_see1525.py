@@ -490,29 +490,71 @@ class TestFixRoundF1F2:
         assert captured["called"] is True
 
 
-def test_spawn_worker_propagates_godot_bin_slot(tmp_path):
-    """SEE-1836-s3 §SPEC-010：spawn 启动方式的进程池工作进程也能解析到
-    --godot-bin 指定的二进制（槽值经 initializer 穿透，不依赖 fork 内存
-    复制）——`_perf_run` / executor / caliper 三处建池点均走本通道。"""
+def _spawn_worker_load(payload):
+    """spawn 池工作进程入口（模块级 picklable）：执行生产 worker 侧
+    实际使用的装载逻辑（`_chunk_worker` 入口 with 块里的同款
+    `godot_bin_slot.use_godot_bin`），回传装载后的槽值与解析结果。"""
+    from godot_qa_toolkit.gutexec import godot_bin_slot
+    from godot_qa_toolkit.gutexec.engine import resolved_godot_path
+    with godot_bin_slot.use_godot_bin(payload.get("godot_bin")):
+        return {"slot": godot_bin_slot.get_godot_bin(),
+                "resolved": resolved_godot_path()}
+
+
+def test_spawn_worker_propagates_godot_bin_via_payload(tmp_path,
+                                                       monkeypatch):
+    """SEE-1836-s3 §SPEC-010（目标52/53）：生产通道是 payload 穿线——
+    executor 的 `_build_chunks` 与 caliper 的 `_chunk_payloads` 两个构造
+    方都经 `merging.stamp_godot_bin` 盖章，工作进程经 `_chunk_worker`
+    入口的 `use_godot_bin` 按装载。本测对两个构造方各断言槽快照等于
+    指定路径，再在 spawn 启动方式的工作进程里用同款装载逻辑验证解析；
+    不带该键的 payload 装载后槽为空（校准侧漏盖即在此变红）。"""
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor
 
     from godot_qa_toolkit.gutexec import godot_bin_slot
-    from godot_qa_toolkit.gutexec.engine import resolved_godot_path
 
     elf = _mk_binary(tmp_path / "bin", "godot_spawn")
-    godot_bin_slot.init_worker(str(elf))
+    godot_bin_slot.set_godot_bin(str(elf))
+
+    # 构造方 1：executor._build_chunks 分片带槽快照（位点收集走 seam 替身，
+    # 与 test_see1606_h1_hardener 同款——本测只关心盖章，不关心收集）
+    from godot_qa_toolkit.mutation import executor as _executor
+    chunk = {"file": str(tmp_path / "x.gd"), "total_sites": 1,
+             "retry_ids": [1]}
+    monkeypatch.setattr(_executor, "_plan_file_chunks",
+                        lambda *a, **k: ([chunk], None, None))
+    chunks, _settled, _v2ctx = _executor._build_chunks(
+        [str(tmp_path / "x.gd")], str(tmp_path), 50, 60, None, 1)
+    assert chunks, "夹具必须产出至少一个分片"
+    assert all(c["godot_bin"] == str(elf) for c in chunks), \
+        "executor 构造方必须给每个分片盖章槽快照"
+
+    # 构造方 2：caliper._chunk_payloads 校准分片带槽快照
+    from godot_qa_toolkit.mutation.caliper_parallel import _chunk_payloads
+    payloads = _chunk_payloads(
+        path="x.gd", project_root=str(tmp_path), slices=[[1], [2]],
+        baseline={}, budget=10, timeout_s=60, tests_glob=None,
+        binary_kind=None, timeout_factor=2.0, total_sites=2,
+        identity=None, worker_channel=None, select_mode="lines",
+        selection_meta={}, break_on_baseline_failure=False,
+        baseline_break_trigger="red", kill_bail=None, run_id="r",
+        hang_run_id="h", n_retry=2, changed_events=None)
+    assert payloads, "夹具必须产出至少一个校准分片"
+    assert all(p["godot_bin"] == str(elf) for p in payloads), \
+        "caliper 构造方必须给每个分片盖章槽快照"
+
+    # spawn 工作进程：同款装载逻辑（use_godot_bin）解析到指定二进制
     ctx = multiprocessing.get_context("spawn")
-    with ProcessPoolExecutor(max_workers=1, mp_context=ctx,
-                             initializer=godot_bin_slot.init_worker,
-                             initargs=(str(elf),)) as pool:
-        seen_slot = pool.submit(godot_bin_slot.get_godot_bin).result()
-        seen_resolved = pool.submit(resolved_godot_path).result()
+    with ProcessPoolExecutor(max_workers=1, mp_context=ctx) as pool:
+        seen = pool.submit(_spawn_worker_load, dict(payloads[0])).result()
+        blank = pool.submit(
+            _spawn_worker_load, {"retry_ids": [1]}).result()
     godot_bin_slot.reset_godot_bin()
-    assert seen_slot == str(elf)
-    assert seen_resolved == str(elf)
-    # 清理后回退 env/PATH（本测不依赖该回退方向）
-    assert godot_bin_slot.get_godot_bin() is None
+    assert seen["slot"] == str(elf)
+    assert seen["resolved"] == str(elf)
+    # 不带 godot_bin 键的 payload 装载后槽为空（漏盖即不可解析）
+    assert blank["slot"] is None
 
 
 def test_toolchain_face_interleaved_bin_changes_hash(tmp_path):
@@ -553,9 +595,9 @@ exec {real} "$@"
 """)
     bin_b.chmod(0o755)
 
-    godot_bin_slot.init_worker(str(bin_a))
+    godot_bin_slot.set_godot_bin(str(bin_a))
     h1 = tf.current_report_recipe_hash(str(proj))
-    godot_bin_slot.init_worker(str(bin_b))
+    godot_bin_slot.set_godot_bin(str(bin_b))
     h2 = tf.current_report_recipe_hash(str(proj))
     godot_bin_slot.reset_godot_bin()
     assert h1 is not None and h2 is not None

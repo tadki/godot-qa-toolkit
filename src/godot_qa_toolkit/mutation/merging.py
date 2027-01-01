@@ -60,6 +60,20 @@ def _with_diag_transfer(result: dict) -> dict:
     return result
 
 
+def stamp_godot_bin(payloads: "list[dict]") -> "list[dict]":
+    """父层盖章单源（SEE-1836-s3 §SPEC-010）：把当前会话槽快照写进每个
+    payload 的 ``godot_bin`` 键——executor 的 ``_build_chunks`` 与 caliper
+    的 ``_chunk_payloads`` 两个构造方各自调用本函数，避免再出现只改一个
+    调用方的漏盖。工作进程侧装载单源是 :func:`use_godot_bin`（在
+    ``_chunk_worker`` 入口的 with 块，与 changed_events / run_switches
+    同语义）。"""
+    from godot_qa_toolkit.gutexec.godot_bin_slot import get_godot_bin
+    bin_ = get_godot_bin()
+    for p in payloads:
+        p["godot_bin"] = bin_
+    return payloads
+
+
 def _chunk_worker(payload: dict) -> dict:
     """worker 进程入口：消费共享 baseline 与父层差分规划的 retry_ids 分片。
 
@@ -99,10 +113,11 @@ def _chunk_worker(payload: dict) -> dict:
     # forkserver 子进程不靠 fork 继承；父层盖章见 executor_impl/
     # caliper_parallel），任务结束恢复调用前态——池复用不跨任务泄漏。
     from godot_qa_toolkit.run_switches import use_active_switches
-    # SEE-1836-s3 §SPEC-010：会话槽从 payload 穿线（spawn 子进程不靠
-    # fork 继承；父层在 chunk 构造时注入快照）。
-    from godot_qa_toolkit.gutexec import godot_bin_slot
-    godot_bin_slot.init_worker(payload.get("godot_bin"))
+    # SEE-1836-s3 §SPEC-010：godot_bin 会话槽从 payload 显式装载（与相邻
+    # changed_events / run_switches 同语义：进入装载、任务结束恢复调用
+    # 前态；父层盖章单源在下方 stamp_godot_bin，executor/caliper 两个
+    # 构造方各自调用）。
+    from godot_qa_toolkit.gutexec.godot_bin_slot import use_godot_bin
     worker_ctx = {
         "binary_kind": binary_kind, "timeout_factor": timeout_factor,
         "identity": identity, "progress": payload.get("progress"),
@@ -114,7 +129,8 @@ def _chunk_worker(payload: dict) -> dict:
         "kill_bail": kill_bail,
     }
     with (use_prepare_events(payload.get("changed_events")),
-          use_active_switches(payload.get("run_switches"))):
+          use_active_switches(payload.get("run_switches")),
+          use_godot_bin(payload.get("godot_bin"))):
         if payload.get("serial"):
             out = _run_worker_mutation(
                 payload, serial=True, worker_ctx=worker_ctx)

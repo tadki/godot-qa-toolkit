@@ -42,7 +42,8 @@ OVER_ALLOWANCES = {
         "src_all"
     ],
     "//tests/unit:test_atomization_lint_see1658": [
-        "features_all"
+        "features_all",
+        "tools_all"
     ],
     "//tests/unit:test_c3r21_d2_same_basename_build_see1645": [
         "tests_all"
@@ -156,7 +157,7 @@ REASONS = {
     "//tests/real:test_see1654_gherkin_leg_success_pin_real": "真机目标经 gqt CLI 在真树动态构面（夹具树/脚本树），静态 AST 访客不可见；保留宽声明（§SPEC-072③ 台账登记）",
     "//tests/real:test_see1654_mutation_hardening_pin_real": "真机目标经 gqt CLI 在真树动态构面（夹具树/脚本树），静态 AST 访客不可见；保留宽声明（§SPEC-072③ 台账登记）",
     "//tests/unit:test_atomization_lint_seam_see1773": "lint 规则真树哨兵扫描跨 benchmarks/src/features 钉面；保留（§SPEC-072③）",
-    "//tests/unit:test_atomization_lint_see1658": "lint 规则真树哨兵扫描跨 features 钉面；保留（§SPEC-072③）",
+    "//tests/unit:test_atomization_lint_see1658": "lint 规则真树哨兵扫描跨 features 钉面；S1 子进程收集 tests 全树时需导入 tools/lint 模块族（静态 AST 不计）；保留（§SPEC-072③）",
     "//tests/unit:test_c3r21_d2_same_basename_build_see1645": "历史 include_dep 声明宽于本次静态可见读面；无动态读证据，保留登记、收窄留待逐目标核验（§SPEC-072③）",
     "//tests/unit:test_c3r6_fakekill_see1631": "历史 include_dep 声明宽于本次静态可见读面；无动态读证据，保留登记、收窄留待逐目标核验（§SPEC-072③）",
     "//tests/unit:test_c3r6_replay_rerecord_see1695": "历史 include_dep 声明宽于本次静态可见读面；无动态读证据，保留登记、收窄留待逐目标核验（§SPEC-072③）",

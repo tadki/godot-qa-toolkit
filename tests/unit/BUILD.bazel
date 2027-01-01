@@ -219,9 +219,11 @@ pytest_test(
         ":lint_rules_see1658_s5_s7",
         "//:cat_features_all_info",
         "//:cat_tests_all_info",
+        "//:cat_tools_all_info",
         "//:cli_subproc_py_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "@pypi//pytest_bdd",
     ],
 )
 

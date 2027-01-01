@@ -77,7 +77,10 @@ py_library(
     name = "lint_rules_see1772",
     srcs = ["lint_rules_see1772.py"],
     visibility = ["//:__subpackages__"],
-    deps = [":lint_parse_cache"],
+    deps = [
+        ":lint_parse_cache",
+        "//tests/support:lint_tree_guard",
+    ],
 )
 
 py_library(
@@ -214,7 +217,18 @@ pytest_test(
         ":lint_parse_cache",
         ":lint_rules_see1658",
         ":lint_rules_see1658_s5_s7",
+        "//:cat_bazel_all_info",
+        "//:cat_benchmarks_all_info",
+        "//:cat_docs_all_info",
+        "//:cat_evidence_all_info",
+        "//:cat_features_all_info",
+        "//:cat_root_all_info",
+        "//:cat_scripts_all_info",
+        "//:cat_src_all_info",
         "//:cat_tests_all_info",
+        "//:cat_tools_all_info",
+        "//:cli_subproc_py_info",
+        "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
     ],
 )
@@ -1366,6 +1380,7 @@ pytest_test(
     deps = [
         ":final_review_fixtures",
         ":gherkin_fixtures",
+        "//:cli_subproc_py_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:backup",
@@ -6554,6 +6569,7 @@ pytest_test(
         ":final_review_fixtures",
         "//:cat_docs_all_info",
         "//:cat_src_all_info",
+        "//:cli_subproc_py_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/measurement:crapbuild",
         "//src/godot_qa_toolkit/measurement:orchestrator",

@@ -14,7 +14,7 @@ import json
 import os
 import subprocess as sp
 import sys
-import tempfile
+import tempfile  # gazelle:include_dep //:cli_subproc_py_info
 from contextlib import redirect_stdout
 from pathlib import Path
 

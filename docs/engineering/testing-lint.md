@@ -27,7 +27,7 @@ pytest 用例；规则实现集中在 `tests/unit/lint_rules_see1658.py`（S1–
 | S4 | 不得 import 其它 `test_*` 模块。跨文件共享的 helper 放 `tests/support/` |
 | S5 | 标记文件不得直接用 `subprocess` 拉引擎；识别模块/成员别名与多轮赋值别名、`run` / `Popen` / `call` / `check_call` / `check_output` / `getoutput` / `getstatusoutput`、探测调用绑定的引擎变量和字面量引擎 argv。只拦引擎调用，`python -m` CLI、`cp`、Python 假宿主等非引擎子进程不误报 |
 | S6 | 不得写死本机路径（`/mnt/d/GodotProjects`、`/home/jerry`，含同一位置的用户名、挂载点、Windows 盘符等别种拼法） |
-| S7 | 全部携带 `real_godot` 标记的文件（`_iter_marked_files()` 实测当前 27 个）中，真机用例可达的引擎子进程 env 只经 `engine_subprocess_env` 构造；AST 拦截整表复制、展开、合并、裸别名与整表传递等语义等价变体，不按几个字面量匹配 |
+| S7 | 全部携带 `real_godot` 标记的文件（`_iter_marked_files()` 实测当前 28 个）中，真机用例可达的引擎子进程 env 只经 `engine_subprocess_env` 构造；AST 拦截整表复制、展开、合并、裸别名与整表传递等语义等价变体，不按几个字面量匹配 |
 | S8 | `src/` 内直接拉起 Godot 进程的代码只允许出现在 `gutexec/engine.py`（spawn_godot / run_godot / spawn_resident_worker 原语）。扫描 subprocess 过程创建调用（模块/成员别名与 `<expr>.subprocess` 接缝链都认），argv 判定：argv[0] 非字面量（`sys.executable` 除外）、字面量引擎名、`--headless --import` 特征三类任一命中；实参只看位置实参（与 S5 同口径），`run(args=[…])` 这类关键字写法不在识别面内；git / stat / cp / find / pip 等非引擎子进程不误报。豁免是固定具名条目（文件 + 类限定函数名），当前为空：`gherkin/mutate_runner.py` 的 `_spawn_worker` 经 `engine.spawn_worker_engine` 拉起，`gutexec/resident.py` 的进程创建已并入 `engine.py`；往这两处放回直接拉起的代码都会判红并点名文件与行。新增豁免时每条必须恰好命中一次，零命中或多命中判红 |
 
 S3 的「实际生效定义」按 pytest 解析顺序判定：测试模块内的定义优先于 conftest；
@@ -44,7 +44,7 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 作实参都在检查内；单键读取允许。少数非引擎或已登记适配器按「文件 + 函数名」显式
 豁免（`_S7_ALLOW_FUNCS`），不靠缩小扫描面放行。
 
-已知边界：S3 尚未建模类内用例的类级夹具消费者上下文；当前 27 个标记文件没有
+已知边界：S3 尚未建模类内用例的类级夹具消费者上下文；当前 28 个标记文件没有
 类级夹具定义，新增这种结构前必须先补规则与负对照。S2 的 env 直读检查只作用于
 带 marker 的用例模块。模板内容是否被写、克隆是否与模板共享 inode、用例前后的
 `GQT_*` 环境键与登记全局是否零差异，由运行态门（[testing-gate.md](testing-gate.md)）
@@ -59,12 +59,31 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 
 | 规则 | 查什么 |
 |---|---|
-| E1 | env 开关登记完整性：`src/` 内 `os.environ` 写点（Subscript Store 赋值与 `setdefault`；`pop`/`del` 是恢复语义不算）的每个 `GQT_*` 键必须在 `cli.py` `_CLI_PROC_ENV_KEYS` 进程级恢复枚举内；枚举条目必须有 src 写点或在 `_DEFENSIVE_RESTORE_KEYS` 防御登记。mutation 旗标开关已上收 `run_switches` 会话槽（module-map §4.1），新增 env 写点漏登记即红 |
-| E2 | 模块级可变状态白名单：判定主轴是写点通道（模块作用域赋值名存在 src 内任一写点——`global` 声明、原地变更方法调用、Subscript Store、AugAssign、或经 import 别名解析的跨模块属性写——即状态；无写点的容器常量、`__all__`、工厂缝不判）。状态必须在 `_MUTABLE_STATE_REGISTRY` 逐条登记（含所有权与读写者注释），新增未登记即红、条目陈旧（符号消失或再无写点）即红 |
+| E1 | env 写点零容忍：`src/` 内任何 `os.environ` 写点即红——下标赋值与 `del`，以及 `setdefault`、`pop`、`update`、`clear` 调用；任意键名，认 `import os as` 别名。读外部配置、给子进程传 `env=`、`tests/` 里设环境变量不在判定面。扫描域 `src/` 全树 Python 模块 |
+| E2 | 模块级可变状态两层检查。第一层登记双向一致：判定主轴是写点通道（模块作用域赋值名存在 src 内任一写点——`global` 声明、原地变更方法调用、Subscript Store、AugAssign、或经 import 别名解析的跨模块属性写——即状态；无写点的容器常量、`__all__`、工厂缝不判）。状态必须在 `_MUTABLE_STATE_REGISTRY` 逐条登记（含所有权与读写者注释），新增未登记即红、条目陈旧（符号消失或再无写点）即红。第二层是下一行的只减不增 |
+| E2-F | 只减不增：登记表须为冻结允许集 `tests/unit/frozen_mutable_state_see1836.json` 的子集，登记表新增冻结集之外的条目即红；冻结集条数不得超过硬顶常量 `FROZEN_MUTABLE_STATE_HARD_CAP`（现值 69，Owner 2027-01-01 裁决「从现在起不许新增，冻在 69 个」）；冻结集的内容指纹须等于常量 `FROZEN_MUTABLE_STATE_SHA256`。两个常量都在 `tests/unit/lint_rules_frozen_see1836.py`，与数据文件分属两处改动点。守卫目标 `//tests/unit:test_atomization_lint_frozen_see1836`（真实树正门把 E2 与本层串联），扫描域 `tests/unit/` 的登记表、冻结数据文件与规则常量。冻结集单边摘除在册条目、数据文件缺失或形态非法均即红 |
 | E3 | GUT 诊断累积面唯一性：持有者是 `gutexec/diagnostics_ledger.py` 的 `_LEDGERS`（按 `mutation` / `measurement` / `gherkin` 三个域分桶）。写点通道候选里名字含 `_GUT_DIAGNOSTICS` 或 `GUT_DIAGNOSTICS_LEDGER` 的，只能是登记的退役兼容别名：`runner_support` 的 `_LAST_GUT_DIAGNOSTICS` 绑定 `mutation` 桶、`shadowio` 的 `GUT_DIAGNOSTICS_LEDGER` 绑定 `measurement` 桶、`mutate_runner` 的 `_LAST_GUT_DIAGNOSTICS` 绑定 `gherkin` 桶，各与自己那个桶是同一个 list 对象；出现未登记的累积面即红，登记条目消失即红 |
 | E4a | tests→src 私有符号引用白名单基线（`seam_baseline_see1773.json`，AST 四通道口径：import 语句级/属性访问级/setattr 字符串级/importlib 级，键 = (test 文件, src 模块, 符号) 的事件计数）。新增键或计数上升即红；下降允许并提示摘基线值；基线键消失即陈旧红。新增私有引用须改走公开 seam 或经 Leader 复核登记基线；引用规则、退役别名的保留条件与仅测试消费的公开符号登记表见[契约入口](../contract.md)第 3 节 |
 | E4b | unit 车道引用跨车道驱动内部（tests.integration/tests.ci 包路径、integration+benchmarks 的裸名 import 与 spec 加载、含模块级路径常量）按 `_LANE_ISOLATION_ALLOW` 登记只减不增；新增未登记即红。tests.support 是共享夹具层不在域内；subprocess 跑行为门不在域内 |
 | E4c | integration/bdd pytest 收集面内 `sys.path` 插入登记（conftest 已全局插 tests/unit；src 经 editable 安装可导入）——白名单为空集，任何新插入即红 |
+
+E2-F 的更新规则：往冻结允许集里加任何新条目，或摘一条再换入不同条目（总数不变），
+都按上调处理，须 Owner 裁决，并显式同步第二处常量 `FROZEN_MUTABLE_STATE_SHA256`；
+总数上调时还要同步 `FROZEN_MUTABLE_STATE_HARD_CAP` 与数据文件的 `hard_cap` 字段。
+只有与登记表同步的摘除不需要裁决，摘后同步指纹常量。冻结集现有 69 条，与登记表
+逐条一致（实测 2027-01-01 源码 `f33bd1a4`）。
+
+已知边界：E1 不识别 `os.environ |= {...}` 与经别名引用的写入（`e = os.environ` 后
+`e[…] = …`、`del e[…]`、`e.update(…)`、`e.pop(…)`），`src/` 现无这两种写法；
+`test_atomization_lint_hard_see1836.py::test_e1_goal84_known_limit_augassign_and_alias_unjudged`
+钉住这两种形态当前不判，规则扩展时该钉变红提醒同步。会话槽传播的真机哨兵
+`//tests/unit:test_see1836_s3_sentinel_real` 只在 `--godot-bin` 与相对路径
+`GQT_GODOT_BIN` 两通道 × GUT 与 Gherkin 两臂上断言哨兵二进制的 argv 被拉起，
+不覆盖子进程环境里的 `GQT_GODOT_BIN` 键值（派生链的 argv[0] 由
+`resolved_godot_path` 从会话槽解析）；后者由
+`//tests/unit:test_godot_bin_slot_hard_see1836` 的 env 捕获断言覆盖。会话槽模块
+`gutexec/godot_bin_slot.py` 在 `gutexec` 包内，`toolchain_face.py` 这类轻量路径
+用函数内导入避开 import 期加载，但首次调用仍会执行该包的 `__init__`。
 
 ## 入口层边界 lint 门（L1–L10，SEE-1772）
 
@@ -78,11 +97,11 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 |---|---|---|
 | L1 `__all__` 私有名门 | `__all__` 不得含下划线私有名（Assign / AnnAssign / AugAssign） | `src/` 全树 Python 模块的模块级 `__all__` 赋值 |
 | L2 静态扫描原语单源门 | 项目源枚举、排除集、autoload 解析、preload/load 与 class_name 判定、注释/串剥除只在 `gdscan.py` 定义；`plancheck` 三条具名豁免恰好命中一次 | `src/godot_qa_toolkit/mutation/` 包内（跨域同义面不在本门，清单见规则实现的模块说明；跨域边集由 D3 封口，见下文 D3） |
-| L3 文件长度门 | 单文件 <800 行：`src/` 与 `tests/` 下任何 Python 文件 ≥800 行即红、799 行即绿；无基线白名单（存量超线文件已全部拆分降线，豁免机制随 SEE-1836⑤ 摘除），超线须拆文件收敛 | `src/` 与 `tests/` 全树 Python 文件（splitlines 计数） |
+| L3 文件长度门 | 单文件 <800 行：`src/` 与 `tests/` 下任何 Python 文件 ≥800 行即红、799 行即绿；无基线白名单，超线须拆文件收敛 | `src/` 与 `tests/` 全树 Python 文件（splitlines 计数） |
 | L4 信封单写出口 | 家族内只有 `cli_envelope` 直接写 stdout：`json.dump`、`print(json.dumps)`、`sys.stdout.write/writelines`（含别名与 from-import）即红；写 stderr 的提示不在限制内 | `cli.py` 与 11 个 `cli_*` 模块 |
 | L5 静态命令不拉起 Godot | 禁入 `gutexec`/`coverage`/`mutation`；经 `cli_preflight` 只允许 `_resolve_project_root_or_contract`；域白名单为 `arch`/`complexity`/`registry`/`measurement.classify`/`projectroot`/`scanwalk`/`source_io`，超名单即红 | `cli_measure_static.py`（模块级与函数内延迟导入都查） |
 | L6 兄弟导入形态 | 只准「导入模块、调用时取属性」：禁止模块级 `from .cli_x import 名字`；任何层级不得导入 `cli` 本身；模块级导入图无环 | `cli.py` 之外的 11 个 `cli_*` 模块 |
-| L7 入口纯度 | `cli.py` 顶层只定义 `build_parser`、`main`、`_add_godot_bin_arg`、`_drift_tool_name`、`_CLI_PROC_ENV_KEYS`，其余一律再导出 | `cli.py` |
+| L7 入口纯度 | `cli.py` 顶层只定义 `build_parser`、`main`、`_add_godot_bin_arg`、`_drift_tool_name` 4 个名，其余一律再导出 | `cli.py` |
 | L8 驻留清单 | `cli_envelope` 的 8 个顶层名、`cli_preflight` 的 4 个顶层名精确钉死，多一个少一个都红（名单见 [module-map.md](../architecture/module-map.md) §2.2） | 两个共享底座模块 |
 | L9 入口不得依赖业务域私有名 | import 语句或任意深度点链访问业务域下划线私有名即红（绝对与相对写法、含包级别名），基线为空 | `cli.py`、`cli_*.py`、`gutrun.py` |
 | L10 业务域不得导入入口层 | 任一 import 指向 `cli` 或 `cli_*` 家族即红，含包内子层、模块级与函数内延迟导入 | 九个业务域包（`mutation`/`measurement`/`gherkin`/`coverage`/`risk`/`registry`/`complexity`/`arch`/`attrmap`）的全部 Python 模块 |

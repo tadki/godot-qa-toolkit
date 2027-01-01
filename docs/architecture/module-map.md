@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/`（全部顶层包与顶层模块）
 > **关联契约**：[契约入口](../contract.md)；未接线模块的消费方语义与测试 seam 登记见其中第 3 节
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0026](../adr/0026-d003-runtime-grammar-override.md)（运行时语法覆盖层）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-26，源码 `39493b13`。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
+> **核对基准**：2027-01-01，源码 `f33bd1a4`。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -99,7 +99,7 @@ M、D 皆空的 15 个顶层模块：`digest.py`、`fileops.py`、`gd_ast_utils.
 
 | 模块 | 一句话契约 | 边界要点 |
 |---|---|---|
-| `cli.py` | 一级入口注册与分发：`build_parser`、`main`、`_add_godot_bin_arg`、`_drift_tool_name`、`_CLI_PROC_ENV_KEYS` | 只定义这 5 个名，其余同名再导出同一对象（L7） |
+| `cli.py` | 一级入口注册与分发：`build_parser`、`main`、`_add_godot_bin_arg`、`_drift_tool_name` | 只定义这 4 个名，其余同名再导出同一对象（L7） |
 | `cli_envelope.py` | 家族唯一 stdout JSON 写出口与规范失败信封；兼 JSON 输入装载与报告落盘、未命中排除提示 | 顶层名字 8 个被 L8 钉死：`_emit`、`emit_error`、`_error_envelope`、`_usage_exit`、`_emit_godot_unavailable`、`read_json_document`、`write_json_report`、`print_unmatched_exclusions` |
 | `cli_preflight.py` | 四道运行环境门：godot-bin 覆盖、启动校验、项目根解析、导入引导 | 顶层名字 4 个被 L8 钉死：`_godot_bin_ready`、`_apply_godot_bin_or_contract`、`_resolve_project_root_or_contract`、`_bootstrap_import_or_contract` |
 | `cli_gherkin.py` | `gherkin` 的 compile/run/mutate 三分支入口 | `_gherkin_import_cache_gate` 住本模块，不上收共享底座 |
@@ -187,8 +187,8 @@ L1–L10、D1–D5、E1–E4 与 S1–S8 的逐条判定、扫描域与守卫测
 | §3.1 叶清单 | 新增零内部依赖模块或叶加包内 import | 同步清单与 §2.1 矩阵并改 `NEUTRAL_LEAVES` |
 | §3.2 延迟登记 | 延迟与模块级 import 互转 | 更新登记；改模块级前查无加载期循环 |
 | §3.3 未接线表 | 引入未接线模块或接线/删除 | 同步本表与契约入口 deferred 登记 |
-| §4.1 开关通道 | 旗标开关或域读点/env 键增删 | 改 `RunSwitches`/消费点并核对 `_CLI_PROC_ENV_KEYS` |
-| E2/E3 状态与账本 | 模块级可变状态/账本别名变化 | 改 `lint_rules_see1773.py` 的 `_MUTABLE_STATE_REGISTRY`/`_GUT_LEDGER_REGISTRY`（测试补丁缝记 `_PATCH_SEAM_NOTES`） |
+| §4.1 开关通道 | 旗标开关或域读点/env 键/会话槽增删 | 改 `RunSwitches`/消费点；新增会话槽状态须 Owner 裁决（E2-F 只减不增） |
+| E2/E3 状态与账本 | 模块级可变状态/账本别名变化 | 改 `lint_rules_see1773.py` 的 `_MUTABLE_STATE_REGISTRY`/`_GUT_LEDGER_REGISTRY`（测试补丁缝记 `_PATCH_SEAM_NOTES`）；登记表只减不增，冻结允许集与更新规则见 [testing-lint.md](../engineering/testing-lint.md) E2-F |
 | D3–D5 跨域门 | 跨域边/私有名/顶层模块归属/`run_measurement` 点变化 | 同步 `_CROSS_DOMAIN_BASELINE` 与 §2.1；私有名转正；保持 D4/D5 守卫绿并同步 §3.4 |
 
 ### 4.1 旗标开关通道：会话槽与进程环境变量
@@ -201,12 +201,12 @@ L1–L10、D1–D5、E1–E4 与 S1–S8 的逐条判定、扫描域与守卫测
 | `--intolerant-tests <path>` | `intolerant_tests` | `GQT_MEASUREMENT_INTOLERANT_TESTS` | `attrmap/map_build._intolerant_tests_config` |
 | `--fail-on-red-baseline` | `fail_on_red_baseline` | `GQT_MEASUREMENT_FAIL_ON_RED_BASELINE` | `orchestrator.fail_on_red_baseline`（`measurement/`） |
 
-会话槽经 `executor_impl._stamp_worker_switches` 与 `caliper_parallel.run_parallel` 盖进分片 payload，`merging._chunk_worker` 用 `use_active_switches` 装载并恢复（不靠 fork；当前生产不在 worker 里读这三开关）。下表 env 键在 `main()` 结束按 `_CLI_PROC_ENV_KEYS` 恢复（E1 对齐；依据：`grep -rn` 于 `src/` 实测 2026-12-23 `8330e037`）：
+会话槽经 `executor_impl._stamp_worker_switches` 与 `caliper_parallel.run_parallel` 盖进分片 payload，`merging._chunk_worker` 用 `use_active_switches` 装载并恢复（不靠 fork；当前生产不在 worker 里读这三开关）。`src/` 不写进程环境变量（E1 零容忍），下表 env 键只有读点，也不做进程级保存恢复：
 
 | 环境变量键 | src 写点 | 域读点 | 恢复 |
 |---|---|---|---|
-| `GQT_GODOT_BIN`（`--godot-bin`） | `gutexec/paths.py` 的 `apply_godot_bin_override`/`resolve_env_godot_bin_relative`（`cli_preflight` 经 `gutexec.engine` 转发取用） | `gutexec/engine.py`、`measurement/recipe.py`、`toolchain_face.py`（作 `_godot_sel` 缓存键） | `_CLI_PROC_ENV_KEYS` |
-| `GQT_ATTRIBUTION_MAP_MODE` | 无（仅外部传入） | `attrmap/map_source.py::mode` | `_CLI_PROC_ENV_KEYS` + `_DEFENSIVE_RESTORE_KEYS` |
+| `GQT_GODOT_BIN`（`--godot-bin`） | 无写点。`--godot-bin` 与相对路径 env 值由 `gutexec/paths.py` 的 `apply_godot_bin_override`/`resolve_env_godot_bin_relative` 解析后 `set_godot_bin` 放进会话槽 `gutexec/godot_bin_slot.py::_ACTIVE_GODOT_BIN`（唯一真身，经 `cli_preflight._apply_godot_bin_or_contract`） | 会话槽优先、回退 env：`gutexec/engine.py`、`measurement/recipe.py`、`toolchain_face.py`（作 `_godot_sel` 缓存键）；子进程 env 经 `merge_into_env` 并入 | 无进程级恢复。`main()` 出口恢复调用前的槽值；分片 worker 经 `use_godot_bin` 装载 payload 的槽快照并恢复 |
+| `GQT_ATTRIBUTION_MAP_MODE` | 无（仅外部传入） | `attrmap/map_source.py::mode` | 不做进程级保存恢复 |
 
 ## 5. 已知限制
 

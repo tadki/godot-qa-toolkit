@@ -34,6 +34,7 @@ py_library(
     deps = [
         ":instrument",
         "//src/godot_qa_toolkit:map_error_types",
+        "//src/godot_qa_toolkit:map_facts",
         "//src/godot_qa_toolkit:source_io",
         "//src/godot_qa_toolkit/gutexec",
     ],

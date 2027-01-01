@@ -232,23 +232,18 @@ def _mapping_target(project_root: Path, file_path: str) -> tuple:
 def filter_selection_face(scripts, tests_glob: str) -> list:
     """SEE-1623 M9：显式 tests 面过滤 + 空选择面哨兵（单一出处）。
 
-    面过滤按边界匹配：目录以 `face/` 为前缀，单文件精确相等。过滤后
-    0 脚本 = 空 选择面（glob 写错或映射面不含该面）→ 具名
-    CoverageMappingError——绝不静默产出权威外观的 0.0%（F1 缺陷）。"""
-    face = tests_glob
-    prefix = face if face.endswith("/") else face + "/"
+    面过滤按边界匹配：目录以 `face/` 为前缀，单文件精确相等（边界规则
+    与哨兵文案单源下沉 `map_facts.in_selection_face`/
+    `empty_selection_face_message`，F7）。过滤后 0 脚本 = 空选择面
+    （glob 写错或映射面不含该面）→ 具名 CoverageMappingError——绝不
+    静默产出权威外观的 0.0%（F1 缺陷）。"""
+    from godot_qa_toolkit.map_facts import (empty_selection_face_message,
+                                            in_selection_face)
 
-    def _in_face(s: str) -> bool:
-        s = str(s)
-        return s == face or s.startswith(prefix)
-
-    out = [s for s in scripts if _in_face(s)]
+    out = [s for s in scripts if in_selection_face(s, tests_glob)]
     if not out:
         raise CoverageMappingError(
-            f"empty selection face: tests_glob {face!r} matched no "
-            "test scripts in the mapping selection — refusing "
-            "authoritative 0.0% (named sentinel; check the glob or "
-            "omit --tests to cover the mapped face)")
+            empty_selection_face_message(tests_glob))
     return out
 
 
@@ -296,12 +291,11 @@ def project_file_coverage(
     all_pack = _mapping_ledger_probe(root_s, rel, [], None)
     res = _le.select_face_covered_lines(root_s, rel, tests_glob=tests_glob)
     if res["empty_face"]:
-        # SEE-1623 M9：空选择面具名哨兵（filter_selection_face 单一出处）。
+        # SEE-1623 M9：空选择面具名哨兵（文案单源 map_facts，F7）。
+        from godot_qa_toolkit.map_facts import empty_selection_face_message
+
         raise CoverageMappingError(
-            f"empty selection face: tests_glob {tests_glob!r} matched no "
-            "test scripts in the mapping selection — refusing "
-            "authoritative 0.0% (named sentinel; check the glob or "
-            "omit --tests to cover the mapped face)")
+            empty_selection_face_message(tests_glob))
     scripts = res["scripts"]
     covered = set(res["covered_lines"])
     inst = set(res["instrumentable_lines"])

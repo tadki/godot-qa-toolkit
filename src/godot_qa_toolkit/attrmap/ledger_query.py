@@ -15,6 +15,7 @@ from pathlib import Path
 
 from godot_qa_toolkit.attrmap import ledger_key as lk
 from godot_qa_toolkit.attrmap import ledger_store as ls
+from godot_qa_toolkit.map_facts import in_selection_face
 
 FEATURES_REL_PREFIX = "addons/gqt_gherkin/features/"
 
@@ -463,14 +464,6 @@ def file_probe_coverage_batch(project_root, rels, *, tests_glob=None,
     return packs
 
 
-def _in_face(s: str, face: str) -> bool:
-    """选面边界匹配（SEE-1623 M9 口径单源）：目录以 `face/` 为前缀或
-    单文件精确相等。"""
-    s = str(s)
-    prefix = face if face.endswith("/") else face + "/"
-    return s == face or s.startswith(prefix)
-
-
 def select_face_covered_lines(project_root, rel, *, tests_glob=None,
                               scripts=None) -> dict:
     """按选面求覆盖行（SEE-1840 B07b 单源）：`measure coverage`、
@@ -522,7 +515,8 @@ def select_face_covered_lines_from_pack(pack, *, tests_glob=None,
     face_filter_on = bool(tests_glob) and ".gqt-attr-select/" \
         not in str(tests_glob)
     if face_filter_on:
-        candidates = {s for s in candidates if _in_face(s, str(tests_glob))}
+        candidates = {s for s in candidates
+                      if in_selection_face(s, str(tests_glob))}
     if scripts is not None:
         keep = {str(s) for s in scripts}
         candidates = {s for s in candidates if s in keep}

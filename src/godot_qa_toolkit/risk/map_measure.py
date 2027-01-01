@@ -137,11 +137,13 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
                _le.select_face_covered_lines(root_s, rel,
                                              tests_glob=tests_glob))
         if res["empty_face"]:
+            # SEE-1623 M9：空选择面具名哨兵（文案单源 map_facts，F7）。
+            from godot_qa_toolkit.map_facts import \
+                empty_selection_face_message
+
             return None, None, (
-                "projection_failed: empty selection face: tests_glob "
-                f"{tests_glob!r} matched no test scripts in the mapping "
-                "selection — refusing authoritative 0.0% (named sentinel; "
-                "check the glob or omit --tests to cover the mapped face)")
+                "projection_failed: "
+                + empty_selection_face_message(tests_glob))
         return set(res["covered_lines"]), set(res["instrumentable_lines"]), None
 
     def _arm_record(arm: str, rel: str, lines: set, inst: set,

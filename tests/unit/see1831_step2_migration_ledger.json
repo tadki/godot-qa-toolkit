@@ -1486,6 +1486,16 @@
    "e4a_total_before": 2182,
    "e4a_total_after": 2179,
    "remaining_scope_note": "strengthen 仅清 _run_gut_on_project 3 处；_run_baseline 1 处与 _run_cold_legs 2 处因确定性时钟精确 tick 断言两类生产配合解决不了，保留待 Leader 裁决"
+  },
+  {
+   "batch": "b5i_fix_site2",
+   "files": [
+    "tests/unit/test_see1756_baseline_dirty.py"
+   ],
+   "removed_keys_in_step": [],
+   "baseline_total_now": 1836,
+   "patch_baseline_total_before": 1836,
+   "patch_baseline_total_after": 1836
   }
  ],
  "baseline_after": {
@@ -2630,5 +2640,5 @@
   "unattributed|tests/unit/test_see1728_b_named_host_exit.py|(unresolved)|_session": 1,
   "unattributed|tests/unit/test_see1811_harden_faultarms.py|(unresolved)|(nonconst)": 2
  },
- "e4a_total_now": 2180
+ "e4a_total_now": 2179
 }

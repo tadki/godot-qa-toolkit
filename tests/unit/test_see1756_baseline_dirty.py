@@ -134,12 +134,13 @@ class TestAbortPurgesThisRunsEntries:
         _, _, tagged, _ = build_manifest(SRC, "x.gd",
                                          _collect_mutations(SRC, "x.gd"))
 
-        # 外部腿条件：基线腿超时（TimeoutExpired）→ 真身基线中止链收口为
-        # run_error 且本轮零 mutant 落库，不补丁内部 mutant 执行函数。
-        from subprocess import TimeoutExpired as _TE
-        from tests.support.gut_leg_fake import LegScript
+        # 外部腿条件：基线脏（rc=1 含 Run Summary 的 test_red 失败），变异腿
+        # 仍只出同一基线红（差集为空且无跳过 marker）→ 真身分类按契约抛
+        # BaselineRedUnskipped 中止整个 run（在第 298 行 clock 赋值之后触发）。
+        from tests.support.gut_leg_fake import LegScript, make_leg_result
+        _red_tail = "* test_red\n\t\ttest_red [Failed]\nRun Summary\n"
         monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once",
-                            LegScript([_TE(cmd=["godot"], timeout=60)]))
+                            LegScript([make_leg_result(1, _red_tail, status="failed")]))
         store = ResumeStoreV2(str(proj), str(target), "res://tests/")
         r = mrunner._run_mutant_loop_with_aborts(
             target, str(proj), SRC, "", tagged, None, 60,

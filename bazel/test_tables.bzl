@@ -36,6 +36,7 @@ REAL_GODOT_LABELS = [
 SCAN_TEST_LABELS = [
     "//tests/unit:test_atomization_lint_forms_see1772",
     "//tests/unit:test_atomization_lint_frozen_see1836",
+    "//tests/unit:test_atomization_lint_hard_see1836",
     "//tests/unit:test_atomization_lint_rev15_see1658",
     "//tests/unit:test_atomization_lint_s8_see1704",
     "//tests/unit:test_atomization_lint_seam_see1773",

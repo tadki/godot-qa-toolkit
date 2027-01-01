@@ -11,6 +11,7 @@ Owner 2027-01-01 19:51 答卡「从现在起不许新增，冻在 69 个」：E2
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -60,3 +61,32 @@ def frozen_registry_offenders(registry_keys, frozen,
             " 只减不增）—— 全局状态从现在起不许新增：改为显式上下文"
             "对象，或经 Owner 裁决上调冻结集")
     return out
+
+
+# 内容指纹（SEE-1836 硬化目标83）：69 个 (文件, 名字) 对排序后规范 JSON 的
+# SHA-256，单独放在规则文件本常量里（与 JSON 数据文件分属两处改动点）。
+# 先摘一条再放一条新键保持 69 条的换键写法，必须同时改本常量才能过门。
+FROZEN_MUTABLE_STATE_SHA256 = (
+    "5f1f8038ac203055981732138b390298793857c8868883a992be6911e0507cc1")
+
+
+def frozen_fingerprint(frozen) -> str:
+    """冻结允许集的内容指纹：对排序后的 [文件, 名字] 列表做规范 JSON 序列化后取 SHA-256。"""
+    canon = json.dumps(sorted([list(p) for p in frozen]),
+                       ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canon.encode("utf-8")).hexdigest()
+
+
+def frozen_fingerprint_offenders(frozen,
+                                 expected_sha256: "str | None" = None) -> list:
+    """内容指纹与钉值不一致即红（与条数硬顶、子集检查正交）。"""
+    expected = (FROZEN_MUTABLE_STATE_SHA256 if expected_sha256 is None
+                else expected_sha256)
+    actual = frozen_fingerprint(frozen)
+    if actual != expected:
+        return [
+            f"冻结允许集内容指纹 {actual} 与钉值 {expected} 不一致"
+            "（SEE-1836 §SPEC-012 只减不增）—— 换入或新增冻结条目须 "
+            "Owner 裁决，并显式同步第二处常量 FROZEN_MUTABLE_STATE_SHA256"
+        ]
+    return []

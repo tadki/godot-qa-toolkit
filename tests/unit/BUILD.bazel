@@ -6633,5 +6633,31 @@ pytest_test(
         ":lint_rules_frozen_see1836",
         ":lint_rules_see1773",
         "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_atomization_lint_hard_see1836",
+    srcs = ["test_atomization_lint_hard_see1836.py"],
+    deps = [
+        ":lint_parse_cache",
+        ":lint_rules_see1772",
+        ":lint_rules_see1773",
+        "//tests:conftest",
+    ],
+)
+
+pytest_test(
+    name = "test_godot_bin_slot_hard_see1836",
+    srcs = ["test_godot_bin_slot_hard_see1836.py"],
+    deps = [
+        "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:projectroot",
+        "//src/godot_qa_toolkit/coverage:runner",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
+        "@pypi//pytest",
     ],
 )

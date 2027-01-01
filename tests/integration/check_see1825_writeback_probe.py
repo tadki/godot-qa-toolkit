@@ -77,7 +77,8 @@ def _build_facts(copy: Path) -> "tuple[dict, str]":
         recs = list(recs.values())
     t2l, verdicts, executed = {}, {}, []
     for r in recs or []:
-        if r.get("arm") != "gut" or r.get("lane") != "test":
+        # arm 取值 gut_full/gut（第一轮教过）：全量首建账本是 gut_full
+        if r.get("arm") not in ("gut", "gut_full") or r.get("lane") != "test":
             continue
         ident = str(r.get("identity"))
         lines = {k: v for k, v in (r.get("lines") or {}).items() if v}

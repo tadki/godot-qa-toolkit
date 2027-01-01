@@ -272,9 +272,9 @@ def _run_sweep(start_idx, scenario, source, ws_root, godot, bsrc, tsrc, bcommit,
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--baseline-src", required=True)
+    ap.add_argument("--baseline-src", required=False, default="")
     ap.add_argument("--baseline-commit", default="5901c81c7b154de332dfc299db800ffa552c60da")
-    ap.add_argument("--project-root", required=True)
+    ap.add_argument("--project-root", required=False, default="")
     ap.add_argument("--scenario", required=True, choices=("full", "gut", "feature", "small"))
     ap.add_argument("--report", required=True)
     ap.add_argument("--retry", action="store_true")
@@ -319,6 +319,8 @@ def main():
         bsrc = ws_root0 / "src_out" / "src"
         report["same_code_export"] = str(ws_root0 / "src_out")
     else:
+        if not args.baseline_src:
+            return _fail(report, "guard", "--baseline-src is required without --same-code", 2)
         bsrc = Path(args.baseline_src).resolve()
     source = Path(args.project_root).resolve()
     gerr = _guard_source(source, bsrc, "small" if fixture_scale else args.scenario)

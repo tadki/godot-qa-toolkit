@@ -94,3 +94,23 @@ class TestTimeoutFactorEndToEnd:
         # factor 默认 2.0 不动：max(60, 50×2.0+1) = 101（timeout_s 显式 60，
         # 与 SEE-1606 的 CLI 默认 600 解耦）
         assert r["summary"]["adaptive_timeout_s"] == 101
+
+        # 接线守卫（§SPEC-008）：shadowio 查找点改经定义模块后，公开入口
+        # acquire_lazy_baseline → shadowio._run_one_gut 确实到达 cold.run_once。
+        from godot_qa_toolkit.measurement.baseline import acquire_lazy_baseline as _alb
+        from tests.support.gut_leg_fake import make_leg_result as _make_leg_result
+        _gp = tmp_path / "wg-proj"
+        (_gp / "addons" / "gut").mkdir(parents=True)
+        (_gp / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub")
+        _calls_g: list = []
+
+        def _gleg(req):
+            _calls_g.append(req)
+            return _make_leg_result(
+                0, "* test_g\n\t\ttest_g [Passed]\n",
+                stdout="* test_g\n\t\ttest_g [Passed]\n")
+
+        monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once", _gleg)
+        _alb(_gp, ["-gdir=res://tests"], 30)
+        assert len(_calls_g) == 1
+        assert _calls_g[0].project_root == str(_gp)

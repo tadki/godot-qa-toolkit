@@ -414,6 +414,8 @@ def main(argv=None) -> int:
             r = subprocess.run(cmd, capture_output=True, text=True, env=e, timeout=7200)
             child[f"{kind}_{tag}"] = (json.loads(o.read_text(encoding="utf-8"))
                                       if o.is_file() else {"ok": False, "err": (r.stderr or "")[-300:]})
+            if not child[f"{kind}_{tag}"].get("ok", True) and r.stdout:
+                child[f"{kind}_{tag}"]["child_err"] = (r.stderr or "")[-400:]
         wb_b = child.get("wb_baseline", {})
         wb_t = child.get("wb_treated", {})
         wbc_b = child.get("wb_cold_baseline", {})

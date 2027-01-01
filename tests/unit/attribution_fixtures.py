@@ -305,18 +305,36 @@ def seed_projection(project_root: Path, target: Path,
                     scripts: list[str], instrumentable: dict[str, list[int]],
                     tests_glob: str = "res://tests/",
                     identity=None, legacy_compat: bool = False) -> str:
-    """SEE-1594 S2：经生产写侧落 /2 派生缓存条目（绑定映射内容与执行
-    证据）。B07b 三写种子：账本（prefilter live 层供面）+ 旧图与旧投影
-    缓存（selection 侧 truth_select 属 B08 仍读旧图；旧口径测试直调
-    `load_projected_coverage` 的读回面）。`legacy_compat=True` 返回旧图
-    路径（供 selection 断言），否则返回账本标识路径（P3）。"""
+    """SEE-1594 S2：预置 /2 派生缓存条目供 prefilter store 测试读回。
+
+    B07b 窄修（F6/C4 过渡边界）：缺省（`legacy_compat=False`）**零旧图
+    写出**——种账本后经生产解析链（`prefilter.resolve_coverage_for_prefilter`
+    live 层）按账本绑定包（PROJECTION_SOURCE_LEDGER + 账本指纹）落 /2
+    条目，`projection_store` 路径真正可读回；返回账本标识路径（P3）。
+    `legacy_compat=True` 才额外经 `_legacy_doc`/`_write_legacy_map` 单点
+    写出旧图并走旧 `project_coverage_from_map` 落旧绑定缓存，返回旧图
+    路径（C4 过渡，B09 §SPEC-021 前清零；selection 侧 truth_select 属
+    B08 仍读旧图）。"""
     from godot_qa_toolkit import coverlink
     from godot_qa_toolkit.mutation import truth_select  # noqa: F401 — 保留 BUILD 传递依赖（闭包含 mutation）
     project_root = Path(project_root)
     inst = dict(instrumentable)
-    # B07b 恒种账本（prefilter live 层供面）；legacy 只额外写旧图 + 返回
-    # 旧图路径（selection 侧 truth_select 属 B08 仍读旧图）。
     _seed_ledger(project_root, facts, instrumentable=inst, probes=640)
+    if not legacy_compat:
+        from godot_qa_toolkit.coverlink import MAP_PATH_UNRESOLVED
+        from godot_qa_toolkit.mutation.prefilter import \
+            resolve_coverage_for_prefilter
+        cov, _inst, why, _source = resolve_coverage_for_prefilter(
+            str(project_root), str(target), tests_glob, scripts=scripts,
+            binary_kind=None, identity=identity,
+            map_path=MAP_PATH_UNRESOLVED)
+        assert cov is not None, \
+            f"ledger-bound projection seed failed: {why}"
+        raw, load_why = coverlink.load_projection_entry(
+            str(project_root), str(target), tests_glob, None, identity)
+        assert raw is not None, \
+            f"ledger-bound /2 entry not written: {load_why}"
+        return str(project_root / ".qa-cache" / "ledger-v1")
     map_file = line_facts_map(project_root, facts,
                               instrumentable=inst, legacy_compat=True)
     doc = json.loads(Path(map_file).read_text(encoding="utf-8"))
@@ -325,6 +343,4 @@ def seed_projection(project_root: Path, target: Path,
         str(project_root), doc, str(target), scripts, tests_glob,
         identity=identity, current_recipe_pristine=pristine)
     assert covered is not None, why
-    if legacy_compat:
-        return map_file
-    return str(project_root / ".qa-cache" / "ledger-v1")
+    return map_file

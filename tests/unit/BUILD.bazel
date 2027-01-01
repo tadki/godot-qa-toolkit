@@ -6619,3 +6619,19 @@ pytest_test(
         "@pypi//pytest",
     ],
 )
+
+py_library(
+    name = "lint_rules_frozen_see1836",
+    srcs = ["lint_rules_frozen_see1836.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+pytest_test(
+    name = "test_atomization_lint_frozen_see1836",
+    srcs = ["test_atomization_lint_frozen_see1836.py"],
+    deps = [
+        ":lint_rules_frozen_see1836",
+        ":lint_rules_see1773",
+        "//tests:conftest",
+    ],
+)

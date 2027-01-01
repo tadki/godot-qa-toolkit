@@ -303,6 +303,7 @@ py_library(
     srcs = ["run_exit.py"],
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit:map_error_types"],
 )
 
 py_library(

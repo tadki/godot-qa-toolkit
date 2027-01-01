@@ -1,14 +1,18 @@
 """SEE-1831 §SPEC-007 测试补丁面门（挂 seam 目标，与 E4a/E2 并列）。
 
 判定「tests/ 对 src 模块名字的重绑事件」：目标经语法树解析（模块别名、
-pkg 根点链、``Name=Name`` 传递、循环元组展开、同文件形参特化），档位六
-档——private / reexported / defined_public / opaque / unattributed /
-instance。判定依据定稿方案 §2.1 与交付口径 W1–W27：目标模块里不存在的名
-字不判（W24）；标准库转出口不判（W23）；测试类 ``self``/``cls`` 与 pytest
-夹具对象不判（W22）；tests 自己的模块不判（W25）；测试自建对象实例不判
-（W26）；src 类对象的私有方法补丁归私有档（W27，方案 §2.1）；登记接缝只
-在定义模块免判（W20）。实例档按 Owner D-009：拦新增、存量不动、不进清零
-范围。
+pkg 根点链、``Name=Name`` 传递、循环元组展开、同文件形参特化——含
+keyword-only 形参按关键字实参归属（W32）、``import_module`` 字面量到达
+的模块（W28）与 ``sys.modules`` 字面量写入（W29 私有/公有尾段、W30 整
+模块替换，键形见 contract §3.2）），档位七档——private / reexported /
+defined_public / opaque / unattributed / instance / module_replace。判
+定依据定稿方案 §2.1 与交付口径 W1–W32：目标模块里不存在的名字不判
+（W24）；标准库转出口不判（W23）；测试类 ``self``/``cls`` 与 pytest 夹
+具对象不判（W22）；tests 自己的模块不判（W25）；测试自建对象实例不判
+（W26，仅限调用目标可确定为测试树定义类或 mock 工厂的情形）；未知调
+用的返回值不当作测试自建对象、私有属性写落归属未明档（W31）；src 类对
+象的私有方法补丁归私有档（W27，方案 §2.1）；登记接缝只在定义模块免判
+（W20）。实例档按 Owner D-009：拦新增、存量不动、不进清零范围。
 
 基线在 ``f6be5edd`` 上一次生成（键＝档|测试文件|src 模块|符号，值＝处
 数），四向 exact-match 加总量硬顶 ``_INITIAL_EVENT_CAP``；已证明目标是
@@ -44,6 +48,7 @@ from pathlib import Path
 from tests.unit import lint_parse_cache as _CACHE
 from tests.unit.lint_rules_see1773 import src_files as _default_src_files
 from tests.unit.lint_rules_see1773_seam import (
+    _is_sys_modules_store,
     collect_patch_nodes,
     tests_files as _default_tests_files,
 )
@@ -53,10 +58,13 @@ from tests.unit.lint_rules_see1831_classify import (  # noqa: F401
     _call_target_and_symbol,
     _classify_symbol,
     _feed_node,
+    _import_module_literal_module,
     _is_private,
+    _is_sys_modules_store as _is_sys_modules_store,
     _literal_patch_table,
     _resolve_deferred,
     _string_patch_target,
+    _sys_modules_store_emit,
     _Resolver,
     _INSTANCE_TIER,
     _NARROW_TIERS,
@@ -90,8 +98,9 @@ _INSTANCE_TIER = "instance"
 _UNRESOLVED = "(unresolved)"
 _NONCONST = "(nonconst)"
 
-# 总量硬顶：门首基线（f6be5edd 生成）总处数，生成后不改（交付口径第 3 条）。
-_INITIAL_EVENT_CAP = 2071
+# 总量硬顶：门首基线（f6be5edd 生成、判定面补齐后重生成）总处数，生成后
+# 不改（交付口径第 3 条）。
+_INITIAL_EVENT_CAP = 2091
 
 
 def _is_private(name: str) -> bool:
@@ -140,11 +149,19 @@ def _file_has_emit_candidates(nodes) -> bool:
         if tag == "attr" and node.ctx.__class__ is not _A_LOAD:
             flag = True
             break
-        if tag == "assign" and node.value.__class__ is ast.List:
+        if tag == "assign" and (node.value.__class__ is ast.List
+                                or _has_sys_modules_store(node)):
             flag = True
             break
     _EMIT_CAND_CACHE[key] = (nodes, flag)
     return flag
+
+
+def _has_sys_modules_store(node) -> bool:
+    """assign 候选是否为 ``sys.modules[...] = …`` 形态（W29/W30 判定面
+    的文件级在场必要条件；目标为 Name 的常见赋值不进此检查）。"""
+    targets = node.targets if node.__class__ is _A_ASSIGN else [node.target]
+    return any(_is_sys_modules_store(x) for x in targets)
 
 
 def patch_gate_events(files_t=None, files_s=None,
@@ -188,7 +205,9 @@ def patch_gate_events(files_t=None, files_s=None,
         r_emit = r.emit
         r_func_args = r.func_args
         r_func_params = r.func_params
+        r_func_kwonly = r.func_kwonly
         r_classes_add = r.classes_local.add
+        r_classes_local = r.classes_local
         r_mod_get = r.mod_alias.get
         r_local_get = r.local_alias.get
         r_loop_get = r.loop_alias.get
@@ -201,6 +220,8 @@ def patch_gate_events(files_t=None, files_s=None,
         r_mset_tests = r.mset_tests
         r_mod_alias = r.mod_alias
         r_sym_std = r.sym_std
+        r_sym_std_get = r.sym_std.get
+        r_sym_tests_get = r.sym_tests.get
         r_pkg_roots = r.pkg_roots
         cur_func = None
         for rel, tree in files_t:
@@ -279,7 +300,9 @@ def patch_gate_events(files_t=None, files_s=None,
                     continue
                 if tag == "func":
                     a_node = node.args
-                    names = [a.arg for a in a_node.args]
+                    # 位置索引含仅位置形参（posonly 只能按位置传，idx
+                    # 对齐调用点实参序）；kw-only 单列（W32 关键字归属）。
+                    names = [a.arg for a in a_node.posonlyargs + a_node.args]
                     r_func_args[node.name] = names
                     # 纯位置参数存元组（`in` 同义）；有 kw-only/pos-only
                     # 才付 frozenset 并集成本。
@@ -287,8 +310,10 @@ def patch_gate_events(files_t=None, files_s=None,
                         tuple(names) if not a_node.kwonlyargs \
                         and not a_node.posonlyargs \
                         else frozenset(names) \
-                        | frozenset(a.arg for a in a_node.kwonlyargs) \
-                        | frozenset(a.arg for a in a_node.posonlyargs)
+                        | frozenset(a.arg for a in a_node.kwonlyargs)
+                    if a_node.kwonlyargs:
+                        r_func_kwonly[node.name] = tuple(
+                            a.arg for a in a_node.kwonlyargs)
                     continue
                 if tag == "class":
                     r_classes_add(node.name)
@@ -309,6 +334,9 @@ def patch_gate_events(files_t=None, files_s=None,
                         continue
                     for t in targets:
                         if t.__class__ is not ast.Name:
+                            # sys.modules 字面量写入（W29/W30）。
+                            if _is_sys_modules_store(t):
+                                _sys_modules_store_emit(t, r)
                             continue
                         tkey = (func, t.id)
                         if value.__class__ is _A_NAME:
@@ -327,7 +355,11 @@ def patch_gate_events(files_t=None, files_s=None,
                                 r.instances[tkey] = inst
                                 continue
                         if value.__class__ is _A_CALL:
-                            # Name 调用快路径（非 src 类一律 _LOCAL）。
+                            # W28：import_module 字面量到达模块 → 绑模块别名。
+                            got_mod = _import_module_literal_module(value, r)
+                            if got_mod is not None:
+                                r.local_alias[tkey] = got_mod
+                                continue
                             vf = value.func
                             if vf.__class__ is _A_NAME:
                                 vid2 = vf.id
@@ -336,9 +368,24 @@ def patch_gate_events(files_t=None, files_s=None,
                                 bmod2, _, bcls2 = bind2.rpartition(".") \
                                     if bind2 else ("", "", "")
                                 t2 = ns.get(bmod2) if bind2 else None
-                                r.instances[tkey] = bmod2 \
-                                    if t2 is not None \
-                                    and t2.get(bcls2) == "class" else _LOCAL
+                                if t2 is not None \
+                                        and t2.get(bcls2) == "class":
+                                    r.instances[tkey] = bmod2
+                                elif vid2 in r_classes_local \
+                                        or r_mod_get((func, vid2)) \
+                                        or r_mod_get((None, vid2)) \
+                                        or r_local_get((func, vid2)) \
+                                        or r_local_get((None, vid2)) \
+                                        or r_sym_std_get((func, vid2)) \
+                                        or r_sym_std_get((None, vid2)) \
+                                        or r_sym_tests_get((func, vid2)) \
+                                        or r_sym_tests_get((None, vid2)):
+                                    # W26：已知的测试侧工厂（tests 导入
+                                    # 符号、本文件类、std/mock 名）保持
+                                    # 自建语义。
+                                    r.instances[tkey] = _LOCAL
+                                # W31：未知调用返回值不绑定，私有属性写
+                                # 落归属未明档。
                             else:
                                 cls_mod = _call_class_module(value, r)
                                 if cls_mod is not None:
@@ -453,7 +500,9 @@ def patch_gate_events(files_t=None, files_s=None,
                     elif base.startswith(_SRC_PREFIX):
                         r_sym_src[(None, bind)] = full
                     elif base == "tests" or base.startswith("tests."):
-                        pass  # tests 包内符号导入：不绑定（W25 由模块名绑定承接）
+                        # tests 包内符号导入：不进模块名绑定（W25 由模块
+                        # 名绑定承接），记 tests 侧符号面供 W26/W31 工厂判别。
+                        r_sym_tests[(None, bind)] = full
                     else:
                         r_sym_std[(None, bind)] = True
             if r.deferred:

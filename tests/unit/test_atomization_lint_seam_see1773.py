@@ -244,7 +244,45 @@ _SEE1831_W_POS = [
     ("W27", "import godot_qa_toolkit.gutexec.engine as eng\n"
             "monkeypatch.setattr(eng.GlobalGodotGate, '_acquire', f)\n",
      "private|godot_qa_toolkit.gutexec.engine|_acquire"),
+    ("W28", "from importlib import import_module\n\n\ndef probe():\n"
+            "    mod = import_module('godot_qa_toolkit.gutexec.cold')\n"
+            "    mod._seam_chain = f\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W28b", "import importlib\n\n\ndef probe(monkeypatch):\n"
+             "    mod = importlib.import_module("
+             "'godot_qa_toolkit.mutation.runner_batch')\n"
+             "    monkeypatch.setattr(mod, 'run_mutation', f)\n",
+     "defined_public|godot_qa_toolkit.mutation.runner_batch|run_mutation"),
+    ("W28c", "from importlib import import_module\n\n"
+             "def probe(monkeypatch):\n"
+             "    monkeypatch.setattr(import_module("
+             "'godot_qa_toolkit.gutexec.cold'), '_seam_chain', f)\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W28d", "import sys\n\n\ndef probe(monkeypatch):\n"
+             "    monkeypatch.setattr(sys.modules["
+             "'godot_qa_toolkit.gutexec.cold'], '_seam_chain', f)\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W29", "import sys\n"
+            "sys.modules['godot_qa_toolkit.gutexec.cold._seam_chain']"
+            " = f\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W30", "import sys\n"
+            "sys.modules['godot_qa_toolkit.gutexec.cold'] = f\n",
+     f"module_replace|{_SEE1831_COLD}|(module)"),
+    ("W31", "def probe():\n    mod = _get()\n    mod._seam_chain = f\n",
+     "unattributed|(unresolved)|_seam_chain"),
+    ("W32", "import godot_qa_toolkit.gutexec.cold as m\n"
+            "def _p(*, mod):\n    mod._seam_chain = f\n\n\ndef probe():\n"
+            "    _p(mod=m)\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W32b", "import godot_qa_toolkit.gutexec.cold as m\n"
+             "def _p(mod):\n    mod._seam_chain = f\n\n\ndef probe():\n"
+             "    _p(mod=m)\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
 ]
+
+_SEE1831_W2832_WIDS = frozenset({
+    "W28", "W28b", "W28c", "W28d", "W29", "W30", "W31", "W32", "W32b"})
 
 
 def test_see1831_wtable_positive_hits(_see1831_src_cache):
@@ -289,6 +327,26 @@ def test_see1831_wtable_zero_events(_see1831_src_cache):
          None),
         ("W26b", "from unittest.mock import MagicMock\nmk = MagicMock()\n"
                  "mk._x = 1\n", None),
+        ("W28-neg", "from importlib import import_module\n\n\ndef probe():\n"
+                    "    mod = import_module('json')\n    mod._x = 1\n", None),
+        ("W28-neg2", "from importlib import import_module\n\n\ndef probe():\n"
+                     "    mod = import_module(mod_name)\n"
+                     "    mod._seam_chain = 1\n", None),
+        ("W29-neg", "import sys\nsys.modules['json'] = f\n", None),
+        ("W29-neg2", "import sys\n\n\ndef probe(k):\n"
+                     "    sys.modules[k] = f\n", None),
+        ("W29-neg3", "import sys\nsys.modules["
+                     "'godot_qa_toolkit.gutexec.cold._no_such_sym_zz999']"
+                     " = f\n", None),
+        ("W29-neg4", "import sys\nsys.modules["
+                     "'godot_qa_toolkit.gutexec.cold.run_once'] = f\n", None),
+        ("W31-neg", "from unittest.mock import MagicMock\n\n\ndef probe():\n"
+                    "    mk = MagicMock()\n    mk._x = 1\n", None),
+        ("W31-neg2", "import godot_qa_toolkit.gutexec.cold as m\n\n\n"
+                     "def _get():\n    return m\n\n\ndef probe():\n"
+                     "    mod = _get()\n    mod.public_name = f\n", None),
+        ("W32-neg", "import godot_qa_toolkit.gutexec.cold as m\n"
+                    "def _p(*, mod):\n    mod._seam_chain = f\n", None),
     ]
     for wid, code, banned in zero_rows:
         ev = _see1831_gate(textwrap.dedent(code))
@@ -316,6 +374,28 @@ def test_see1831_shared_cache_and_prefilter_equal(tmp_path, _see1831_src_cache):
     on = patch_gate_events([(_SEE1831_REL, tree)], fs)
     off = patch_gate_events([(_SEE1831_REL, tree)], fs, prefilter=False)
     assert on == off, "预筛开/关结果不一致"
+
+
+def test_see1831_w2832_dual_path_and_prefilter(tmp_path, _see1831_src_cache):
+    """W28–W32 及其同族变体逐行断言外的双路径覆盖：每个必命中例经共享
+    解析缓存与直接 ast.parse 结果逐项相等；预筛开与关结果相等（交付口
+    径第 10 条在新写法上的覆盖）。"""
+    fs = _see1831_src_files()
+    rows = [r for r in _SEE1831_W_POS if r[0] in _SEE1831_W2832_WIDS]
+    assert len(rows) == len(_SEE1831_W2832_WIDS), "变体集合与表行一致"
+    for wid, code, _expect in rows:
+        code = textwrap.dedent(code)
+        tmp = tmp_path / f"{wid.lower()}_probe.py"
+        tmp.write_text(code, encoding="utf-8")
+        via_cache = patch_gate_events(
+            [(_SEE1831_REL, _SEE1831_CACHE.parse_file(tmp))], fs)
+        via_direct = patch_gate_events(
+            [(_SEE1831_REL, ast.parse(code))], fs)
+        assert via_cache == via_direct, f"{wid}: 双路径不一致"
+        tree = ast.parse(code)
+        on = patch_gate_events([(_SEE1831_REL, tree)], fs)
+        off = patch_gate_events([(_SEE1831_REL, tree)], fs, prefilter=False)
+        assert on == off, f"{wid}: 预筛开/关结果不一致"
 
 
 def test_see1831_baseline_state_machine_and_cap():

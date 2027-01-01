@@ -10,7 +10,10 @@ from __future__ import annotations
 import ast
 
 from tests.unit import lint_parse_cache as _CACHE
-from tests.unit.lint_rules_see1773_seam import collect_patch_nodes
+from tests.unit.lint_rules_see1773_seam import (
+    _is_sys_modules_store,
+    collect_patch_nodes,
+)
 
 _SRC_PREFIX = "godot_qa_toolkit"
 _INSTANCE_TIER = "instance"
@@ -18,6 +21,10 @@ _UNRESOLVED = "(unresolved)"
 _NONCONST = "(nonconst)"
 _NARROW_TIERS = ("opaque", "unattributed")
 _LOCAL = "(local)"
+# W30 整模块替换（sys.modules['模块路径'] = …）：档位与键形见
+# docs/contract.md §3.2；目标已解析到 src 模块，无窄复核登记通道。
+_MODULE_REPLACE_TIER = "module_replace"
+_WHOLE_MODULE = "(module)"
 
 
 def _is_private(name: str) -> bool:
@@ -59,9 +66,11 @@ class _Resolver:
         self.loop_alias: dict = {}
         self.sym_std: dict = {}
         self.sym_src: dict = {}
+        self.sym_tests: dict = {}
         self.classes_local: set = set()
         self.func_args: dict = {}
         self.func_params: dict = {}
+        self.func_kwonly: dict = {}
         self.deferred: list = []
         self.deferred_seen: set = set()
         self.shadowed: set = set()
@@ -81,8 +90,10 @@ class _Resolver:
         self.loop_alias.clear()
         self.sym_std.clear()
         self.sym_src.clear()
+        self.sym_tests.clear()
         self.func_args.clear()
         self.func_params.clear()
+        self.func_kwonly.clear()
         self.deferred.clear()
         self.deferred_seen.clear()
         self.shadowed.clear()
@@ -138,6 +149,13 @@ class _Resolver:
             return None
         if isinstance(node, ast.Name):
             return self.name_target(node.id)
+        if isinstance(node, ast.Call):
+            # W28/K3：import_module 字面量调用作接收者（到达模块）。
+            mod = _import_module_literal_module(node, self)
+            return ("module", (mod,)) if mod is not None else None
+        if isinstance(node, ast.Subscript):
+            # K6：sys.modules['src 模块路径'] 整键作接收者。
+            return _sys_modules_receiver_target(node, self)
         return None
 
     # -- 事件 -------------------------------------------------------
@@ -221,6 +239,78 @@ def _string_patch_target(dotted, r: _Resolver):
     return None
 
 
+def _import_module_literal_module(call, r: _Resolver):
+    """W28：``import_module`` 字面量调用 → 到达的 src 模块路径或 None。
+
+    两种形态：裸名（``from importlib import import_module``，须有 std
+    绑定）与 ``importlib.import_module``（含中间属性链）；首参须是
+    ``godot_qa_toolkit`` 前缀的字符串字面量且恰为一个 src 模块路径
+    （带尾段的路径不绑定——到达的不是模块对象）。"""
+    func = call.func
+    if isinstance(func, ast.Name):
+        if func.id != "import_module" \
+                or not (r.sym_std.get((r.func, func.id))
+                        or r.sym_std.get((None, func.id))):
+            return None
+    elif isinstance(func, ast.Attribute):
+        if func.attr != "import_module":
+            return None
+        cur = func.value
+        while isinstance(cur, ast.Attribute):
+            cur = cur.value
+        if not (isinstance(cur, ast.Name) and cur.id == "importlib"):
+            return None
+    else:
+        return None
+    if not call.args:
+        return None
+    arg = call.args[0]
+    if not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+            and arg.value.startswith(_SRC_PREFIX)):
+        return None
+    mod, rest = _descend_module(arg.value, r.mset)
+    if mod is None or rest:
+        return None
+    return mod
+
+
+def _sys_modules_receiver_target(node, r: _Resolver):
+    """K6：``sys.modules['src 模块路径']`` 整键作接收者 → ("module", …)。"""
+    base = node.value
+    if not (isinstance(base, ast.Attribute) and base.attr == "modules"
+            and isinstance(base.value, ast.Name) and base.value.id == "sys"):
+        return None
+    sl = node.slice
+    if not (isinstance(sl, ast.Constant) and isinstance(sl.value, str)
+            and sl.value.startswith(_SRC_PREFIX)):
+        return None
+    mod, rest = _descend_module(sl.value, r.mset)
+    if mod is None or rest:
+        return None
+    return ("module", (mod,))
+
+
+def _sys_modules_store_emit(target, r: _Resolver) -> None:
+    """W29/W30：``sys.modules[字面量] = …`` 落档。键恰为 src 模块路径 →
+    整模块替换（module_replace 档，键形见 contract §3.2）；单段私有/公
+    有尾段按其本档归类（W29）；非 src 键不判（W23 同口径）、多段尾径
+    与模块里不存在的名字不判（W24 同口径）。"""
+    sl = target.slice
+    if not (isinstance(sl, ast.Constant) and isinstance(sl.value, str)
+            and sl.value.startswith(_SRC_PREFIX)):
+        return
+    mod, rest = _descend_module(sl.value, r.mset)
+    if mod is None:
+        return
+    if not rest:
+        r.emit(_MODULE_REPLACE_TIER, mod, _WHOLE_MODULE)
+        return
+    if len(rest) == 1:
+        hit = _classify_symbol(mod, rest[0], r.ns, r.registry)
+        if hit is not None:
+            r.emit(hit[0], hit[1], hit[2])
+
+
 def _call_target_and_symbol(node, r: _Resolver):
     """setattr 族 / patch 族调用 → (目标, 符号或 _NONCONST) 或 None。
 
@@ -273,8 +363,10 @@ def _call_target_and_symbol(node, r: _Resolver):
 
 
 def _call_class_module(call, r: _Resolver):
-    """构造器调用 → 类的定义模块（仅 src 类，W21 追踪用）；测试自建对象
-    返回 _LOCAL（W26：写其私有属性不判）；其余 None。"""
+    """构造器调用 → 类的定义模块（仅 src 类，W21 追踪用）；已知的测试侧
+    工厂（tests 导入符号、本文件类、std/mock 名）与已解析接收者的方法链
+    返回 _LOCAL（W26：写其私有属性不判）；其余 None（W31：未知调用的返
+    回值不再当作测试自建对象，私有属性写落归属未明档）。"""
     func = call.func
     if isinstance(func, ast.Name):
         bind = r.sym_src.get((r.func, func.id)) \
@@ -286,21 +378,33 @@ def _call_class_module(call, r: _Resolver):
         if func.id in r.classes_local:
             return _LOCAL
         if r.sym_std.get((r.func, func.id)) \
-                or r.sym_std.get((None, func.id)):
+                or r.sym_std.get((None, func.id)) \
+                or r.sym_tests.get((r.func, func.id)) \
+                or r.sym_tests.get((None, func.id)) \
+                or r.mod_alias.get((r.func, func.id)) \
+                or r.mod_alias.get((None, func.id)) \
+                or r.local_alias.get((r.func, func.id)) \
+                or r.local_alias.get((None, func.id)):
             return _LOCAL
-        return _LOCAL
+        return None
     if isinstance(func, ast.Attribute):
         base, attrs = _chain_resolve(func, r)
         if base in r.mset and len(attrs) == 1 \
                 and r.ns.get(base, {}).get(attrs[0]) == "class":
             return base
-        if base is not None and len(attrs) >= 2 \
-                and base in r.mset \
-                and r.ns.get(base, {}).get(attrs[0]) == "class":
+        if base is not None:
+            # src 类链 / src 模块方法调用 / tests 侧工厂：保持自建语义
+            # （W31 只收窄「解析不到」的调用，不扩大既有静默面）。
             return _LOCAL
-        if base is not None and base not in r.mset:
+        root = func.value
+        while isinstance(root, ast.Attribute):
+            root = root.value
+        if isinstance(root, ast.Name) \
+                and (r.sym_std.get((r.func, root.id))
+                     or r.sym_std.get((None, root.id))):
             return _LOCAL
-    return _LOCAL
+        return None
+    return None
 
 
 def _chain_resolve(node, r: _Resolver):
@@ -438,7 +542,9 @@ def _feed_node(r: _Resolver, tag, node, func) -> None:
             elif base.startswith(_SRC_PREFIX):
                 r.sym_src[(None, bind)] = full
             elif base == "tests" or base.startswith("tests."):
-                pass  # tests 包内符号导入：不绑定（W25 由模块名绑定承接）
+                # tests 包内符号导入：不进模块名绑定（W25 由模块名绑定
+                # 承接），记 tests 侧符号面供 W26/W31 的工厂判别。
+                r.sym_tests[(None, bind)] = full
             else:
                 r.sym_std[(None, bind)] = True
         return
@@ -457,6 +563,8 @@ def _feed_node(r: _Resolver, tag, node, func) -> None:
             return
         for t in targets:
             if not isinstance(t, ast.Name):
+                if _is_sys_modules_store(t):
+                    _sys_modules_store_emit(t, r)
                 continue
             key = (func, t.id)
             had_alias = key in r.mod_alias or key in r.local_alias \
@@ -484,6 +592,11 @@ def _feed_node(r: _Resolver, tag, node, func) -> None:
                 r.local_alias.pop(key, None)
                 r.local_alias.pop((None, t.id), None)
             if isinstance(value, ast.Call):
+                # W28：import_module 字面量到达模块 → 绑模块别名。
+                got_mod = _import_module_literal_module(value, r)
+                if got_mod is not None:
+                    r.local_alias[key] = got_mod
+                    continue
                 cls_mod = _call_class_module(value, r)
                 if cls_mod is not None:
                     r.instances[key] = cls_mod
@@ -512,11 +625,16 @@ def _feed_node(r: _Resolver, tag, node, func) -> None:
                 r.loop_alias[(func, t.id)] = tuple(mods)
         return
     if tag == "func":
-        r.func_args[node.name] = [a.arg for a in node.args.args]
-        r.func_params[node.name] = frozenset(
-            a.arg for a in node.args.args) \
-            | frozenset(a.arg for a in node.args.kwonlyargs) \
-            | frozenset(a.arg for a in node.args.posonlyargs)
+        a_node = node.args
+        # 位置索引含仅位置形参（posonly 只能按位置传，idx 对齐调用点
+        # 实参序）；kw-only 形参单列（W32 按关键字实参归属）。
+        r.func_args[node.name] = [a.arg
+                                  for a in a_node.posonlyargs + a_node.args]
+        r.func_params[node.name] = frozenset(r.func_args[node.name]) \
+            | frozenset(a.arg for a in a_node.kwonlyargs)
+        if a_node.kwonlyargs:
+            r.func_kwonly[node.name] = tuple(a.arg
+                                             for a in a_node.kwonlyargs)
         return
 
 
@@ -532,9 +650,11 @@ def _resolve_deferred(r: _Resolver) -> None:
             sites.setdefault(node.func.id, []).append(node)
     for func, param, sym in r.deferred:
         arg_names = r.func_args.get(func) or []
-        if param not in arg_names:
+        kwonly = param in (r.func_kwonly.get(func) or ())
+        if param in arg_names:
+            idx = arg_names.index(param)
+        elif not kwonly:
             continue
-        idx = arg_names.index(param)
         calls = sites.get(func) or []
         if not calls:
             # W15：本文件无任何以模块实参的调用点 → 不产生事件。
@@ -542,10 +662,19 @@ def _resolve_deferred(r: _Resolver) -> None:
         mods: list = []
         ok = True
         for cs in calls:
-            arg = cs.args[idx] if len(cs.args) > idx else None
-            for kw in cs.keywords:
-                if kw.arg == param:
-                    arg = kw.value
+            if kwonly:
+                # W32：kw-only 形参按关键字实参归属（按位置传在运行期
+                # 本就不成立，等价于实参不可归属）。
+                arg = None
+                for kw in cs.keywords:
+                    if kw.arg == param:
+                        arg = kw.value
+                        break
+            else:
+                arg = cs.args[idx] if len(cs.args) > idx else None
+                for kw in cs.keywords:
+                    if kw.arg == param:
+                        arg = kw.value
             t = r.target(arg) if arg is not None else None
             if t is None or t[0] != "module":
                 ok = False

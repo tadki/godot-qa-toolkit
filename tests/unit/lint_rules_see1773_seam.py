@@ -127,6 +127,17 @@ _PATCH_CALL_NAMES = frozenset({
     "setattr", "delattr", "getattr", "import_module", "patch", "object"})
 
 
+def _is_sys_modules_store(node) -> bool:
+    """``sys.modules[...] = …`` 的赋值目标（标识符级必要条件：``sys``
+    名 + ``modules`` 属性 + Subscript 目标；补丁面门 W29/W30 的收集
+    超集条件之一，E4a 四通道不消费 assign 类候选）。"""
+    return (isinstance(node, ast.Subscript)
+            and isinstance(node.value, ast.Attribute)
+            and node.value.attr == "modules"
+            and isinstance(node.value.value, ast.Name)
+            and node.value.value.id == "sys")
+
+
 def collect_patch_nodes(tree, all_calls=False) -> "list[tuple[str, ast.AST, str | None]]":
     """共享候选收集（SEE-1773 E4 与 SEE-1831 §SPEC-007 门共用同一遍走查）。
 
@@ -173,10 +184,11 @@ def collect_patch_nodes(tree, all_calls=False) -> "list[tuple[str, ast.AST, str 
                 out.append(("call", node, func))
         elif t is ast.Assign or t is ast.AnnAssign:
             targets = node.targets if t is ast.Assign else [node.target]
-            if any(x.__class__ is ast.Name for x in targets) \
+            if (any(x.__class__ is ast.Name for x in targets)
                     and (isinstance(node.value,
                                       (ast.Name, ast.Call, ast.List))
-                         or node.value is None):
+                         or node.value is None)) \
+                    or any(_is_sys_modules_store(x) for x in targets):
                 out.append(("assign", node, func))
         elif t is ast.For:
             if isinstance(node.iter, (ast.Tuple, ast.List)):

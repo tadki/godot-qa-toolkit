@@ -75,8 +75,8 @@ def test_red_entries_keeps_conservation_fail_loud():
 
 
 def test_equivalent_guard_table_lenient_without_verdicts():
-    """equivalent 侧宽松：doc 缺 test_verdicts 不失败，得到空判定面。"""
-    gv = equivalent._build_guard_verdicts({}, {}, {})
+    """equivalent 侧宽松：判定事实 dict 缺 identities/reds 键不失败，得到空判定面。"""
+    gv = equivalent._build_guard_verdicts({})
     assert gv.table == {} and gv.identities == set() and gv.reds == set()
 
 

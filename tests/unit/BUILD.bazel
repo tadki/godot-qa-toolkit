@@ -4910,6 +4910,7 @@ pytest_test(
     srcs = ["test_see1756_project_entries.py"],
     deps = [
         ":attribution_fixtures",
+        "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "@pypi//pytest",
@@ -7641,6 +7642,7 @@ pytest_test(
         "//src/godot_qa_toolkit:map_errors",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "//tests/support:ledger_seed",
         "@pypi//pytest",

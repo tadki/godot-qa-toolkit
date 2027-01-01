@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,6 +16,7 @@ from godot_qa_toolkit.attrmap import ledger_store as ls
 from godot_qa_toolkit.attrmap import ledger_entry as le
 from godot_qa_toolkit.gutexec.parse import parse_failures_with_scripts
 from godot_qa_toolkit.map_errors import BaselineSourceError
+from godot_qa_toolkit.mutation import equivalent as EQ
 from tests.support import ledger_seed as seed
 
 S_A = "res://tests/unit/test_a.gd"
@@ -205,3 +207,68 @@ def test_snapshot_missing_ledger_fail_loud_not_reading_legacy_json(env, tmp_path
     assert st["present"] is False and st["fresh"] is False
     vf = le.verdict_facts(str(proj))
     assert vf["identities"] == [] and vf["reds"] == []
+
+
+def _q_entry(guard_id: str) -> dict:
+    return {
+        "match": {"file": "calc.gd", "scope_id": "func:add", "scope_hash": "H1",
+                  "line": 2, "column": 11, "kind": "AOR", "operator": "+",
+                  "original": "+", "mutated": "-"},
+        "category": "data_convention", "reason": "guard premise",
+        "premise": "p", "guard_tests": [guard_id], "registered_by": "t",
+        "date": "2027-01-02", "review_status": "accepted",
+    }
+
+
+def _q_site():
+    return SimpleNamespace(
+        line=2, column=11, kind="AOR", operator="+", original="+", mutated="-",
+        scope_id="func:add", scope_hash="H1", stable_id="site-1")
+
+
+def _eq_guard_reason(root, guard_id: str) -> str | None:
+    r = EQ.query_file(
+        str(root), "func add(a, b):\n\treturn a + b\n", [_q_site()],
+        file_label="calc.gd", project_entries=[_q_entry(guard_id)],
+        scopes={"func:add": "H1"})
+    if r.matches and not r.ineffective:
+        return None
+    return r.ineffective[0]["why"]
+
+
+def test_equivalent_guard_noattr_green_effective_red_is_failed(env, tmp_path, monkeypatch):
+    monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+    root = _seed_root(tmp_path)
+    assert _eq_guard_reason(root, "tests/unit/test_a.gd::test_green_noattr") is None
+    assert _eq_guard_reason(root, f"{S_A}::test_a") == "guard_test_red"
+
+
+def test_equivalent_noattr_green_not_lost_by_lined_only_source(env, tmp_path, monkeypatch):
+    """负面对照：若身份源误用「仅有归属行的记录」会把零行绿测判 missing。"""
+    monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+    root = _seed_root(tmp_path)
+    lined_only_idents = {r["identity"] for r in le.record_query(root)["records"]
+                         if r.get("lane") == "test" and r.get("arm") == "gut_full"
+                         and any(r.get("lines", {}).values())}
+    assert ID_A_GREEN0 not in lined_only_idents
+    # 真实 _fresh_verdict_table 取 identities 全集而非 red_entries/lined-only：
+    assert _eq_guard_reason(root, f"{S_A}::test_green_noattr") is None
+
+
+def test_equivalent_missing_ledger_is_unverified_not_guard_missing(env, tmp_path, monkeypatch):
+    monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+    proj = _project(tmp_path, "noled_eq")
+    assert _eq_guard_reason(proj, f"{S_A}::test_a") == "guard_test_unverified"
+
+
+def test_equivalent_stale_ledger_is_unverified(env, tmp_path, monkeypatch):
+    monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+    root = _seed_root(tmp_path)
+    Path(root, "prod.gd").write_text("extends Node\n# stale drift\n", encoding="utf-8")
+    assert _eq_guard_reason(root, f"{S_A}::test_a") == "guard_test_unverified"
+
+
+def test_equivalent_baseline_source_cold_early_return(env, tmp_path, monkeypatch):
+    root = _seed_root(tmp_path)
+    monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
+    assert _eq_guard_reason(root, f"{S_A}::test_a") == "guard_test_unverified"

@@ -125,7 +125,7 @@ _CROSS_DOMAIN_BASELINE: dict = {  # pin: process-ratchet: cross_domain_counts é‡
     "src/godot_qa_toolkit/measurement/recipe.py|gherkin.addon": 1,
     "src/godot_qa_toolkit/measurement/toolchain.py|gherkin": 1,
     "src/godot_qa_toolkit/mutation/caliper_parallel.py|attrmap.face_events": 1,
-    "src/godot_qa_toolkit/mutation/equivalent.py|attrmap.map_read": 1,
+    "src/godot_qa_toolkit/mutation/equivalent.py|attrmap.ledger_entry": 1,
     "src/godot_qa_toolkit/mutation/equivalent.py|attrmap.verdict_source": 1,
     "src/godot_qa_toolkit/mutation/executor_impl.py|attrmap.face_events": 1,
     "src/godot_qa_toolkit/mutation/executor_impl.py|attrmap.verdict_source": 3,

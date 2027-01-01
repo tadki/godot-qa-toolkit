@@ -153,7 +153,8 @@ from godot_qa_toolkit.gutexec.parse import (
     _parse_failing_tests,
 )
 from godot_qa_toolkit.gutexec.cold import _gut_extra_args  # noqa: E402,F401 — 同名转发
-from godot_qa_toolkit.gutexec.cold import run_once as _gutexec_run_once, record_py_worker_sample  # noqa: E402 — SEE-1802 采样点 1
+import godot_qa_toolkit.gutexec.cold as _cold_exec  # noqa: E402 — 定义模块查找（§SPEC-008）
+from godot_qa_toolkit.gutexec.cold import record_py_worker_sample  # noqa: E402 — SEE-1802 采样点 1
 from godot_qa_toolkit.gutexec.types import RunRequest, Selection  # noqa: E402
 
 
@@ -175,6 +176,13 @@ SEE-1312 增强：变异点扩展（三元/守卫/第二梯队算子/常量）�
 # 传参，库内直调保持此默认文案）。具名常量放 import 块后（run_mutation
 # 签名在模块装配期引用它）。
 DEFAULT_BASELINE_DIRTY_TRIGGER = "--break-on-baseline-failure"
+
+
+def _gutexec_run_once(request: RunRequest):
+    """兼容薄转发（§SPEC-008 第 3.3 节行为等价）：移除按值导入后保留模块级
+    绑定名，旧测试打在 ``runner._gutexec_run_once`` 的补丁经模块全局查找
+    命中；未打补丁时经定义模块 ``cold.run_once`` 调用，登记接缝补丁同命中。"""
+    return _cold_exec.run_once(request)
 
 
 def _run_gut_on_project(project_root: str, timeout_s: int = 600,

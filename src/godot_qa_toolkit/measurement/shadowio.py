@@ -14,7 +14,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-from godot_qa_toolkit.gutexec.cold import run_once as _gutexec_run_once
+import godot_qa_toolkit.gutexec.cold as _cold_exec
 from godot_qa_toolkit.gutexec.types import RunRequest
 from godot_qa_toolkit.gutexec.engine import GlobalGodotGate
 from godot_qa_toolkit.gutexec.engine import BinaryConfigError, godot_command, spawn_godot
@@ -41,6 +41,12 @@ def leg_cap_status(r) -> "str | None":
     输出里多一条具名原因）。"""
     status = getattr(r, "gqt_status", None)
     return status if status in RESOURCE_CAP_STATUSES else None
+
+
+def _gutexec_run_once(request: RunRequest):
+    """兼容薄转发（§SPEC-008 第 3.3 节行为等价）：与 runner 同理，保留模块级
+    旧绑定名并转调定义模块 ``cold.run_once``。"""
+    return _cold_exec.run_once(request)
 
 
 def _run_one_gut(project_root: Path, gut_args: list[str],

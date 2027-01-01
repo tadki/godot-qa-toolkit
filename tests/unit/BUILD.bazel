@@ -6641,3 +6641,13 @@ py_library(
         ":lint_rules_see1831_classify",
     ],
 )
+
+pytest_test(
+    name = "test_doc_size_lint",
+    srcs = ["test_doc_size_lint.py"],
+    data = ["//:doc_size_lint.py"],
+    deps = [
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)

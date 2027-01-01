@@ -48,6 +48,7 @@ SCAN_TEST_LABELS = [
     "//tests/unit:test_conftest_dependency_lint",
     "//tests/unit:test_default_parallel_see1413",
     "//tests/unit:test_doctor",
+    "//tests/unit:test_doc_size_lint",
     "//tests/unit:test_final_review_r25",
     "//tests/unit:test_final_review_stage2",
     "//tests/unit:test_final_review_godotbin",

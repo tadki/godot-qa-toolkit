@@ -45,9 +45,20 @@ def src_files():
 
 _CLI_MODULE = "src/godot_qa_toolkit/cli.py"
 
-# 防御性恢复登记：枚举内无 src 写点但有意保留恢复的键（module-map §4.1
-# 登记口径；GQT_ATTRIBUTION_MAP_MODE 是用户配置面，cli 仅防御性恢复）。
-_DEFENSIVE_RESTORE_KEYS = {"GQT_ATTRIBUTION_MAP_MODE"}
+# SEE-1836-s3 §SPEC-011：E1 改零容忍后枚举/防御恢复登记机制退役
+# （_CLI_PROC_ENV_KEYS 与 _DEFENSIVE_RESTORE_KEYS 随 cli 写点清零一并移除）。
+# 兼容别名：旧用例经这两个名字断言「机制退役后不存在」，返回空集/None。
+
+
+def _defensive_restore_keys():
+    return set()
+
+
+def restore_enum_keys(files) -> "tuple[str, ...] | None":
+    """``cli.py`` 顶层 ``_CLI_PROC_ENV_KEYS`` 元组常量；SEE-1836-s3 §SPEC-011
+    写点清零后 cli 不再承载该枚举——恒返回 None（E1 零容忍语义：枚举机制
+    已退役，任何 src 写点直接判红）。"""
+    return None
 
 
 def _module_const_strs(tree) -> "dict[str, str]":
@@ -79,8 +90,13 @@ def _resolve_key(node, consts: "dict[str, str]") -> "str | None":
 
 
 def env_write_points(tree) -> "list[tuple[int, str]]":
-    """[(lineno, key)]：os.environ 写点（Subscript Store 赋值 +
-    ``setdefault`` 调用）；只返回 ``GQT_`` 前缀键。
+    """[(lineno, key)]：os.environ 写点（SEE-1836-s3 §SPEC-011 零容忍扩展：
+    Subscript Store 赋值 + Subscript 删除（del）+ ``setdefault``/``pop``/
+    ``update``/``clear`` 调用；**任意键名**，不再限 ``GQT_`` 前缀）。
+
+    合法用法零命中（正例白名单）：读外部传入配置（``os.environ.get`` /
+    下标读）、构造 ``dict(os.environ)`` 给子进程传 ``env=``、``tests/``
+    里为注入配置而设置环境变量——均不在判定面（非 src 读取/透传形态）。
 
     子串预筛是**标识符级**条件：规则判定 ``os.environ`` 属性节点（含
     ``import os as`` 别名与任意空白/括号/续行写法），该节点存在则源
@@ -95,7 +111,7 @@ def env_write_points(tree) -> "list[tuple[int, str]]":
     text = _CACHE.tree_text(tree)
     if text is not None and "environ" not in text:
         return []
-    raw: "list[tuple[int, str, ast.expr]]" = []
+    raw: "list[tuple[int, str, ast.expr | None]]" = []
     os_alias: "str | None" = None
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -104,7 +120,7 @@ def env_write_points(tree) -> "list[tuple[int, str]]":
                         and os_alias is None:
                     os_alias = alias.asname
         elif isinstance(node, ast.Subscript) \
-                and isinstance(node.ctx, ast.Store) \
+                and isinstance(node.ctx, (ast.Store, ast.Del)) \
                 and isinstance(node.value, ast.Attribute) \
                 and node.value.attr == "environ" \
                 and isinstance(node.value.value, ast.Name):
@@ -112,12 +128,13 @@ def env_write_points(tree) -> "list[tuple[int, str]]":
                         node.value.value.id, node.slice))
         elif (isinstance(node, ast.Call)
               and isinstance(node.func, ast.Attribute)
-              and node.func.attr == "setdefault" and node.args
+              and node.func.attr in ("setdefault", "pop", "update", "clear")
               and isinstance(node.func.value, ast.Attribute)
               and node.func.value.attr == "environ"
               and isinstance(node.func.value.value, ast.Name)):
+            key_arg = node.args[0] if node.args else None
             raw.append((getattr(node, "lineno", 0),
-                        node.func.value.value.id, node.args[0]))
+                        node.func.value.value.id, key_arg))
     if not raw:
         return []
     consts = _module_const_strs(tree)
@@ -125,37 +142,31 @@ def env_write_points(tree) -> "list[tuple[int, str]]":
     for lineno, recv, key_node in raw:
         if recv != "os" and recv != os_alias:
             continue
+        if key_node is None:
+            out.append((lineno, "<environ>"))
+            continue
         key = _resolve_key(key_node, consts)
-        if key is not None and key.startswith("GQT_"):
+        if key is not None:
             out.append((lineno, key))
+        else:
+            out.append((lineno, "<environ>"))
     return out
 
 
 def restore_enum_keys(files) -> "tuple[str, ...] | None":
-    """``cli.py`` 顶层 ``_CLI_PROC_ENV_KEYS`` 元组常量；缺席返回 None。"""
-    for rel, tree in files:
-        if rel == _CLI_MODULE:
-            for node in tree.body:
-                if (isinstance(node, ast.Assign) and len(node.targets) == 1
-                        and isinstance(node.targets[0], ast.Name)
-                        and node.targets[0].id == "_CLI_PROC_ENV_KEYS"
-                        and isinstance(node.value, ast.Tuple)):
-                    return tuple(
-                        elt.value for elt in node.value.elts
-                        if isinstance(elt, ast.Constant)
-                        and isinstance(elt.value, str))
-            return None
+    """``cli.py`` 顶层 ``_CLI_PROC_ENV_KEYS`` 元组常量；SEE-1836-s3
+    §SPEC-011 写点清零后 cli 不再承载该枚举——恒返回 None（E1 零容忍
+    语义：枚举机制已退役，任何 src 写点直接判红）。"""
     return None
 
 
 def env_switch_registry_offenders(files) -> "list[str]":
-    """E1：src ``GQT_*`` 写点与恢复枚举的双向一致性（写点聚合经
-    共享派生缓存，同一 files 列表只算一次，SEE-1831 §SPEC-004）。"""
+    """E1 零容忍（SEE-1836-s3 §SPEC-011）：``src/`` 内任何 ``os.environ``
+    写点（赋值/删除/update/pop/setdefault/clear，任意键名）即红。合法
+    用法零命中：读外部传入配置、给子进程传 ``env=``、``tests/`` 注入
+    配置环境变量均不在判定面。写点聚合经共享派生缓存，同一 files 列表
+    只算一次（SEE-1831 §SPEC-004）。"""
     problems: "list[str]" = []
-    enum = restore_enum_keys(files)
-    if enum is None:
-        return [f"{_CLI_MODULE}: _CLI_PROC_ENV_KEYS 缺席或形态不符—— E1；"
-                "进程级恢复枚举必须为字符串元组常量"]
 
     def compute() -> "dict[str, list[tuple[str, int]]]":
         writes: "dict[str, list[tuple[str, int]]]" = {}
@@ -166,18 +177,11 @@ def env_switch_registry_offenders(files) -> "list[str]":
 
     writes = _CACHE.derived("see1773.env_writes", files, compute)
     for key in sorted(writes):
-        if key not in enum:
-            sites = ", ".join(f"{rel}:L{n}" for rel, n in writes[key])
-            problems.append(
-                f"{sites}: os.environ 写点 {key} 未登记进 "
-                f"_CLI_PROC_ENV_KEYS 进程级恢复枚举（E1）——新增开关漏登记"
-                "即泄漏；补枚举或改经 run_switches 会话槽显式注入")
-    for key in enum:
-        if key not in writes and key not in _DEFENSIVE_RESTORE_KEYS:
-            problems.append(
-                f"{_CLI_MODULE}: _CLI_PROC_ENV_KEYS 条目 {key} 无 src 写点"
-                "且不在防御性恢复登记（E1）——陈旧枚举条目；补写点、移除"
-                "条目或登记 _DEFENSIVE_RESTORE_KEYS")
+        sites = ", ".join(f"{rel}:L{n}" for rel, n in writes[key])
+        problems.append(
+            f"{sites}: os.environ 写点 {key}（E1 零容忍，SEE-1836-s3 "
+            "§SPEC-010 写点清零后 src 内禁止任何进程级环境写点）——"
+            "改走 godot_bin_slot / run_switches 会话槽或显式传参")
     return problems
 
 
@@ -448,6 +452,15 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
     },
     "src/godot_qa_toolkit/gutexec/resident.py": {
         "_channel_ns": "接缝命名空间（worker_channel 导入时注册）；写 :53 bind_channel_namespace；tests patch 2 处",
+    },
+    "src/godot_qa_toolkit/gutexec/godot_bin_slot.py": {
+        "_ACTIVE_GODOT_BIN":
+            "SEE-1836-s3 §SPEC-010：GQT_GODOT_BIN 覆盖的显式会话槽"
+            "（唯一真身）；写 cli_preflight._apply_godot_bin_or_contract"
+            "（入口解析门 set_godot_bin）；读 engine.resolved_godot_path"
+            "（会话槽优先解析链）、godot_bin_slot.merge_into_env（子进程"
+            " env 并入）、measurement.recipe（工具链探测）；cli 直调多 "
+            "run 场景经 reset_godot_bin 显式收口",
     },
     "src/godot_qa_toolkit/gherkin/mutate_runner.py": {
         "_WORKER_DIAG_LINES": "worker stdout 行缓冲（LEDGER A 原料管线，str 非诊断条目）；写泵线程；tests 4 文件",

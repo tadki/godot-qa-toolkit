@@ -52,15 +52,16 @@ def _apply_godot_bin_or_contract(tool: str, args: argparse.Namespace) -> int | N
     )
 
     try:
-        # §SPEC-078 M2：flag/env 显式相对路径统一在入口按子进程 cwd
-        # （project_root）解析校验——project-only 有效配置不得按 CLI
-        # cwd 误拒；解析后的绝对路径写回 env 供后续链与子进程共用。
-        # 无 project_root 的直调方（F-1/F-2 单元契约）保持原语义。
+        # §SPEC-078 M2 + SEE-1836-s3 §SPEC-010：flag > env 优先级不变——
+        # --godot-bin 显式时只走 flag 通道；未给旗标时才解析 env 通道
+        # （GQT_GODOT_BIN 相对路径按子进程 cwd 解析）。两通道均注入会话槽
+        # （不再写进程级 os.environ），后续链与子进程 env 合并共用。
+        flag_bin = getattr(args, "godot_bin", None)
         project_root = getattr(args, "project_root", None)
         base_dir = str(project_root) if project_root is not None else None
-        apply_godot_bin_override(getattr(args, "godot_bin", None),
-                                 base_dir=base_dir)
-        if base_dir is not None:
+        if flag_bin is not None:
+            apply_godot_bin_override(flag_bin, base_dir=base_dir)
+        elif base_dir is not None:
             resolve_env_godot_bin_relative(base_dir)
         detect_binary_kind(refresh=True)
     except BinaryConfigError as e:

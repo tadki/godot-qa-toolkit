@@ -291,6 +291,9 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
             argv = [f"-gdir={gen_res}"]   # 零探针：无 -gpre_run_script
             from godot_qa_toolkit.measurement.shadowio import _run_one_gut
             env = dict(os.environ)
+            from godot_qa_toolkit.gutexec.godot_bin_slot import \
+                merge_into_env as _merge_godot_bin  # noqa: PLC0415
+            _merge_godot_bin(env)
             env["XDG_DATA_HOME"] = xdg
             r, _w = _run_one_gut(root, argv, timeout_s, env=env,
                                  gate_root=root)

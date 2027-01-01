@@ -49,27 +49,34 @@ def _require_usable_binary(path: str, source_label: str,
     return path
 
 
-def resolve_env_godot_bin_relative(base_dir: str) -> None:
-    """§SPEC-078 M2 env 通道：显式 GQT_GODOT_BIN 相对路径（路径形态）
-    在入口层按子进程 cwd（project_root）解析为绝对路径写回 env——后续
-    解析链与子进程继承面均见同一绝对路径，消除 CLI cwd 漂移窗口。绝
-    对路径与裸名零动作（§SPEC-1525-006 冻结红线）。"""
+def resolve_env_godot_bin_relative(base_dir: str) -> str | None:
+    """§SPEC-078 M2 env 通道（SEE-1836-s3 §SPEC-010 会话槽化）：显式
+    GQT_GODOT_BIN 相对路径（路径形态）在入口层按子进程 cwd（project_root）
+    解析为绝对路径并注入会话槽——下游解析链（会话槽优先）与子进程 env
+    合并面（godot_bin_slot.merge_into_env）均见同一绝对路径，消除 CLI
+    cwd 漂移窗口。绝对路径与裸名原样入槽。进程级 os.environ 零写点。"""
     explicit = os.environ.get(ENV_GODOT_BIN, "").strip()
     if explicit and not os.path.isabs(explicit) and _is_path_form(explicit):
-        os.environ[ENV_GODOT_BIN] = _require_usable_binary(
-            explicit, ENV_GODOT_BIN, base_dir)
+        explicit = _require_usable_binary(explicit, ENV_GODOT_BIN, base_dir)
+    from .godot_bin_slot import set_godot_bin  # noqa: PLC0415
+    set_godot_bin(explicit)
+    return explicit or None
 
 
 def apply_godot_bin_override(explicit_path: str | None,
                              base_dir: str | None = None) -> None:
     """§SPEC-1525-002 per-component 覆盖：--godot-bin > GQT_GODOT_BIN > PATH。
 
-    命令级覆盖经 os.environ 写回同源解析链——detect_binary_kind() /
-    godot_command() / _godot_project_path 单一出处，各子命令不得另写一套
-    解析；校验复用 _require_usable_binary（标签 --godot-bin）。flag 未传
-    时零动作（§SPEC-1525-006 冻结红线：不触碰解析面任何字节）。
+    SEE-1836-s3 §SPEC-010 会话槽化：命令级覆盖解析校验后注入会话槽
+    （godot_bin_slot.set_godot_bin）——同源解析链
+    （detect_binary_kind() / godot_command() / resolved_godot_path）按
+    「会话槽优先」读取，各子命令不得另写一套解析；子进程侧经
+    godot_bin_slot.merge_into_env 并入子进程环境字典。校验复用
+    _require_usable_binary（标签 --godot-bin）。flag 未传时零动作
+    （§SPEC-1525-006 冻结红线：不触碰解析面任何字节）。
     §SPEC-078 M2：base_dir = 子进程 cwd（project_root）——相对路径在此
-    解析为绝对后写回 env，入口层即按子进程 cwd 校验。
+    解析为绝对后入槽，入口层即按子进程 cwd 校验。进程级 os.environ
+    零写点。
     """
     if explicit_path is None:
         return
@@ -77,8 +84,9 @@ def apply_godot_bin_override(explicit_path: str | None,
     if not stripped:
         raise BinaryConfigError(
             "--godot-bin requires a non-empty path to a godot binary")
-    os.environ[ENV_GODOT_BIN] = _require_usable_binary(stripped, "--godot-bin",
-                                                       base_dir)
+    from .godot_bin_slot import set_godot_bin  # noqa: PLC0415
+    set_godot_bin(_require_usable_binary(stripped, "--godot-bin",
+                                         base_dir))
 
 
 def _kind_of_executable(path: str) -> str:

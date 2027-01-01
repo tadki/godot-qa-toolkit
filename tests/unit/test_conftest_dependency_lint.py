@@ -29,9 +29,9 @@ SOFT_CACHE_CLEAR_MODULES = frozenset({
     "godot_qa_toolkit.mutation.truth_select",
 })
 
-# 实测静态 src 闭包 N=8（perf/_perf_ledger/_perf_model/_perf_probe/
-# _perf_run/_perf_entry/engine/_launch_ledger）+ 2 余量，且严于 ≤15 上限。
-MAX_SRC_CLOSURE_FILES = 10
+# 实测静态 src 闭包 N=11（perf 簇 8 + godot_bin_slot/engine/paths 增量，
+# SEE-1836-s3 §SPEC-010 会话槽接线）+ 1 余量，仍严于 ≤15 上限。
+MAX_SRC_CLOSURE_FILES = 13
 
 
 def _module_name(rel: str) -> str | None:

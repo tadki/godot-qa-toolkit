@@ -166,16 +166,20 @@ def _gate_nodes(nodes):
     return out
 
 
-# 函数形参表预计算缓存（按 files_t 列表对象强引用）：func 分支的
-# func_args/func_params/func_kwonly 事实与内联逐字相同，只是在共享候选
-# 遍历（_COLLECT_CACHE）上一次性派生，首算热环内免 10K 级逐函数构建。
+# 函数形参表预计算缓存：键取首尾 AST 对象身份（解析缓存保证 AST 稳定，
+# files_t 列表在派生缓存清空后会重建为新对象，列表 id 不可作键）。
+# func_args/func_params/func_kwonly 事实与内联逐字相同，在共享候选遍历
+# （_COLLECT_CACHE）上一次性派生，首算热环内免 10K 级逐函数构建。
 _FUNCINFO_CACHE: dict = {}
 
 
 def _gate_funcinfo(files_t):
-    key = id(files_t)
+    if not files_t:
+        return {}
+    key = (len(files_t), id(files_t[0][1]), id(files_t[-1][1]))
     hit = _FUNCINFO_CACHE.get(key)
-    if hit is not None and hit[0] is files_t:
+    if hit is not None and hit[0][0] is files_t[0][1] \
+            and hit[0][1] is files_t[-1][1]:
         return hit[1]
     out: dict = {}
     for rel, tree in files_t:
@@ -199,7 +203,7 @@ def _gate_funcinfo(files_t):
                 kwonly[node.name] = tuple(a.arg for a in a_node.kwonlyargs)
         if args:
             out[rel] = (args, params, kwonly)
-    _FUNCINFO_CACHE[key] = (files_t, out)
+    _FUNCINFO_CACHE[key] = ((files_t[0][1], files_t[-1][1]), out)
     return out
 
 

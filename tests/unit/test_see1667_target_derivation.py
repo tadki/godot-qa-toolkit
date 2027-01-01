@@ -109,7 +109,7 @@ def _map_fixture(tmp_path, monkeypatch):
             {"kind": "dir", "value": "src"},
             {"kind": "file", "value": "data/bulk.gd"},
         ]}}), encoding="utf-8")
-    write_map(root, {"src/other.gd": []})
+    write_map(root, {"src/other.gd": []}, legacy_compat=True)
     from godot_qa_toolkit.mutation import truth_select as ts
     ams._fresh_recipe_hash.cache_clear()
     return root

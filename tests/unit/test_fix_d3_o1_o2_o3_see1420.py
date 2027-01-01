@@ -32,7 +32,7 @@ def _seed(proj, target, covered, instrumentable):
         proj, target, {IDENT: {"calc.gd": sorted(covered)}},
         scripts=["res://tests/test_x.gd"],
         instrumentable={"calc.gd": sorted(instrumentable)},
-        identity=_ident(proj))
+        identity=_ident(proj), legacy_compat=True)
 
 
 def _write_project(tmp_path, src):
@@ -121,7 +121,7 @@ class TestD3NonInstrumentableNotUncovered:
         proj, target = _write_project(tmp_path, INIT_SRC)
         map_file = fx.line_facts_map(
             proj, {IDENT: {"calc.gd": []}},
-            instrumentable={"calc.gd": [7]})
+            instrumentable={"calc.gd": [7]}, legacy_compat=True)
         doc = _json.loads(Path(map_file).read_text(encoding="utf-8"))
         # 无 instrumentable_lines 键的 /2 条目（绑定仍对当前映射有效）
         assert save_coverage(set(), 6, str(proj), str(target), "res://tests/",

@@ -129,6 +129,41 @@ def _fresh_doc(root: Path, targets: list[str]) -> dict:
     return doc
 
 
+def _seed_ledger_from_doc(root: Path, doc: dict) -> None:
+    """B07a 适配：假引擎产物除旧图 doc 外同步种账本探针记录（map_measure
+    已切账本批量装载；仅 fresh 形态产物种入）。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit.map_facts import current_tests_face
+
+    root_s = str(root)
+    recs = []
+    gut_lines = (doc["arms"]["gut_full"].get("test_to_lines") or {})
+    for ident, by_rel in gut_lines.items():
+        recs.append(ls.make_record(
+            root_s, lane="test", arm="gut_full", identity=ident,
+            script=str(ident).partition("::")[0], lines=by_rel,
+            verdict="green"))
+    for ident, by_rel in (doc["arms"].get("gherkin") or {}).get(
+            "test_to_lines", {}).items():
+        recs.append(ls.make_record(
+            root_s, lane="test", arm="gherkin", identity=ident,
+            script="res://addons/gqt_gherkin/features/demo.feature",
+            lines=by_rel, verdict="green", feature_key="demo",
+            feature_path="addons/gqt_gherkin/features/demo.feature"))
+    meta = {
+        "arms_state": {k: dict(v, vacuous=False)
+                       for k, v in doc["arms_state"].items()},
+        "file_sha256": dict(doc["file_sha256"]),
+        "tests_face": current_tests_face(root_s),
+        "feature_sha256": dict(doc.get("feature_sha256") or {}),
+    }
+    ls.put_records(root_s, recs, meta_updates=meta)
+    ls.merge_heads(root_s, {
+        "target_files": list(doc["target_files"]),
+        "instrumentable_lines": dict(doc["instrumentable_lines"]),
+        "file_identities": {}})
+
+
 @pytest.fixture()
 def project(tmp_path: Path) -> Path:
     return _mk_virgin(tmp_path / "proj")
@@ -176,6 +211,7 @@ class _Recorder:
                 "invalid_reason": "instrumented gut failed to load"}}
         else:
             doc = _fresh_doc(root, list(targets))
+            _seed_ledger_from_doc(root, doc)
         Path(attribution_out).write_text(
             json.dumps(doc), encoding="utf-8")
         return None

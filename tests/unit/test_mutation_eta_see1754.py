@@ -54,7 +54,8 @@ def dry_proj(tmp_path):
     fx.seed_projection(
         proj, target, {IDENT: {"calc.gd": [3]}},
         scripts=["res://tests/test_x.gd"],
-        instrumentable={"calc.gd": [3]}, identity=_ident(proj))
+        instrumentable={"calc.gd": [3]}, identity=_ident(proj),
+        legacy_compat=True)
     return proj, target
 
 def _dry_run(proj, target, **kw):
@@ -319,7 +320,8 @@ class TestCalibration:
         fx.seed_projection(
             proj, target, {IDENT: {"calc.gd": [3]}},
             scripts=["res://tests/test_x.gd"],
-            instrumentable={"calc.gd": [3]}, identity=_ident(proj))
+            instrumentable={"calc.gd": [3]}, identity=_ident(proj),
+            legacy_compat=True)
         state = {"n": 0}
 
         def kill_all(root, timeout_s=60, tests_glob=None):
@@ -668,7 +670,8 @@ class TestCliPhasePreImpl:
         fx.seed_projection(
             proj, target, {IDENT: {"calc.gd": [3]}},
             scripts=["res://tests/test_x.gd"],
-            instrumentable={"calc.gd": [3]}, identity=_ident(proj))
+            instrumentable={"calc.gd": [3]}, identity=_ident(proj),
+            legacy_compat=True)
         state = {"n": 0}
 
         def kill_all(root, timeout_s=60, tests_glob=None):

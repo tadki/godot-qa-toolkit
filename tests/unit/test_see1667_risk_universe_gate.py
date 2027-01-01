@@ -23,12 +23,14 @@ class _StubMapView:
 
 
 def _stub_view(monkeypatch, bound=("src/a.gd",)):
-    """契约视图 stub：file_sha256 只绑 bound（其余走 MapContractError →
-    gd_universe 的真实路径，由 virgin 用例单独覆盖）。"""
+    """绑定面 stub（B07a 适配：map_read.view 切源为账本统一接口后，
+    stub `ledger_entry.freshness_state`（fresh）与 `target_universe`
+    （bound）注入绑定面，其余走 gd_universe 回退路径不变）。"""
+    from godot_qa_toolkit.attrmap import ledger_entry as le
     monkeypatch.setattr(
-        "godot_qa_toolkit.attrmap.map_read.view",
-        lambda root: _StubMapView(
-            {"file_sha256": {b: "0" * 64 for b in bound}}))
+        le, "freshness_state",
+        lambda root: {"present": True, "fresh": True})
+    monkeypatch.setattr(le, "target_universe", lambda root: list(bound))
 
 
 def _fixture(tmp_path, monkeypatch):

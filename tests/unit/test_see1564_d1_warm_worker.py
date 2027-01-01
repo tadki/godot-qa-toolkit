@@ -118,7 +118,8 @@ def test_warm_worker_second_round_full_reuse(tmp_path, monkeypatch):
     ams._fresh_recipe_hash.cache_clear()
     _fx.line_facts_map(proj, {"test_save.gd::test_killed_by_probe":
                               {"calc.gd": [2]}},
-                       instrumentable={"calc.gd": [2, 5]})
+                       instrumentable={"calc.gd": [2, 5]},
+                       legacy_compat=True)
     # RuntimeOwnership 的 name→path 表经 lru_cache 查 tests 树——种子后失效
     from godot_qa_toolkit.mutation import truth_select as _ts
     ams._test_scripts_by_name.cache_clear()

@@ -1,17 +1,18 @@
 """coverage 的行级映射唯一真源消费（SEE-1594 §SPEC-025）。
 
 目标：direct `measure coverage` / `measure risk` / mutation prefilter 都消费
-**同一**行级归属映射（test-attribution/6），不再有第二套 direct GUT 执行路径。
+**同一**行级归属事实，不再有第二套 direct GUT 执行路径。
 
-本模块是唯一的覆盖消费实现，复用既有单一来源链（不复制 projection）：
+本模块是唯一的覆盖消费实现（B07a 起数据源为账本统一公开接口）：
 - 映射缺失/过期时的续新：P4a（§SPEC-005）起经调用方透传的显式
   `prepare_fn` 构建（生产链 = cli_measure_coverage 注入的
   `attrmap.map_contract.refresh` 组合适配；本模块不再 import
   map_contract，§SPEC-035/S1 单一委托语义不变）；
-- `truth_select.resolve_selection` —— 新鲜性判定，不可用即 fail-loud（续新
+- `ledger_entry.freshness_state` —— 新鲜性判定，不可用即 fail-loud（续新
   已单点收口 `refresh`，调用点固定不续新，§SPEC-035/S4）；
-- `coverlink.project_coverage_from_map` —— 由行事实投影 covered 行集（零第二
-  次插桩、零 GUT）。
+- `ledger_entry.file_probe_coverage_batch` —— 由账本探针行事实给出 covered
+  行集与可插桩行集（零第二次插桩、零 GUT；身份归属经账本全路径记录单源，
+  tests_glob face 过滤保留 `filter_selection_face` 单点）。
 
 无法取得新鲜/可用映射时抛 `CoverageMappingError`（fail-loud，绝不静默回退到
 旧 direct GUT）。
@@ -21,7 +22,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-truth = __import__('importlib').import_module('godot_qa_toolkit.mutation.truth_select')  # see1819-bazel-adaptation
 from godot_qa_toolkit.coverage.instrument import _collect_executable_lines
 
 
@@ -49,8 +49,9 @@ def _mapping_ensure(project_root: Path, path: Path, timeout_s: int | None,
     from godot_qa_toolkit.gutexec.engine import godot_command
     import shutil as _shutil
 
+    _ms = __import__('importlib').import_module('godot_qa_toolkit.attrmap.map_source')  # see1819-bazel-adaptation
     root = Path(project_root).resolve()
-    if truth.mode() == "off":
+    if _ms.mode() == "off":
         return
     _cmd = godot_command()
     if "/" not in _cmd and "\\" not in _cmd and _shutil.which(_cmd) is None:
@@ -79,72 +80,54 @@ def _mapping_ensure(project_root: Path, path: Path, timeout_s: int | None,
             f"{type(e).__name__}: {e}") from e
 
 
-def _mapping_select(root: Path, path: Path, timeout_s: int | None) -> dict:
-    """选面决策（fail-loud，不回退 GUT；畸形 arms_state 转具名域错误）。"""
-    try:
-        sel = truth.resolve_selection(str(root), str(path),
-                                      timeout_s=timeout_s)
-    except truth.MutationSelectionError as e:
-        # SEE-1623 M10/F4：detail 用 e.detail（str(e) 已含 reason 前缀，
-        # 再拼一次产生 auto_update_still_stale:… 双写）。
-        raise CoverageMappingError(
-            getattr(e, "reason", None) or "attribution_selection_unavailable",
-            getattr(e, "detail", None) or str(e)) from e
-    except (TypeError, ValueError, AttributeError) as e:
-        raise CoverageMappingError(
-            "attribution_map_malformed",
-            f"{type(e).__name__}: {e}") from e
-    if sel.get("source") != "runtime_mapping":
-        raise CoverageMappingError(
-            sel.get("reason") or "attribution_selection_unavailable",
-            "no fresh line-level mapping for target")
-    return sel
-
-
-def _mapping_doc(root: Path) -> tuple:
-    """映射文档装载 + 顶层 instrumentable_lines 形状守卫（投影前验证——
-    防止 _projection_map_reject 的 AttributeError 被兜底 except 遮蔽成
-    projection_failed，§SPEC-025/027 域命名）。返回 (map_path, doc)。"""
-    # C3-R18（定案 22）：map 装载走契约只读视图（零裸读/零路径查找）。
+def _mapping_ledger_fresh(root: str) -> str:
+    """账本新鲜判定（B07a 切源：不再经 `map_read.view` 整图投影）——
+    无账本 → `no_attribution_map`；账本异常/不新鲜 →
+    `attribution_map_unusable`（reason 词表保持）。返回账本标识路径
+    （P3 报告字符串，任何代码不得把它当文件 open）。"""
     from godot_qa_toolkit.map_error_types import MapContractError
-    _see1819_imported_13 = __import__('importlib').import_module('godot_qa_toolkit.attrmap.map_read')  # see1819-bazel-adaptation
-    _mc_view = _see1819_imported_13.view
+    _see1819_imported_13 = __import__('importlib').import_module('godot_qa_toolkit.attrmap.ledger_entry')  # see1819-bazel-adaptation
 
     try:
-        v = _mc_view(str(root))
+        st = _see1819_imported_13.freshness_state(root)
     except MapContractError as e:
-        msg = str(e)
-        code = ("no_attribution_map"
-                if "no attribution map" in msg else
-                "attribution_map_unusable")
-        raise CoverageMappingError(code, msg) from e
-    map_path = v.map_path
-    doc = v.doc
-    inst_all = doc.get("instrumentable_lines")
-    if inst_all is None:
-        inst_all = {}
-    if not isinstance(inst_all, dict):
+        raise CoverageMappingError("attribution_map_unusable", str(e)) from e
+    if not st.get("present"):
+        raise CoverageMappingError(
+            "no_attribution_map",
+            "no attribution map at the default location — ledger heads "
+            "missing (run `gqt measure map-update` to build)")
+    if not st.get("fresh"):
+        factors = "; ".join(st.get("factors") or [])
+        raise CoverageMappingError(
+            "attribution_map_unusable",
+            f"attribution map is not fresh: {factors}")
+    return str(Path(root) / ".qa-cache" / "ledger-v1")
+
+
+def _mapping_ledger_probe(root: str, rel: str, scripts: list,
+                          tests_glob: "str | None") -> dict:
+    """账本行事实探测（批量接口单 rel 调用）→ 覆盖包。账本异常转具名域
+    错误（projection_failed 语义位）。"""
+    from godot_qa_toolkit.map_error_types import MapContractError
+    _see1819_imported_13 = __import__('importlib').import_module('godot_qa_toolkit.attrmap.ledger_entry')  # see1819-bazel-adaptation
+
+    try:
+        pack = _see1819_imported_13.file_probe_coverage_batch(
+            root, [rel], scripts=scripts if scripts else None)[rel]
+    except MapContractError as e:
+        raise CoverageMappingError("projection_failed", str(e)) from e
+    except (AttributeError, TypeError) as e:
         raise CoverageMappingError(
             "attribution_map_malformed",
             f"instrumentable_lines top-level malformed: "
-            f"{type(inst_all).__name__}")
-    return map_path, doc
-
-
-def _mapping_project(root: Path, path: Path, rel: str, doc: dict,
-                     scripts: list, tests_glob: "str | None", binary_kind,
-                     identity, tests_face) -> set:
-    """投影 covered 行集（coverlink 单源）；失败转具名域错误。"""
-    from godot_qa_toolkit.coverlink import project_coverage_from_map
-
-    covered, why = project_coverage_from_map(
-        str(root), doc, str(path), scripts, tests_glob,
-        binary_kind=binary_kind, identity=identity,
-        current_recipe_pristine=(doc.get("recipe_hash_pristine")),
-        tests_face=tests_face)
-    if covered is None:
-        raise CoverageMappingError("projection_failed", why or "unknown")
-    return covered
+            f"{type(e).__name__}: {e}") from e
+    # 产物臂可用性门（原 project_coverage_from_map 的 arms_valid 拒绝门
+    # 在账本口径下保留：臂无效即具名拒绝投影，不伪造 0% 权威覆盖）。
+    if not (pack.get("execution") or {}).get("arms_valid"):
+        raise CoverageMappingError("projection_failed",
+                                   "attribution map arms invalid")
+    return pack
 
 
 def _mapping_report(path: Path, covered: set, inst: set, scripts: list,
@@ -179,12 +162,35 @@ def gherkin_projection_lines(garm: dict, rel: str) -> set:
     return glines
 
 
+def _gherkin_disclosure_from_facts(glines: set, gh_state: dict,
+                                   covered: set) -> "dict | None":
+    """行事实参数版 gherkin 披露（B07a 切源：源 = 账本 Gherkin 行并集与
+    臂状态，不再吃整图 doc）。invalid 臂边不当命中（SEE-1631 §SPEC-015
+    口径不变）；valid 且 rel 有命中 → 披露行集与差集。"""
+    if not glines:
+        return None
+    if gh_state.get("state") != "valid":
+        return {"unavailable": True,
+                "state": gh_state.get("state"),
+                "invalid_reason": gh_state.get("invalid_reason"),
+                "covered_lines": [], "gherkin_only_lines": [],
+                "consumption": ("not disclosed: invalid gherkin arm edges "
+                                "are not truth (state=%s)"
+                                % (gh_state.get("state"),))}
+    return {"covered_lines": sorted(glines),
+            "gherkin_only_lines": sorted(glines - set(covered)),
+            "consumption": ("disclosed_only: projection stays gut_full "
+                            "(single-source caliber unchanged)")}
+
+
 def _gherkin_projection_disclosure(doc: dict, rel: str,
                                    covered: set) -> "dict | None":
     """SEE-1631 §SPEC-005：coverage 投影的 gherkin 命中披露（行集/百分比
     parity 不变；仅披露 gherkin 覆盖行与 gut 投影的差集）。
     SEE-1631 §SPEC-015：gherkin 臂 state!=valid 时不得把其边当命中——
-    披露转为具名 unavailable，行集不出场；valid 时披露不变。"""
+    披露转为具名 unavailable，行集不出场；valid 时披露不变。
+    B07a 起为 doc 形态兼容薄适配（主链改吃 `_gherkin_disclosure_from_facts`
+    行事实版；本适配保留 doc 形态旧时序供既有 doc 形态测试与调用方）。"""
     garm = (doc.get("arms") or {}).get("gherkin")
     if not isinstance(garm, dict):
         return None
@@ -256,15 +262,15 @@ def project_file_coverage(
     timeout_s: int | None = None,
     prepare_fn=None,
 ) -> dict:
-    """由行级映射投影单文件覆盖（唯一消费实现，零 GUT/零第二次插桩）。
+    """由账本行事实投影单文件覆盖（唯一消费实现，零 GUT/零第二次插桩；
+    B07a 切源：映射行事实取自 `ledger_entry` 公开接口，身份归属与
+    tests_glob face 过滤保留 `filter_selection_face` 单点，不经旧图 doc）。
 
     返回 {file, covered_lines(set), instrumentable_lines(set), total_lines,
     covered_count, coverage_percent, scripts, tests_glob, face, map_path,
     source}。映射缺失/失效不可自动恢复 → `CoverageMappingError`。
     P4a：需要续新时经调用方透传的 `prepare_fn` 显式构建（缺省 None 且
     需要续新 → 具名失败；vacuous 目标先短路、永不触达）。"""
-    from godot_qa_toolkit.coverlink import current_tests_face
-
     root = Path(project_root).resolve()
     path, rel, src = _mapping_target(project_root, file_path)
     if not _collect_executable_lines(src):
@@ -274,18 +280,33 @@ def project_file_coverage(
                 "scripts": [], "tests_glob": tests_glob, "face": None,
                 "map_path": None, "source": "vacuous"}
     _mapping_ensure(root, path, timeout_s, prepare_fn)
-    sel = _mapping_select(root, path, timeout_s)
-    map_path, doc = _mapping_doc(root)
-    tests_face = current_tests_face(str(root))
-    scripts = list(sel.get("tests") or [])
+    root_s = str(root)
+    map_path = _mapping_ledger_fresh(root_s)
+    _le = __import__('importlib').import_module('godot_qa_toolkit.attrmap.ledger_entry')  # see1819-bazel-adaptation
+    # 宇宙外目标具名拒绝（SEE-1667/§SPEC-020 业务语义保留：越界目标不得
+    # 静默 0%）。账本 target_universe = heads.target_files。
+    if rel not in set(_le.target_universe(root_s)):
+        raise CoverageMappingError(
+            "target_not_in_map_universe",
+            f"target {rel} is outside the project's production scope "
+            "universe bound by the ledger; pass a production .gd target "
+            "or run `gqt measure map-update` to refresh the ledger")
+    all_pack = _mapping_ledger_probe(root_s, rel, [], None)
+    # 选面候选 = 覆盖该文件的行事实脚本集（账本记录 script 恢复的
+    # res:// 全路径，无 basename 猜测）∪ 脚本窗口记录路径。
+    scripts = sorted({s for ss in all_pack["line_scripts"].values()
+                      for s in ss}
+                     | set(all_pack["script_rows"]))
     face = tests_glob or "res://tests/"
     if tests_glob:
         # SEE-1623 M9：空选择面具名哨兵（filter_selection_face 单一出处）。
         scripts = filter_selection_face(scripts, tests_glob)
-    covered = _mapping_project(root, path, rel, doc, scripts, tests_glob,
-                               binary_kind, identity, tests_face)
-    inst = set(doc.get("instrumentable_lines", {}).get(rel, []))
+    pack = _mapping_ledger_probe(root_s, rel, scripts, tests_glob or None)
+    covered = set(pack["covered_lines"])
+    inst = set(pack["instrumentable_lines"])
+    gh_state = (_le.execution_evidence(root_s).get("gherkin_state") or {})
     return _mapping_report(path, covered, inst, scripts, tests_glob, face,
                            map_path,
-                           gherkin=_gherkin_projection_disclosure(
-                               doc, rel, covered))
+                           gherkin=_gherkin_disclosure_from_facts(
+                               set(pack["gherkin_lines"]), gh_state,
+                               covered))

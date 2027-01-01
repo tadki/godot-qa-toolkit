@@ -72,8 +72,8 @@ RUNPLAN["runplan/（U1 未接线）"] --> GUTEXEC
 | `toolchain_face.py` | 无 | `measurement` | 无缓存 recipe hash 纯实现（见 §3.4） |
 | `gdself.py` | `gdscan` | `gutexec`、`measurement` | [gdself.md](gdself.md) |
 | `map_plan.py` | 无 | 无 | `RefreshPlan`/`decide` 纯决策表 |
-| `coverage/` | `digest`、`gd_ast_utils`、`gutexec`、`mutation`、`registry`、`timing` | `attrmap`、`coverlink`、`map_errors`、`source_io` | 包内 `model`/`probe` 同域共享；续新只调 `prepare_fn`（见 §3.4） |
-| `risk/` | `complexity`、`digest`、`gdtoolkit_compat`、`registry` | `coverage`、`coverlink`、`grammar_override`、`source_io` | `identity`/`map_measure`/`shadow` 发起 |
+| `coverage/` | `digest`、`gd_ast_utils`、`gutexec`、`mutation`、`registry`、`timing` | `attrmap`、`map_errors`、`source_io` | 包内 `model`/`probe` 同域共享；续新只调 `prepare_fn`（见 §3.4）；B07a 起覆盖行事实经 `attrmap.ledger_entry`（`coverlink` 出边随切源移除） |
+| `risk/` | `complexity`、`digest`、`gdtoolkit_compat`、`registry` | `coverage`、`grammar_override`、`source_io`、`attrmap` | `identity`/`map_measure`/`shadow` 发起；B07a 起 `map_measure` 行事实经 `attrmap.ledger_entry` 批量接口（`coverlink` 出边随切源移除） |
 | `complexity/` | `grammar_override`、`registry` | `scanwalk`、`source_io` | `parity.py` 等发起 |
 | `registry/` | `complexity`、`digest`、`gd_ast_utils`、`grammar_override` | 无 | `functions.py` 等发起 |
 | `arch/` | `complexity` | `scanwalk` | `collector.py` 发起 |

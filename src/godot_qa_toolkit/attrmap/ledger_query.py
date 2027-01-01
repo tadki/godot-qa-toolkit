@@ -315,24 +315,11 @@ def _execution_block(heads) -> dict:
             "probes_fired": gut.get("probes_fired"), "state": gut.get("state")}
 
 
-def file_probe_coverage(project_root, rel, *, tests_glob=None, scripts=None) -> dict:
-    """单文件 GUT 探针实测行覆盖：只用 `source="probe"` 未过期记录，过期披露不混入。"""
-    root = str(Path(project_root).resolve())
-    rel_n = _normalize_rel_arg(root, rel)
-    heads = ls.read_heads(root)
-    inst = sorted({int(v) for v in (_of(heads, "instrumentable_lines").get(rel_n) or ())})
-    total = len(inst)
-    if heads is None:
-        acc = _empty_cov_acc()
-        stale = True
-    else:
-        deps = ls.load_decl_deps(root)
-        recs = _arm_probe_records(root, ls.ARM_GUT, _tests_glob_prefix(tests_glob),
-                                  _scripts_set(scripts))
-        acc = _collect_probe_lines(root, rel_n, recs, deps)
-        stale = bool(acc["any_expired"])
+def _probe_core(rel_n: str, inst: list, acc: dict, heads, stale: bool) -> dict:
+    """单 rel 覆盖包 13 键组装（`file_probe_coverage` 与批量接口共用单源）。"""
     covered = sorted(acc["covered"])
     cov = len(covered)
+    total = len(inst)
     pct = round(100.0 * cov / total, 2) if total else 100.0
     return {
         "rel": rel_n, "covered_lines": covered, "instrumentable_lines": inst,
@@ -343,6 +330,137 @@ def file_probe_coverage(project_root, rel, *, tests_glob=None, scripts=None) -> 
         "face_dirs": _face_dirs(heads), "stale": stale,
         "expired_tests": sorted(acc["expired"]), "execution": _execution_block(heads),
     }
+
+
+def file_probe_coverage(project_root, rel, *, tests_glob=None, scripts=None) -> dict:
+    """单文件 GUT 探针实测行覆盖：只用 `source="probe"` 未过期记录，过期披露不混入。"""
+    root = str(Path(project_root).resolve())
+    rel_n = _normalize_rel_arg(root, rel)
+    heads = ls.read_heads(root)
+    inst = sorted({int(v) for v in (_of(heads, "instrumentable_lines").get(rel_n) or ())})
+    if heads is None:
+        acc = _empty_cov_acc()
+        stale = True
+    else:
+        deps = ls.load_decl_deps(root)
+        recs = _arm_probe_records(root, ls.ARM_GUT, _tests_glob_prefix(tests_glob),
+                                  _scripts_set(scripts))
+        acc = _collect_probe_lines(root, rel_n, recs, deps)
+        stale = bool(acc["any_expired"])
+    return _probe_core(rel_n, inst, acc, heads, stale)
+
+
+def _gherkin_lines_for(root: str, rel_ns: list, heads) -> dict:
+    """Gherkin 臂 `valid` 时逐目标 rel 的行并集（一次装载记录）；臂缺席或
+    非 `valid` 一律空表——invalid 臂的边不当命中披露（SEE-1631 口径）。"""
+    out = {r: set() for r in rel_ns}
+    if heads is None:
+        return out
+    gh_state = (_of(_of(heads, "meta"), "arms_state").get(ls.ARM_GHERKIN) or {})
+    if gh_state.get("state") != "valid":
+        return out
+    rel_set = set(rel_ns)
+    for rec in ls.current_records(root, arm=ls.ARM_GHERKIN):
+        by_rel = _of(rec, "lines")
+        for rel_n in rel_set:
+            hit = by_rel.get(rel_n)
+            if hit:
+                out[rel_n].update(int(v) for v in hit)
+    return out
+
+
+def _target_sha256_for(root: str, rel_n: str, from_records) -> str:
+    """P10 目标摘要：优先未过期探针记录 `input_files[rel]`（实测时刻一致），
+    无记录回落目标当前盘上 sha，不可读为 `""`。"""
+    val = from_records.get(rel_n)
+    if isinstance(val, str) and val:
+        return val
+    from godot_qa_toolkit.digest import sha256_file
+
+    try:
+        return sha256_file(Path(root) / rel_n)
+    except OSError:
+        return ""
+
+
+def _batch_records(root: str, records, tests_glob, scripts) -> list:
+    """批量候选记录：复用列表与自装载同口径过滤（GUT 探针 + 面过滤）。"""
+    prefix_res = _tests_glob_prefix(tests_glob)
+    scripts_set = _scripts_set(scripts)
+    if records is not None:
+        return [r for r in records
+                if r.get("arm") == ls.ARM_GUT
+                and r.get("source") == ls.PROBE_SOURCE
+                and _coverage_script_allowed(r, prefix_res, scripts_set)]
+    return list(_arm_probe_records(root, ls.ARM_GUT, prefix_res, scripts_set))
+
+
+def _batch_absorb_rec(rec: dict, hit_rels: list, accs: dict, mm,
+                      sha_from_records: dict) -> None:
+    """把一条记录的判定结果分发到命中的各 rel 累加器（过期只披露、未过期入行）。"""
+    for rel_n in hit_rels:
+        acc = accs[rel_n]
+        lines = _rec_lines_on(rec, rel_n)
+        if mm:
+            _note_expired(acc, rec)
+            continue
+        acc["covered"].update(lines)
+        _absorb_lane_lines(rec, lines, acc)
+        val = (rec.get("input_files") or {}).get(rel_n)
+        if isinstance(val, str) and val:
+            sha_from_records.setdefault(rel_n, val)
+
+
+def _batch_collect_accs(root: str, rel_ns: list, heads, records, tests_glob,
+                        scripts) -> "tuple[dict, dict]":
+    """批量聚合：一次装载逐记录分发到各 rel 累加器（记录级共享 sha/env
+    缓存），返回 (accs, sha_from_records)。"""
+    accs = {r: _empty_cov_acc() for r in rel_ns}
+    sha_from_records: dict = {}
+    if heads is None:
+        return accs, sha_from_records
+    deps = ls.load_decl_deps(root)
+    sha_cache: dict = {}
+    provider_cache: dict = {}
+    for rec in _batch_records(root, records, tests_glob, scripts):
+        hit_rels = [r for r in rel_ns if _of(rec, "lines").get(r)]
+        if not hit_rels:
+            continue
+        mm = lk.record_mismatches(root, rec, decl_deps=deps,
+                                  sha_cache=sha_cache,
+                                  provider_cache=provider_cache)
+        _batch_absorb_rec(rec, hit_rels, accs, mm, sha_from_records)
+    return accs, sha_from_records
+
+
+def file_probe_coverage_batch(project_root, rels, *, tests_glob=None,
+                              scripts=None, heads=None, records=None) -> dict:
+    """多文件批量 GUT 探针覆盖（SEE-1807 B07a 批量查询单源）：一次装载
+    heads/记录/声明并复用同批 sha/env 缓存，逐 rel 返回与 `file_probe_coverage`
+    同 13 键的覆盖包（另披露 `target_sha256`（P10）与 `gherkin_lines` 两个
+    批量专用键；单文件接口签名与返回键不变）。
+
+    `heads`/`records` 可传入外部已装载结果复用（`records` 为当前指针记录
+    全量列表）；缺省自行装载。`tests_glob`/`scripts` 过滤口径与单文件版
+    一致。无账本（heads 缺席）逐 rel 返回与单文件无账本同语义的全空包。"""
+    root = str(Path(project_root).resolve())
+    rel_ns = [_normalize_rel_arg(root, r) for r in (rels or ())]
+    if heads is None:
+        heads = ls.read_heads(root)
+    inst_map = {r: sorted({int(v) for v in
+                           (_of(heads, "instrumentable_lines").get(r) or ())})
+                for r in rel_ns}
+    gh_map = _gherkin_lines_for(root, rel_ns, heads)
+    accs, sha_from_records = _batch_collect_accs(root, rel_ns, heads, records,
+                                                 tests_glob, scripts)
+    packs = {}
+    for rel_n in rel_ns:
+        stale = True if heads is None else bool(accs[rel_n]["any_expired"])
+        pack = _probe_core(rel_n, inst_map[rel_n], accs[rel_n], heads, stale)
+        pack["target_sha256"] = _target_sha256_for(root, rel_n, sha_from_records)
+        pack["gherkin_lines"] = sorted(gh_map[rel_n])
+        packs[rel_n] = pack
+    return packs
 
 
 def _verdict_test_records(root: str, prefix_res) -> list:

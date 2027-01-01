@@ -194,7 +194,8 @@ def _doc_with_gherkin_state(tmp_path: Path, state: str, invalid_reason=None):
     gut_facts = {"test_a.gd::test_x": {"prod.gd": [5]}}
     gher_facts = {"gherkin://feature/alpha::s0_01": {"prod.gd": [7]}}
     map_file = line_facts_map(tmp_path, gut_facts,
-                              instrumentable={"prod.gd": [5, 6, 7]})
+                              instrumentable={"prod.gd": [5, 6, 7]},
+                              legacy_compat=True)
     doc = json.loads(Path(map_file).read_text(encoding="utf-8"))
     doc["arms"]["gherkin"] = {
         "test_to_lines": gher_facts, "script_to_lines": {},
@@ -237,14 +238,19 @@ def test_valid_gherkin_arm_disclosure_unchanged(tmp_path):
 
 
 def test_invalid_gherkin_arm_projection_disclosure_unavailable(tmp_path):
-    from godot_qa_toolkit.attrmap.map_source import load_map
+    """（B07a 等价适配：覆盖投影披露测行事实薄适配本身，改吃内存 doc
+    形态输入——不读旧图文件；业务断言逐字不变。）"""
     from godot_qa_toolkit.coverage.mapping import (
         _gherkin_projection_disclosure,
     )
 
-    _doc_with_gherkin_state(tmp_path, "invalid",
-                            invalid_reason="new_failures")
-    doc = load_map(str(tmp_path / ".qa-cache" / "attribution-map.json"))
+    garm = {"test_to_lines": {"gherkin://feature/alpha::s0_01": {"prod.gd": [7]}},
+            "script_to_lines": {}}
+    doc = {"arms": {"gherkin": garm},
+           "arms_state": {"gherkin": {
+               "state": "invalid", "invalid_reason": "new_failures",
+               "bundles": 1, "pairs": 1, "probes_fired": 9,
+               "vacuous": False}}}
     d = _gherkin_projection_disclosure(doc, "prod.gd", covered={5})
     assert d is not None and d.get("unavailable") is True
     assert d.get("invalid_reason") == "new_failures"

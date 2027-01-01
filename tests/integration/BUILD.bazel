@@ -432,3 +432,17 @@ py_binary(
         "//src/godot_qa_toolkit/measurement:increment_runner",
     ],
 )
+
+py_binary(
+    name = "b07a_no_legacy_map_probe",
+    srcs = ["b07a_no_legacy_map_probe.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:cli_measure_risk",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/coverage:mapping",
+        "//src/godot_qa_toolkit/coverage:runner",
+        "//src/godot_qa_toolkit/risk:map_measure",
+        "//tests/unit:attribution_fixtures",
+    ],
+)

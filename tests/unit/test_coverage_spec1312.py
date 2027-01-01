@@ -135,50 +135,13 @@ def _no_godot(monkeypatch):
 
 def _write_raw_map(project_root, rel, instrumentable, covered_lines,
                    probes_fired):
-    """Raw test-attribution/6 doc with full control（哨兵/车道测试用）。"""
-    import hashlib
-
+    """行事实与执行证据种子的全控制封装（哨兵/车道测试用；B07a 账本种子）。"""
     import tests.unit.attribution_fixtures as fx
 
-    fx.install_recipe(project_root)
-    # C3-R23（R1）：工具链面进新鲜判定——夹具携带真实注入域存储哈希
-    raw = fx.report_recipe_hash(project_root)
-    pristine = fx.pristine_recipe_hash(project_root)
     ident = "test_x.gd::test_a"
-    arm = {"test_to_files": {ident: [rel]}, "script_to_files": {},
-           "tests": 1, "scripts": 1, "files": 1, "pairs": 1,
-           "function_pairs": 0, "test_to_functions": {},
-           "script_to_functions": {},
-           "file_to_tests": {rel: [ident]},
-           "file_to_scripts": {rel: ["test_x.gd"]},
-           "line_pairs": len(covered_lines),
-           "script_line_pairs": len(covered_lines),
-           "test_to_lines": {ident: {rel: list(covered_lines)}},
-           "script_to_lines": {},
-           "line_to_tests": {rel: {str(covered_lines[0]): [ident]}}}
-    doc = {"schema_version": "test-attribution/7",
-           "report_recipe_hash": raw, "recipe_hash_pristine": pristine,
-           "project_root": str(project_root), "identity": ident,
-           "causal": {"enabled": False},
-           "file_sha256": {rel: hashlib.sha256(
-               (Path(project_root) / rel).read_bytes()).hexdigest()},
-           "target_files": [rel],
-           "tests_face": {"tests/test_x.gd": hashlib.sha256(
-               (Path(project_root) / "tests" / "test_x.gd").read_bytes()).hexdigest()},
-           "instrumentable_lines": {rel: list(instrumentable)},
-           "arms": {"gut_full": arm},
-           "arms_state": {"gut_full": {"state": "valid",
-                                       "invalid_reason": None, "bundles": 1,
-                                       "pairs": len(covered_lines),
-                                       "probes_fired": probes_fired,
-                                       "vacuous": False}},
-           "notes": [],
-           "test_verdicts": {ident: {"verdict": "green",
-                                     "classification": "pre_existing"}},
-           "feature_sha256": fx._feature_sha_of(project_root)}
-    out = Path(project_root) / ".qa-cache" / "attribution-map.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    fx.line_facts_map(
+        Path(project_root), {ident: {rel: list(covered_lines)}},
+        instrumentable={rel: list(instrumentable)}, probes=probes_fired)
 
 class TestProbeSinkRobustness:
     """SPEC-002: 追加写 + run 唯一 sink + ID-keyed 数据面 + user:// 优先。"""

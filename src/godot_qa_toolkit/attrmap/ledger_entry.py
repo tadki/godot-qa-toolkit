@@ -14,6 +14,7 @@ __all__ = [
     "execution_evidence",
     "file_identities_of",
     "file_probe_coverage",
+    "file_probe_coverage_batch",
     "freshness_state",
     "gherkin_face_for",
     "instrumentable_lines_of",
@@ -59,6 +60,19 @@ def file_probe_coverage(project_root, rel, *, tests_glob=None, scripts=None) -> 
 
     return ledger_query.file_probe_coverage(
         project_root, rel, tests_glob=tests_glob, scripts=scripts)
+
+
+def file_probe_coverage_batch(project_root, rels, *, tests_glob=None,
+                              scripts=None, heads=None, records=None) -> dict:
+    """多文件批量 GUT 探针覆盖（B07a 批量查询能力；薄委托
+    `ledger_query.file_probe_coverage_batch` 单源）。逐 rel 返回与
+    `file_probe_coverage` 同 13 键包（另披露 `target_sha256`/`gherkin_lines`
+    两个批量专用键）；`heads`/`records` 可传外部装载结果复用。"""
+    from godot_qa_toolkit.attrmap import ledger_query
+
+    return ledger_query.file_probe_coverage_batch(
+        project_root, rels, tests_glob=tests_glob, scripts=scripts,
+        heads=heads, records=records)
 
 
 def verdict_facts(project_root, *, tests_glob=None) -> dict:

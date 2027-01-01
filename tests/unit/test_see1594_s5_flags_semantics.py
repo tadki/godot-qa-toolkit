@@ -52,7 +52,8 @@ class TestA19SharedBaseline:
         fx.line_facts_map(proj, {"test_a.gd::t1": {"calc_a.gd": [2],
                                                    "calc_b.gd": [2]}},
                           instrumentable={"calc_a.gd": [2],
-                                          "calc_b.gd": [2]})
+                                          "calc_b.gd": [2]},
+                          legacy_compat=True)
         ams._fresh_recipe_hash.cache_clear()
         ams._test_scripts_by_name.cache_clear()
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")

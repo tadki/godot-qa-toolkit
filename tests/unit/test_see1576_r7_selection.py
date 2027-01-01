@@ -76,7 +76,7 @@ def test_runner_mapping_selection_line(tmp_path, capsys):
     # §SPEC-029：宇宙全集绑定（svc 其余生产文件进 file_sha256）
     write_map(root, {"svc/aux.gd": ["test_svc_clock.gd::test_0"],
                      "svc/svc_clock.gd": [], "svc/orphan.gd": [],
-                     "autoload/hub_state.gd": []})
+                     "autoload/hub_state.gd": []}, legacy_compat=True)
     glob, meta = runner_mod._auto_scan_tests_glob_meta(
         str(root / "svc" / "aux.gd"), str(root), select_mode="file")
     assert glob is not None
@@ -133,7 +133,8 @@ def test_summary_carries_test_selection(tmp_path, monkeypatch):
     # §SPEC-029：宇宙全集绑定
     write_map(root, {"calc.gd": ["test_save.gd::test_ok"],
                      "svc/svc_clock.gd": [], "svc/orphan.gd": [],
-                     "svc/aux.gd": [], "autoload/hub_state.gd": []})
+                     "svc/aux.gd": [], "autoload/hub_state.gd": []},
+              legacy_compat=True)
 
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
     monkeypatch.setattr(executor, "_run_baseline_snapshot",

@@ -251,28 +251,18 @@ def _cov_vacuous(path, src, tests_glob, evidence_out, min_percent: float,
 
 def _cov_probes_evidence(path, src, tests_glob, evidence_out, min_percent,
                          proj: dict, project_root: str = "") -> tuple:
-    """执行证据链（probes_fired 取自映射 arms_state，不伪造）：缺失/畸形/
-    无效 → 具名 run_error。返回 ((arms_ok, probes), None) 或 (None, err)。
-    C3-R18（定案 22）：doc 装载走契约只读视图。"""
-    _truth = __import__('importlib').import_module('godot_qa_toolkit.mutation.truth_select')  # see1819-bazel-adaptation
-    from godot_qa_toolkit.map_error_types import MapContractError
-    _see1819_imported_15 = __import__('importlib').import_module('godot_qa_toolkit.attrmap.map_read')  # see1819-bazel-adaptation
-    _mc_view = _see1819_imported_15.view
+    """执行证据链（B07a 切源：probes_fired 取自账本 `execution_evidence`，
+    不伪造）：臂无效/缺失/非数值 → 具名 run_error，原错误文案保持。
+    返回 ((arms_ok, probes), None) 或 (None, err)。"""
+    _see1819_imported_15 = __import__('importlib').import_module('godot_qa_toolkit.attrmap.ledger_entry')  # see1819-bazel-adaptation
 
     try:
-        doc = _mc_view(project_root).doc
-    except MapContractError as e:  # noqa: BLE001
+        ev = _see1819_imported_15.execution_evidence(project_root)
+    except Exception as e:  # noqa: BLE001 — 账本异常转具名 run_error
         return None, _cov_fail(path, src, tests_glob, evidence_out,
                                f"attribution map unusable: {e}", min_percent)
-    try:
-        arms_state = doc.get("arms_state") or {}
-        arms_ok = _truth.arms_valid(arms_state)
-        probes_raw = (arms_state.get("gut_full") or {}).get("probes_fired")
-    except (AttributeError, TypeError, ValueError) as e:
-        msg = (f"attribution map execution evidence malformed "
-               f"({type(e).__name__}: {e}); refusing to fabricate")
-        return None, _cov_fail(path, src, tests_glob, evidence_out, msg,
-                               min_percent)
+    arms_ok = bool(ev.get("arms_valid"))
+    probes_raw = ev.get("probes_fired")
     if not arms_ok:
         msg = ("attribution map execution evidence invalid (arms_state); "
                "line facts untrustworthy")

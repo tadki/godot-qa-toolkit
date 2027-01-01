@@ -233,7 +233,7 @@ def test_n1_upgrade_transition_delete_via_refresh_flow(tmp_path):
                                                         encoding="utf-8")
     (proj / "tests" / "b" / "test_green.gd").write_text(body,
                                                         encoding="utf-8")
-    write_map(proj, {"prod.gd": [A_IDENT, B_IDENT]})
+    write_map(proj, {"prod.gd": [A_IDENT, B_IDENT]}, legacy_compat=True)
     map_file = proj / ".qa-cache" / "attribution-map.json"
     doc = json.loads(map_file.read_text(encoding="utf-8"))
 

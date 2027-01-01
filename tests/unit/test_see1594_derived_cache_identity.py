@@ -502,7 +502,8 @@ class TestS3UnifiedPrefilter:
         fx.seed_projection(
             proj, Path(proj) / TARGET, {UNIT: {TARGET: [2]}},
             scripts=[UNIT], instrumentable={TARGET: [2, 3]},
-            identity=identity_pack(str(proj), detect_binary_kind()))
+            identity=identity_pack(str(proj), detect_binary_kind()),
+            legacy_compat=True)
         return proj
 
     def test_planner_executor_prefilter_parity(self, tmp_path, monkeypatch):

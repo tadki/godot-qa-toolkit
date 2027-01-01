@@ -36,11 +36,13 @@ import pytest
 from godot_qa_toolkit.attrmap import map_source as ams
 
 
-def _universe_fixture(tmp_path, monkeypatch):
+def _universe_fixture(tmp_path, monkeypatch, *, legacy=True):
     """M10 同款 + scope 收口：预存映射只绑定 src/a.gd，目标 src/other.gd
     被范围规则排除在宇宙外（真实语义：宇宙内新文件会先触发 ensure 重建，
     只有宇宙外目标才以「地图新鲜但不绑定」形态命中门）；mode=auto；
-    测量臂 boom（零白跑）。"""
+    测量臂 boom（零白跑）。
+    B07a：legacy=True（默认）走夹具过渡兼容写旧图（B08 消费方入口测试）；
+    本批 coverage 投影入口测试传 legacy=False 走纯账本种子 + mode=off。"""
     import json as _json
 
     from tests.unit.attribution_fixtures import write_map
@@ -55,8 +57,8 @@ def _universe_fixture(tmp_path, monkeypatch):
         {"production": {"include":
                         [{"kind": "file", "value": "src/a.gd"}]}}),
         encoding="utf-8")
-    write_map(root, {"src/a.gd": []})
-    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    write_map(root, {"src/a.gd": []}, legacy_compat=legacy)
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto" if legacy else "off")
     from godot_qa_toolkit.mutation import truth_select as ts
     ams._fresh_recipe_hash.cache_clear()
 
@@ -92,18 +94,14 @@ def test_run_side_call_form_renew_false_names_unbound_target(
 
 def test_coverage_projection_entry_names_unbound_target(tmp_path,
                                                         monkeypatch):
-    """钉 2：coverage 投影生产入口（project_file_coverage →
-    _mapping_select，renew=False）→ 具名 CoverageMappingError，reason
-    透传 target_not_in_map_universe；测量臂 boom（夹具）保证零白跑。"""
-    root, _ts = _universe_fixture(tmp_path, monkeypatch)
+    """钉 2：coverage 投影生产入口（B07a：账本宇宙 target_universe 门）→
+    具名 CoverageMappingError，reason 透传 target_not_in_map_universe；
+    测量臂 boom（夹具）保证零白跑。"""
+    root, _ts = _universe_fixture(tmp_path, monkeypatch, legacy=False)
     from godot_qa_toolkit.coverage import mapping as cm
 
     with pytest.raises(cm.CoverageMappingError) as ei:
-        # P4a（§SPEC-005）：直调生产入口显式传 prepare_fn（真 refresh——
-        # 预存图新鲜，refresh already_fresh 短路，测量臂 boom 不触达）。
-        from godot_qa_toolkit.attrmap.map_contract import refresh as _map_refresh
-        cm.project_file_coverage(str(root), str(root / "src" / "other.gd"),
-                                 prepare_fn=_map_refresh)
+        cm.project_file_coverage(str(root), str(root / "src" / "other.gd"))
     assert ei.value.reason == "target_not_in_map_universe", ei.value.reason
     # SEE-1667 R-BUG-7：宇宙外非生产目标的指引改指 production universe。
     assert "outside the project's production scope universe" \

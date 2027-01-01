@@ -33,7 +33,7 @@ def _project(tmp_path: Path) -> Path:
 
 def test_fresh_map_yields_exact_selection_dir(tmp_path):
     proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]}, legacy_compat=True)
     sel = truth_select.resolve_selection(proj, str(proj / "calc.gd"))
     assert sel["source"] == "runtime_mapping"
     assert sel["zero_ref"] is False
@@ -61,7 +61,7 @@ def test_no_map_fails_loud_strict(tmp_path):
 
 def test_zero_ref_from_mapping_only(tmp_path):
     proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": []})
+    write_map(proj, {"calc.gd": []}, legacy_compat=True)
     sel = truth_select.resolve_selection(proj, str(proj / "calc.gd"))
     assert sel["source"] == "runtime_mapping"
     assert sel["zero_ref"] is True
@@ -70,7 +70,7 @@ def test_zero_ref_from_mapping_only(tmp_path):
 
 def test_test_face_drift_marks_stale(tmp_path):
     proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]}, legacy_compat=True)
     (proj / "tests" / "unit" / "test_hit.gd").write_text(
         "extends GutTest\nfunc test_ok() -> void:\n\tpass\n# drift\n")
     with pytest.raises(ams.MutationSelectionError) as ei:
@@ -83,7 +83,7 @@ def test_test_face_drift_marks_stale(tmp_path):
 
 def test_file_drift_marks_stale(tmp_path):
     proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]}, legacy_compat=True)
     (proj / "calc.gd").write_text(TARGET + "\n# drift\n")
     with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
@@ -92,7 +92,7 @@ def test_file_drift_marks_stale(tmp_path):
 
 def test_hard_failed_measurement_is_not_truth(tmp_path):
     proj = _project(tmp_path)
-    path = write_map(proj, {"calc.gd": []})
+    path = write_map(proj, {"calc.gd": []}, legacy_compat=True)
     doc = json.loads(Path(path).read_text(encoding="utf-8"))
     doc["arms_state"] = {"gut_full": {"state": "invalid",
                                       "invalid_reason": "run_error",
@@ -105,7 +105,7 @@ def test_hard_failed_measurement_is_not_truth(tmp_path):
 
 def test_function_selection_and_file_fallback(tmp_path):
     proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]}, legacy_compat=True)
     # 构造 fn 边：test_to_functions 由 helper 之外补齐（直接改产物）
     path = proj / ".qa-cache" / "attribution-map.json"
     doc = json.loads(path.read_text(encoding="utf-8"))
@@ -127,7 +127,7 @@ def test_function_selection_and_file_fallback(tmp_path):
 def test_refresh_validation_rejects_lost_identities(tmp_path):
     proj = _project(tmp_path)
     write_map(proj, {"calc.gd": ["test_hit.gd::test_ok",
-                                 "test_other.gd::test_y"]})
+                                 "test_other.gd::test_y"]}, legacy_compat=True)
     before = ams.load_map(proj / ".qa-cache" /
                                    "attribution-map.json")
     after = json.loads(json.dumps(before))
@@ -150,7 +150,7 @@ def test_unique_tmp_files_differ(tmp_path):
 
 def test_ownership_source_runtime_and_none_without_map(tmp_path, capsys):
     proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]}, legacy_compat=True)
     owner = truth_select.ownership_for(str(proj), str(proj / "calc.gd"))
     assert owner.source == "runtime_mapping"
     assert owner.owner_of("test_ok") == "res://tests/unit/test_hit.gd"

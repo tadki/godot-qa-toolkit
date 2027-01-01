@@ -33,7 +33,6 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         ":instrument",
-        "//src/godot_qa_toolkit:coverlink",
         "//src/godot_qa_toolkit:map_error_types",
         "//src/godot_qa_toolkit:source_io",
         "//src/godot_qa_toolkit/gutexec",
@@ -65,7 +64,6 @@ py_library(
         ":mapping",
         ":model",
         ":probe",
-        "//src/godot_qa_toolkit:map_error_types",
         "//src/godot_qa_toolkit:source_io",
         "//src/godot_qa_toolkit:timing",
         "//src/godot_qa_toolkit/gutexec",

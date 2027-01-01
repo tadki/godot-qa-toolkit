@@ -40,7 +40,7 @@ class TestTargetNotInMapUniverse:
         (root / "src").mkdir()
         (root / "src" / "a.gd").write_text("extends RefCounted\n")
         (root / "src" / "other.gd").write_text("extends RefCounted\n")
-        write_map(root, {"src/a.gd": []})
+        write_map(root, {"src/a.gd": []}, legacy_compat=True)
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
         from godot_qa_toolkit.mutation import truth_select as ts
         ams._fresh_recipe_hash.cache_clear()

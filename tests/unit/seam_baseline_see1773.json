@@ -704,7 +704,6 @@
     "tests/unit/test_see1594_semantic_retirement.py|godot_qa_toolkit.cli|_reuse_coverage_flag": 1,
     "tests/unit/test_see1604_d2_dryrun.py|godot_qa_toolkit.mutation.runhelp|_auto_scan_tests_glob_meta": 2,
     "tests/unit/test_see1604_d3_timeout_hints.py|godot_qa_toolkit.mutation.merging|_merge_results": 1,
-    "tests/unit/test_see1604_d4_event_counts_gate.py|godot_qa_toolkit.coverage.mapping|_mapping_select": 1,
     "tests/unit/test_see1605_auto_map_fail_loud.py|godot_qa_toolkit.attrmap.map_source|_fresh_recipe_hash": 2,
     "tests/unit/test_see1605_auto_map_fail_loud.py|godot_qa_toolkit.attrmap.map_source|_record": 2,
     "tests/unit/test_see1605_auto_map_fail_loud.py|godot_qa_toolkit.attrmap.map_source|_test_scripts_by_name": 1,

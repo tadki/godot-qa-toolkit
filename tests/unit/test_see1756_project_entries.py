@@ -166,7 +166,7 @@ class TestGuardVerdictsEndToEnd:
         from tests.unit.attribution_fixtures import write_map
         green_id = "res://tests/test_guard.gd::test_guard_green"
         red_id = "res://tests/test_guard.gd::test_guard_red"
-        write_map(root, {"calc.gd": [green_id, red_id]})
+        write_map(root, {"calc.gd": [green_id, red_id]}, legacy_compat=True)
         return root, green_id, red_id
 
     @staticmethod

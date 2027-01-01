@@ -412,31 +412,32 @@ _VIRGIN_DOC = None
 
 
 def _virgin_project(tmp_path: Path) -> Path:
-    import json
-    from godot_qa_toolkit.measurement.attribution import ATTRIBUTION_SCHEMA
+    from godot_qa_toolkit import toolchain_face
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit.digest import sha256_file
+
     root = tmp_path / "proj"
     (root / "systems").mkdir(parents=True)
     (root / "tests" / "unit").mkdir(parents=True)
-    (root / ".qa-cache").mkdir(parents=True)
     (root / "systems" / "calc.gd").write_text(SRC, encoding="utf-8")
     (root / "tests" / "unit" / "test_a.gd").write_text(
         "extends GutTest\n", encoding="utf-8")
-    import hashlib
-    sha = hashlib.sha256(
-        (root / "systems" / "calc.gd").read_bytes()).hexdigest()
-    doc = {
-        "schema_version": ATTRIBUTION_SCHEMA,
-        "recipe_hash_pristine": "pristine",
-        "target_files": ["systems/calc.gd"],
-        "file_sha256": {"systems/calc.gd": sha},
-        "tests_face": {"tests/unit/test_a.gd": "x"},
-        "instrumentable_lines": {"systems/calc.gd": [5, 6, 7]},
+    root_s = str(root)
+    # B07a 等价适配：种账本 heads（无行事实记录 = virgin 首触），
+    # tests_face 落盘供 face_dirs 候选回落。
+    ls.put_records(root_s, [], meta_updates={
         "arms_state": {"gut_full": {"bundles": 1, "pairs": 2,
-                                    "probes_fired": 3, "state": "valid"}},
-        "arms": {"gut_full": {"line_to_tests": {}}},
-    }
-    (root / ".qa-cache" / "attribution-map.json").write_text(
-        json.dumps(doc), encoding="utf-8")
+                                    "probes_fired": 3, "state": "valid",
+                                    "vacuous": False}},
+        "file_sha256": {"systems/calc.gd": sha256_file(
+            root / "systems" / "calc.gd")},
+        "tests_face": {"tests/unit/test_a.gd": sha256_file(
+            root / "tests" / "unit" / "test_a.gd")},
+        "feature_sha256": {}})
+    ls.merge_heads(root_s, {
+        "target_files": toolchain_face.production_gd_universe(root_s),
+        "instrumentable_lines": {"systems/calc.gd": [5, 6, 7]},
+        "file_identities": {}})
     return root
 
 

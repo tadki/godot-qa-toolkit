@@ -68,7 +68,7 @@ def _write_zero_ref_project(tmp_path: Path, source: str = GD_TARGET) -> tuple[st
     target = proj / "calc.gd"
     target.write_text(source)
     # §SPEC-029：宇宙全集绑定（unrelated.gd 进 file_sha256）
-    write_map(proj, {"calc.gd": [], "unrelated.gd": []})
+    write_map(proj, {"calc.gd": [], "unrelated.gd": []}, legacy_compat=True)
     return str(proj), str(target)
 
 
@@ -80,7 +80,7 @@ def _write_scoped_project(tmp_path: Path) -> tuple[str, str]:
         'preload("res://calc.gd")\n')
     target = proj / "calc.gd"
     target.write_text(GD_TARGET)
-    write_map(proj, {"calc.gd": ["test_save.gd::test_ok"]})
+    write_map(proj, {"calc.gd": ["test_save.gd::test_ok"]}, legacy_compat=True)
     return str(proj), str(target)
 
 
@@ -202,7 +202,7 @@ class TestRuntimeTruthBlindSpot:
         target.write_text(GD_TARGET)
         # A10：静态选面退役（原 gdself 判零盲点随静态块退役）；运行时
         # 真值：映射说该文件被 test_other.gd 触达 → 选面照跑
-        write_map(proj, {"calc.gd": ["test_other.gd::test_x"]})
+        write_map(proj, {"calc.gd": ["test_other.gd::test_x"]}, legacy_compat=True)
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
         monkeypatch.setattr(
             executor, "_run_baseline_snapshot",
@@ -287,7 +287,7 @@ class TestReportCompleteness:
         zero_ref.write_text(GD_TARGET)
         from tests.unit.attribution_fixtures import write_map
         write_map(proj, {"calc.gd": ["test_save.gd::test_ok"],
-                         "lonely.gd": []})
+                         "lonely.gd": []}, legacy_compat=True)
         monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
         monkeypatch.setattr(

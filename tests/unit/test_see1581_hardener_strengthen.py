@@ -57,7 +57,7 @@ def _map_doc(proj: Path) -> dict:
 def test_refresh_allows_dropped_scripts(tmp_path):
     """守恒校验的允许变化面：dropped_scripts 中的脚本消失不算丢身份。"""
     proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]}, legacy_compat=True)
     before = _map_doc(proj)
     before["arms"]["gut_full"]["test_to_files"][
         "test_other.gd::test_y"] = ["calc.gd"]
@@ -77,7 +77,7 @@ def test_refresh_requires_script_level_identity(tmp_path):
 
 def test_stale_recipe_hash_fails_loud(tmp_path):
     proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]}, legacy_compat=True)
     path = proj / ".qa-cache" / "attribution-map.json"
     doc = json.loads(path.read_text(encoding="utf-8"))
     doc["recipe_hash_pristine"] = "0" * 64
@@ -89,7 +89,7 @@ def test_stale_recipe_hash_fails_loud(tmp_path):
 
 def test_removed_test_script_marks_tests_face_stale(tmp_path):
     proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]}, legacy_compat=True)
     (proj / "tests" / "unit" / "test_hit.gd").unlink()
     with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
@@ -101,7 +101,7 @@ def test_ambiguous_test_names_fail_loud(tmp_path):
     (proj / "tests" / "other").mkdir(parents=True)
     (proj / "tests" / "other" / "test_hit.gd").write_text(
         "extends GutTest\nfunc test_ok() -> void:\n\tpass\n")
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]}, legacy_compat=True)
     with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
     assert ei.value.reason == "ambiguous_test_names"
@@ -112,7 +112,8 @@ def test_map_path_decided_by_code_env_ignored(tmp_path, monkeypatch):
     代码决定；遗留 GQT_ATTRIBUTION_MAP 环境变量被无视，不改变默认位置
     的解析。"""
     proj = _project(tmp_path)
-    default_map = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    default_map = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]},
+                            legacy_compat=True)
     other = tmp_path / "other.json"
     other.write_text("{}", encoding="utf-8")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP", str(other))
@@ -170,7 +171,8 @@ def test_ownership_returns_none_when_binding_missing(tmp_path, capsys):
     """A09：映射在但缺 file_sha256 绑定 → None（证书不产出，保守重跑）
     + 具名披露；绝不静态兜底。"""
     proj = _project(tmp_path)
-    path = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    path = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]},
+                     legacy_compat=True)
     doc = json.loads(Path(path).read_text(encoding="utf-8"))
     doc["file_sha256"] = {}
     Path(path).write_text(json.dumps(doc), encoding="utf-8")
@@ -187,7 +189,7 @@ def test_ownership_returns_none_when_binding_missing(tmp_path, capsys):
 
 def test_function_selection_passes_through_zero_ref(tmp_path):
     proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": []})
+    write_map(proj, {"calc.gd": []}, legacy_compat=True)
     sel = truth_select.resolve_selection(proj, str(proj / "calc.gd"))
     fn = truth_select.resolve_function_selection(
         proj, str(proj / "calc.gd"), "calc.gd::add", file_selection=sel)
@@ -624,7 +626,7 @@ def _fn_project(tmp_path: Path) -> tuple[Path, Path]:
         "func add(a, b):\n\tif a > b:\n\t\treturn a - b\n\treturn a + b\n"
         "\n\nfunc mul(a, b):\n\treturn a * b\n")
     write_map(proj, {"calc.gd": ["test_hit.gd::test_ok",
-                                 "test_second.gd::test_ok"]})
+                                 "test_second.gd::test_ok"]}, legacy_compat=True)
     path = proj / ".qa-cache" / "attribution-map.json"
     doc = json.loads(path.read_text(encoding="utf-8"))
     doc["arms"]["gut_full"]["test_to_functions"] = {
@@ -715,7 +717,7 @@ def test_serial_gate_never_shortcuts_fn_mode(tmp_path, monkeypatch):
     proj = _project(tmp_path)
     (proj / "calc.gd").write_text(
         "func add(a, b):\n\tif a > b:\n\t\treturn a - b\n\treturn a + b\n")
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]}, legacy_compat=True)
     called: list[str] = []
     monkeypatch.setattr(executor, "run_mutation",
                         lambda *a, **k: called.append("serial") or {
@@ -763,7 +765,7 @@ def test_killed_certificate_absent_without_owner(tmp_path):
 
 def test_zero_ref_stderr_disclosure(tmp_path, capsys):
     proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": []})
+    write_map(proj, {"calc.gd": []}, legacy_compat=True)
     glob, meta = _auto_scan_tests_glob_meta(
         str(proj / "calc.gd"), str(proj), select_mode="file")
     assert glob is None and meta["zero_ref"] is True

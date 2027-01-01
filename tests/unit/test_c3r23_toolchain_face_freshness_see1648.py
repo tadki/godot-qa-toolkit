@@ -47,7 +47,7 @@ def _write_real_map(proj: Path) -> dict:
 
     from tests.unit.attribution_fixtures import write_map
 
-    write_map(proj, {"prod.gd": ["test_a.gd::test_x"]})
+    write_map(proj, {"prod.gd": ["test_a.gd::test_x"]}, legacy_compat=True)
     return json.loads(
         (proj / ".qa-cache" / "attribution-map.json").read_text(
             encoding="utf-8"))

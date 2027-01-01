@@ -343,7 +343,7 @@ class TestSpec001AutoScan:
         from pathlib import Path as _P
         from tests.unit.attribution_fixtures import write_map
         rel = _P(files[0]).resolve().relative_to(_P(proj).resolve()).as_posix()
-        write_map(_P(proj), {rel: ["test_save.gd::test_ok"]})
+        write_map(_P(proj), {rel: ["test_save.gd::test_ok"]}, legacy_compat=True)
         executor.run_mutation_files([files[0]], proj, budget=1,
                                     select_mode="file")
         assert fake_gut["globs"][0].startswith(

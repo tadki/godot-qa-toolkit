@@ -79,6 +79,11 @@ EXPECTED_SIGNATURES = {
         {"tests_glob": None, "scripts": None},
         ["tests_glob", "scripts"],
     ),
+    "file_probe_coverage_batch": (
+        ["project_root", "rels", "tests_glob", "scripts", "heads", "records"],
+        {"tests_glob": None, "scripts": None, "heads": None, "records": None},
+        ["tests_glob", "scripts", "heads", "records"],
+    ),
     "verdict_facts": (
         ["project_root", "tests_glob"], {"tests_glob": None}, ["tests_glob"]),
     "verdict_baseline_snapshots": (

@@ -32,13 +32,38 @@ def _seed_project(tmp_path: Path) -> None:
 
 
 def _doc_with_gherkin(tmp_path: Path, target_rel: str):
+    """纯账本种子（B07a：mapping 测试用——零旧图文件写出）：GUT 探针记录
+    行 5 + Gherkin 探针记录行 7 + meta.arms_state.gherkin valid。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+
     _seed_project(tmp_path)
-    # gut 臂身份按消费面契约（脚本名::测试名，见 attribution_fixtures.
-    # write_map）；gherkin 臂为规范 gherkin:// 身份（仅披露面消费）。
+    gut_facts = {"test_a.gd::test_x": {target_rel: [5]}}
+    map_file = line_facts_map(tmp_path, gut_facts, instrumentable={
+        target_rel: [5, 6, 7, 8]})
+    root_s = str(tmp_path)
+    ls.put_records(root_s, [ls.make_record(
+        root_s, lane="test", arm="gherkin",
+        identity="gherkin://feature/alpha::s0_01",
+        script="res://addons/gqt_gherkin/features/alpha.feature",
+        lines={target_rel: [7]}, verdict="green",
+        feature_key="alpha",
+        feature_path="addons/gqt_gherkin/features/alpha.feature")],
+        meta_updates={"arms_state": {
+            "gut_full": {"state": "valid", "invalid_reason": None,
+                         "bundles": 1, "pairs": 1, "probes_fired": 640,
+                         "vacuous": False},
+            "gherkin": {"state": "valid", "invalid_reason": None,
+                        "bundles": 1, "pairs": 1,
+                        "probes_fired": 9, "vacuous": False}}})
+    return map_file, {"source": "ledger"}
+
+
+def _legacy_doc_with_gherkin(tmp_path: Path, target_rel: str):
+    """B08 truth_select 测试专用过渡旧图种子（消费方 B08 才切账本）。"""
     gut_facts = {"test_a.gd::test_x": {target_rel: [5]}}
     gher_facts = {"gherkin://feature/alpha::s0_01": {target_rel: [7]}}
     map_file = line_facts_map(tmp_path, gut_facts, instrumentable={
-        target_rel: [5, 6, 7, 8]})
+        target_rel: [5, 6, 7, 8]}, legacy_compat=True)
     doc = json.loads(Path(map_file).read_text(encoding="utf-8"))
     garm = {"arm": "gherkin", "tests": 1, "scripts": 0, "files": 1,
             "pairs": 1, "script_pairs": 0, "function_pairs": 0,
@@ -108,7 +133,7 @@ def test_resolve_selection_discloses_gherkin_overlap(tmp_path):
     target.write_text("extends Node\nfunc a() -> void:\n\tpass\n",
                       encoding="utf-8")
     rel = "prod.gd"
-    _map_file, _doc = _doc_with_gherkin(tmp_path, rel)
+    _map_file, _doc = _legacy_doc_with_gherkin(tmp_path, rel)
     sel = resolve_selection(str(tmp_path), str(target))
     g = sel.get("gherkin")
     assert g is not None
@@ -131,7 +156,7 @@ def test_resolve_selection_no_gherkin_block_when_absent(tmp_path):
     install_recipe(tmp_path)
     line_facts_map(tmp_path, {"res://tests/test_a.gd::test_x":
                               {"prod.gd": [5]}},
-                   instrumentable={"prod.gd": [5, 6]})
+                   instrumentable={"prod.gd": [5, 6]}, legacy_compat=True)
     sel = resolve_selection(str(tmp_path), str(target))
     assert sel.get("gherkin") is None
 

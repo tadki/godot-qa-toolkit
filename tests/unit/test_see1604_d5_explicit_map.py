@@ -36,7 +36,8 @@ def test_stale_map_enters_renewal(tmp_path, monkeypatch):
     显式 `--attribution-map` 入口退役——地图唯一、在默认位置过期。"""
     monkeypatch.setenv(ams.ENV_MODE, "auto")
     proj = _project(tmp_path)
-    map_path = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    map_path = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]},
+                         legacy_compat=True)
     # 目标文件漂移 → 映射过期（file_sha256 绑定失配）
     (proj / "calc.gd").write_text(TARGET + "\n# drift\n")
     before = Path(map_path).read_bytes()

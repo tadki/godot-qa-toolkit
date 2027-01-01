@@ -134,23 +134,25 @@ def test_skip_measure_does_not_validate_core_tests(tmp_path: Path) -> None:
 def test_valid_empty_coverage_keeps_unit_covered_lines_zero(
         tmp_path: Path, capsys) -> None:
     project = _project(tmp_path, with_unit_tests=True)
-    # map 中目标行的命中测试不在 --core-tests 的 unit 面内 → unit 诊断 0
+    # 账本中目标行的命中测试不在 --core-tests 的 unit 面内 → unit 诊断 0
     line_facts_map(
         project,
         {"res://tests/other/test_b.gd::t2": {"src_game/calc.gd": [2]}},
         instrumentable={"src_game/calc.gd": [2, 3]},
     )
-    doc = json.loads(
-        (project / ".qa-cache" / "attribution-map.json").read_text(
-            encoding="utf-8"))
-    doc["arms_state"]["gherkin"] = {
-        "state": "valid", "invalid_reason": None, "bundles": 1,
-        "pairs": 1, "probes_fired": 2, "vacuous": False}
-    doc["arms"]["gherkin"] = {"test_to_lines": {
-        "gherkin://features/calc.feature::roll": {
-            "src_game/calc.gd": [2]}}}
-    (project / ".qa-cache" / "attribution-map.json").write_text(
-        json.dumps(doc), encoding="utf-8")
+    # B07a 等价适配：gherkin 臂经账本公开接口补记录与臂状态（不再改写旧图）。
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+
+    root_s = str(project)
+    ls.put_records(root_s, [ls.make_record(
+        root_s, lane="test", arm="gherkin",
+        identity="gherkin://features/calc.feature::roll",
+        script="res://features/calc.feature",
+        lines={"src_game/calc.gd": [2]}, verdict="green",
+        feature_key="calc", feature_path="features/calc.feature")],
+        meta_updates={"arms_state": {"gherkin": {
+            "state": "valid", "invalid_reason": None, "bundles": 1,
+            "pairs": 1, "probes_fired": 2, "vacuous": False}}})
 
     from godot_qa_toolkit.cli import build_parser, cmd_measure_risk
 

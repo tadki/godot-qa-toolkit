@@ -61,7 +61,8 @@ def _seed_projection(proj, target, covered, instrumentable, *, identity=True):
     rel = "calc.gd"
     map_path = fx.line_facts_map(
         proj, {IDENT: {rel: sorted(covered)}},
-        instrumentable={rel: sorted(instrumentable)})
+        instrumentable={rel: sorted(instrumentable)},
+        legacy_compat=True)
     doc = json.loads(Path(map_path).read_text(encoding="utf-8"))
     scripts = ["res://tests/test_x.gd"]
     got, why = coverlink.project_coverage_from_map(

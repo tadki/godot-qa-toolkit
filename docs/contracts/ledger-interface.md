@@ -129,7 +129,7 @@
 
 ## 11. 统一账本公开门面 `ledger_entry`
 
-`attrmap/ledger_entry.py` 是 D18 账本对外统一门面：函数内惰性导入定义模块、调用时读当前公开属性调用（保补丁缝），不导入旧三门面/`verdict_source`，无旧图投影/直接 IO/模块级可变状态。`__all__` 恰为下表 14 个函数；消费方按切源批次改接本门面，禁止直读 `.qa-cache/ledger-v1/` 内部文件。
+`attrmap/ledger_entry.py` 是 D18 账本对外统一门面：函数内惰性导入定义模块、调用时读当前公开属性调用（保补丁缝），不导入旧三门面/`verdict_source`，无旧图投影/直接 IO/模块级可变状态。`__all__` 恰为下表 15 个函数（B07a 起 `file_probe_coverage_batch` 入面）；消费方按切源批次改接本门面，禁止直读 `.qa-cache/ledger-v1/` 内部文件。
 
 ### 11.1 定义单源、薄委托关系与切源批次
 
@@ -141,6 +141,7 @@
 | `line_to_features` | `ledger_query.line_to_features` | 薄委托（无 heads 纯账本空集 + `map_missing`） | B08 `map_read`/`map_contract`/`MapView` 统一收敛 |
 | `select_tests` | `ledger_select.select_tests_for_changes`（三键 `ledger_select.select_tests`） | 四门 `select_tests` 全部薄委托 `ledger_select.select_tests` | CSV D17 已接（B04）；旧 `rerun_plan` 留 B08 随 `map_status` 切源 |
 | `file_probe_coverage` | `ledger_query.file_probe_coverage` | 薄委托 | B07 `coverage/mapping`、`risk/map_measure`、`prefilter` 等消费方接入 |
+| `file_probe_coverage_batch` | `ledger_query.file_probe_coverage_batch`（B07a 批量查询单源） | 薄委托 | B07a `coverage/mapping`、`risk/map_measure` 批量消费方接入 |
 | `verdict_facts` | `ledger_query.verdict_facts` | 薄委托 | B07/B08 消费方接入；B08 `MapView.executable_reds` 薄委托 |
 | `verdict_baseline_snapshots` | `ledger_query.verdict_baseline_snapshots` | 薄委托 | B08 `verdict_source.py` 精简壳单向薄委托本接口（P18） |
 | `record_query` / `file_identities_of` / `target_universe` / `instrumentable_lines_of` / `execution_evidence` / `gherkin_face_for` | `ledger_query` 同名函数 | 薄委托（`file_identities_of` 内部复用 `ledger_store.file_identities_map`） | B07/B08 消费方与 `MapView` 对应方法薄委托接入 |
@@ -175,6 +176,10 @@
   - 新鲜/过期语义（P6）：只聚合 `arm="gut_full"`、`source="probe"` 当前指针记录（声明/静态绝不计入；`line_scripts`/`test_rows` 取 `lane="test"`，`script_rows` 取 `lane="script"`），逐记录用 `ledger_key.record_mismatches`（共享局部 sha/env 缓存）判过期。**只有未过期记录计入 `covered_lines`（test 与 script 车道行并集）与各覆盖表**；覆盖 `rel` 的过期测试记录身份进 `expired_tests`，任一覆盖 `rel` 的记录过期则 `stale=True`（T 目标差集本身不直接把本文件覆盖标 `stale`）。
   - 无账本（`heads is None`）：`covered_lines=[]`、`instrumentable_lines=[]`、`covered_count=0`、`total_lines=0`、`coverage_percent=100.0`、`line_scripts={}`、`test_rows={}`、`script_rows={}`、`face_dirs={}`、`stale=True`、`expired_tests=[]`、`execution={"arms_valid": False, "probes_fired": None, "state": None}`，绝不回读旧图伪造覆盖。上层 CRAP/coverage 须结合 `freshness_state`/`stale`/`execution.arms_valid` 判可用性并自行转具名 `CoverageMappingError`/`run_error`。
   - 错误出口：`rel` 为仓外绝对路径 → `ValueError`；`decl_deps.json` 损坏 → `MapContractError`。只读零写盘。
+- **`file_probe_coverage_batch(project_root, rels, *, tests_glob=None, scripts=None, heads=None, records=None) -> dict`**（B07a 批量查询单源，只读零写盘）
+  - 一次装载 heads/记录/声明并复用同批 sha/env 缓存，逐 rel 返回 `{<rel>: <覆盖包>}`；覆盖包键 = `file_probe_coverage` 的同 13 键 + 两个批量专用键：`target_sha256`（P10：优先未过期探针记录 `input_files[rel]`，无记录回落目标当前盘上 sha，不可读为 `""`）与 `gherkin_lines`（Gherkin 臂 `valid` 时该 rel 的记录行并集，臂缺席/非 `valid` 恒 `[]`——invalid 臂边不当命中）。单文件接口签名与返回键不变。
+  - `heads`/`records` 可传入外部已装载结果复用（`records` 为当前指针记录全量列表）；缺省自行装载。`tests_glob`/`scripts` 过滤口径与单文件版一致；`rels` 内每个 `rel` 逐个归一校验（任一仓外绝对路径 → `ValueError`）。无账本（heads 缺席）逐 rel 返回与单文件无账本同语义的全空包（附加键 `target_sha256` 逐文件按盘上当前 sha 兜底、`gherkin_lines=[]`）。
+  - `record_mismatches` 判过期按记录级共享（同一记录在多 rel 间只判一次）；`stale`/`expired_tests`/`execution` 披露键与单文件版同义。
 - **`verdict_facts(project_root, *, tests_glob=None) -> dict`**
   - 返回 `{fresh, mismatches, red_entries, identities, reds, scripts_by_name}`：数据取 `arm="gut_full"`、`lane="test"`、`source="probe"` 当前指针记录（经 `tests_glob` 过滤；Gherkin 与 script 窗口不入判定表）。`identities` 为命中 GUT test `identity` 排序表；`red_entries` 仅收 `verdict=="red"` 项，值为 `[classification（None→"new"）, script_res, test_name]`，`script_res` 经 `test_identity.resolve_script(verdict_script 或 script, ident, tests_face basename 注册表)` 恢复 `res://`；`reds` 为排序去重 `[[script_res, test_name]]`；`scripts_by_name` 为盘上 `tests/**/*.gd` 的 `{basename: [res:// 排序]}`；`fresh`/`mismatches` 取自 `records_state`。
   - 新鲜/错误：只读如实披露不抛（过期账本仍返回上次 verdict 供诊断，消费方须按 `fresh` 判可用）；退役变量在场抛 `MapContractError`；无账本 `identities=[]`、`red_entries={}`、`reds=[]`、`fresh=True`（`records_state` 无 heads 原值，调用方须另判在场性；mutation 基线用下条带在场闸的接口）。

@@ -84,7 +84,8 @@ class TestRenewalLedgerEventSync:
             "extends RefCounted\nfunc add(a: int, b: int) -> int:\n"
             "\treturn a + b\n", encoding="utf-8")
         map_path = _P(write_map(project, {"src_game/calc.gd":
-                                          ["test_x.gd::test_ok"]}))
+                                          ["test_x.gd::test_ok"]},
+                                legacy_compat=True))
         doc = json.loads(map_path.read_text(encoding="utf-8"))
         doc["increment"] = {"mode": "full", "reason": REASON,
                             "rerun_scripts": [], "dropped_scripts": [],

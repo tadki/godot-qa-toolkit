@@ -58,69 +58,25 @@ def _proj(tmp_path):
 
 def _install_map(proj: Path, covered_lines, *, probes_fired=640,
                  arms_state=None):
-    """在约定默认位置写入 /6 行级主真值映射（含完整绑定包；arms_state
-    可注入畸形形态供哨兵测试）。"""
-    from godot_qa_toolkit.measurement.recipe import build_recipe
-
-    fx_install = fx
-    from godot_qa_toolkit.measurement import recipe as _recipe_mod
-
-    fx_install.install_recipe(proj)
-    recipe, error = build_recipe(proj)
-    assert error is None, error
-    # C3-R23（R1）：夹具携带真实注入域存储哈希（工具链面进新鲜判定）
-    raw = fx.report_recipe_hash(proj)
-    pristine = fx.pristine_recipe_hash(proj)
+    """在账本种入行级探针记录（B07a 账本种子：等价 lines/probe 记录 +
+    heads instrumentable_lines；arms_state 可注入畸形形态供哨兵测试）。"""
+    fx.install_recipe(proj)
     rel = "utils/t.gd"
-    ident = IDENT_A
-    if arms_state is None:
-        arms_state = {"gut_full": {"state": "valid", "invalid_reason": None,
-                                   "bundles": 1, "pairs": 1,
-                                   "probes_fired": probes_fired,
-                                   "vacuous": False}}
-    arm = {"test_to_files": {ident: [rel]}, "script_to_files": {},
-           "tests": 1, "scripts": 1, "files": 1,
-           "pairs": len(covered_lines),
-           "function_pairs": 0, "test_to_functions": {},
-           "script_to_functions": {},
-           "file_to_tests": {rel: [ident]},
-           "file_to_scripts": {rel: ["test_x.gd"]},
-           "line_pairs": len(covered_lines),
-           "script_line_pairs": len(covered_lines),
-           "test_to_lines": {ident: {rel: list(covered_lines)}},
-           "script_to_lines": {},
-           "line_to_tests": {rel: {str(covered_lines[0]): [ident]}}}
-    tests_face = {
-        str(gd.relative_to(proj)): hashlib.sha256(
-            gd.read_bytes()).hexdigest()
-        for gd in sorted(proj.rglob("tests/**/*.gd"))
-    }
-    doc = {"schema_version": "test-attribution/7",
-           "report_recipe_hash": raw, "recipe_hash_pristine": pristine,
-           "project_root": str(proj), "identity": ident,
-           "causal": {"enabled": False},
-           "file_sha256": {rel: hashlib.sha256(
-               (proj / rel).read_bytes()).hexdigest()},
-           "target_files": [rel],
-           "tests_face": tests_face,
-           "instrumentable_lines": {rel: [2, 3]},
-           "arms": {"gut_full": arm},
-           "arms_state": arms_state,
-           "notes": [],
-           # C3-R20 迁移（B）：契约认可的地图带判定表与 feature 指纹
-           "test_verdicts": {ident: {"verdict": "green",
-                                     "classification": "pre_existing"}},
-           "feature_sha256": fx._feature_sha_of(proj)}
-    out = proj / ".qa-cache" / "attribution-map.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-    return str(out)
+    fx.line_facts_map(proj, {IDENT_A: {rel: list(covered_lines)}},
+                      instrumentable={rel: [2, 3]}, probes=probes_fired)
+    if arms_state is not None:
+        from godot_qa_toolkit.attrmap import ledger_store as ls
+        cur = (ls.read_heads(str(proj)).get("meta") or {}).get("arms_state") or {}
+        merged = ({**cur, **arms_state}
+                  if isinstance(arms_state, dict) else arms_state)
+        ls.put_records(str(proj), [], meta_updates={"arms_state": merged})
+    return str(Path(proj) / ".qa-cache" / "ledger-v1")
 
 
 def test_projection_from_fresh_map_parity(tmp_path, monkeypatch):
     proj, target = _proj(tmp_path)
-    _install_map(proj, covered_lines=[2])
     _no_godot(monkeypatch)
+    _install_map(proj, covered_lines=[2])
     out = project_file_coverage(str(proj), str(target), binary_kind="linux")
     assert out["source"] == "line_mapping_projection"
     assert out["covered_lines"] == {2}
@@ -192,35 +148,26 @@ class TestBoundaryFaceFilter:
     def _proj_with_adjacent_dirs(self, tmp_path):
         proj, target = _proj(tmp_path)
         (proj / "tests" / "unit_compat").mkdir(parents=True, exist_ok=True)
+        (proj / "tests" / "unit_compat" / "test_a_compat.gd").write_text(
+            "extends GutTest\n", encoding="utf-8")
         # 行事实：unit 面的测试覆盖行 2；相邻目录同前缀名脚本覆盖行 3
-        _install_map(proj, covered_lines=[2])
-        map_path = proj / ".qa-cache" / "attribution-map.json"
-        doc = json.loads(map_path.read_text(encoding="utf-8"))
-        doc["arms"]["gut_full"]["test_to_lines"].setdefault(
-            IDENT_COMPAT, {}).setdefault("utils/t.gd", []).append(3)
-        map_path.write_text(json.dumps(doc, ensure_ascii=False),
-                            encoding="utf-8")
+        fx.line_facts_map(
+            proj, {IDENT_A: {"utils/t.gd": [2]},
+                   IDENT_COMPAT: {"utils/t.gd": [3]}},
+            instrumentable={"utils/t.gd": [2, 3]})
         return proj, target
 
     def test_directory_face_excludes_adjacent_dir(self, tmp_path, monkeypatch):
-        proj, target = self._proj_with_adjacent_dirs(tmp_path)
         _no_godot(monkeypatch)
+        proj, target = self._proj_with_adjacent_dirs(tmp_path)
         out = project_file_coverage(str(proj), str(target),
                                     tests_glob="res://tests/unit/")
         assert out["covered_lines"] == {2}
         assert all("compat" not in s for s in out["scripts"])
 
     def test_single_file_face_is_exact_match(self, tmp_path, monkeypatch):
-        proj, target = self._proj_with_adjacent_dirs(tmp_path)
         _no_godot(monkeypatch)
-        import json as _json
-        map_path = proj / ".qa-cache" / "attribution-map.json"
-        doc = _json.loads(map_path.read_text(encoding="utf-8"))
-        ident_c = IDENT_COMPAT
-        doc["arms"]["gut_full"]["test_to_lines"].setdefault(
-            ident_c, {}).setdefault("utils/t.gd", []).append(3)
-        map_path.write_text(_json.dumps(doc, ensure_ascii=False),
-                            encoding="utf-8")
+        proj, target = self._proj_with_adjacent_dirs(tmp_path)
         out = project_file_coverage(
             str(proj), str(target), tests_glob="res://tests/unit/test_a.gd")
         assert out["covered_lines"] == {2}
@@ -230,8 +177,8 @@ class TestBoundaryFaceFilter:
         """生产回归判别：驱动 project_file_coverage——unit_compat 的行事实
         （行 3）不得混入 unit 面（covered={2}）；回归到裸 startswith 时
         covered 变 {2,3}，本用例即红。"""
-        proj, target = self._proj_with_adjacent_dirs(tmp_path)
         _no_godot(monkeypatch)
+        proj, target = self._proj_with_adjacent_dirs(tmp_path)
         from godot_qa_toolkit.coverage.mapping import project_file_coverage
         out = project_file_coverage(str(proj), str(target),
                                     tests_glob="res://tests/unit/")
@@ -246,8 +193,8 @@ class TestExecutionEvidenceSentinel:
     def test_probes_zero_with_line_facts_is_run_error(self, tmp_path,
                                                       monkeypatch):
         proj, target = _proj(tmp_path)
-        _install_map(proj, covered_lines=[2], probes_fired=0)
         _no_godot(monkeypatch)
+        _install_map(proj, covered_lines=[2], probes_fired=0)
         result = run_coverage(str(target), str(proj))
         assert result["ok"] is False
         assert result["summary"].get("run_error") is True
@@ -255,12 +202,11 @@ class TestExecutionEvidenceSentinel:
 
     def test_probes_missing_is_run_error(self, tmp_path, monkeypatch):
         proj, target = _proj(tmp_path)
-        map_path = _install_map(proj, covered_lines=[2])
-        doc = json.loads(Path(map_path).read_text(encoding="utf-8"))
-        del doc["arms_state"]["gut_full"]["probes_fired"]
-        Path(map_path).write_text(json.dumps(doc, ensure_ascii=False),
-                                  encoding="utf-8")
         _no_godot(monkeypatch)
+        # B07a：账本 arms_state.gut_full 注入缺 probes_fired 键形态
+        _install_map(proj, [2], arms_state={"gut_full": {
+            "state": "valid", "invalid_reason": None, "bundles": 1,
+            "pairs": 1, "vacuous": False}})
         result = run_coverage(str(target), str(proj))
         assert result["ok"] is False
         assert result["summary"].get("run_error") is True
@@ -272,54 +218,7 @@ class TestMalformedArmsState:
     具名 run_error + 失败 evidence，绝不裸 traceback。"""
 
     def _write_map_with_arms(self, proj, arms_state):
-        import hashlib
-
-        from godot_qa_toolkit.measurement.recipe import build_recipe
-        import tests.unit.attribution_fixtures as fx
-
-        fx.install_recipe(proj)
-        recipe, error = build_recipe(proj)
-        assert error is None, error
-        # C3-R23（R1）：夹具携带真实注入域存储哈希（工具链面进新鲜判定）
-        raw = fx.report_recipe_hash(proj)
-        pristine = fx.pristine_recipe_hash(proj)
-        rel = "utils/t.gd"
-        ident = IDENT_A
-        tests_face = {
-            str(gd.relative_to(proj)): hashlib.sha256(
-                gd.read_bytes()).hexdigest()
-            for gd in sorted(proj.rglob("tests/**/*.gd"))
-        }
-        doc = {"schema_version": "test-attribution/7",
-               "report_recipe_hash": raw, "recipe_hash_pristine": pristine,
-               "project_root": str(proj), "identity": ident,
-               "causal": {"enabled": False},
-               "file_sha256": {rel: hashlib.sha256(
-                   (proj / rel).read_bytes()).hexdigest()},
-               "target_files": [rel],
-               "tests_face": tests_face,
-               "instrumentable_lines": {rel: [2, 3]},
-               "arms": {"gut_full": {
-                   "test_to_files": {ident: [rel]}, "script_to_files": {},
-                   "tests": 1, "scripts": 1, "files": 1, "pairs": 1,
-                   "function_pairs": 0, "test_to_functions": {},
-                   "script_to_functions": {},
-                   "file_to_tests": {rel: [ident]},
-                   "file_to_scripts": {rel: ["test_x.gd"]},
-                   "line_pairs": 1, "script_line_pairs": 1,
-                   "test_to_lines": {ident: {rel: [2]}},
-                   "script_to_lines": {},
-                   "line_to_tests": {rel: {"2": [ident]}}}},
-               "arms_state": arms_state,
-               "notes": [],
-               # C3-R20 迁移（B）：契约键齐备（畸形面只注入 arms_state）
-               "test_verdicts": {ident: {"verdict": "green",
-                                         "classification": "pre_existing"}},
-               "feature_sha256": fx._feature_sha_of(proj)}
-        out = proj / ".qa-cache" / "attribution-map.json"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-        return str(out)
+        return _install_map(proj, covered_lines=[2], arms_state=arms_state)
 
     def test_probes_fired_non_numeric_is_named_run_error(
             self, tmp_path, monkeypatch):
@@ -363,12 +262,14 @@ class TestMalformedInstrumentableLines:
     def test_top_level_truthy_non_dict_is_named_run_error(
             self, tmp_path, monkeypatch):
         proj, target = _proj(tmp_path)
-        map_path = _install_map(proj, covered_lines=[2])
-        doc = json.loads(Path(map_path).read_text(encoding="utf-8"))
-        doc["instrumentable_lines"] = [2, 3]
-        Path(map_path).write_text(json.dumps(doc, ensure_ascii=False),
-                                  encoding="utf-8")
         _no_godot(monkeypatch)
+        _install_map(proj, covered_lines=[2])
+        # B07a：账本 heads.instrumentable_lines 注入顶层非 dict 畸形形态
+        heads_p = Path(proj) / ".qa-cache" / "ledger-v1" / "heads.json"
+        heads = json.loads(heads_p.read_text(encoding="utf-8"))
+        heads["instrumentable_lines"] = [2, 3]
+        heads_p.write_text(json.dumps(heads, ensure_ascii=False),
+                           encoding="utf-8")
         result = run_coverage(str(target), str(proj))
         assert result["ok"] is False
         assert result["summary"].get("run_error") is True
@@ -383,8 +284,8 @@ class TestRunCoverageMapping:
 
     def test_projection_above_threshold_ok(self, tmp_path, monkeypatch):
         proj, target = _proj(tmp_path)
-        _install_map(proj, covered_lines=[2])
         _no_godot(monkeypatch)
+        _install_map(proj, covered_lines=[2])
         result = run_coverage(str(target), str(proj), min_percent=50.0)
         assert result["ok"] is True
         assert result["summary"]["coverage_percent"] == 50.0
@@ -395,8 +296,8 @@ class TestRunCoverageMapping:
 
     def test_below_threshold_fails(self, tmp_path, monkeypatch):
         proj, target = _proj(tmp_path)
-        _install_map(proj, covered_lines=[2])
         _no_godot(monkeypatch)
+        _install_map(proj, covered_lines=[2])
         result = run_coverage(str(target), str(proj), min_percent=80.0)
         assert result["ok"] is False
         assert result["failures"]
@@ -412,8 +313,8 @@ class TestRunCoverageMapping:
 
     def test_zero_real_file_write(self, tmp_path, monkeypatch):
         proj, target = _proj(tmp_path)
-        _install_map(proj, covered_lines=[2])
         _no_godot(monkeypatch)
+        _install_map(proj, covered_lines=[2])
         before = target.read_bytes()
         run_coverage(str(target), str(proj), min_percent=50.0)
         assert target.read_bytes() == before
@@ -453,22 +354,3 @@ def test_prepare_fn_receives_target_path_and_default_timeout(
     assert calls[0][0] == str(proj.resolve())
     assert calls[0][1] == [str(target.resolve())]
     assert calls[0][2] == 600
-
-
-def test_selection_source_not_runtime_mapping_fails_named(
-        tmp_path, monkeypatch):
-    """resolve_selection 给出非 runtime_mapping 来源 → 具名拒绝
-    （不得继续拿不可用选择面投影）。"""
-    proj, target = _proj(tmp_path)
-    _install_map(proj, covered_lines=[2])
-    _no_godot(monkeypatch)
-    from godot_qa_toolkit.mutation import truth_select as truth
-
-    monkeypatch.setattr(
-        truth, "resolve_selection",
-        lambda *a, **k: {"source": "full_face",
-                         "reason": "no_fresh_line_mapping"})
-    with pytest.raises(CoverageMappingError) as ei:
-        project_file_coverage(str(proj), str(target), binary_kind="linux")
-    assert ei.value.reason == "no_fresh_line_mapping", str(ei.value)
-    assert "no fresh line-level mapping for target" in str(ei.value)

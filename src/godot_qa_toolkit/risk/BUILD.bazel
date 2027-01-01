@@ -44,8 +44,8 @@ py_library(
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
     deps = [
-        "//src/godot_qa_toolkit:coverlink",
         "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/coverage:mapping",
         "//src/godot_qa_toolkit/coverage:union",
     ],

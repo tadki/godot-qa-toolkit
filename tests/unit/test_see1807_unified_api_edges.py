@@ -2,13 +2,15 @@
 
 `test_see1794_unified_ledger_api.py` 已满 18 条，按 C2/C5 把 B03 薄委托一致性与
 `ledger_select` 单源 AST 断言放入本文件（≤18 条，零 skip/xfail，普通绝对 import，
-五张按需表不加）。
+五张按需表不加）。B07a 追加：`file_probe_coverage_batch` 批量查询契约
+（等价包键、复用装载、无账本空包、P6 过期披露）。
 """
 
 from __future__ import annotations
 
 import ast
 import inspect
+from pathlib import Path
 
 import pytest
 
@@ -261,3 +263,79 @@ def test_other_resource_track_kept_and_csv_interim_replaced_by_d17(tmp_path):
     assert lsel.classify_change(rt, "note_resource.txt") == "other"
     assert le.select_tests(rt, ["note_resource.txt"])["scripts"] == [
         "res://tests/unit/test_res_u.gd"]
+
+
+def _batch_proj(tmp_path):
+    proj = seed.make_project(tmp_path, files={
+        "prod.gd": seed.node_src(),
+        "other.gd": seed.node_src(),
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"]),
+        "tests/unit/test_b.gd": seed.gut_src(["test_b"]),
+    }, features=("demo",))
+    root = str(proj)
+    ra = seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
+                       "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    rb = seed.make_rec(root, "res://tests/unit/test_b.gd::test_b",
+                       "res://tests/unit/test_b.gd", {"other.gd": [2]})
+    rg = seed.make_rec(root, "gherkin://feature/demo::s0",
+                       "res://addons/gqt_gherkin/features/demo.feature",
+                       {"prod.gd": [3]}, arm="gherkin", verdict="green",
+                       feature_key="demo",
+                       feature_path="addons/gqt_gherkin/features/demo.feature")
+    seed.seed_ledger(proj, [ra, rb, rg])
+    return root
+
+
+def test_file_probe_coverage_batch_matches_single_file_packs(tmp_path):
+    root = _batch_proj(tmp_path)
+    rels = ["prod.gd", "other.gd"]
+    packs = le.file_probe_coverage_batch(root, rels)
+    assert sorted(packs) == sorted(rels)
+    for rel in rels:
+        single = le.file_probe_coverage(root, rel)
+        base = {k: packs[rel][k] for k in single}
+        assert base == single, rel
+    assert packs["prod.gd"]["covered_lines"] == [2]
+    assert packs["prod.gd"]["target_sha256"] != ""
+    assert packs["other.gd"]["gherkin_lines"] == []
+    gh = le.gherkin_face_for(root, "prod.gd")
+    assert gh is not None and packs["prod.gd"]["gherkin_lines"] == gh["lines"]
+    assert packs["prod.gd"]["gherkin_lines"] == [3]
+
+
+def test_file_probe_coverage_batch_reuses_loaded_heads_and_records(tmp_path):
+    root = _batch_proj(tmp_path)
+    heads = ls.read_heads(root)
+    records = ls.current_records(root)
+    via_args = le.file_probe_coverage_batch(root, ["prod.gd"], heads=heads,
+                                            records=records)
+    plain = le.file_probe_coverage_batch(root, ["prod.gd"])
+    assert via_args == plain
+
+
+def test_file_probe_coverage_batch_no_ledger_all_empty(tmp_path):
+    proj = seed.make_project(tmp_path, "nol", files={"prod.gd": seed.node_src()},
+                             features=())
+    root = str(proj)
+    packs = le.file_probe_coverage_batch(root, ["prod.gd"])
+    pack = packs["prod.gd"]
+    assert pack["covered_lines"] == [] and pack["stale"] is True
+    assert pack["execution"]["arms_valid"] is False
+    assert pack["gherkin_lines"] == [] and pack["target_sha256"] != ""
+
+
+def test_file_probe_coverage_batch_rejects_outside_rel(tmp_path):
+    root = _batch_proj(tmp_path)
+    with pytest.raises(ValueError):
+        le.file_probe_coverage_batch(root, [str(tmp_path / "outside.gd")])
+
+
+def test_file_probe_coverage_batch_stale_disclosure_p6(tmp_path):
+    root = _batch_proj(tmp_path)
+    (Path(root) / "prod.gd").write_text(
+        seed.node_src(extra="\n# dirty\n"), encoding="utf-8")
+    packs = le.file_probe_coverage_batch(root, ["prod.gd", "other.gd"])
+    assert packs["prod.gd"]["stale"] is True
+    assert "res://tests/unit/test_a.gd::test_a" in packs["prod.gd"]["expired_tests"]
+    assert packs["prod.gd"]["covered_lines"] == []
+    assert packs["other.gd"]["stale"] is False

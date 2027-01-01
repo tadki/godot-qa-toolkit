@@ -31,6 +31,7 @@ import ast
 import json
 from pathlib import Path
 
+from tests.support.lint_tree_guard import require_tree_sentinels
 from tests.unit import lint_parse_cache as _CACHE
 
 _ROOT = Path(__file__).parents[2]
@@ -82,11 +83,15 @@ def iter_tests_py():
 
 def tests_files():
     """[(rel, tree)]：tests/ 全树已解析 AST（进程内解析一次共享，
-    SEE-1831 §SPEC-004；同一列表对象供各规则共享派生缓存）。"""
-    return _CACHE.derived_tree(
+    SEE-1831 §SPEC-004；同一列表对象供各规则共享派生缓存）。
+    B08-1 SPEC-078 窄修 N2：master 缓存与本分支哨兵校验并存。"""
+    return require_tree_sentinels(_CACHE.derived_tree(
         "tests_files", iter_tests_py,
         lambda: [(rel, _CACHE.parse_file(p, rel))
-                 for rel, p in iter_tests_py()])
+                 for rel, p in iter_tests_py()]), [
+        "tests/conftest.py",
+        "tests/unit/lint_rules_see1773_seam.py",
+    ])
 
 
 def src_module_set():

@@ -75,17 +75,14 @@ def test_probe_table_integrity_and_forbidden_zero():
 
 
 def test_retired_hand_label_tables_absent():
-    """B08-1 SPEC-078 (b)：master 整理线保留手抄登记表（SEE-1831 架构），
-    本分支旧口径「手抄表摘除」在合并树不适用——改钉为验证表在本分支
-    defs.bzl 中可正常加载并使用。"""
     ttree = ast.parse((ROOT / "bazel/test_tables.bzl").read_text(encoding="utf-8"))
     assigned = {t.id for n in ttree.body if isinstance(n, ast.Assign)
                 for t in n.targets if isinstance(t, ast.Name)}
-    assert "SCAN_TEST_LABELS" in assigned and "EXTRA_DATA_BY_LABEL" in assigned
-    assert "CLI_SUBPROC_TEST_LABELS" in assigned and "EXTRA_DEPS_BY_LABEL" in assigned
+    assert "SCAN_TEST_LABELS" not in assigned and "EXTRA_DATA_BY_LABEL" not in assigned
+    assert "CLI_SUBPROC_TEST_LABELS" not in assigned and "EXTRA_DEPS_BY_LABEL" not in assigned
     defs_txt = (ROOT / "bazel/defs.bzl").read_text(encoding="utf-8")
-    assert "SCAN_TEST_LABELS" in defs_txt and "EXTRA_DATA_BY_LABEL" in defs_txt
-    assert "EXTRA_DEPS_BY_LABEL" in defs_txt and "CLI_SUBPROC_TEST_LABELS" in defs_txt
+    assert "SCAN_TEST_LABELS" not in defs_txt and "EXTRA_DATA_BY_LABEL" not in defs_txt
+    assert "EXTRA_DEPS_BY_LABEL" not in defs_txt and "CLI_SUBPROC_TEST_LABELS" not in defs_txt
 
 
 def test_necessity_ledger_roundtrip_and_missing_row_red(tmp_path):

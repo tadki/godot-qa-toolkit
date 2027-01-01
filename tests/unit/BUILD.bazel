@@ -94,7 +94,10 @@ py_library(
     name = "lint_rules_see1773_seam",
     srcs = ["lint_rules_see1773_seam.py"],
     visibility = ["//:__subpackages__"],
-    deps = [":lint_parse_cache"],
+    deps = [
+        ":lint_parse_cache",
+        "//tests/support:lint_tree_guard",
+    ],
 )
 
 py_library(
@@ -6823,7 +6826,10 @@ py_library(
 pytest_test(
     name = "test_atomization_lint_frozen_see1836",
     srcs = ["test_atomization_lint_frozen_see1836.py"],
-    data = ["//:cat_src_all_info"],  # keep
+    data = [
+        "tests/unit/frozen_mutable_state_see1836.json",
+        "//:cat_src_all_info",
+    ],  # keep
     deps = [
         ":lint_rules_frozen_see1836",
         ":lint_rules_see1773",

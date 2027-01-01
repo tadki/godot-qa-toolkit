@@ -15,6 +15,8 @@ import pytest
 
 
 from godot_qa_toolkit.mutation import runner as mrunner
+from tests.support.gut_leg_fake import install_role_leg as _install_role_leg
+from tests.support.gut_leg_fake import install_logical_clock as _install_logical_clock
 
 TARGET_SRC = (
     "func add(a, b):\n"
@@ -64,8 +66,9 @@ class TestTimeoutFactorEndToEnd:
             captured["timeouts"].append(timeout_s)
             return (0, "all passed")
 
-        monkeypatch.setattr(runner_plan, "_run_baseline", fake_baseline)
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake_gut)
+        clock = _install_logical_clock(monkeypatch)
+        _install_role_leg(monkeypatch, "baseline", fake_baseline, clock=clock)
+        _install_role_leg(monkeypatch, "gut", fake_gut)
         # timeout_s 显式给 60：本用例验 factor 推导，不依赖 CLI 默认值
         # （SEE-1606 起 mutation 默认 600）。
         r = runner_batch.run_mutation(str(target), str(proj), budget=4,
@@ -80,11 +83,10 @@ class TestTimeoutFactorEndToEnd:
     def test_default_behavior_unchanged_without_flag(self, tmp_path,
                                                      monkeypatch):
         proj, target = _write_project(tmp_path)
-        monkeypatch.setattr(runner_plan, "_run_baseline",
-                            lambda root, tests_glob, timeout_s:
-                            (0, "baseline ok", 50.0))
-        monkeypatch.setattr(mrunner, "_run_gut_on_project",
-                            lambda root, timeout_s=60, tests_glob=None:
+        clock = _install_logical_clock(monkeypatch)
+        _install_role_leg(monkeypatch, "baseline", lambda root, tests_glob, timeout_s:
+                            (0, "baseline ok", 50.0), clock=clock)
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=60, tests_glob=None:
                             (0, "all passed"))
         r = runner_batch.run_mutation(str(target), str(proj), budget=4,
                                  timeout_s=60,

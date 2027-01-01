@@ -25,6 +25,7 @@ from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.mutation import executor, progress
 from godot_qa_toolkit.mutation import runner as runner_mod
 from godot_qa_toolkit.mutation.runner import run_mutation
+from tests.support.gut_leg_fake import install_role_leg as _install_role_leg
 
 # 6 个变异点（与 test_mutation_warning_see1420 同源 fixture，够切 2 个分片）。
 SRC = (
@@ -84,7 +85,7 @@ def killing_gut(monkeypatch):
             return (1, "* test_probe\n\t[Failed]\n")
         return (0, "pass")
 
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project", fake)
+    _install_role_leg(monkeypatch, "gut", fake)
 
 
 @pytest.fixture()
@@ -113,9 +114,7 @@ class TestBaselineFallbackWarning:
         monkeypatch.setattr(executor, "_run_baseline_snapshot",
                             lambda *a, **k: None)
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
-        monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None:
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=60, tests_glob=None:
                 (1, "* test_probe\n\t[Failed]\n")
             if runner_mod._ACTIVE_ENV is not None else (0, "pass"))
 
@@ -146,11 +145,9 @@ class TestBaselineFallbackWarning:
             return (0, "pass", 1.0)
 
         monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
-        monkeypatch.setattr(runner_plan, "_run_baseline", boom)
+        _install_role_leg(monkeypatch, "baseline", boom)
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
-        monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
 
         executor.run_mutation_files([target], proj, budget=50, timeout_s=60,
                                     tests_glob=TESTS_GLOB, jobs=2)
@@ -160,13 +157,10 @@ class TestBaselineFallbackWarning:
     def test_reason_carries_nonzero_rc(self, tmp_path, monkeypatch, capsys):
         proj, target = _write_project(tmp_path)
         monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
-        monkeypatch.setattr(runner_plan, "_run_baseline",
-                            lambda root, tests_glob=None, timeout_s=60:
+        _install_role_leg(monkeypatch, "baseline", lambda root, tests_glob=None, timeout_s=60:
                                 (1, "dirty", 1.0))
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
-        monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
 
         executor.run_mutation_files([target], proj, budget=50, timeout_s=60,
                                     tests_glob=TESTS_GLOB, jobs=2)
@@ -188,9 +182,7 @@ class TestBaselineFallbackWarning:
         monkeypatch.setattr(executor, "_auto_scan_tests_glob",
                             lambda *a, **k: None)
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
-        monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
 
         executor.run_mutation_files([target], proj, budget=50, timeout_s=60,
                                     jobs=2)
@@ -396,9 +388,7 @@ class TestProgressFile:
                             lambda *a, **k: {"rc": 0, "tail": "pass",
                                              "elapsed": 5.0})
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
-        monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None:
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=60, tests_glob=None:
                 (1, "* test_probe\n\t[Failed]\n")
             if runner_mod._ACTIVE_ENV is not None else (0, "pass"))
 

@@ -27,6 +27,7 @@ from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation import worker_channel as wc
 from godot_qa_toolkit.gutexec import resident as worker_session
 from godot_qa_toolkit.mutation import runhelp
+from tests.support.gut_leg_fake import install_role_leg as _install_role_leg
 
 TARGET_SRC = (
     "func add(a, b):\n"
@@ -125,13 +126,10 @@ class TestColdAbortOnUnsupportedFace:
     def test_dirty_unsupported_face_aborts_named(self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path, with_gut=False)
         self._pin_cold(monkeypatch)
-        monkeypatch.setattr(runner_plan, "_run_baseline",
-                            lambda root, tests_glob, timeout_s:
+        _install_role_leg(monkeypatch, "baseline", lambda root, tests_glob, timeout_s:
                             (1, DIRTY_TAIL, 1.0))
         called = {"gut": 0}
-        monkeypatch.setattr(
-            mrunner, "_run_gut_on_project",
-            lambda root, timeout_s=600, tests_glob=None: (
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=600, tests_glob=None: (
                 called.__setitem__("gut", called["gut"] + 1), (0, ""))[1])
         r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob="res://tests/")
@@ -148,12 +146,9 @@ class TestColdAbortOnUnsupportedFace:
     def test_clean_unsupported_face_runs_legacy(self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path, with_gut=False)
         self._pin_cold(monkeypatch)
-        monkeypatch.setattr(runner_plan, "_run_baseline",
-                            lambda root, tests_glob, timeout_s:
+        _install_role_leg(monkeypatch, "baseline", lambda root, tests_glob, timeout_s:
                             (0, "all passed", 1.0))
-        monkeypatch.setattr(
-            mrunner, "_run_gut_on_project",
-            lambda root, timeout_s=600, tests_glob=None:
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=600, tests_glob=None:
             (0, "* test_x\n[passed]\n"))
         r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob="res://tests/")
@@ -183,14 +178,11 @@ class TestColdAbortOnUnsupportedFace:
         # 基线尾需带脚本标题（D2：红身份=脚本+名）。
         baseline_tail = ("res://.gqt-attr-select/sel/test_a.gd\n"
                          "* test_red\n[Failed]\n")
-        monkeypatch.setattr(runner_plan, "_run_baseline",
-                            lambda root, tests_glob, timeout_s:
+        _install_role_leg(monkeypatch, "baseline", lambda root, tests_glob, timeout_s:
                             (1, baseline_tail, 1.0))
         tail = ("* test_green_new\n[Failed]\n"
                 "GQT_SKIP_RED marked=1 requested=1 names=test_red\n")
-        monkeypatch.setattr(
-            mrunner, "_run_gut_on_project",
-            lambda root, timeout_s=600, tests_glob=None: (1, tail))
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=600, tests_glob=None: (1, tail))
         r = runner_batch.run_mutation(str(target), str(proj), budget=1,
                                  tests_glob=glob)
         assert r["summary"].get("killed", 0) >= 1

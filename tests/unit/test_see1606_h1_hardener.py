@@ -41,6 +41,7 @@ from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation import worker_channel as wc
 from godot_qa_toolkit.gutexec import resident as worker_session
 from godot_qa_toolkit.mutation.identity import COLD_SCHEME, WORKER_SCHEME
+from tests.support.gut_leg_fake import install_role_leg as _install_role_leg
 
 TARGET_SRC = (
     "func add(a, b):\n"
@@ -247,9 +248,7 @@ class TestWorkerHostDirtyExemption:
             self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path, with_gut=True)
         _pin_scheme(monkeypatch, WORKER_SCHEME)
-        monkeypatch.setattr(
-            runner_plan, "_run_baseline",
-            lambda root, tests_glob, timeout_s:
+        _install_role_leg(monkeypatch, "baseline", lambda root, tests_glob, timeout_s:
             (1, "res://tests/x/test_red.gd\n* test_red\n[Failed]\n", 1.0))
 
         def slot_sentinel(*a, **k):
@@ -315,11 +314,9 @@ class TestBaselineRedMapContract:
                          "* test_red\n[Failed]\n"
                          "---- Run Summary ----\n- test_red\n"
                          "  [Failed]: echo\n")
-        monkeypatch.setattr(runner_plan, "_run_baseline",
-                            lambda root, tests_glob, timeout_s:
+        _install_role_leg(monkeypatch, "baseline", lambda root, tests_glob, timeout_s:
                             (1, baseline_tail, 1.0))
-        monkeypatch.setattr(mrunner, "_run_gut_on_project",
-                            lambda root, timeout_s=600, tests_glob=None:
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=600, tests_glob=None:
                             (0, "all passed"))
         runner_batch.run_mutation(str(target), str(proj), budget=1,
                              tests_glob=glob)

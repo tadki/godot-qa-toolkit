@@ -28,6 +28,7 @@ from godot_qa_toolkit.mutation import directdrive, killbail
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation import worker_channel as wc
 from godot_qa_toolkit.gutexec import resident as worker_session
+from tests.support.gut_leg_fake import install_role_leg as _install_role_leg
 
 TARGET_SRC = (
     "func add(a, b):\n"
@@ -184,12 +185,9 @@ class TestPlumbing:
                             lambda *a, **k: (COLD_SCHEME, None))
         monkeypatch.setattr(wc, "resolve_exec_scheme",
                             lambda *a, **k: (COLD_SCHEME, None))
-        monkeypatch.setattr(runner_plan, "_run_baseline",
-                            lambda root, tests_glob, timeout_s:
+        _install_role_leg(monkeypatch, "baseline", lambda root, tests_glob, timeout_s:
                             (0, "* test_a\n[passed]\n", 1.0))
-        monkeypatch.setattr(
-            mrunner, "_run_gut_on_project",
-            lambda root, timeout_s=600, tests_glob=None: (0, "all passed"))
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=600, tests_glob=None: (0, "all passed"))
         r = runner_batch.run_mutation(str(target), str(proj), budget=1,
                                  tests_glob=glob)
         s = r["summary"]
@@ -201,12 +199,9 @@ class TestPlumbing:
     def test_summary_disclosure_env_off(self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path)
         monkeypatch.setenv(killbail.ENV_KILL_BAIL, "no")
-        monkeypatch.setattr(runner_plan, "_run_baseline",
-                            lambda root, tests_glob, timeout_s:
+        _install_role_leg(monkeypatch, "baseline", lambda root, tests_glob, timeout_s:
                             (0, "pass", 1.0))
-        monkeypatch.setattr(
-            mrunner, "_run_gut_on_project",
-            lambda root, timeout_s=600, tests_glob=None: (0, "all passed"))
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=600, tests_glob=None: (0, "all passed"))
         r = runner_batch.run_mutation(str(target), str(proj), budget=1,
                                  tests_glob="res://tests/")
         s = r["summary"]
@@ -215,14 +210,11 @@ class TestPlumbing:
 
     def test_bail_marker_attaches_to_verdict(self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path)
-        monkeypatch.setattr(runner_plan, "_run_baseline",
-                            lambda root, tests_glob, timeout_s:
+        _install_role_leg(monkeypatch, "baseline", lambda root, tests_glob, timeout_s:
                             (0, "pass", 1.0))
         tail = ("* test_new\n[Failed]\n"
                 "GQT_KILL_BAIL scripts=2/4 new_fail=test_new\n")
-        monkeypatch.setattr(
-            mrunner, "_run_gut_on_project",
-            lambda root, timeout_s=600, tests_glob=None: (1, tail))
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=600, tests_glob=None: (1, tail))
         r = runner_batch.run_mutation(str(target), str(proj), budget=1,
                                  tests_glob="res://tests/")
         # killed 明细不进 failures[]（差分契约）——marker 披露经分类面直测。

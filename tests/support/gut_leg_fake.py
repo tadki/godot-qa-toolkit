@@ -13,8 +13,12 @@ from __future__ import annotations
 
 import inspect
 import subprocess
+import sys
+import time
+import weakref
 from collections.abc import Callable
 
+import godot_qa_toolkit.gutexec.cold as _cold_mod
 from godot_qa_toolkit.gutexec.types import RunRequest, RunResult
 
 
@@ -114,6 +118,63 @@ def wrap_gut_fake(fn: Callable) -> Callable[[RunRequest], RunResult]:
     return leg_fake
 
 
+def _call_baseline_legacy(fn: Callable, root, tests_glob, timeout_s):
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return fn(root, tests_glob, timeout_s)
+    candidates = (
+        ((root, tests_glob, timeout_s), {}),
+        ((root, tests_glob), {"timeout_s": timeout_s}),
+        ((root,), {"tests_glob": tests_glob, "timeout_s": timeout_s}),
+        ((), {"project_root": root, "tests_glob": tests_glob,
+              "timeout_s": timeout_s}),
+        ((), {"root": root, "tests_glob": tests_glob,
+              "timeout_s": timeout_s}),
+        ((root, timeout_s), {}),
+        ((), {}),
+    )
+    for args, kwargs in candidates:
+        try:
+            sig.bind(*args, **kwargs)
+        except TypeError:
+            continue
+        return fn(*args, **kwargs)
+    raise TypeError(f"baseline fake signature cannot bind: {sig}")
+
+
+def install_logical_clock(mp, start: float = 1_000_000.0) -> dict:
+    """时钟外部能力接缝（方案 §3.2）：替换标准库 ``time.monotonic`` 为逻辑钟，
+    只在 ``clock["now"]`` 被显式推进时走字（整数起点保证 float 差精确）。
+    经 monkeypatch 安装，测试结束自动还原标准库，不进任何 src 补丁门。"""
+    state = {"now": float(start)}
+
+    def mono():
+        return state["now"]
+
+    mp.setattr(time, "monotonic", mono)
+    return state
+
+
+def wrap_baseline_fake(fn: Callable, clock: dict | None = None) -> Callable[[RunRequest], RunResult]:
+    """把旧 ``_run_baseline`` 假函数转接成 ``cold.run_once`` 腿替身。
+
+    旧假返回 ``(rc, tail, elapsed)`` 时取前两项作为腿结果；``elapsed`` 由真身
+    ``_run_baseline`` 实测——若调用方安装了逻辑钟 ``clock``，腿结束时把逻辑钟
+    精确推进 ``elapsed``，使真身测得的耗时恰为 ``elapsed``。"""
+    def leg_fake(request: RunRequest):
+        run_hooks(request)
+        tg = request.selection.tests_glob if request.selection is not None else None
+        out = _call_baseline_legacy(fn, request.project_root, tg,
+                                    request.timeout_s)
+        if isinstance(out, tuple) and len(out) == 3:
+            if clock is not None:
+                clock["now"] += float(out[2])
+            out = (out[0], out[1])
+        return coerce_result(out, request)
+    return leg_fake
+
+
 class LegScript:
     """脚本化腿替身：按序消费给定的返回项（元组或 ``RunResult``）或异常实例，
     记录收到的 ``RunRequest`` 供结果断言；序列耗尽后重放最后一项（与
@@ -145,6 +206,80 @@ class LegScript:
         if isinstance(item, type) and issubclass(item, BaseException):
             raise item()
         return coerce_result(item, request)
+
+
+class _LegRouter:
+    """单测试内的分角色腿路由器：基线腿与默认腿（变异体/直调）并存时互不覆盖。"""
+
+    def __init__(self, mp):
+        self.mp = mp
+        self.roles: dict[str, Callable] = {}
+        self._cold_run_once = _cold_mod.run_once
+
+    def install(self) -> None:
+        # 经 monkeypatch 安装一次；同 mp 后续角色写入复用同一 router
+        if self._cold_run_once is _cold_mod.run_once:
+            self.mp.setattr(_cold_mod, "run_once", self)
+
+    def __call__(self, request: RunRequest):
+        role = "baseline" if ("baseline" in self.roles and
+                              in_baseline_context()) else "gut"
+        fn = self.roles.get(role) or self.roles.get("gut") or self.roles.get("baseline")
+        if fn is None:
+            return self._cold_run_once(request)
+        return fn(request)
+
+
+_ROUTERS: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+
+
+def _baseline_codes() -> tuple:
+    """真身 ``_run_baseline`` 的代码对象集合（身份比对用，不读源码文本）。"""
+    codes = []
+    for modname in ("godot_qa_toolkit.mutation.runner_plan",
+                    "godot_qa_toolkit.mutation.runner"):
+        m = sys.modules.get(modname)
+        if m is None:
+            continue
+        fn = m.__dict__.get("_run_baseline")
+        if fn is not None and getattr(fn, "__code__", None) is not None:
+            if fn.__code__ not in codes:
+                codes.append(fn.__code__)
+    return tuple(codes)
+
+
+def in_baseline_context() -> bool:
+    """调用栈里是否处于真身基线包装函数的调用上下文。"""
+    codes = _baseline_codes()
+    if not codes:
+        return False
+    f = sys._getframe(1)
+    while f is not None:
+        if f.f_code in codes:
+            return True
+        f = f.f_back
+    return False
+
+
+def install_role_leg(mp, role: str, fake: Callable, clock: dict | None = None) -> _LegRouter:
+    """在给定 monkeypatch 生命周期上登记一个角色的腿替身。
+
+    role="baseline" 对应原 ``_run_baseline`` 假函数（包成基线路由），
+    role="gut" 对应原 ``_run_gut_on_project`` 假函数（默认腿路由）。
+    同一角色重复安装按 monkeypatch 语义覆盖同角色；不同角色并存不互踩。
+    非 monkeypatch 场景（直接传 None 或自定义对象）走其 ``setattr`` 契约。
+    """
+    if mp is None or not hasattr(mp, "setattr"):
+        raise TypeError(f"install_role_leg requires a monkeypatch-like object, got {type(mp)!r}")
+    router = _ROUTERS.get(mp)
+    if router is None:
+        router = _LegRouter(mp)
+        _ROUTERS[mp] = router
+        router.install()
+    wrapped = (wrap_baseline_fake(fake, clock=clock) if role == "baseline"
+               else wrap_gut_fake(fake))
+    router.roles[role] = wrapped
+    return router
 
 
 def timeout_error(project_root: str = "", timeout_s: float = 1.0):

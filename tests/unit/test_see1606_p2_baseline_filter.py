@@ -21,6 +21,7 @@ from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.mutation import merging
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation import worker_channel as wc
+from tests.support.gut_leg_fake import install_role_leg as _install_role_leg
 
 TARGET_SRC = (
     "func add(a, b):\n"
@@ -89,8 +90,7 @@ class TestDefaultContinueAndDisclose:
         glob = _materialize_selection(proj, ["test_a.gd", "test_b.gd"])
         calls = {"mutant_runs": 0}
 
-        monkeypatch.setattr(runner_plan, "_run_baseline",
-                            lambda root, tests_glob, timeout_s:
+        _install_role_leg(monkeypatch, "baseline", lambda root, tests_glob, timeout_s:
                             (1, DIRTY_TAIL, 10.0))
 
         def fake_gut(root, timeout_s=600, tests_glob=None):
@@ -100,7 +100,7 @@ class TestDefaultContinueAndDisclose:
                        "GQT_SKIP_RED marked=1 requested=1 "
                        "names=test_pre_existing\n")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake_gut)
+        _install_role_leg(monkeypatch, "gut", fake_gut)
         r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob=glob)
         assert calls["mutant_runs"] > 0, "default must keep running mutants"
@@ -122,12 +122,9 @@ class TestDefaultContinueAndDisclose:
         proj, target = _write_project(tmp_path, with_gut=True)
         _pin_cold(monkeypatch)
         glob = _materialize_selection(proj, ["test_a.gd"])
-        monkeypatch.setattr(runner_plan, "_run_baseline",
-                            lambda root, tests_glob, timeout_s:
+        _install_role_leg(monkeypatch, "baseline", lambda root, tests_glob, timeout_s:
                             (1, DIRTY_TAIL, 10.0))
-        monkeypatch.setattr(
-            mrunner, "_run_gut_on_project",
-            lambda root, timeout_s=600, tests_glob=None:
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=600, tests_glob=None:
             (1, "* test_new\n[Failed]\n"
                 "GQT_SKIP_RED marked=1 requested=1 names=test_pre_existing\n"))
         r = runner_batch.run_mutation(str(target), str(proj), budget=2,
@@ -141,15 +138,14 @@ class TestExplicitBreak:
         proj, target = _write_project(tmp_path)
         calls = {"mutant_runs": 0}
 
-        monkeypatch.setattr(runner_plan, "_run_baseline",
-                            lambda root, tests_glob, timeout_s:
+        _install_role_leg(monkeypatch, "baseline", lambda root, tests_glob, timeout_s:
                             (1, DIRTY_TAIL, 10.0))
 
         def fake_gut(root, timeout_s=600, tests_glob=None):
             calls["mutant_runs"] += 1
             return (0, "all passed")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake_gut)
+        _install_role_leg(monkeypatch, "gut", fake_gut)
         r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob="res://tests/",
                                  break_on_baseline_failure=True)
@@ -166,12 +162,9 @@ class TestExplicitBreak:
     def test_clean_baseline_runs_normally_with_flag_on(self, tmp_path,
                                                        monkeypatch):
         proj, target = _write_project(tmp_path)
-        monkeypatch.setattr(runner_plan, "_run_baseline",
-                            lambda root, tests_glob, timeout_s:
+        _install_role_leg(monkeypatch, "baseline", lambda root, tests_glob, timeout_s:
                             (0, CLEAN_TAIL, 10.0))
-        monkeypatch.setattr(
-            mrunner, "_run_gut_on_project",
-            lambda root, timeout_s=600, tests_glob=None:
+        _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=600, tests_glob=None:
             (0, "all passed"))
         r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob="res://tests/",

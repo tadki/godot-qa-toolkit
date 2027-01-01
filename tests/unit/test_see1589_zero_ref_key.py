@@ -13,6 +13,7 @@ from pathlib import Path
 from godot_qa_toolkit.mutation import executor
 from godot_qa_toolkit.mutation.executor import run_mutation_files
 from godot_qa_toolkit.mutation.testscan import zero_ref_short_circuit_result
+from tests.support.gut_leg_fake import install_role_leg as _install_role_leg
 
 GD_TARGET = ("func add(a, b):\n"
              "\tif a > b:\n"
@@ -80,11 +81,9 @@ def test_non_zero_ref_run_has_no_key(tmp_path, monkeypatch):
                                          {"source": "runtime_mapping",
                                           "zero_ref": False,
                                           "tests_glob": "res://tests/unit/"}))
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project",
-                        lambda root, timeout_s=60, tests_glob=None:
+    _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=60, tests_glob=None:
                             (1, "* killed\n\t[Failed]\n"))
-    monkeypatch.setattr(runner_plan, "_run_baseline",
-                        lambda root, glob, timeout_s:
+    _install_role_leg(monkeypatch, "baseline", lambda root, glob, timeout_s:
                             (0, "OK. All tests passed", 1.5))
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
     monkeypatch.setattr(executor, "_run_baseline_snapshot",

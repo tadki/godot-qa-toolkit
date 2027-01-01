@@ -451,13 +451,32 @@ def _fn_group_load(root, target_file, file_sel) -> tuple:
 def resolve_function_selection(project_root: str | Path, target_file: str,
                                fid: str,
                                file_selection: dict | None = None,
-                               strict: bool = True) -> dict:
-    """fn 级选面：fn 命中 → function_mapping；未命中 → 文件级回退
-    （file_fallback，披露 function_not_in_mapping）；文件级不可用 →
-    fail-loud（全脸仅显式审计开关）。B08-1：未传 file_selection 时与
-    文件级解析共享同一事实包。"""
+                               strict: bool = True,
+                               facts: "dict | None" = None) -> dict:
+    """fn 级选面（结果组装单源）：fn 命中 → function_mapping；未命中 →
+    文件级回退（file_fallback，披露 function_not_in_mapping 且 `tests`
+    = 文件级选面测试集）；`ambiguous` → fail-loud
+    `ambiguous_test_names`；文件级不可用 → fail-loud（全脸仅显式审计
+    开关）。
+
+    B08-1：未传 `file_selection` 时与文件级解析共享同一事实包；
+    `facts` 为只读可选参数——调用方（planner/planning 热路径）传入已
+    装载的 `target_selection_facts` 事实包即跳过内部重复装载（同一
+    目标内装载与新鲜度评估各恰一次）；与 `file_selection` 的关系：
+    `file_selection` 供兼容旧调用面，`facts` 供热路径事实包复用，两者
+    互斥使用（facts 在场优先，file_selection 仅作信封来源）。"""
     root = str(Path(project_root).resolve())
-    if file_selection is None:
+    if facts is not None:
+        # 热路径事实包复用：信封从 file_selection 取（缺省按 runtime_mapping
+        # 形态组装），跳过内部装载；fn 级语义（回退/歧义）不受影响。
+        file_sel = file_selection or {
+            "source": "runtime_mapping", "zero_ref": False, "tests": [],
+            "tests_glob": None, "mapping": None}
+        if file_sel.get("source") != "runtime_mapping" \
+                or file_sel.get("zero_ref"):
+            return file_sel
+        rel = _file_rel(root, target_file)
+    elif file_selection is None:
         done, base, facts, rel = _resolve_core(root, target_file, strict)
         if done is not None or base.get("zero_ref"):
             return done if done is not None else base

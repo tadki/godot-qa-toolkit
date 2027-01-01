@@ -4979,6 +4979,7 @@ pytest_test(
         "//src/godot_qa_toolkit/mutation",
         "//src/godot_qa_toolkit/registry:functions",
         "//tests:conftest",
+        "@pypi//pytest",
     ],
 )
 

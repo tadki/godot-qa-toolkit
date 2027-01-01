@@ -550,33 +550,24 @@ def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
     for m in executed_list:
         fid = _fid_of_line(registry, getattr(m, "line", -1))
         groups.setdefault(fid, []).append(m)
-    # B08-1：账本事实包本目标内恰一次装载，逐函数纯推导（fn 组数增长时
-    # 底层记录装载次数不随之增长——性能判别测试锚）。
+    # B08-1（窄修 F1）：账本事实包恰一次装载；逐 fid 调
+    # `resolve_function_selection`（组装单源：function_mapping/
+    # file_fallback/ambiguous 不在本函数第二实现；装载不随 fn 组数增长）。
     facts = truth_select.selection_facts(
         str(Path(project_root).resolve()), rel)
+    file_selection = {
+        "source": "runtime_mapping", "zero_ref": False,
+        "tests": selection_meta.get("tests") or [],
+        "tests_glob": file_glob,
+        "mapping": selection_meta.get("mapping"),
+    }
     chunks: list[dict] = []
     meta: list[dict] = []
     for fid, mutants in sorted(groups.items(), key=lambda kv: str(kv[0])):
         try:
-            scripts, ambiguous = truth_select.function_tests(
-                str(project_root), facts["test_functions"], rel, fid or "")
-            if ambiguous:
-                raise truth_select.MutationSelectionError(
-                    "ambiguous_test_names", str(sorted(ambiguous)[:5]))
-            if not scripts:
-                sel = {"source": "file_fallback",
-                       "reason": "function_not_in_mapping",
-                       "function_id": fid or "",
-                       "tests": selection_meta.get("tests") or [],
-                       "tests_glob": file_glob}
-            else:
-                sel = {"source": "function_mapping",
-                       "reason": "function_mapping_fresh",
-                       "function_id": fid or "",
-                       "tests": scripts,
-                       "tests_glob": truth_select.materialize_selection(
-                           str(Path(project_root).resolve()), scripts),
-                       "zero_ref": False}
+            sel = truth_select.resolve_function_selection(
+                project_root, f, fid or "",
+                file_selection=file_selection, facts=facts)
         except OSError as e:
             raise truth_select.MutationSelectionError(
                 "selection_materialize_failed", str(e)) from e
@@ -1029,6 +1020,15 @@ def _precompute_baselines(files, project_root, timeout_s, tests_glob,
     return baselines, failures
 
 
-# B08-1：行组切分公开缝（零旧图探针等只读驱动入口走公开名；实体本体
-# 即上方 `_line_group_chunks`，别名转发零第二实现）。
-line_group_chunks = _line_group_chunks
+def line_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
+                      selection_meta, baseline, timeout_factor,
+                      timeout_s, budget, mutate_all, attention, *, run_id,
+                      identity, worker_channel, total_sites, src=None,
+                      jobs=None, face=None):
+    """公开缝薄包装（F4：实体本体 = `_line_group_chunks`，零第二实现）。"""
+    return _line_group_chunks(
+        f, project_root, file_glob, binary_kind, executed_list,
+        selection_meta, baseline, timeout_factor, timeout_s, budget,
+        mutate_all, attention, run_id=run_id, identity=identity,
+        worker_channel=worker_channel, total_sites=total_sites, src=src,
+        jobs=jobs, face=face)

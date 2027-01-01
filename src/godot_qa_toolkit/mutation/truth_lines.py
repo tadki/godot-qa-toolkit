@@ -191,8 +191,10 @@ def ownership_for(project_root: str, target_file: str):
     None = 不产出 kill 证书 → killed 保守重跑（fail-safe 只偏向重跑）。
     解析异常具名披露到 stderr（不吞错）；绝不回退静态归属索引
     （结构性兜底已退役——静态归属会给 stale 索引签发 kill 证书）。
-    B08-1：账本身份经 `ledger_entry.record_query` 当前 GUT 身份集构造，
-    零旧图读取。"""
+    B08-1（窄修 F2）：身份源 = `ledger_entry.verdict_facts().identities`
+    （口径 = `arm="gut_full"`、`lane="test"`、`source="probe"` 契约，见
+    ledger-interface.md §11.3）——Gherkin 身份（`gherkin://…`，可能含
+    与 GUT 测试同名场景）不进归属表，零旧图读取。"""
     import sys
     try:
         # §SPEC-032/D1：证书归属路径只读（run 侧零续新）
@@ -201,8 +203,8 @@ def ownership_for(project_root: str, target_file: str):
         # 读门；source=runtime_mapping 仅在新鲜且绑定路径赋值）。
         if sel.get("source") == "runtime_mapping":
             identities = [
-                str(r.get("identity"))
-                for r in _le().record_query(project_root).get("records", ())]
+                str(i) for i in
+                (_le().verdict_facts(project_root).get("identities") or ())]
             owner = RuntimeOwnership(project_root, identities)
             owner.source = "runtime_mapping"
             return owner

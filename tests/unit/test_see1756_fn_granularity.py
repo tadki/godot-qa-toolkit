@@ -6,6 +6,8 @@
 输入函数组注册表/选面元数据，断言每位点的测试组摘要与选面脚本。
 """
 
+import pytest
+
 from godot_qa_toolkit.mutation import planner
 from godot_qa_toolkit.mutation import truth_select as truth_select_mod
 from godot_qa_toolkit.mutation.ops import Mutant
@@ -102,9 +104,9 @@ class TestSiteFnGranularity:
 
     def test_faces_and_selections_follow_function_groups(
             self, tmp_path, monkeypatch):
-        """B08-1 等价适配：数据源改账本事实包（真实种子 + functions 面），
-        断言不变（_site_fn_granularity 现经 selection_facts +
-        function_tests 纯推导；fn_cache 共享语义由下一用例钉）。"""
+        """窄修 F1 恢复：monkeypatch 缝 = 公开函数
+        `truth_select.resolve_function_selection`（E4a 计数 0）；断言每位
+        点测试组摘要/选面脚本 + 被调 fid 清单（原语义逐字恢复）。"""
         from tests.unit.attribution_fixtures import line_facts_map
 
         proj = tmp_path / "proj"
@@ -121,6 +123,15 @@ class TestSiteFnGranularity:
             instrumentable={"calc.gd": [4, 6]},
             functions={"res://tests/test_a.gd::ta": [ALPHA_FID],
                        "res://tests/test_b.gd::tb": [BETA_FID]})
+        called_fids: list[str] = []
+        real_resolve = truth_select_mod.resolve_function_selection
+
+        def counting_resolve(project_root, target_file, fid, **kw):
+            called_fids.append(fid)
+            return real_resolve(project_root, target_file, fid, **kw)
+
+        monkeypatch.setattr(truth_select_mod,
+                            "resolve_function_selection", counting_resolve)
         mutants = [_mutant(4, "c.gd#func:alpha#1"),
                    _mutant(6, "c.gd#func:beta#1")]
         faces, selections, mapped = planner._site_fn_granularity(
@@ -134,10 +145,11 @@ class TestSiteFnGranularity:
             None, ["res://tests/test_b.gd"])
         assert selections["c.gd#func:alpha#1"] == ["res://tests/test_a.gd"]
         assert selections["c.gd#func:beta#1"] == ["res://tests/test_b.gd"]
+        assert sorted(called_fids) == [ALPHA_FID, BETA_FID]
 
-    def test_function_without_mapped_tests_is_absent(
-            self, tmp_path, monkeypatch):
-        """B08-1 等价适配：fn 无函数面 → 位点缺席（真实种子，函数面空）。"""
+    def test_empty_tests_result_drops_site(self, tmp_path, monkeypatch):
+        """窄修 F1 恢复：resolve_function_selection 返回 tests=[]（fn 无
+        函数面 → file_fallback 空）→ 位点缺席。"""
         from tests.unit.attribution_fixtures import line_facts_map
 
         proj = tmp_path / "proj"
@@ -155,8 +167,8 @@ class TestSiteFnGranularity:
 
     def test_selection_error_treated_as_no_tests(self, tmp_path,
                                                  monkeypatch):
-        """B08-1 等价适配：歧义失配经事实包注入（ambiguous_test_names →
-        位点缺席不抛）。"""
+        """窄修 F1 恢复：resolve_function_selection 抛
+        MutationSelectionError → 按无测试处理（位点缺席，不向上抛）。"""
         from tests.unit.attribution_fixtures import line_facts_map
 
         proj = tmp_path / "proj"
@@ -167,19 +179,13 @@ class TestSiteFnGranularity:
         line_facts_map(
             proj, {"res://tests/test_a.gd::ta": {"calc.gd": [4]}},
             instrumentable={"calc.gd": [4]})
-        real_facts = truth_select_mod.selection_facts
 
-        def ambiguous_facts(root, rel):
-            facts = real_facts(root, rel)
-            facts["test_functions"]["res://tests/test_a.gd::ta"] = \
-                ["dup::a", "dup::b"]
-            facts["mismatches"] = [{"identity": "x", "kind": "tests_face",
-                                    "reason": "dup"}]
-            facts["fresh"] = False
-            return facts
+        def raising_resolve(*a, **k):
+            raise truth_select_mod.MutationSelectionError(
+                "ambiguous_test_names", "['test_a.gd']")
 
-        monkeypatch.setattr("godot_qa_toolkit.mutation.truth_select"
-                            ".selection_facts", ambiguous_facts)
+        monkeypatch.setattr(truth_select_mod,
+                            "resolve_function_selection", raising_resolve)
         faces, selections, _mapped = planner._site_fn_granularity(
             str(proj), proj / "calc.gd", SRC, "res://calc.gd",
             self._meta(proj), [_mutant(4, "c.gd#func:alpha#1")])
@@ -187,8 +193,9 @@ class TestSiteFnGranularity:
 
     def test_same_function_resolved_once_and_shared(
             self, tmp_path, monkeypatch):
-        """B08-1 等价适配：共享语义改由「事实包单次装载」承载——计数锚
-        = `selection_facts` 调用 1 次（两 mutant 同函数，fn_cache 共享）。"""
+        """窄修 F1 恢复：fn_cache 共享判别锚 = 公开
+        `resolve_function_selection` 调用次数（同函数两 mutant 恰 1 次；
+        删 fn_cache 即红）。"""
         from tests.unit.attribution_fixtures import line_facts_map
 
         proj = tmp_path / "proj"
@@ -201,19 +208,87 @@ class TestSiteFnGranularity:
             {"res://tests/test_a.gd::ta": {"calc.gd": [3, 4]}},
             instrumentable={"calc.gd": [3, 4]},
             functions={"res://tests/test_a.gd::ta": [ALPHA_FID]})
-        calls = []
-        real_facts = truth_select_mod.selection_facts
+        calls: list[str] = []
+        real_resolve = truth_select_mod.resolve_function_selection
 
-        def counting_facts(root, rel):
-            calls.append(rel)
-            return real_facts(root, rel)
+        def counting_resolve(project_root, target_file, fid, **kw):
+            calls.append(fid)
+            return real_resolve(project_root, target_file, fid, **kw)
 
-        monkeypatch.setattr("godot_qa_toolkit.mutation.truth_select"
-                            ".selection_facts", counting_facts)
+        monkeypatch.setattr(truth_select_mod,
+                            "resolve_function_selection", counting_resolve)
         mutants = [_mutant(3, "c.gd#func:alpha#1"),
                    _mutant(4, "c.gd#func:alpha#2")]
         faces, selections, _mapped = planner._site_fn_granularity(
             str(proj), proj / "calc.gd", SRC, "res://calc.gd",
             self._meta(proj), mutants)
         assert faces["c.gd#func:alpha#1"] == faces["c.gd#func:alpha#2"]
-        assert calls == ["res://calc.gd"]
+        assert calls == [ALPHA_FID]
+
+    def test_fn_without_face_falls_back_to_file_selection(
+            self, tmp_path):
+        """窄修 F1 端到端判别①（真实账本种子）：目标函数无函数面但文件级
+        选面非空 → resolve_function_selection 返回 file_fallback
+        （tests=文件级选面）且 site_granularity fn 模式不再漏该位点。"""
+        from tests.unit.attribution_fixtures import line_facts_map
+
+        proj = tmp_path / "proj"
+        (proj / "tests" / "unit").mkdir(parents=True)
+        (proj / "tests" / "unit" / "test_a.gd").write_text(
+            "extends GutTest\n", encoding="utf-8")
+        (proj / "calc.gd").write_text(SRC, encoding="utf-8")
+        # 行事实只种 line 3（alpha 函数体）但函数面为空（probe 记录无
+        # functions）→ fn 级未命中；文件级选面由行事实给出 test_a。
+        line_facts_map(
+            proj, {"res://tests/unit/test_a.gd::ta": {"calc.gd": [3]}},
+            instrumentable={"calc.gd": [3, 4, 6]})
+        sel = truth_select_mod.resolve_function_selection(
+            str(proj), str(proj / "calc.gd"), ALPHA_FID)
+        assert sel["source"] == "file_fallback"
+        assert sel["reason"] == "function_not_in_mapping"
+        assert sel["tests"] == ["res://tests/unit/test_a.gd"]
+        # site_granularity fn 模式：位点保留（文件级回退测试集）——
+        # selection_meta 用真实 resolve_selection 信封（tests=文件级选面）。
+        file_sel = truth_select_mod.resolve_selection(
+            str(proj), str(proj / "calc.gd"))
+        assert file_sel["source"] == "runtime_mapping"
+        meta = {"source": "runtime_mapping",
+                "tests": file_sel["tests"],
+                "tests_glob": file_sel["tests_glob"],
+                "mapping": file_sel["mapping"]}
+        faces, selections, _mapped = planner._site_fn_granularity(
+            str(proj), proj / "calc.gd", SRC, "res://calc.gd",
+            meta, [_mutant(3, "c.gd#func:alpha#1")])
+        assert faces is not None and selections is not None
+        assert selections["c.gd#func:alpha#1"] == \
+            ["res://tests/unit/test_a.gd"]
+
+    def test_ambiguous_scripts_fail_loud_and_site_drops(self, tmp_path):
+        """窄修 F1 端到端判别②（真实账本种子）：同名两目录测试脚本同测
+        某函数 → resolve_function_selection 抛 MutationSelectionError
+        （不误选部分脚本）；site_granularity 对该函数按无测试处理。"""
+        from tests.unit.attribution_fixtures import line_facts_map
+
+        proj = tmp_path / "proj"
+        (proj / "tests" / "unit").mkdir(parents=True)
+        (proj / "tests" / "other").mkdir(parents=True)
+        (proj / "tests" / "unit" / "test_a.gd").write_text(
+            "extends GutTest\n", encoding="utf-8")
+        (proj / "tests" / "other" / "test_a.gd").write_text(
+            "extends GutTest\n", encoding="utf-8")
+        (proj / "calc.gd").write_text(SRC, encoding="utf-8")
+        line_facts_map(
+            proj, {"res://tests/unit/test_a.gd::ta": {"calc.gd": [4]},
+                   "res://tests/other/test_a.gd::tb": {"calc.gd": [4]}},
+            instrumentable={"calc.gd": [4]},
+            functions={"res://tests/unit/test_a.gd::ta": [ALPHA_FID],
+                       "res://tests/other/test_a.gd::tb": [ALPHA_FID]})
+        with pytest.raises(
+                truth_select_mod.MutationSelectionError) as ei:
+            truth_select_mod.resolve_function_selection(
+                str(proj), str(proj / "calc.gd"), ALPHA_FID)
+        assert ei.value.reason == "ambiguous_test_names"
+        faces, selections, _mapped = planner._site_fn_granularity(
+            str(proj), proj / "calc.gd", SRC, "res://calc.gd",
+            self._meta(proj), [_mutant(4, "c.gd#func:alpha#1")])
+        assert faces is None and selections is None

@@ -658,13 +658,21 @@ def _site_fn_granularity(project_root: str, path, src: str, rel: str,
                          selection_meta: dict,
                          mutants: list) -> "tuple":
     """函数组粒度（site_granularity 机械抽取，判定顺序与缓存键不变）：
-    每个位点所在函数的选面（与 _fn_group_chunks 同源）。B08-1：账本事实
-    包本目标内恰一次装载，逐函数纯推导（性能判别：装载不随函数组数
-    增长）。"""
+    每个位点所在函数的选面（与 _fn_group_chunks 同源）。B08-1（窄修 F1）：
+    事实包本目标内恰一次装载、逐 fid 调 `truth_select.resolve_function_selection`
+    （结果组装单源：function_mapping/file_fallback/ambiguous 语义单点；
+    文件级回退 tests=文件级选面、歧义抛错按无测试处理——位点消失），
+    `fn_cache` 按 fid 缓存（同函数多位点只解析一次）。"""
     from godot_qa_toolkit.registry.functions import build_file_registry
     from godot_qa_toolkit.mutation import truth_select as _tself
     registry = build_file_registry(src, file_label=rel)
     facts = _tself.selection_facts(str(project_root), rel)
+    file_selection = {
+        "source": "runtime_mapping",
+        "tests": (selection_meta or {}).get("tests") or [],
+        "tests_glob": (selection_meta or {}).get("tests_glob"),
+        "mapping": (selection_meta or {}).get("mapping"),
+    }
     faces: "dict[str, str]" = {}
     selections: "dict[str, list]" = {}
     fn_cache: "dict[str, tuple]" = {}
@@ -672,9 +680,10 @@ def _site_fn_granularity(project_root: str, path, src: str, rel: str,
         key = _fn_group_of(registry, m)
         if key not in fn_cache:
             try:
-                scripts, _ambiguous = _tself.function_tests(
-                    str(project_root), facts["test_functions"], rel, key)
-                tests = scripts
+                sel = _tself.resolve_function_selection(
+                    project_root, path, key,
+                    file_selection=file_selection, facts=facts)
+                tests = sel.get("tests") or []
             except _tself.MutationSelectionError:
                 tests = []
             fn_cache[key] = (store_face_digest(None, tests)

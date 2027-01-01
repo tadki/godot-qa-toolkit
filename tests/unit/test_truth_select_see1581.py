@@ -177,3 +177,34 @@ def test_ownership_source_runtime_and_none_without_map(tmp_path, capsys):
     assert owner2 is None
     err = capsys.readouterr().err
     assert "no kill certificate" in err and "conservative rerun" in err
+
+
+def test_ownership_identity_source_excludes_gherkin(tmp_path):
+    """B08-1 窄修 F2：身份源 = GUT test 车道 probe（verdict_facts().identities
+    契约口径）——Gherkin 记录在场（含与 GUT 测试同名的场景身份）不污染
+    归属表：GUT 测试名返回正确脚本；Gherkin 场景名不返回 GUT 脚本路径。"""
+    from godot_qa_toolkit.mutation.truth_lines import RuntimeOwnership
+    from godot_qa_toolkit.attrmap import ledger_entry as _le
+    proj = _project(tmp_path)
+    line_facts_map(
+        proj, {IDENT: {"calc.gd": [2]}},
+        instrumentable={"calc.gd": [2, 3]},
+        # Gherkin 场景身份恰与 GUT 测试身份同名场景段（name=test_ok）。
+        gherkin_facts={"res://tests/unit/test_hit.gd::test_ok":
+                       {"calc.gd": [3]}})
+    owner = truth_select.ownership_for(str(proj), str(proj / "calc.gd"))
+    assert owner is not None and owner.source == "runtime_mapping"
+    # GUT 测试名归属正确（不被 Gherkin 记录带偏成多主 → None）。
+    assert owner.owner_of("test_ok") == "res://tests/unit/test_hit.gd"
+    # Gherkin 场景名不返回 GUT 脚本路径（身份源无 Gherkin 记录）。
+    assert owner.owner_of("res://tests/unit/test_hit.gd::test_ok") is None
+    # 负控锚：verdict_facts().identities 口径不含 gherkin 身份。
+    idents = _le.verdict_facts(str(proj)).get("identities") or []
+    assert IDENT in idents
+    assert not any(str(i).startswith("res://tests/unit/test_hit.gd::")
+                   and str(i) != IDENT for i in idents)
+    # 纯 RuntimeOwnership 直构造负控：若喂全量 record_query 身份
+    # （旧行为，含 GUT :: 场景形态的同名身份），GUT 名归属将多主化。
+    raw = RuntimeOwnership(
+        str(proj), [f"{IDENT}", "res://tests/unit/test_hit.gd::test_ok"])
+    assert raw.owner_of("test_ok") is None

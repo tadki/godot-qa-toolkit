@@ -344,6 +344,8 @@ def test_see1831_baseline_state_machine_and_cap():
     assert any("总量硬顶" in p for p in problems)
     problems = baseline_problems(ev, {key: 9}, 5)
     assert any("超出总量硬顶" in p for p in problems)
+    problems = baseline_problems({key: 9}, {key: 1}, 5)
+    assert any("当前树总处数" in p and "超出总量硬顶" in p for p in problems)
 
 
 def test_see1831_narrow_channel_validation():

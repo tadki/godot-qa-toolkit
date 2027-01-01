@@ -16,6 +16,7 @@ _SRC_PREFIX = "godot_qa_toolkit"
 _INSTANCE_TIER = "instance"
 _UNRESOLVED = "(unresolved)"
 _NONCONST = "(nonconst)"
+_NARROW_TIERS = ("opaque", "unattributed")
 _LOCAL = "(local)"
 
 

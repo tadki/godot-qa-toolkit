@@ -212,4 +212,4 @@ L1–L10、D1–D5、E1–E4 与 S1–S8 的逐条判定、扫描域与守卫测
 
 - 「入口层只做参数解析与信封组装」的语义残余靠 §2.2、§2.1 核对及 §3.2 约束（Leader 2026-12-21 裁决）；L10 域集（`_LAYERING_DOMAIN_DIRS`）与 D3/D3-M1 九域清单不同，改域集须同步对应 lint。
 - 矩阵按顶层单元统计，不含单元内文件互引（如 `truth_select` M 引 `truth_lines`）。跨域 SCC=0 与单域 SCC 单列口径见 §3.4 D4（实测尺寸见 [testing-lint.md](../engineering/testing-lint.md) D4），由 `replay_scc.py --require-clean` 核对；单域内部环不属跨域判红范围，也不等于全树无环。
-- 测试补丁面门：`tests/unit/lint_rules_see1831.py`（contract 3.2）。
+- 测试补丁面门：`tests/unit/lint_rules_see1831*.py`（contract 3.2）。

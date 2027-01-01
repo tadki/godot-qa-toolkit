@@ -59,11 +59,14 @@ from tests.unit.lint_rules_see1831_classify import (  # noqa: F401
     _string_patch_target,
     _Resolver,
     _INSTANCE_TIER,
+    _NARROW_TIERS,
     _LOCAL,
     _NONCONST,
     _UNRESOLVED,
 )
 from tests.unit.lint_rules_see1831_src_side import (  # noqa: F401
+    load_src_seam_baseline as load_src_seam_baseline,
+    load_zero_scope_names as load_zero_scope_names,
     _SEAM_REGISTRY as _SEAM_REGISTRY,
     src_namespace as src_namespace,
     src_seam_by_value_imports as src_seam_by_value_imports,
@@ -75,15 +78,12 @@ from tests.unit.lint_rules_see1831_src_side import (  # noqa: F401
 
 _ROOT = Path(__file__).parents[2]
 _BASELINE_JSON = Path(__file__).parent / "see1831_patch_gate_baseline.json"
-_SRC_BASELINE_JSON = Path(__file__).parent / "see1831_src_seam_import_baseline.json"
 _NARROW_JSON = Path(__file__).parent / "see1831_narrow_review.json"
-_ZERO_SCOPE_JSON = Path(__file__).parent / "see1831_zero_scope_names.json"
 
 _SRC_PREFIX = "godot_qa_toolkit"
 
 
 _PROVEN_TIERS = ("private", "reexported", "defined_public")
-_NARROW_TIERS = ("opaque", "unattributed")
 _INSTANCE_TIER = "instance"
 
 _UNRESOLVED = "(unresolved)"
@@ -102,18 +102,9 @@ def load_patch_baseline() -> "dict[str, int]":
     return data["baseline"]
 
 
-def load_src_seam_baseline() -> "dict[str, int]":
-    data = json.loads(_SRC_BASELINE_JSON.read_text(encoding="utf-8"))
-    return data["baseline"]
-
-
 def load_narrow_review() -> list:
     data = json.loads(_NARROW_JSON.read_text(encoding="utf-8"))
     return data["entries"]
-
-
-def load_zero_scope_names() -> dict:
-    return json.loads(_ZERO_SCOPE_JSON.read_text(encoding="utf-8"))
 
 
 # ---------------------------------------------------------------- 模块集合

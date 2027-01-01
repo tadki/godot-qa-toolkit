@@ -19,11 +19,14 @@ from pathlib import Path
 
 from tests.unit import lint_parse_cache as _CACHE
 from tests.unit.lint_rules_see1773 import src_files as _default_src_files
-from tests.unit.lint_rules_see1831_classify import _SRC_PREFIX, _INSTANCE_TIER
+from tests.unit.lint_rules_see1831_classify import (
+    _SRC_PREFIX,
+    _INSTANCE_TIER,
+    _NARROW_TIERS,
+)
 
 _SRC_BASELINE_JSON = Path(__file__).parent / "see1831_src_seam_import_baseline.json"
 _ZERO_SCOPE_JSON = Path(__file__).parent / "see1831_zero_scope_names.json"
-_NARROW_TIERS = ("opaque", "unattributed")
 
 
 # 接缝登记表：登记名只在定义模块免判（W20）；改表＝改架构承诺，同提交
@@ -36,12 +39,12 @@ _SEAM_REGISTRY = {
 }
 
 
-def _load_src_baseline_json() -> "dict[str, int]":
+def load_src_seam_baseline() -> "dict[str, int]":
     data = json.loads(_SRC_BASELINE_JSON.read_text(encoding="utf-8"))
     return data["baseline"]
 
 
-def _load_zero_scope_json() -> dict:
+def load_zero_scope_names() -> dict:
     return json.loads(_ZERO_SCOPE_JSON.read_text(encoding="utf-8"))
 
 
@@ -188,7 +191,7 @@ def src_seam_import_offenders(files_s=None,
     if files_s is None:
         files_s = _default_src_files()
     if baseline is None:
-        baseline = _load_src_baseline_json()
+        baseline = load_src_seam_baseline()
     counts = src_seam_by_value_imports(files_s)
     problems: list = []
     for key in sorted(counts):
@@ -215,7 +218,7 @@ def bearer_modules(files_s=None, origin_names=None) -> "set[str]":
     if files_s is None:
         files_s = _default_src_files()
     if origin_names is None:
-        origin_names = set(_load_zero_scope_json()["names"])
+        origin_names = set(load_zero_scope_names()["names"])
     _, ns = src_namespace(files_s)
     bearers: set = set()
     for mod, table in ns.items():
@@ -243,7 +246,7 @@ def clearance_scope(events, origin_names, bearers) -> "dict[str, int]":
 def clearance_offenders(events, origin_names=None, bearers=None) -> dict:
     """清零核对：范围内现存键（第④批逐批缩减到空即 §SPEC-008 完成）。"""
     if origin_names is None:
-        origin_names = set(_load_zero_scope_json()["names"])
+        origin_names = set(load_zero_scope_names()["names"])
     if bearers is None:
         bearers = bearer_modules(files_s=_default_src_files(),
                                  origin_names=origin_names)

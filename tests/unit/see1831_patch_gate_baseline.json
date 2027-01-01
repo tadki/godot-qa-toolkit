@@ -1217,6 +1217,7 @@
   "unattributed|tests/unit/test_see1619_gherkin_perf.py|(unresolved)|_gherkin_wall": 2,
   "unattributed|tests/unit/test_see1706_ansi_evidence.py|(unresolved)|_leg_executed_scripts": 1,
   "unattributed|tests/unit/test_see1706_ansi_evidence.py|(unresolved)|_leg_log_segment": 1,
+  "unattributed|tests/unit/test_see1706_facade_removed.py|(unresolved)|(nonconst)": 1,
   "unattributed|tests/unit/test_see1706_test_level_counts.py|(unresolved)|_await_resp": 1,
   "unattributed|tests/unit/test_see1706_test_level_counts.py|(unresolved)|_leg_executed_scripts": 1,
   "unattributed|tests/unit/test_see1706_test_level_counts.py|(unresolved)|_leg_log_segment": 1,
@@ -1225,7 +1226,6 @@
   "unattributed|tests/unit/test_see1706_test_level_counts.py|(unresolved)|_target_res": 1,
   "unattributed|tests/unit/test_see1726_caliper_parallel.py|(unresolved)|_sha1_text": 2,
   "unattributed|tests/unit/test_see1726_caliper_parallel_harden.py|(unresolved)|_sha1_text": 1,
-  "unattributed|tests/unit/test_see1726_replay_toolchain_align.py|(unresolved)|_version_stub": 1,
   "unattributed|tests/unit/test_see1728_b_named_host_exit.py|(unresolved)|_session": 1,
   "unattributed|tests/unit/test_see1811_harden_faultarms.py|(unresolved)|(nonconst)": 2
  },

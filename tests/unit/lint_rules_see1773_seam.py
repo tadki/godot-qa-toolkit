@@ -124,18 +124,22 @@ def _string_module_arg(node) -> "str | None":
 
 
 _PATCH_CALL_NAMES = frozenset({
-    "setattr", "delattr", "getattr", "import_module", "patch", "object"})
+    "setattr", "delattr", "getattr", "import_module", "patch", "object",
+    "setitem", "dict", "update"})
 
 
 def _is_sys_modules_store(node) -> bool:
-    """``sys.modules[...] = …`` 的赋值目标（标识符级必要条件：``sys``
-    名 + ``modules`` 属性 + Subscript 目标；补丁面门 W29/W30 的收集
-    超集条件之一，E4a 四通道不消费 assign 类候选）。"""
-    return (isinstance(node, ast.Subscript)
-            and isinstance(node.value, ast.Attribute)
-            and node.value.attr == "modules"
-            and isinstance(node.value.value, ast.Name)
-            and node.value.value.id == "sys")
+    """``<modules 映射>[...] = …`` 的赋值/删除目标（标识符级必要条件：
+    ``X.modules`` 属性形态或 ``from sys import modules`` 的裸名形态 +
+    Subscript 目标；``sys`` 字面限定留在判定侧按导入绑定做；补丁面门
+    W29/W30/W40/W41 的收集超集条件之一，E4a 四通道不消费 assign 类候
+    选）。"""
+    if not (isinstance(node, ast.Subscript)
+            and isinstance(node.value, (ast.Attribute, ast.Name))):
+        return False
+    return isinstance(node.value, ast.Name) \
+        or (node.value.attr == "modules"
+            and isinstance(node.value.value, ast.Name))
 
 
 def collect_patch_nodes(tree, all_calls=False) -> "list[tuple[str, ast.AST, str | None]]":
@@ -180,15 +184,27 @@ def collect_patch_nodes(tree, all_calls=False) -> "list[tuple[str, ast.AST, str 
                 # _resolve_deferred 消费，免去每文件 ast.walk）。all_calls
                 # 路径同样保留（保证预筛开/关逐键相等）。
                 out.append(("callany", node, func))
+            elif f.__class__ is ast.Attribute \
+                    and isinstance(f.value, ast.Name) \
+                    and f.value.id in ("self", "cls"):
+                # 测试类方法的 self/cls 调用点：方法形参特化的调用点索引
+                # （W14/W32 同族，按方法名匹配；标识符级必要条件）。
+                out.append(("callany", node, func))
             elif all_calls:
                 out.append(("call", node, func))
         elif t is ast.Assign or t is ast.AnnAssign:
             targets = node.targets if t is ast.Assign else [node.target]
             if (any(x.__class__ is ast.Name for x in targets)
                     and (isinstance(node.value,
-                                      (ast.Name, ast.Call, ast.List))
+                                      (ast.Name, ast.Call, ast.List,
+                                       ast.Subscript))
                          or node.value is None)) \
                     or any(_is_sys_modules_store(x) for x in targets):
+                out.append(("assign", node, func))
+        elif t is ast.Delete:
+            # sys.modules 整键删除（W40，直接赋值族含删除）；收集超集，
+            # 映射判定在判定侧按解析收紧。
+            if any(_is_sys_modules_store(x) for x in node.targets):
                 out.append(("assign", node, func))
         elif t is ast.For:
             if isinstance(node.iter, (ast.Tuple, ast.List)):

@@ -279,10 +279,122 @@ _SEE1831_W_POS = [
              "def _p(mod):\n    mod._seam_chain = f\n\n\ndef probe():\n"
              "    _p(mod=m)\n",
      f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W33", "from importlib import import_module as im\n\n\ndef probe():\n"
+            "    mod = im('godot_qa_toolkit.gutexec.cold')\n"
+            "    mod._seam_chain = f\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W34", "from importlib import import_module\n\n\ndef probe(\n"
+            "        monkeypatch, mod_name):\n"
+            "    mod = import_module(mod_name)\n"
+            "    monkeypatch.setattr(mod, '_seam_chain', f)\n",
+     "unattributed|(unresolved)|_seam_chain"),
+    ("W35", "import sys\n\n\ndef probe(monkeypatch):\n"
+            "    monkeypatch.setitem(sys.modules,\n"
+            "                        'godot_qa_toolkit.gutexec.cold"
+            "._seam_chain', f)\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W36", "import sys\n\n\ndef probe(monkeypatch):\n"
+            "    monkeypatch.setitem(sys.modules,\n"
+            "                        'godot_qa_toolkit.gutexec.cold', f)\n",
+     f"module_replace|{_SEE1831_COLD}|(module)"),
+    ("W37", "from unittest.mock import patch\nimport sys\n\n\n"
+            "@patch.dict(sys.modules,\n"
+            "            {'godot_qa_toolkit.gutexec.cold': f})\n"
+            "def t():\n    pass\n",
+     f"module_replace|{_SEE1831_COLD}|(module)"),
+    ("W37b", "from unittest.mock import patch\nimport sys\n\n\n"
+             "def t():\n    with patch.dict(sys.modules,\n"
+             "            {'godot_qa_toolkit.gutexec.cold._seam_chain'"
+             ": f}):\n        pass\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W38", "from unittest.mock import patch\n\n\n"
+            "def t():\n    with patch.dict('sys.modules',\n"
+            "            {'godot_qa_toolkit.gutexec.cold._seam_chain'"
+            ": f}):\n        pass\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W39", "import sys\nsys.modules.update(\n"
+            "    {'godot_qa_toolkit.gutexec.cold': f})\n",
+     f"module_replace|{_SEE1831_COLD}|(module)"),
+    ("W40", "import sys\ndel sys.modules["
+            "'godot_qa_toolkit.gutexec.cold._seam_chain']\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W41", "import sys\n\n\ndef probe(k):\n    sys.modules[k] = f\n",
+     "unattributed|(unresolved)|(nonconst)"),
+    ("W42", "import sys as _sys\n"
+            "_sys.modules['godot_qa_toolkit.gutexec.cold._seam_chain']"
+            " = f\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W43", "from sys import modules\n"
+            "modules['godot_qa_toolkit.gutexec.cold'] = f\n",
+     f"module_replace|{_SEE1831_COLD}|(module)"),
+    ("W44", "import sys\n\n\ndef probe():\n"
+            "    m = sys.modules['godot_qa_toolkit.gutexec.cold']\n"
+            "    m._seam_chain = f\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W45", "import sys as _sys\n\n\ndef probe(monkeypatch):\n"
+            "    monkeypatch.setattr(\n"
+            "        _sys.modules['godot_qa_toolkit.gutexec.cold'],\n"
+            "        '_seam_chain', f)\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("W46", "import godot_qa_toolkit.gutexec.cold as m\n"
+            "import unittest.mock\n\n\ndef probe():\n"
+            "    unittest.mock.patch.object(m, '_seam_chain').start()\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("D7", "import godot_qa_toolkit.gutexec.cold as m\n\n\n"
+           "class TestX:\n    def _p(self, *, mod):\n"
+           "        mod._seam_chain = f\n\n"
+           "    def test_x(self):\n        self._p(mod=m)\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("D10", "import godot_qa_toolkit.gutexec.cold as m\n\n\n"
+            "def _p(mod):\n    mod = m\n    mod._seam_chain = f\n\n\n"
+            "def probe(x):\n    _p(x)\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("C3", "class TC:\n    def _make(self):\n        return 1\n\n\n"
+           "def probe(tc):\n    fake = tc._make()\n    fake._x = 1\n",
+     "unattributed|(unresolved)|_x"),
+    ("C9", "class FakeLeg:\n    @classmethod\n    def make(cls):\n"
+           "        return cls()\n\n\ndef probe():\n"
+           "    fake = FakeLeg.make()\n    fake._x = 1\n",
+     "unattributed|(unresolved)|_x"),
+    ("K10", "import godot_qa_toolkit.gutexec.cold as m\n\n\n"
+            "def _p(mod):\n    mod._seam_chain = f\n\n\n"
+            "def _q():\n    _p(m)\n\n\ndef probe():\n    _q()\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("K11", "import godot_qa_toolkit.gutexec.cold as m\n\n\n"
+            "def _p(monkeypatch, mod):\n"
+            "    monkeypatch.setattr(mod, '_seam_chain', f)\n\n\n"
+            "def probe(monkeypatch):\n    _p(monkeypatch, m)\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("K12", "import godot_qa_toolkit.gherkin.addon as addon\n\n\n"
+            "def probe():\n    other = addon\n    other.spawn_godot = f\n",
+     "reexported|godot_qa_toolkit.gherkin.addon|spawn_godot"),
+    ("P5", "import godot_qa_toolkit.gutexec.cold as m\n\n\n"
+           "def probe():\n    _p(m)\n\n\ndef _p(mod):\n"
+           "    mod._seam_chain = f\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("P6", "import godot_qa_toolkit.gutexec.cold as m\n\n\n"
+           "def _p(*, mod):\n    setattr(mod, '_seam_chain', f)\n\n\n"
+           "def probe():\n    _p(mod=m)\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
+    ("P7", "import godot_qa_toolkit.gutexec.cold as m\n\n\n"
+           "def probe():\n    m._gut_extra_args: object = None\n",
+     f"private|{_SEE1831_COLD}|_gut_extra_args"),
+    ("P7b", "import godot_qa_toolkit.gutexec.cold as m\n\n\n"
+            "def probe():\n    m._cold_face_argv += 1\n",
+     f"private|{_SEE1831_COLD}|_cold_face_argv"),
+    ("P9", "import godot_qa_toolkit.gutexec.cold as m\n"
+           "import godot_qa_toolkit.gherkin.addon as addon\n\n\n"
+           "def probe():\n    for mod in (m, addon):\n"
+           "        mod._seam_chain = f\n",
+     f"private|{_SEE1831_COLD}|_seam_chain"),
 ]
 
 _SEE1831_W2832_WIDS = frozenset({
-    "W28", "W28b", "W28c", "W28d", "W29", "W30", "W31", "W32", "W32b"})
+    "W28", "W28b", "W28c", "W28d", "W29", "W30", "W31", "W32", "W32b",
+    "W33", "W34", "W35", "W36", "W37", "W37b", "W38", "W39", "W40",
+    "W41", "W42", "W43", "W44", "W45", "W46",
+    "D7", "D10", "C3", "C9", "K10", "K11", "K12",
+    "P5", "P6", "P7", "P7b", "P9"})
 
 
 def test_see1831_wtable_positive_hits(_see1831_src_cache):
@@ -329,17 +441,26 @@ def test_see1831_wtable_zero_events(_see1831_src_cache):
                  "mk._x = 1\n", None),
         ("W28-neg", "from importlib import import_module\n\n\ndef probe():\n"
                     "    mod = import_module('json')\n    mod._x = 1\n", None),
-        ("W28-neg2", "from importlib import import_module\n\n\ndef probe():\n"
-                     "    mod = import_module(mod_name)\n"
-                     "    mod._seam_chain = 1\n", None),
         ("W29-neg", "import sys\nsys.modules['json'] = f\n", None),
-        ("W29-neg2", "import sys\n\n\ndef probe(k):\n"
-                     "    sys.modules[k] = f\n", None),
         ("W29-neg3", "import sys\nsys.modules["
                      "'godot_qa_toolkit.gutexec.cold._no_such_sym_zz999']"
                      " = f\n", None),
         ("W29-neg4", "import sys\nsys.modules["
                      "'godot_qa_toolkit.gutexec.cold.run_once'] = f\n", None),
+        ("W47a", "from unittest.mock import patch\nimport sys\n\n\n"
+                 "@patch.dict(sys.modules, {'json': f})\ndef t():\n"
+                 "    pass\n", None),
+        ("W47b", "import sys\nsys.modules.update({'json': f})\n", None),
+        ("W47c", "import sys\ndel sys.modules['json']\n", None),
+        ("W47d", "import sys\n\n\ndef probe(monkeypatch):\n"
+                 "    monkeypatch.setitem(sys.modules, 'json', f)\n", None),
+        ("W47e", "import sys\n\n\ndef probe(monkeypatch):\n"
+                 "    monkeypatch.setitem(sys.modules,\n"
+                 "                        'godot_qa_toolkit.gutexec.cold"
+                 ".run_once', f)\n", None),
+        ("W47f", "import sys as _sys\n_sys.modules['json'] = f\n", None),
+        ("W47g", "import sys\n\n\ndef probe():\n"
+                 "    m = sys.modules['json']\n    m._x = 1\n", None),
         ("W31-neg", "from unittest.mock import MagicMock\n\n\ndef probe():\n"
                     "    mk = MagicMock()\n    mk._x = 1\n", None),
         ("W31-neg2", "import godot_qa_toolkit.gutexec.cold as m\n\n\n"

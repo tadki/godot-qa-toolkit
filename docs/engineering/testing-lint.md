@@ -64,7 +64,7 @@ marker 的用例模块。模板内容是否被写、克隆是否与模板共享 
 | E4a | tests→src 私有符号引用白名单基线（`seam_baseline_see1773.json`，AST 四通道口径：import 语句级/属性访问级/setattr 字符串级/importlib 级，键 = (test 文件, src 模块, 符号) 的事件计数）。新增键或计数上升即红；下降允许并提示摘基线值；基线键消失即陈旧红。新增私有引用须改走公开 seam 或经 Leader 复核登记基线 |
 | E4b | unit 车道引用跨车道驱动内部（tests.integration/tests.ci 包路径、integration+benchmarks 的裸名 import 与 spec 加载、含模块级路径常量）按 `_LANE_ISOLATION_ALLOW` 登记只减不增；新增未登记即红。tests.support 是共享夹具层不在域内；subprocess 跑行为门不在域内 |
 | E4c | integration/bdd pytest 收集面内 `sys.path` 插入登记（conftest 已全局插 tests/unit；src 经 editable 安装可导入）——白名单为空集，任何新插入即红 |
-| E5 | tests→src 模块名补丁重绑门（SEE-1831）：七档补丁重绑事件（含实例档），基线只减不增强制、接缝登记表、窄复核、src 侧规则与判定面 W1–W32 详见[契约入口](../contract.md)第 3 节；实现 `lint_rules_see1831*.py`（入口/classify/src_side），挂本 seam 目标 |
+| E5 | tests→src 模块名补丁重绑门（SEE-1831）：七档补丁重绑事件（含实例档），基线只减不增强制、接缝登记表、窄复核、src 侧规则与判定面 W1–W47 详见[契约入口](../contract.md)第 3 节；实现 `lint_rules_see1831*.py`（入口/classify/src_side），挂本 seam 目标 |
 
 ## 入口层边界 lint 门（L1–L10，SEE-1772）
 

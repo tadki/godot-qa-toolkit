@@ -54,17 +54,23 @@ from tests.unit.lint_rules_see1773_seam import (
 )
 from tests.unit.lint_rules_see1831_classify import (  # noqa: F401
     _SRC_PREFIX,
+    _BUILTIN_LOCAL_FACTORIES,
     _call_class_module,
+    _call_sys_modules_write,
     _call_target_and_symbol,
     _classify_symbol,
     _feed_node,
+    _import_module_arrival_kind,
+    _import_module_call_p,
     _import_module_literal_module,
     _is_private,
     _is_sys_modules_store as _is_sys_modules_store,
     _literal_patch_table,
+    _modules_key_emit,
+    _modules_read_kind,
+    _modules_store_slice,
     _resolve_deferred,
     _string_patch_target,
-    _sys_modules_store_emit,
     _Resolver,
     _INSTANCE_TIER,
     _NARROW_TIERS,
@@ -149,18 +155,23 @@ def _file_has_emit_candidates(nodes) -> bool:
         if tag == "attr" and node.ctx.__class__ is not _A_LOAD:
             flag = True
             break
-        if tag == "assign" and (node.value.__class__ is ast.List
-                                or _has_sys_modules_store(node)):
-            flag = True
-            break
+        if tag == "assign":
+            val = getattr(node, "value", None)
+            if (val is not None and val.__class__ is ast.List) \
+                    or _has_sys_modules_store(node):
+                flag = True
+                break
     _EMIT_CAND_CACHE[key] = (nodes, flag)
     return flag
 
 
 def _has_sys_modules_store(node) -> bool:
-    """assign 候选是否为 ``sys.modules[...] = …`` 形态（W29/W30 判定面
-    的文件级在场必要条件；目标为 Name 的常见赋值不进此检查）。"""
-    targets = node.targets if node.__class__ is _A_ASSIGN else [node.target]
+    """assign/delete 候选是否为 ``X.modules[...] = …`` 形态（W29/W30/W40
+    判定面的文件级在场必要条件；``sys`` 字面限定在判定侧按导入绑定收
+    紧）。"""
+    targets = getattr(node, "targets", None)
+    if targets is None:
+        targets = [node.target]
     return any(_is_sys_modules_store(x) for x in targets)
 
 
@@ -249,7 +260,10 @@ def patch_gate_events(files_t=None, files_s=None,
                         rid = recv.id
                         if rid == "self" or rid == "cls":
                             continue
-                        if rid in (r_func_params_get(func) or ()):
+                        if rid in (r_func_params_get(func) or ()) \
+                                and r_local_get((func, rid)) is None \
+                                and (func, rid) not in r.shadowed:
+                            # 形参遮蔽（W15）；重绑定的形参落常规解析（D10）。
                             dkey = (func, rid, sym)
                             if dkey not in r_deferred_seen:
                                 r_deferred_seen.add(dkey)
@@ -322,6 +336,13 @@ def patch_gate_events(files_t=None, files_s=None,
                     # 赋值族内联（别名/构造器实例/声明式表，同 _feed_node）。
                     if node.__class__ is _A_ASSIGN:
                         targets, value = node.targets, node.value
+                    elif node.__class__ is ast.Delete:
+                        # W40：modules 映射整键删除。
+                        for t in node.targets:
+                            sl = _modules_store_slice(t, r)
+                            if sl is not None:
+                                _modules_key_emit(sl, r)
+                        continue
                     else:
                         targets, value = [node.target], node.value
                     if value.__class__ is _A_LIST and targets \
@@ -334,9 +355,10 @@ def patch_gate_events(files_t=None, files_s=None,
                         continue
                     for t in targets:
                         if t.__class__ is not ast.Name:
-                            # sys.modules 字面量写入（W29/W30）。
-                            if _is_sys_modules_store(t):
-                                _sys_modules_store_emit(t, r)
+                            # modules 映射写入（W29/W30/W41，判定按绑定收紧）。
+                            sl = _modules_store_slice(t, r)
+                            if sl is not None:
+                                _modules_key_emit(sl, r)
                             continue
                         tkey = (func, t.id)
                         if value.__class__ is _A_NAME:
@@ -355,10 +377,16 @@ def patch_gate_events(files_t=None, files_s=None,
                                 r.instances[tkey] = inst
                                 continue
                         if value.__class__ is _A_CALL:
-                            # W28：import_module 字面量到达模块 → 绑模块别名。
-                            got_mod = _import_module_literal_module(value, r)
-                            if got_mod is not None:
-                                r.local_alias[tkey] = got_mod
+                            # W28/W33/W34：import_module 按导入绑定解析；
+                            # 字面量恰为 src 模块 → 模块别名；绝对非 src
+                            # 模块路径 → 已解析、非 src（静默）；其余（相
+                            # 对/带尾段/非字面量）→ 不绑定（W34 归属未明）。
+                            if _import_module_call_p(value, r):
+                                kind = _import_module_arrival_kind(value, r)
+                                if kind[0] == "module":
+                                    r.local_alias[tkey] = kind[1]
+                                elif kind[0] == "nonsrc":
+                                    r.instances[tkey] = _LOCAL
                                 continue
                             vf = value.func
                             if vf.__class__ is _A_NAME:
@@ -372,6 +400,7 @@ def patch_gate_events(files_t=None, files_s=None,
                                         and t2.get(bcls2) == "class":
                                     r.instances[tkey] = bmod2
                                 elif vid2 in r_classes_local \
+                                        or vid2 in _BUILTIN_LOCAL_FACTORIES \
                                         or r_mod_get((func, vid2)) \
                                         or r_mod_get((None, vid2)) \
                                         or r_local_get((func, vid2)) \
@@ -381,8 +410,8 @@ def patch_gate_events(files_t=None, files_s=None,
                                         or r_sym_tests_get((func, vid2)) \
                                         or r_sym_tests_get((None, vid2)):
                                     # W26：已知的测试侧工厂（tests 导入
-                                    # 符号、本文件类、std/mock 名）保持
-                                    # 自建语义。
+                                    # 符号、本文件类、std/mock 名、内建
+                                    # 构造器）保持自建语义。
                                     r.instances[tkey] = _LOCAL
                                 # W31：未知调用返回值不绑定，私有属性写
                                 # 落归属未明档。
@@ -390,12 +419,29 @@ def patch_gate_events(files_t=None, files_s=None,
                                 cls_mod = _call_class_module(value, r)
                                 if cls_mod is not None:
                                     r.instances[tkey] = cls_mod
+                            continue
+                        if value.__class__ is ast.Subscript:
+                            # W44：modules['src 模块'] 字面取值 → 模块别
+                            # 名；非 src 字面键 → 已解析、非 src（静默）；
+                            # 非字面量键 → 不绑定（动态落归属未明）。
+                            kind = _modules_read_kind(value, r)
+                            if kind is not None:
+                                if kind[0] == "module":
+                                    r.local_alias[tkey] = kind[1]
+                                else:
+                                    r.instances[tkey] = _LOCAL
+                                continue
                     continue
                 if tag == "call":
                     # 快路径：两参位置式 setattr/delattr（其余走原函数）。
                     nf = node.func
                     na = nf.attr if nf.__class__ is _A_ATTRIBUTE else \
                         (nf.id if nf.__class__ is _A_NAME else None)
+                    # modules 映射的 setitem/patch.dict/update 写形态
+                    # （W35–W39/W41/W47）。
+                    if na in ("setitem", "dict", "update") \
+                            and _call_sys_modules_write(node, r):
+                        continue
                     # 仅 setattr 内联；delattr 留在 classify 唯一活路径
                     # （双路径冗余会让单点变异杀不死）。
                     if na == "setattr" and len(node.args) == 2 \
@@ -423,7 +469,9 @@ def patch_gate_events(files_t=None, files_s=None,
                         rid = raw.id
                         if rid == "self" or rid == "cls":
                             continue
-                        if rid in (r_func_params_get(func) or ()):
+                        if rid in (r_func_params_get(func) or ()) \
+                                and r_local_get((func, rid)) is None \
+                                and (func, rid) not in r.shadowed:
                             dkey = (func, rid, sym)
                             if dkey not in r_deferred_seen:
                                 r_deferred_seen.add(dkey)
@@ -481,6 +529,11 @@ def patch_gate_events(files_t=None, files_s=None,
                             root = nm.partition(".")[0]
                             if root == "unittest" or root == "mock":
                                 r_sym_std[(None, a.asname or root)] = True
+                            elif nm == "sys":
+                                r.sym_sys[(None, a.asname or "sys")] = True
+                            elif root == "importlib":
+                                r.sym_importlib_mod[(None, a.asname
+                                                     or root)] = True
                     continue
                 base = node.module or ""
                 for a in node.names:
@@ -497,6 +550,10 @@ def patch_gate_events(files_t=None, files_s=None,
                         r_mod_alias[(None, bind)] = full
                     elif base == "unittest" and an == "mock":
                         r_sym_std[(None, bind)] = True
+                    elif base == "sys" and an == "modules":
+                        r.sym_modules[(None, bind)] = True
+                    elif base == "importlib" and an == "import_module":
+                        r.sym_import_fn[(None, bind)] = True
                     elif base.startswith(_SRC_PREFIX):
                         r_sym_src[(None, bind)] = full
                     elif base == "tests" or base.startswith("tests."):

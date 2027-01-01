@@ -384,15 +384,17 @@ def test_three_entries_covered_lines_equal_from_single_source(tmp_path):
 
 
 def test_single_source_error_turns_all_three_red(tmp_path):
-    """单源被改错 → 三入口同时变红（monkeypatch 单源注入错行集）。"""
+    """单源被改错 → 三入口同时变红（monkeypatch 纯推导层注入错行集；
+    F3 后三入口共用实体 = ledger_query.select_face_covered_lines_from_pack
+    ——单文件接口装载后同走此层，measure risk 吃预载包直调此层）。"""
     root = _three_entry_proj(tmp_path)
-    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.attrmap import ledger_query as lq
     from godot_qa_toolkit.coverage.mapping import project_file_coverage
     from godot_qa_toolkit.mutation.prefilter import resolve_coverage_for_prefilter
     from godot_qa_toolkit.risk.map_measure import map_scan_measure
     prod = str(Path(root) / "prod.gd")
     glob = "res://tests/unit/"
-    real = le.select_face_covered_lines
+    real = lq.select_face_covered_lines_from_pack
 
     def _wrong(*a, **k):
         out = dict(real(*a, **k))
@@ -400,7 +402,7 @@ def test_single_source_error_turns_all_three_red(tmp_path):
         return out
 
     with pytest.MonkeyPatch.context() as m:
-        m.setattr(le, "select_face_covered_lines", _wrong)
+        m.setattr(lq, "select_face_covered_lines_from_pack", _wrong)
         m_cov = set(project_file_coverage(root, prod, glob)["covered_lines"])
         mm = map_scan_measure(root)
         r_cov = set(mm("prod.gd", "src", glob,

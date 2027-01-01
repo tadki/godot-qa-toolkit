@@ -505,6 +505,15 @@ def select_face_covered_lines(project_root, rel, *, tests_glob=None,
             _arm_probe_records(root, ls.ARM_GUT, None, None), deps)
         stale = bool(acc["any_expired"])
     pack = _probe_core(rel_n, inst, acc, heads, stale)
+    return select_face_covered_lines_from_pack(
+        pack, tests_glob=tests_glob, scripts=scripts)
+
+
+def select_face_covered_lines_from_pack(pack, *, tests_glob=None,
+                                        scripts=None) -> dict:
+    """纯推导层（无 IO）：`select_face_covered_lines` 装载后的单点推导，
+    直接吃已装载覆盖包（`file_probe_coverage(_batch)` 系列包），供热路径
+    消费方零二次装载复用（与单文件接口同实体、同返回形状）。"""
     candidates = {s for ss in pack["line_scripts"].values() for s in ss} \
         | set(pack["script_rows"])
     if not candidates:
@@ -528,7 +537,7 @@ def select_face_covered_lines(project_root, rel, *, tests_glob=None,
     return {"scripts": sorted(candidates), "covered_lines": sorted(covered),
             "instrumentable_lines": sorted(inst),
             "empty_face": face_filter_on and not candidates,
-            "stale": stale}
+            "stale": bool(pack.get("stale"))}
 
 
 def ledger_fingerprint(project_root) -> str:

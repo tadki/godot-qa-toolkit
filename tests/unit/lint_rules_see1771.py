@@ -154,7 +154,7 @@ _CROSS_DOMAIN_BASELINE: dict = {  # pin: process-ratchet: cross_domain_counts é‡
     "src/godot_qa_toolkit/risk/identity.py|complexity.sanitizer": 1,
     "src/godot_qa_toolkit/risk/identity.py|registry.functions": 1,
     "src/godot_qa_toolkit/risk/identity.py|registry.manifest": 1,
-    "src/godot_qa_toolkit/risk/map_measure.py|attrmap": 1,
+    "src/godot_qa_toolkit/risk/map_measure.py|attrmap": 2,
     "src/godot_qa_toolkit/risk/map_measure.py|coverage.union": 1,
     "src/godot_qa_toolkit/risk/shadow.py|coverage.runner": 2,
     "src/godot_qa_toolkit/risk/shadow.py|registry.functions": 1,

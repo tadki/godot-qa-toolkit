@@ -52,6 +52,7 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
     from pathlib import Path as _P
 
     from godot_qa_toolkit.attrmap import ledger_entry as _le
+    from godot_qa_toolkit.attrmap import ledger_query as _lq
     from godot_qa_toolkit.coverage.union import UNION_VERSION, union_file
     from godot_qa_toolkit.digest import canonical_json
 
@@ -107,15 +108,34 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
     def _gut_projection(rel: str, tests_glob: "str | None") -> tuple:
         """GUT 臂 face 过滤投影（两车道共用；不写覆盖缓存）。B07b：选面
         推导走 `ledger_query.select_face_covered_lines` 单源（与
-        `measure coverage`、mutation 预筛同一实体，本文件不再有第二份）。"""
+        `measure coverage`、mutation 预筛同一实体，本文件不再有第二份）；
+        窄修 F3：投影吃闭包一次批量装载的覆盖包，经纯推导层
+        `select_face_covered_lines_from_pack` 零二次装载（装载/记录过期
+        判定不随目标数与车道数增长）。"""
         pack = (packs or {}).get(rel)
+        from_pack = pack is not None
+        if pack is None and packs:
+            # 宇宙外 rel：face_dirs/execution 为 heads 级常量（任一已装载
+            # 包同值），行事实与可插桩面为空、无记录（stale=False）——
+            # 与单文件接口零行事实语义相同，零二次装载。
+            any_pack = next(iter(packs.values()))
+            pack = {"covered_lines": [], "instrumentable_lines": [],
+                    "line_scripts": {}, "test_rows": {}, "script_rows": {},
+                    "face_dirs": any_pack.get("face_dirs") or {},
+                    "stale": False, "expired_tests": [],
+                    "execution": any_pack.get("execution") or {}}
+            from_pack = True
         if pack is None:
-            # 宇宙外 rel：零行事实零可插桩面（与旧图缺键同径）。
+            # 宇宙为空（无目标可装载）：保留单文件接口路径（旧行为同径）。
             pack = _empty_pack()
         if not (pack.get("execution") or {}).get("arms_valid"):
             # 原投影链 arms_valid 拒绝门保留（臂无效 → 具名 run_error）。
             return None, None, "projection_failed: attribution map arms invalid"
-        res = _le.select_face_covered_lines(root_s, rel, tests_glob=tests_glob)
+        res = (_lq.select_face_covered_lines_from_pack(
+                   pack, tests_glob=tests_glob)
+               if from_pack else
+               _le.select_face_covered_lines(root_s, rel,
+                                             tests_glob=tests_glob))
         if res["empty_face"]:
             return None, None, (
                 "projection_failed: empty selection face: tests_glob "

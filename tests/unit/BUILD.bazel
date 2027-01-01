@@ -4490,8 +4490,10 @@ pytest_test(
     srcs = ["test_see1738_cr_repair.py"],
     deps = [
         "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -5854,8 +5856,10 @@ pytest_test(
     deps = [
         ":attribution_fixtures",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 

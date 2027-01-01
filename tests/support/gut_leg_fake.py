@@ -18,6 +18,8 @@ import time
 import weakref
 from collections.abc import Callable
 
+from pathlib import Path
+
 import godot_qa_toolkit.gutexec.cold as _cold_mod
 from godot_qa_toolkit.gutexec.types import RunRequest, RunResult
 
@@ -280,6 +282,86 @@ def install_role_leg(mp, role: str, fake: Callable, clock: dict | None = None) -
                else wrap_gut_fake(fake))
     router.roles[role] = wrapped
     return router
+
+
+# GUT 流证据标记与差集失败标记（满足 has_run_evidence 与 _parse_failing_tests）
+KILL_TAIL_STD = "* test_mutant_probe\n\t\ttest_mutant_probe [Failed]\n"
+SURVIVE_TAIL_STD = "* test_mutant_probe\n\t\ttest_mutant_probe [Passed]\n"
+
+
+def _mutated_text_for(src: str, m) -> str:
+    """与 ``_apply_mutation`` 对齐的期望变异后文本（仅用于本地匹配表）。"""
+    sp = getattr(m, "start_pos", -1)
+    ep = getattr(m, "end_pos", -1)
+    if sp >= 0 and ep >= sp:
+        return src[:sp] + m.mutated + src[ep:]
+    lines = src.splitlines(keepends=True)
+    tline = lines[m.line - 1]
+    col = getattr(m, "column", 1) or 1
+    orig = m.original
+    if tline[col - 1:col - 1 + len(orig)] != orig:
+        idx = tline.find(orig)
+        if idx < 0:
+            raise ValueError(f"cannot locate {orig!r} on line {m.line}")
+        col = idx + 1
+    lines[m.line - 1] = tline[:col - 1] + m.mutated + tline[col - 1 + len(orig):]
+    return "".join(lines)
+
+
+class SlotLegPlan:
+    """按影子槽内真实注入后的目标文件内容识别 mutant 的腿替身。
+
+    真身 ``_run_single_mutant`` 已把变异写进 ``request.project_root``（即影子槽
+    目录）下的目标文件；本替身只读这个外部落盘产物映射回 mutant 对象，调用
+    ``outcome_fn(m, nth_for_m, nth_total, request)`` 得到该腿外部结果：
+      - ``"timeout"`` → 抛 ``subprocess.TimeoutExpired``（与真身超时同路径）
+      - ``"killed"`` → 返回带新失败标记与 GUT 流证据的 ``RunResult``
+      - ``"survived"`` → 返回通过腿 ``RunResult``
+      - ``str``（以 ``tail:`` 开头取余下原文）或 ``(rc, tail)`` → 自定义腿输出
+      - ``RunResult`` / ``BaseException`` → 原样返回或抛出
+    注入未发生（如基线腿，文件仍是原文）时 ``m=None`` 传给回调。
+    """
+
+    def __init__(self, mutants, original_src: str, target_rel: str, outcome_fn):
+        self.target_rel = target_rel
+        self.original_src = original_src
+        self.outcome_fn = outcome_fn
+        self.by_text: dict[str, object] = {}
+        for m in mutants:
+            if not hasattr(m, "start_pos"):
+                m.start_pos = -1
+                m.end_pos = -1
+            self.by_text[_mutated_text_for(original_src, m)] = m
+        self.calls: list = []
+        self._per_m: dict = {}
+
+    def __call__(self, request: RunRequest):
+        run_hooks(request)
+        f = Path(str(request.project_root)) / self.target_rel
+        text = f.read_text(encoding="utf-8") if f.is_file() else None
+        m = self.by_text.get(text) if text is not None else None
+        key = getattr(m, "stable_id", None) if m is not None else "__nonmutant__"
+        nth_m = self._per_m.get(key, 0) + 1
+        self._per_m[key] = nth_m
+        self.calls.append(getattr(m, "stable_id", None))
+        out = self.outcome_fn(m, nth_m, len(self.calls), request)
+        if isinstance(out, BaseException):
+            raise out
+        if isinstance(out, type) and issubclass(out, BaseException):
+            raise out()
+        if out == "timeout":
+            raise subprocess.TimeoutExpired(cmd=["godot"],
+                                            timeout=request.timeout_s)
+        if out == "killed":
+            return make_leg_result(1, KILL_TAIL_STD, status="failed",
+                                   label=request.label)
+        if out == "survived":
+            return make_leg_result(0, SURVIVE_TAIL_STD, status="passed",
+                                   label=request.label)
+        if isinstance(out, str) and out.startswith("tail:"):
+            t = out[5:]
+            return make_leg_result(1, t, status="failed", label=request.label)
+        return coerce_result(out, request)
 
 
 def timeout_error(project_root: str = "", timeout_s: float = 1.0):

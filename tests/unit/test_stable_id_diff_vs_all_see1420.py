@@ -10,6 +10,11 @@ from pathlib import Path
 
 
 from godot_qa_toolkit.mutation import runner as mrunner
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import (
+    install_role_leg as _install_role_leg,
+    make_leg_result as _make_leg_result)
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 TARGET_SRC = ("func add(a, b):\n"
               "\treturn a + b\n"
@@ -50,7 +55,7 @@ class TestReportIdColumn:
         def all_pass(root, timeout_s=60, tests_glob=None):
             return (0, "all passed")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", all_pass)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(all_pass))
         r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/")
         assert r["failures"]
@@ -69,7 +74,7 @@ class TestReportIdColumn:
         def all_pass(root, timeout_s=60, tests_glob=None):
             return (0, "all passed")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", all_pass)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(all_pass))
         r1 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/")
         r2 = runner_batch.run_mutation(str(target), str(proj), budget=10,
@@ -88,34 +93,31 @@ class TestDiffVsMutateAllConsistency:
         call 序 fake 对差分重跑子集天然不同位，不能充当逐位点 oracle。"""
         proj, target = _write_project(tmp_path)
 
-        def mk_keyed():
-            def keyed(m, *a, **k):
-                verdict = "killed" if m.scope_id == "func:add" else "survived"
-                return {"file": m.file, "line": m.line, "column": m.column,
-                        "kind": m.kind, "operator": m.operator,
-                        "original": m.original, "mutated": m.mutated,
-                        "verdict": verdict, "reason": "keyed",
-                        "id": m.stable_id}
-            return keyed
-
         calls = {"n": 0}
+        src_lines = TARGET_SRC.splitlines()
 
-        def gut(root, timeout_s=60, tests_glob=None):
+        def _slot_leg(request):
             calls["n"] += 1
-            return (0, "all passed")
+            p = Path(str(request.project_root)) / "calc.gd"
+            text = p.read_text(encoding="utf-8") if p.is_file() else TARGET_SRC
+            cur = text.splitlines()
+            diff_idx = next((i for i in range(min(len(src_lines), len(cur)))
+                             if cur[i] != src_lines[i]), None)
+            if diff_idx is not None and diff_idx < 3:
+                from tests.support.gut_leg_fake import KILL_TAIL_STD
+                return _make_leg_result(1, KILL_TAIL_STD, status="failed")
+            from tests.support.gut_leg_fake import SURVIVE_TAIL_STD
+            return _make_leg_result(0, SURVIVE_TAIL_STD, status="passed")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", gut)
-        monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
+        monkeypatch.setattr(_gqt_cold, "run_once", _slot_leg)
         diff_run = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                         tests_glob="res://tests/")
         assert diff_run["summary"]["killed"] == 3
         assert diff_run["summary"]["survived"] == 3
         # 二轮（零改动）：add 的 killed 复用 + sub 的 survived 重跑
-        monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
         r2 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/")
         # 三轮 --mutate-all：全位点重跑
-        monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
         all_run = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                        tests_glob=_sel_face_killer(proj),
                                        mutate_all=True)
@@ -169,7 +171,7 @@ class TestDiffVsMutateAllConsistency:
             ams._test_scripts_by_name.cache_clear()
 
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(mk_kill_all()))
         _seed_map()
         # SEE-1631 §SPEC-020 映射：本测试主体为 legacy 冷启动
         # 判定链——显式回退 cold 源（map 源行为有专属新测试）。
@@ -184,7 +186,7 @@ class TestDiffVsMutateAllConsistency:
         # SEE-1631 §SPEC-020 映射：本测试主体为 legacy 冷启动
         # 判定链——显式回退 cold 源（map 源行为有专属新测试）。
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(mk_kill_all()))
         r2 = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                   tests_glob=_sel_face_killer(proj),
                                   reuse_coverage=False)

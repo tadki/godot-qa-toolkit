@@ -121,6 +121,25 @@ def reject_side_outliers(values, keep_min: int = 3, max_dev: float = 0.30) -> tu
     return [], rejected, 0.0, True
 
 
+def capacity_gate_decision(lanes, waited_s, max_wait_s: float = 600.0) -> str:
+    """D-030 容量闸决策：产品容量路数 >0 → 立即跑；为 0 且等待未达上限 →
+    继续等；为 0 且等待已达上限 → 停（宿主满载，产品预算判 0 lanes）。"""
+    if int(lanes or 0) > 0:
+        return "run"
+    return "wait" if float(waited_s) < float(max_wait_s) else "stop"
+
+
+def round_eq_root(round_dict) -> str:
+    """等价读取优先级（D-030）：`eq_snapshot`（随报告留档、不随工作区删除
+    存活的账本快照）优先于 `eq_root`，再退回 `root`；全空返回空串。"""
+    rd = round_dict or {}
+    for key in ("eq_snapshot", "eq_root", "root"):
+        v = rd.get(key)
+        if v:
+            return str(v)
+    return ""
+
+
 def parallel_templates_active(n_targets: int, workers: int, min_files) -> bool:
     """并行模板判定纯函数：基线旧模块缺阈值常量时 min_files 为 None，
     一律判非并行（串行原路径），避免跨版本 AttributeError。"""

@@ -7,12 +7,14 @@
 """
 from tests.support.phase_profile import (
     build_round_args,
+    capacity_gate_decision,
     dirty_tree_guard,
     expected_commit_guard,
     median_of,
     outlier_reason,
     outlier_retry_allowed,
     reject_side_outliers,
+    round_eq_root,
     same_code_band_met,
     same_code_guard,
     validate_round,
@@ -73,6 +75,21 @@ def test_round_args_skip_coverage_kol_and_fixture():
     for t in (kol_t, fix_t, warm):
         assert "--skip-coverage" not in t
     assert "--fixture" in warm and "--small-root" in warm and "--scenario" in warm
+
+
+def test_capacity_gate_decisions(tmp_path):
+    """D-030：容量闸三态——>0 直接跑；为 0 未超时等待；为 0 达超时停。"""
+    assert capacity_gate_decision(4, 0) == "run"
+    assert capacity_gate_decision(0, 295, 600) == "wait"
+    assert capacity_gate_decision(0, 600, 600) == "stop"
+    # tmp_path 合成账本路径也走同一优先级读取（eq_snapshot 最优先）。
+    snap = tmp_path / "snap1"
+    (snap / ".qa-cache" / "ledger-v1").mkdir(parents=True)
+    (snap / ".qa-cache" / "ledger-v1" / "heads.json").write_text("{}", encoding="utf-8")
+    r = {"eq_snapshot": str(snap), "eq_root": "/gone/ws/eq", "root": "/gone/ws/copy"}
+    assert round_eq_root(r) == str(snap)
+    assert round_eq_root({"root": "/only/root"}) == "/only/root"
+    assert round_eq_root({}) == ""
 
 
 def test_reject_side_outliers_one_slow_round():

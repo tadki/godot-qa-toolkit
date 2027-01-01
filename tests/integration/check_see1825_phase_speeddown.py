@@ -108,9 +108,42 @@ def _snapshot_round_ledger(fixture_root: Path, ws_root: Path, idx: int) -> "Path
     return snap_root
 
 
+def _sample_capacity_lanes() -> dict:
+    """D-030：用产品现成的机器快照与容量公式只读采样一次（不自写公式，
+    不派生引擎探针）。返回 machine_capacity 输出。"""
+    from godot_qa_toolkit.measurement.renew_runtime import measure_machine_snapshot
+    from godot_qa_toolkit.runplan import measured_capacity as mc
+
+    machine = measure_machine_snapshot()
+    inputs = mc.resolve_machine_inputs(machine, sample_cpu=True)
+    return mc.machine_capacity(cpu_input=inputs["cpu"], mem_input=inputs["mem"])
+
+
+def _capacity_gate_wait(max_wait_s: float = 600.0, interval_s: float = 5.0) -> dict:
+    """容量为 0 时每 interval_s 重采，最多等 max_wait_s；决策纯函数定三态。
+    返回 {'decision', 'capacity', 'samples', 'waited_s'}；decision==stop 时
+    调用方须停下报「宿主满载，产品预算判 0 lanes」。"""
+    samples = []
+    waited = 0.0
+    decision = "wait"
+    cap = {}
+    while True:
+        cap = _sample_capacity_lanes()
+        samples.append({"t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        "cpu_lanes": cap.get("cpu_lanes"), "mem_lanes": cap.get("mem_lanes"),
+                        "capacity_slots": cap.get("capacity_slots"),
+                        "zero_reason": cap.get("zero_reason")})
+        decision = pp.capacity_gate_decision(cap.get("capacity_slots"), waited, max_wait_s)
+        if decision != "wait":
+            break
+        time.sleep(interval_s)
+        waited += interval_s
+    return {"decision": decision, "capacity": cap, "samples": samples, "waited_s": round(waited, 1)}
+
+
 def _run_round(idx, version, version_src, scenario, source, ws_root, godot, commit,
                small_fixture="", expect_commit="", fixture_root=None,
-               ledger_snapshot=None):
+               ledger_snapshot=None, snapshots_dir=None):
     ws = ws_root / f"round{idx}_{version}"
     ws.mkdir(parents=True, exist_ok=True)
     prof = ws / "check_see1825_phase_profile.py"
@@ -150,10 +183,32 @@ def _run_round(idx, version, version_src, scenario, source, ws_root, godot, comm
     env["PYTHONPATH"] = str(version_src) + os.pathsep + str(_REPO_ROOT)
     env["GQT_GODOT_BIN"] = godot
     env["GQT_PERF_BUDGET_DIR"] = str(budget_dir)
+    # D-030 容量闸：轮启动前用产品容量公式只读采样；0 lanes 等待至多 10 分钟，
+    # 仍为 0 则整组停下（宿主满载，产品预算判 0 lanes）。
+    gate = _capacity_gate_wait()
+    if gate["decision"] == "stop":
+        zero = (gate["capacity"] or {}).get("zero_reason") or "no positive headroom"
+        return {"idx": idx, "version": version, "commit": commit, "rc": 1,
+                "capacity_gate": gate, "gates_errors": [
+                    "宿主满载，产品预算判 0 lanes: " + zero],
+                "stdout_tail": "", "stderr_tail": "", "root": str(root),
+                "round_report": {}}
     l_start = _load1()
     t0 = time.monotonic()
-    proc = subprocess.run([sys.executable, str(prof), *args, "--report", str(report_p)],
-                          capture_output=True, text=True, timeout=7200, env=env, cwd=str(ws))
+    retries = []
+    for attempt in range(3):
+        proc = subprocess.run([sys.executable, str(prof), *args, "--report", str(report_p)],
+                              capture_output=True, text=True, timeout=7200, env=env, cwd=str(ws))
+        blob = (proc.stdout or "") + (proc.stderr or "")
+        if proc.returncode == 0 or "capacity is zero lanes" not in blob:
+            break
+        if attempt < 2:
+            # D-030：轮内撞见 0 lanes 判废（外部满载窗口），按容量闸等待后重跑，
+            # 最多重试 2 次；其余 rc 非 0 仍走立即停。
+            rg = _capacity_gate_wait()
+            retries.append({"attempt": attempt + 1, "gate_decision": rg["decision"],
+                            "waited_s": rg["waited_s"],
+                            "samples_n": len(rg["samples"])})
     wall = round(time.monotonic() - t0, 3)
     l_end = _load1()
     rd = json.loads(report_p.read_text(encoding="utf-8")) if report_p.is_file() else {}
@@ -167,12 +222,26 @@ def _run_round(idx, version, version_src, scenario, source, ws_root, godot, comm
          "load_mean": round((l_start + l_end) / 2.0, 3),
          "round_report": {"sums": sums, "loads": rd.get("loads") or {}, "commit": rd.get("commit"),
                           "coverage_gate": rd.get("coverage_gate")},
+         "capacity_gate": gate, "zero_lane_retries": retries,
          "stdout_tail": (proc.stdout or "")[-400:], "stderr_tail": (proc.stderr or "")[-400:]}
     if fixture_root is not None and proc.returncode == 0:
         snap = _snapshot_round_ledger(fixture_root, ws_root, idx)
         if snap is not None:
             r["eq_root"] = str(snap)
             r["root"] = str(snap)
+    # D-030：等价比对读留档快照——把轮末账本快照放到随报告留档、不随工作区
+    # 删除的目录；夹具轮的账本态在共享夹具根上，从夹具根取。
+    if proc.returncode == 0 and snapshots_dir is not None:
+        src_ledger = Path(fixture_root) if fixture_root is not None else Path(str(root))
+        ledger_dir = src_ledger / ".qa-cache" / "ledger-v1"
+        if ledger_dir.is_dir():
+            snap_root = Path(snapshots_dir) / f"round{idx}_{version}"
+            shutil.rmtree(snap_root, ignore_errors=True)
+            (snap_root / ".qa-cache").mkdir(parents=True)
+            shutil.copytree(ledger_dir, snap_root / ".qa-cache" / "ledger-v1")
+            r["eq_snapshot"] = str(snap_root)
+            if fixture_root is not None:
+                r["root"] = str(snap_root)
     r["gates_errors"] = pp.validate_round(r, expect_commit=expect_commit)
     return r
 def _clean_rounds(rounds):
@@ -196,8 +265,9 @@ def _equivalence(base_round, treated_round):
                 out[str(v.get("identity") or k)] = v
         return out
 
-    b = load(base_round["root"])
-    t = load(treated_round["root"])
+    # D-030：等价读留档快照（eq_snapshot 优先于 eq_root/root，跨工作区删除存活）。
+    b = load(pp.round_eq_root(base_round))
+    t = load(pp.round_eq_root(treated_round))
     b_ids = {k for k, v in b.items() if isinstance(v, dict)}
     t_ids = {k for k, v in t.items() if isinstance(v, dict)}
     base_res = {"baseline_identities": len(b_ids), "treated_identities": len(t_ids),
@@ -333,7 +403,8 @@ def _evaluate_merged(all_rds, scenario, same_code):
                  "gates": gates, "stage_regression": reg, "all_met": all_met})
     return base
 def _run_sweep(start_idx, scenario, source, ws_root, godot, bsrc, tsrc, bcommit, tcommit,
-               small_fixture="", fixture_root=None, ledger_snapshot=None):
+               small_fixture="", fixture_root=None, ledger_snapshot=None,
+               snapshots_dir=None):
     order = [("baseline", bsrc, bcommit), ("treated", tsrc, tcommit),
              ("treated", tsrc, tcommit), ("baseline", bsrc, bcommit)]
     rds = []
@@ -341,7 +412,8 @@ def _run_sweep(start_idx, scenario, source, ws_root, godot, bsrc, tsrc, bcommit,
         idx = start_idx + k
         r = _run_round(idx, ver, vsrc, scenario, source, ws_root, godot, cm,
                        small_fixture=small_fixture, expect_commit=cm,
-                       fixture_root=fixture_root, ledger_snapshot=ledger_snapshot)
+                       fixture_root=fixture_root, ledger_snapshot=ledger_snapshot,
+                       snapshots_dir=snapshots_dir)
         rds.append(r)
         if r["gates_errors"]:
             return rds, {"idx": idx, "version": ver, "reasons": r["gates_errors"]}
@@ -448,9 +520,11 @@ def main():
         return _fail(report, "guard", "GQT_GODOT_BIN not set — engine path must come from env (no machine-local default)", 2)
     try:
         fx_root = (ws_root / "fixture") if fixture_scale else None
+        snapshots_dir = Path(report["_report_path"]).parent / "eq_snapshots" / (
+            f"{args.scenario}_{fixture_scale or 'kol'}_{Path(args.report).stem}")
         warm = _run_round(0, "treated", tsrc, args.scenario, source, ws_root, godot, tcommit,
                           small_fixture=fixture_scale, expect_commit=tcommit,
-                          fixture_root=fx_root)
+                          fixture_root=fx_root, snapshots_dir=snapshots_dir)
         report["warmup"] = {k: v for k, v in warm.items() if k != "round_report"}
         report["warmup"]["excluded"] = True
         if warm["gates_errors"]:
@@ -467,7 +541,8 @@ def main():
                 shutil.copytree(ledger_dir, ledger_snapshot)
         rds, ferr = _run_sweep(start_idx, args.scenario, source, ws_root, godot, str(bsrc), str(tsrc),
                                bcommit, tcommit, small_fixture=fixture_scale,
-                               fixture_root=fx_root, ledger_snapshot=ledger_snapshot)
+                               fixture_root=fx_root, ledger_snapshot=ledger_snapshot,
+                               snapshots_dir=snapshots_dir)
         if ferr:
             report["failed_round"] = ferr
             report["rounds"] = _clean_rounds(list(prev_rounds) + list(rds))

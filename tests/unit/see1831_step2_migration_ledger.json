@@ -1471,6 +1471,21 @@
    "patch_baseline_total_after": 1839,
    "e4a_total_before": 2190,
    "e4a_total_after": 2182
+  },
+  {
+   "batch": "b5v_strengthen_gut",
+   "files": [
+    "tests/unit/test_see1564_hardener_strengthen.py"
+   ],
+   "removed_keys_in_step": [
+    "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project"
+   ],
+   "patch_baseline_total_before": 1839,
+   "patch_baseline_total_after": 1836,
+   "baseline_total_now": 1836,
+   "e4a_total_before": 2182,
+   "e4a_total_after": 2179,
+   "remaining_scope_note": "strengthen 仅清 _run_gut_on_project 3 处；_run_baseline 1 处与 _run_cold_legs 2 处因确定性时钟精确 tick 断言两类生产配合解决不了，保留待 Leader 裁决"
   }
  ],
  "baseline_after": {
@@ -2066,7 +2081,6 @@
   "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.runner_plan|_run_baseline": 1,
   "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.runner|_auto_scan_tests_glob": 1,
   "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.runner|_run_cold_legs": 2,
-  "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project": 3,
   "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.worker_channel|_parity_gate_leg": 1,
   "private|tests/unit/test_see1564_knobs.py|godot_qa_toolkit.mutation.executor|_run_baseline_snapshot": 3,
   "private|tests/unit/test_see1564_knobs.py|godot_qa_toolkit.mutation.shadowpool|_pool_dir": 2,
@@ -2616,5 +2630,5 @@
   "unattributed|tests/unit/test_see1728_b_named_host_exit.py|(unresolved)|_session": 1,
   "unattributed|tests/unit/test_see1811_harden_faultarms.py|(unresolved)|(nonconst)": 2
  },
- "e4a_total_now": 2190
+ "e4a_total_now": 2180
 }

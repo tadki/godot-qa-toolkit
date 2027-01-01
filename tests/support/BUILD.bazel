@@ -192,5 +192,8 @@ py_library(
     name = "gut_leg_fake",
     srcs = ["gut_leg_fake.py"],
     visibility = ["//:__subpackages__"],
-    deps = ["//src/godot_qa_toolkit/gutexec"],
+    deps = [
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/mutation",
+    ],
 )

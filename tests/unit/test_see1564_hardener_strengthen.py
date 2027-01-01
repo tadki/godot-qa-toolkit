@@ -40,6 +40,7 @@ from godot_qa_toolkit.stagetiming import (STAGE_KEYS, StageClock, merge_executio
 import godot_qa_toolkit.stagetiming as st_mod
 from godot_qa_toolkit.mutation.shadow import qa_disk_bytes
 import godot_qa_toolkit.mutation.runner as runner_mod
+from tests.support.gut_leg_fake import install_role_leg as _install_role_leg
 
 GD_TARGET = ("func add(a, b):\n"
              "\tif a > b:\n"
@@ -217,9 +218,8 @@ class _SerialPool:
 
 
 def _install_fakes(monkeypatch):
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project",
-                        lambda root, timeout_s=60, tests_glob=None:
-                            (1, KILL_TAIL))
+    _install_role_leg(monkeypatch, "gut",
+                      lambda root, timeout_s=60, tests_glob=None: (1, KILL_TAIL))
     monkeypatch.setattr(runner_plan, "_run_baseline",
                         lambda root, glob, timeout_s:
                             (0, "OK. All tests passed", 1.5))
@@ -472,9 +472,8 @@ def _install_slot_fakes(monkeypatch, proj):
     monkeypatch.setattr(executor, "_run_baseline_snapshot",
                         lambda *a, **k: {"rc": 0, "tail": "pass",
                                          "elapsed": 5.0})
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project",
-                        lambda root, timeout_s=60, tests_glob=None:
-                            (1, KILL_TAIL))
+    _install_role_leg(monkeypatch, "gut",
+                      lambda root, timeout_s=60, tests_glob=None: (1, KILL_TAIL))
 
 def test_slot_sync_span_includes_acquire_cost(tmp_path, monkeypatch):
     """slot_sync span 必须含槽获取成本（确定性钟，2 分片恒定）。
@@ -768,9 +767,8 @@ def test_d1_parent_identity_honors_worker_flag(tmp_path, monkeypatch):
         return raw, []
 
     monkeypatch.setattr(wc_mod, "execute_worker_branch", shim)
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project",
-                        lambda root, timeout_s=60, tests_glob=None:
-                            (1, KILL_TAIL))
+    _install_role_leg(monkeypatch, "gut",
+                      lambda root, timeout_s=60, tests_glob=None: (1, KILL_TAIL))
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
     monkeypatch.setattr(executor, "_run_baseline_snapshot",
                         lambda *a, **k: {"rc": 0, "tail": "pass",

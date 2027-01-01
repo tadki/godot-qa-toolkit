@@ -215,9 +215,13 @@ def _in_prefix(res: str, prefix_res) -> bool:
 
 
 def _record_script_res(rec: dict) -> str:
-    script = rec.get("script")
+    """记录脚本段 → `res://` 脚本路径（B08-1 归一：真机 probe 记录的
+    `script` 字段可能携带全身份形态（`res://…gd::test_name`）——剥离
+    `::name` 后缀，两形态归一为纯脚本路径（script 车道真脚本无 `::`，
+    不受影响）。"""
+    script = str(rec.get("script") or "")
     if script:
-        return _as_res_path(script)
+        return _as_res_path(script.partition("::")[0])
     ident = str(rec.get("identity") or "").partition("::")[0]
     return _as_res_path(ident)
 

@@ -168,7 +168,7 @@ class TestDiffDefaultOn:
         _fx.install_recipe(proj)
         _fx.line_facts_map(proj, {"test_x.gd::test_x": {"calc.gd": [2, 3]}},
                            instrumentable={"calc.gd": [2, 3]},
-                           legacy_compat=True)
+                           legacy_compat=False)
         ams._fresh_recipe_hash.cache_clear()
         ams._test_scripts_by_name.cache_clear()
 
@@ -219,7 +219,7 @@ class TestBudgetOnRetryEndToEnd:
             _fx.install_recipe(proj)
             _fx.line_facts_map(proj, {"test_x.gd::test_x": {"calc.gd": [2, 5]}},
                                instrumentable={"calc.gd": [2, 5]},
-                               legacy_compat=True)
+                               legacy_compat=False)
             ams._fresh_recipe_hash.cache_clear()
             ams._test_scripts_by_name.cache_clear()
 

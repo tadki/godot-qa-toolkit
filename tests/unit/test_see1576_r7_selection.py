@@ -70,13 +70,13 @@ def _plain_project(tmp_path: Path) -> Path:
 # ------------------------------------------------- 判据公式（直连强度）
 
 def test_runner_mapping_selection_line(tmp_path, capsys):
-    """SEE-1581：新鲜映射 → 选择目录 + stderr 一行运行面披露。"""
-    from tests.unit.attribution_fixtures import write_map
+    """SEE-1581：新鲜映射 → 选择目录 + stderr 一行运行面披露。
+    B08-1 等价适配：账本供面（宇宙全集 target_files 由
+    production_gd_universe 自动登记，其余生产文件绑定含于 meta）。"""
+    from tests.unit.attribution_fixtures import line_facts_map
     root = _dilution_project(tmp_path)
-    # §SPEC-029：宇宙全集绑定（svc 其余生产文件进 file_sha256）
-    write_map(root, {"svc/aux.gd": ["test_svc_clock.gd::test_0"],
-                     "svc/svc_clock.gd": [], "svc/orphan.gd": [],
-                     "autoload/hub_state.gd": []}, legacy_compat=True)
+    line_facts_map(root, {"test_svc_clock.gd::test_0": {"svc/aux.gd": [2]}},
+                   instrumentable={"svc/aux.gd": [2, 3]})
     glob, meta = runner_mod._auto_scan_tests_glob_meta(
         str(root / "svc" / "aux.gd"), str(root), select_mode="file")
     assert glob is not None
@@ -129,12 +129,10 @@ def test_summary_carries_test_selection(tmp_path, monkeypatch):
     target = root / "calc.gd"
     target.write_text("func add(a, b):\n\tif a > b:\n\t\treturn a - b\n"
                       "\treturn a + b\n", encoding="utf-8")
-    from tests.unit.attribution_fixtures import write_map
-    # §SPEC-029：宇宙全集绑定
-    write_map(root, {"calc.gd": ["test_save.gd::test_ok"],
-                     "svc/svc_clock.gd": [], "svc/orphan.gd": [],
-                     "svc/aux.gd": [], "autoload/hub_state.gd": []},
-              legacy_compat=True)
+    from tests.unit.attribution_fixtures import line_facts_map
+    # B08-1 等价适配：账本供面（宇宙全集 target_files 自动登记）。
+    line_facts_map(root, {"test_save.gd::test_ok": {"calc.gd": [2]}},
+                   instrumentable={"calc.gd": [2, 3]})
 
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
     monkeypatch.setattr(executor, "_run_baseline_snapshot",

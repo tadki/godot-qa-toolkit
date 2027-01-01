@@ -5615,6 +5615,7 @@ pytest_test(
     name = "test_see1795_map_baseline_handoff",
     srcs = ["test_see1795_map_baseline_handoff.py"],
     deps = [
+        ":attribution_fixtures",
         ":map_contract_fixtures",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",

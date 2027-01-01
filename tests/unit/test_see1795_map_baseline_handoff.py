@@ -82,6 +82,13 @@ def _map_line_project(tmp_path: Path) -> tuple[Path, list[str]]:
     doc["test_verdicts"] = {
         IDENTITIES["prod.gd"]: {"verdict": "red"}}
     _write_map(proj, doc)
+    # B08-1 等价适配：选面改账本供面（行事实账本种子；旧图仍在默认位置
+    # 供 map 源基线合成——runner 基线切源归 B08-2）。
+    from tests.unit.attribution_fixtures import line_facts_map
+    line_facts_map(proj, {
+        IDENTITIES["prod.gd"]: {"prod.gd": [2, 3, 4]},
+        IDENTITIES["prod2.gd"]: {"prod2.gd": [2, 3, 4]}},
+        instrumentable={"prod.gd": [2, 3, 4], "prod2.gd": [2, 3, 4]})
     return proj, [str(proj / "prod.gd"), str(proj / "prod2.gd")]
 
 

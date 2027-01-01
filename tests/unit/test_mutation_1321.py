@@ -341,9 +341,11 @@ class TestSpec001AutoScan:
         """SEE-1581：新鲜运行时映射 → 精确测试脚本集（选择目录包装）。"""
         proj, files = _write_project(tmp_path)
         from pathlib import Path as _P
-        from tests.unit.attribution_fixtures import write_map
+        # B08-1 等价适配：账本供面（行事实种子，write_map 旧图退役）。
+        from tests.unit.attribution_fixtures import line_facts_map
         rel = _P(files[0]).resolve().relative_to(_P(proj).resolve()).as_posix()
-        write_map(_P(proj), {rel: ["test_save.gd::test_ok"]}, legacy_compat=True)
+        line_facts_map(_P(proj), {"test_save.gd::test_ok": {rel: [2]}},
+                       instrumentable={rel: [2, 3]})
         executor.run_mutation_files([files[0]], proj, budget=1,
                                     select_mode="file")
         assert fake_gut["globs"][0].startswith(

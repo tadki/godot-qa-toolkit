@@ -36,11 +36,12 @@ def test_stale_map_enters_renewal(tmp_path, monkeypatch):
     显式 `--attribution-map` 入口退役——地图唯一、在默认位置过期。"""
     monkeypatch.setenv(ams.ENV_MODE, "auto")
     proj = _project(tmp_path)
-    map_path = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]},
-                         legacy_compat=True)
+    # B08-1 等价适配：账本供面（账本 heads.json 字节为「产物不变」核对
+    # 对象）；目标漂移 → file_sha256 绑定失配 → stale。
+    map_path = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
     # 目标文件漂移 → 映射过期（file_sha256 绑定失配）
     (proj / "calc.gd").write_text(TARGET + "\n# drift\n")
-    before = Path(map_path).read_bytes()
+    before = (Path(map_path) / "heads.json").read_bytes()
     # SEE-1771 r5：stale 显式 map 不再原地续新改写——具名 stale 终态
     # （唯一续新链 = attrmap refresh 阶梯）
     with pytest.raises(ams.MutationSelectionError) as ei:
@@ -48,4 +49,4 @@ def test_stale_map_enters_renewal(tmp_path, monkeypatch):
     assert "stale" in str(ei.value) or "drift" in str(ei.value)
     assert "auto_update_still_stale" in ei.value.reason
     # 桩拒绝续新 → 既有产物字节不变（provenance 保护语义不变）
-    assert Path(map_path).read_bytes() == before
+    assert (Path(map_path) / "heads.json").read_bytes() == before

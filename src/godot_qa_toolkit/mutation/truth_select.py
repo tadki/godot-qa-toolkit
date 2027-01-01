@@ -154,7 +154,8 @@ def _tests_for_target(pack: dict, root: str) -> "tuple[list[str], list[str]]":
     candidates = ({s for ss in (pack.get("line_scripts") or {}).values()
                    for s in ss}
                   | set(pack.get("script_rows") or {}))
-    names = {Path(s).name for s in candidates}
+    # 候选段两形态归一（真机 probe 记录 script 字段可能为全身份形态）。
+    names = {Path(s.partition("::")[0]).name for s in candidates}
     return _resolve_script_paths(_test_scripts_by_name(root), names)
 
 

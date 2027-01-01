@@ -438,11 +438,11 @@ def test_mutation_dry_run_cli_estimates_forced_rerun(tmp_path, monkeypatch):
     script = proj / "tests" / "t.gd"
     script.write_text("extends GutTest\nfunc t1():\n\tpass\n",
                       encoding="utf-8")
-    map_path = proj / ".qa-cache" / "attribution-map.json"
-    map_path.parent.mkdir(parents=True, exist_ok=True)
-    map_path.write_text(_json.dumps(_dryrun_map_doc(proj, target, {
-        4: ["test_a.gd::t1"], 7: ["test_b.gd::t2"],
-    })), encoding="utf-8")
+    # B08-1 等价适配：行事实账本供面（同线事实集 4→t1、7→t2）。
+    from tests.unit.attribution_fixtures import line_facts_map as _lfm
+    map_path = _lfm(proj, {"test_a.gd::t1": {"calc.gd": [4]},
+                           "test_b.gd::t2": {"calc.gd": [7]}},
+                    instrumentable={"calc.gd": [4, 5, 7]})
     src = target.read_text(encoding="utf-8")
     header_hash, _, mutants, scopes = build_manifest(
         src, str(target), _collect_mutations(src, str(target)))

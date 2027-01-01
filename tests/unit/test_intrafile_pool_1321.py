@@ -130,11 +130,12 @@ class TestIntraFileJobs:
         jobs=2（收集数 3 > 2）保证走分片路径——SEE-1413 起总数 ≤ jobs 退串行。"""
         proj, files = _write_project(tmp_path)
         from pathlib import Path as _P
-        from tests.unit.attribution_fixtures import write_map
+        # B08-1 等价适配：账本供面（宇宙全集 target_files 由
+        # production_gd_universe 自动登记，other.gd 绑定含于 meta）。
+        from tests.unit.attribution_fixtures import line_facts_map
         rel = _P(files[0]).resolve().relative_to(_P(proj).resolve()).as_posix()
-        # §SPEC-029：宇宙全集绑定（other.gd 进 file_sha256）
-        write_map(_P(proj), {rel: ["test_save.gd::test_ok"],
-                             "other.gd": []}, legacy_compat=True)
+        line_facts_map(_P(proj), {"test_save.gd::test_ok": {rel: [2]}},
+                       instrumentable={rel: [2, 3]})
         baselines = {"n": 0}
         monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
         monkeypatch.setattr(

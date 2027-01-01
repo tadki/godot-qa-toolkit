@@ -61,7 +61,7 @@ def test_dry_run_reports_selection_stage_and_map_scale(
     target = project / "calc.gd"
     target.write_text(TARGET_SRC, encoding="utf-8")
     write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]},
-              legacy_compat=True)
+              legacy_compat=False)
 
     fake_time = _patch_fake_stage_time(monkeypatch)
     real_site_granularity = planner.site_granularity
@@ -115,7 +115,7 @@ def test_dry_run_planning_covers_map_preview(
     target = project / "calc.gd"
     target.write_text(TARGET_SRC, encoding="utf-8")
     write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]},
-              legacy_compat=True)
+              legacy_compat=False)
 
     fake_time = _patch_fake_stage_time(monkeypatch)
     real_preview = ms.map_preview_state
@@ -171,7 +171,7 @@ def test_dry_run_static_plan_computed_once_reused_in_planning(
     target = project / "calc.gd"
     target.write_text(TARGET_SRC, encoding="utf-8")
     write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]},
-              legacy_compat=True)
+              legacy_compat=False)
 
     real_static_plan = plancheck.static_plan
     calls = []
@@ -222,7 +222,7 @@ def test_dry_run_resolve_selection_in_selection_stage(
     target = project / "calc.gd"
     target.write_text(TARGET_SRC, encoding="utf-8")
     write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]},
-              legacy_compat=True)
+              legacy_compat=False)
 
     fake_time = _patch_fake_stage_time(monkeypatch)
     real_resolve = truth_select.resolve_selection

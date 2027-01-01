@@ -31,12 +31,14 @@ def _project(tmp_path: Path) -> Path:
 
 
 def _stale_event_map(proj: Path) -> str:
-    """新鲜映射但 increment.event_counts_stale=true（真实增量产物形态）。"""
+    """新鲜账本但 increment.event_counts_stale=true（B08-1 等价适配：
+    披露位注入 heads.meta.increment，账本标识路径返回）。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+
     map_path = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]},
-                         legacy_compat=True)
-    doc = json.loads(Path(map_path).read_text(encoding="utf-8"))
-    doc["increment"] = {"mode": "incremental", "event_counts_stale": True}
-    Path(map_path).write_text(json.dumps(doc), encoding="utf-8")
+                         legacy_compat=False)
+    ls.merge_heads(str(proj), {"meta": {"increment": {
+        "mode": "incremental", "event_counts_stale": True}}})
     return map_path
 
 

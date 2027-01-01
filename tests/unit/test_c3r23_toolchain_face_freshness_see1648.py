@@ -227,11 +227,26 @@ def test_assert_map_fresh_passes_consistent_toolchain_face(tmp_path):
 
 
 # ───────────────── R1-⑤：选面出口具名原因 ─────────────────
-def test_selection_reason_names_toolchain_drift(tmp_path):
+def test_selection_reason_names_toolchain_drift(tmp_path, monkeypatch):
     """`_evaluate` 的 granular reason 映射：工具链面漂移 → 具名
-    report_recipe_hash_drift（0d14f98 上直接判新鲜 → runtime_mapping）。"""
+    report_recipe_hash_drift（0d14f98 上直接判新鲜 → runtime_mapping）。
+    B08-1 等价适配：账本供面 + `selection_facts` 缝注入 env_subkey 失配
+    （工具链漂移的账本对应物，P12 映射回原标签）。"""
     proj = _make_project(tmp_path)
-    _drift_toolchain_face(proj)
+    from godot_qa_toolkit.mutation import truth_select
+    from tests.unit.attribution_fixtures import line_facts_map
+
+    line_facts_map(proj, {"test_a.gd::test_x": {"prod.gd": [2]}},
+                   instrumentable={"prod.gd": [2, 3]})
+    real_facts = truth_select.selection_facts(str(proj), "prod.gd")
+    drifted = dict(real_facts)
+    drifted["fresh"] = False
+    drifted["mismatches"] = [{"identity": "test_a.gd::test_x",
+                              "kind": "env_subkey",
+                              "field": "godot_version",
+                              "reason": "toolchain drift"}]
+    monkeypatch.setattr(truth_select, "selection_facts",
+                        lambda *a, **k: drifted)
     from godot_qa_toolkit.mutation.truth_select import resolve_selection
 
     sel = resolve_selection(str(proj), str(proj / "prod.gd"), strict=False)

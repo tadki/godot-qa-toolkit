@@ -243,11 +243,15 @@ def test_c2_inject_one_applies_group_concurrency_cap():
 # CL2 — measure run 行映射可用性校验新鲜度
 # --------------------------------------------------------------------------
 def test_c2_attribution_usable_rejects_stale_map(tmp_path):
-    """B07b 账本口径：attribution_usable 判「账本在场 fresh + 臂有效 +
-    导出文件时间锚」——账本缺席或记录过期 → False（不得冒充本轮证据）。"""
+    """B07b 窄修（P11 收敛）：attribution_usable 判「账本在场 fresh +
+    臂有效」；`--test-attribution` 导出文件与旧「本轮时间锚」mtime 不再
+    参与判定（本轮证据的新鲜由账本 R+M+T 承担）——账本缺席或记录过期
+    → False（不得冒充本轮证据）。改走公开入口
+    `measurement.run_exit.attribution_usable`（E4a 私有引用清零）。"""
     from godot_qa_toolkit.attrmap import ledger_store as ls
     from godot_qa_toolkit import toolchain_face
     from godot_qa_toolkit.digest import sha256_file
+    from godot_qa_toolkit.measurement.run_exit import attribution_usable
     proj = tmp_path / "proj"
     proj.mkdir()
     (proj / "utils").mkdir()
@@ -255,9 +259,9 @@ def test_c2_attribution_usable_rejects_stale_map(tmp_path):
     amap = tmp_path / "map.json"
     amap.write_text("{}", encoding="utf-8")
     now = time.time()
-    # 账本缺席 → False
-    assert cli._attribution_usable(str(amap), now, str(proj)) is False
-    # 账本在但导出文件时间锚陈旧 → False
+    # 账本缺席 → False（导出文件在场也不算可用）
+    assert attribution_usable(str(amap), now, str(proj)) is False
+    # 种 fresh 账本：可用性只看账本（导出文件 mtime 陈旧不再参与判定）
     root_s = str(proj)
     universe = toolchain_face.production_gd_universe(root_s)
     ls.put_records(root_s, [], meta_updates={
@@ -271,7 +275,9 @@ def test_c2_attribution_usable_rejects_stale_map(tmp_path):
                             "instrumentable_lines": {}, "file_identities": {}})
     old = now - 3600
     os.utime(amap, (old, old))
-    assert cli._attribution_usable(str(amap), now, str(proj)) is False, \
-        "陈旧映射不得冒充本轮可用证据"
-    os.utime(amap, (now, now))
-    assert cli._attribution_usable(str(amap), now, str(proj)) is True
+    assert attribution_usable(str(amap), now, str(proj)) is True, \
+        "P11：mtime 时间锚退役，账本 fresh 即可用"
+    # 账本记录过期（目标文件内容漂移 → R 失配）→ False
+    (proj / "utils" / "calc.gd").write_text("func a():\n\treturn 2\n")
+    assert attribution_usable(str(amap), now, str(proj)) is False, \
+        "账本记录过期不得冒充本轮可用证据"

@@ -10,37 +10,37 @@ union 认证判定、单臂暂停判定、双臂未认证档判定与 measure ru
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from godot_qa_toolkit.map_error_types import MapContractError
+
 
 def attribution_usable(attribution_out, run_started: float,
                        project_root: str | None = None) -> bool:
-    """行映射可用性（A22 中央校验；B07b 按 P11 改账本口径）：账本在场、
-    账本新鲜（R+M+T 读门）且执行臂有效才算可用；`--test-attribution`
-    的显式导出只是一次性导出产物，不再作为判可用性的输入读取
-    （不读 `recipe_hash_pristine`/`report_recipe_hash`）。
+    """行映射可用性（A22 中央校验；B07b 窄修按 P11 收敛）：可用性只看
+    账本在场且新鲜（R+M+T 读门）与执行臂有效两项中央校验；
+    `attribution_out`/`run_started` 形参仅为签名兼容保留，函数体不读
+    （`--test-attribution` 的显式导出只是一次性导出产物，不作为判可用性
+    的输入；旧「本轮时间锚」mtime 判定按 P11 退役——本轮证据的新鲜由
+    账本 R+M+T 承担；不读 `recipe_hash_pristine`/`report_recipe_hash`）。
 
     union 不可认证 ≠ 产物不可用——陈旧产物不得冒充本轮可用证据。
-    """
-    if not attribution_out:
+    `project_root` 缺省 None 时无账本根可判 → 不可用（不再从导出路径
+    反推工程根）。"""
+    if not project_root:
         return False
-    from pathlib import Path as _P
-
     try:
         _le = __import__('importlib').import_module(
             'godot_qa_toolkit.attrmap.ledger_entry')  # see1819-bazel-adaptation
-        root = _P(project_root) if project_root \
-            else _P(attribution_out).parent.parent
+        root = str(Path(project_root))
         # 中央校验 1：账本在场且新鲜（R+M+T 单一读门）。
-        st = _le.freshness_state(str(root))
+        st = _le.freshness_state(root)
         if not (st.get("present") and st.get("fresh")):
             return False
         # 中央校验 2：臂执行完整性（arms_valid = probes/bundles/pairs
         # 执行证据判定，账本 arms_state 同源）。
-        if not _le.execution_evidence(str(root)).get("arms_valid"):
-            return False
-        # 中央校验 3：本轮时间锚（导出文件不早于本轮开始——防止上轮
-        # 产物冒充本轮证据）。
-        return _P(attribution_out).stat().st_mtime >= run_started - 1.0
-    except (OSError, ValueError):
+        return bool(_le.execution_evidence(root).get("arms_valid"))
+    except (OSError, ValueError, MapContractError):
         return False
 
 def acceptance_paused_single_arm(report: dict) -> bool:

@@ -46,9 +46,9 @@ def _run(tmp_path, monkeypatch, *, ok: bool, pairs: int,
     # 产物随报告落盘，路径由代码推导为 <out>.attribution.json
     amap = Path(str(out) + ".attribution.json")
     amap.write_text(json.dumps(_map_doc(pairs)), encoding="utf-8")
-    # B07b 账本口径适配：attribution_usable 判「账本在场 fresh + 臂有效 +
-    # 导出文件时间锚」——usable 用例种 fresh 账本，无可用映射用例保持
-    # 账本缺席（present=False → usable=False）。
+    # B07b 账本口径适配（窄修 P11 收敛）：attribution_usable 判「账本在场
+    # fresh + 臂有效」，导出文件与 mtime 时间锚不参与判定——usable 用例
+    # 种 fresh 账本，无可用映射用例保持账本缺席（present=False → False）。
     if ledger_fresh:
         from godot_qa_toolkit import toolchain_face
         from godot_qa_toolkit.attrmap import ledger_store as ls

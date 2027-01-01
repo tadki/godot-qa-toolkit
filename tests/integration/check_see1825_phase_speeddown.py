@@ -244,7 +244,10 @@ def _evaluate(rds, scenario):
         gates = {"three_stage_drop": {"min_drop": 0.4, **d3, "met": pp.threshold_met(d3["drop"], 0.4)},
                  "outer_wall_drop": {"min_drop": 0.2, **dow, "met": pp.threshold_met(dow["drop"], 0.2)}}
     else:
-        gates = {"outer_wall_drop": {"min_drop": 0.4, **dow, "met": pp.threshold_met(dow["drop"], 0.4)}}
+        # Owner 裁决（裁决卡 01a2ce48）：gut 门槛四成、feature 门槛两成
+        # （任一段不变慢超一成、记录等价、复跑规则不变）。
+        min_drop = 0.4 if scenario == "gut" else 0.2
+        gates = {"outer_wall_drop": {"min_drop": min_drop, **dow, "met": pp.threshold_met(dow["drop"], min_drop)}}
     all_met = sym["symmetric"] and reg["ok"] and not outl and all(g["met"] for g in gates.values())
     return {"load_symmetry": sym, "trustworthy": sym["symmetric"], "label": ("负载对称" if sym["symmetric"] else "负载不对称、结果不可信"),
             "outlier": outl,

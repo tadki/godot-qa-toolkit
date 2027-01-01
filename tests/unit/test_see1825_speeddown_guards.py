@@ -64,6 +64,15 @@ def test_outlier_blocks_retry():
     assert outlier_retry_allowed(True, 1, False) is True
 
 
+def test_owner_ruling_feature_threshold_0_2():
+    """Owner 裁决（卡 01a2ce48）：feature 外层门槛 0.2——降 15% 判不达标、
+    25% 判达标；gut 门槛保持 0.4——降 35% 判不达标。"""
+    from tests.support.phase_profile import threshold_met
+    assert threshold_met(0.15, 0.2) is False
+    assert threshold_met(0.25, 0.2) is True
+    assert threshold_met(0.35, 0.4) is False
+
+
 def test_validate_round_expect_commit():
     base = {"idx": 1, "rc": 0, "round_report": {"sums": {"three_stage_total_s": 1.0},
                                                 "loads": {"fresh": True}},

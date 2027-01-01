@@ -152,9 +152,10 @@ def validate_profile_report(report: dict, baseline: bool = False) -> list:
         if not isinstance(agg, dict) or not agg:
             fails.append(f"substeps missing for stage {stage}")
             continue
-        if not agg.get("items"):
+        if not agg.get("items") and float(agg.get("wall_s") or 0) > 0:
             fails.append(f"substeps empty for stage {stage}")
-        if not agg.get("ok"):
+        # 零工作量段（wall=0，如 feature 场景的 templates）合法空子步
+        if not agg.get("ok") and not baseline:
             if baseline:
                 # §SPEC-075④：基线轮跳过覆盖与残差校验（旧代码没有新缝隙），
                 # rc/计时字段/提交号/负载/负控照常校验。

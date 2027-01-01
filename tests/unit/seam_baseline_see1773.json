@@ -1122,8 +1122,6 @@
   "tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.reporting|_mutant_record": 12,
   "tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.runner|_LAST_LEG_TAIL": 8,
   "tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.runner|_run_cold_legs": 8,
-  "tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project": 2,
-  "tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.runner|_run_single_mutant": 10,
   "tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.worker_channel|_host_wait_resolver": 3,
   "tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.worker_channel|_record_leg_duration": 3,
   "tests/unit/test_see1738_cr_repair.py|godot_qa_toolkit.gherkin.mutate_runner|_WORKER_DIAG_LINES": 4,

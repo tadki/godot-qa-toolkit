@@ -1436,6 +1436,21 @@
    "patch_baseline_total_after": 1858,
    "e4a_total_before": 2214,
    "e4a_total_after": 2202
+  },
+  {
+   "batch": "b5_k_narrow",
+   "files": [
+    "tests/unit/test_see1728_k_narrow.py"
+   ],
+   "removed_keys_in_step": [
+    "private|tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project",
+    "private|tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.runner|_run_single_mutant"
+   ],
+   "patch_baseline_total_before": 1858,
+   "patch_baseline_total_after": 1846,
+   "baseline_total_now": 1846,
+   "e4a_total_before": 2202,
+   "e4a_total_after": 2190
   }
  ],
  "baseline_after": {
@@ -2249,8 +2264,6 @@
   "private|tests/unit/test_see1728_k.py|godot_qa_toolkit.mutation.runner|_LAST_LEG_TAIL": 1,
   "private|tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.merging|_x": 1,
   "private|tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.runner|_LAST_LEG_TAIL": 8,
-  "private|tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project": 2,
-  "private|tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.runner|_run_single_mutant": 10,
   "private|tests/unit/test_see1738_cr_repair.py|godot_qa_toolkit.gherkin.mutate_runner|_shutdown_worker": 1,
   "private|tests/unit/test_see1738_cr_repair.py|godot_qa_toolkit.gherkin.mutate_runner|_spawn_worker": 1,
   "private|tests/unit/test_see1738_hang_projection.py|godot_qa_toolkit.mutation.merging|_x": 1,
@@ -2588,5 +2601,5 @@
   "unattributed|tests/unit/test_see1728_b_named_host_exit.py|(unresolved)|_session": 1,
   "unattributed|tests/unit/test_see1811_harden_faultarms.py|(unresolved)|(nonconst)": 2
  },
- "e4a_total_now": 2214
+ "e4a_total_now": 2194
 }

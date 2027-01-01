@@ -23,6 +23,7 @@ from godot_qa_toolkit.mutation import (  # noqa: E402
 
 from tests.unit.k_fixtures import (  # noqa: E402,F401
     DiffPlan, _classify_by_verdict, plan_diff)
+from tests.support.gut_leg_fake import make_loop_fixture as _make_loop_fixture
 
 _K_FACE = "res://.gqt-attr-select/f1/"
 
@@ -85,6 +86,7 @@ class TestK1NarrowFixG1:
             self.line, self.column = i + 1, 1
             self.stable_id, self.scope_id = f"s#{i}", "add"
             self.file, self.operator = "calc.gd", "0→1"
+            self.start_pos, self.end_pos = -1, -1
 
     class _Store:
         def __init__(self) -> None:
@@ -118,13 +120,9 @@ class TestK1NarrowFixG1:
             from godot_qa_toolkit.mutation.reporting import _mutant_record
             return _mutant_record(m, verdict, "probe", src="")
 
-        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
+        _p_leg, _proot_leg, _src_leg, _slot_leg, _trel_leg = _make_loop_fixture(monkeypatch, fake_leg, [self._M(i) for i in range(len(plans))], (str(tmp_path) if tmp_path is not None else __import__('tempfile').mkdtemp()))
         root = str(tmp_path) if tmp_path is not None else "."
-        pairs = runner._run_cold_legs(
-            "calc.gd", root, "src", "bak",
-            [self._M(i) for i in range(len(plans))],
-            self.FACE, set(), False, None, "", "", "", None, None, store, {},
-            {"add": "h"}, kill_bail=True, direct_scripts=self.SCRIPTS)
+        pairs = runner._run_cold_legs(_p_leg, _proot_leg, _src_leg, "bak", [self._M(i) for i in range(len(plans))], self.FACE, set(), False, slot=_slot_leg, auto_name="", target_rel=_trel_leg, target_res="res://calc.gd", ownership_fn=None, reporter=None, store2=store, prior_entries={}, scopes={"add": "h"}, kill_bail=True, direct_scripts=self.SCRIPTS)
         return pairs, calls
 
     def _scripts_key(self) -> str:
@@ -342,6 +340,7 @@ class TestK3NarrowG2:
             self.line, self.column = i + 1, 1
             self.stable_id, self.scope_id = f"s#{i}", "add"
             self.file, self.operator = "calc.gd", "0→1"
+            self.start_pos, self.end_pos = -1, -1
 
     class _Store:
         def __init__(self) -> None:
@@ -368,11 +367,8 @@ class TestK3NarrowG2:
             from godot_qa_toolkit.mutation.reporting import _mutant_record
             return _mutant_record(m, "killed", "probe", src="")
 
-        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
-        pairs = runner._run_cold_legs(
-            "calc.gd", str(tmp_path), "src", "bak", [self._M(0)], self.FACE, set(),
-            False, None, "", "", "", None, None, self._Store(), {},
-            {"add": "h"}, kill_bail=False)
+        _p_leg, _proot_leg, _src_leg, _slot_leg, _trel_leg = _make_loop_fixture(monkeypatch, fake_leg, [self._M(0)], str(tmp_path))
+        pairs = runner._run_cold_legs(_p_leg, _proot_leg, _src_leg, "bak", [self._M(0)], self.FACE, set(), False, slot=_slot_leg, auto_name="", target_rel=_trel_leg, target_res="res://calc.gd", ownership_fn=None, reporter=None, store2=self._Store(), prior_entries={}, scopes={"add": "h"}, kill_bail=False)
         assert len(calls) == 2, f"单腿复核一次：{calls}"
         assert pairs[0][1]["verdict"] == "killed"
         assert "transient hang" in (pairs[0][1].get("reason") or "")
@@ -395,11 +391,8 @@ class TestK3NarrowG2:
                 return _mutant_record(m, "timeout", "probe", src="")
             return _mutant_record(m, "killed", "probe", src="")
 
-        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
-        pairs = runner._run_cold_legs(
-            "calc.gd", str(tmp_path), "src", "bak", [self._M(i) for i in range(4)],
-            self.FACE, set(), False, None, "", "", "", None, None,
-            self._Store(), {}, {"add": "h"}, kill_bail=False)
+        _p_leg, _proot_leg, _src_leg, _slot_leg, _trel_leg = _make_loop_fixture(monkeypatch, fake_leg, [self._M(i) for i in range(4)], str(tmp_path))
+        pairs = runner._run_cold_legs(_p_leg, _proot_leg, _src_leg, "bak", [self._M(i) for i in range(4)], self.FACE, set(), False, slot=_slot_leg, auto_name="", target_rel=_trel_leg, target_res="res://calc.gd", ownership_fn=None, reporter=None, store2=self._Store(), prior_entries={}, scopes={"add": "h"}, kill_bail=False)
         assert len(calls) == 5, f"挂起腿复核一次：{calls}"
         assert pairs[0][1]["verdict"] == "killed", \
             "同轮两次卡住 → killed（不再落 timeout_pinned 档）"
@@ -424,10 +417,9 @@ class TestK3NarrowG2:
             from godot_qa_toolkit.mutation.reporting import _mutant_record
             return _mutant_record(m, verdict, "probe", src="")
 
-        monkeypatch.setattr(runner, "_run_single_mutant", leg)
-        monkeypatch.setattr(runner, "_run_gut_on_project",
-                            lambda root, timeout_s=60, tests_glob=None:
-                            (0, "baseline ok"))
+        from tests.support.gut_leg_fake import install_e2e_bridge
+        install_e2e_bridge(monkeypatch, leg,
+                           "func add(a, b):\n\treturn a + b\n", "+", ["*", "-", "/"])
         r1 = mrunner_run(target, proj)
         s1 = r1.get("summary") or {}
         # 第一轮即判「变异体导致不终止」（不再是 timeout_pinned 档）
@@ -466,10 +458,9 @@ class TestK3NarrowG2:
             from godot_qa_toolkit.mutation.reporting import _mutant_record
             return _mutant_record(m, "timeout", "probe", src="")
 
-        monkeypatch.setattr(runner, "_run_single_mutant", leg)
-        monkeypatch.setattr(runner, "_run_gut_on_project",
-                            lambda root, timeout_s=60, tests_glob=None:
-                            (0, "baseline ok"))
+        from tests.support.gut_leg_fake import install_e2e_bridge
+        install_e2e_bridge(monkeypatch, leg,
+                           "func add(a, b):\n\treturn a + b\n", "+", ["*", "-", "/"])
         r1 = mrunner_run(target, proj)
         assert r1.get("ok") is True, "两次卡住判击杀 → 满足 ok 门"
         assert (r1.get("summary") or {}).get("nontermination_killed") == 3
@@ -492,11 +483,8 @@ class TestK3NarrowG2:
             verdict = "killed" if len(seen) == 1 else "timeout"
             return _mutant_record(m, verdict, "probe", src="")
 
-        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
-        runner._run_cold_legs(
-            "calc.gd", str(tmp_path), "src", "bak", [self._M(0), self._M(1)],
-            self.FACE, set(), False, None, "", "", "", None, None, store,
-            {}, {"add": "h"}, kill_bail=False)
+        _p_leg, _proot_leg, _src_leg, _slot_leg, _trel_leg = _make_loop_fixture(monkeypatch, fake_leg, [self._M(0), self._M(1)], str(tmp_path))
+        runner._run_cold_legs(_p_leg, _proot_leg, _src_leg, "bak", [self._M(0), self._M(1)], self.FACE, set(), False, slot=_slot_leg, auto_name="", target_rel=_trel_leg, target_res="res://calc.gd", ownership_fn=None, reporter=None, store2=store, prior_entries={}, scopes={"add": "h"}, kill_bail=False)
         assert seen[0][1] == [], "第一腿前库为空"
         assert seen[1][1] != [], "第二腿执行时第一腿已入库（中断安全）"
 
@@ -534,12 +522,8 @@ class TestK3NarrowG2:
             from godot_qa_toolkit.mutation.reporting import _mutant_record
             return _mutant_record(m, verdict, "probe", src="")
 
-        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
-        pairs = runner._run_cold_legs(
-            "calc.gd", str(tmp_path), "src", "bak", [self._M(i) for i in range(6)],
-            self.FACE, set(), False, None, "", "", "", None,
-            reporter=reporter, store2=self._Store(), prior_entries={},
-            scopes={"add": "h"}, kill_bail=False)
+        _p_leg, _proot_leg, _src_leg, _slot_leg, _trel_leg = _make_loop_fixture(monkeypatch, fake_leg, [self._M(i) for i in range(6)], str(tmp_path))
+        pairs = runner._run_cold_legs(_p_leg, _proot_leg, _src_leg, "bak", [self._M(i) for i in range(6)], self.FACE, set(), False, slot=_slot_leg, auto_name="", target_rel=_trel_leg, target_res="res://calc.gd", ownership_fn=None, reporter=reporter, store2=self._Store(), prior_entries={}, scopes={}, kill_bail=False)
         assert reporter.relabels == [], \
             "归档回退已移除——进度面不得再被改档"
         assert reporter.counts.get("killed") == 5, reporter.counts
@@ -559,11 +543,8 @@ class TestK3NarrowG2:
             from godot_qa_toolkit.mutation.reporting import _mutant_record
             return _mutant_record(m, "killed", "probe", src="")
 
-        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
-        runner._run_cold_legs(
-            "calc.gd", str(tmp_path), "src", "bak", [self._M(0)], self.FACE, set(),
-            False, None, "", "", "", None, None, self._Store(), {},
-            {"add": "h"}, kill_bail=False, direct_scripts=None)
+        _p_leg, _proot_leg, _src_leg, _slot_leg, _trel_leg = _make_loop_fixture(monkeypatch, fake_leg, [self._M(0)], str(tmp_path))
+        runner._run_cold_legs(_p_leg, _proot_leg, _src_leg, "bak", [self._M(0)], self.FACE, set(), False, slot=_slot_leg, auto_name="", target_rel=_trel_leg, target_res="res://calc.gd", ownership_fn=None, reporter=None, store2=self._Store(), prior_entries={}, scopes={"add": "h"}, kill_bail=False, direct_scripts=None)
         key = host_wait.face_key(self.FACE)
         history = host_wait._HISTORY.get(key, [])
         assert len(history) == 1, \
@@ -591,7 +572,8 @@ class TestSpec023ColdHangRegistry:
     def _mutant(self):
         return types.SimpleNamespace(
             kind="boundary", original="0", mutated="1", line=3, column=1,
-            stable_id="s#0", scope_id="sc", file="calc.gd", operator="0→1")
+            stable_id="s#0", scope_id="sc", file="calc.gd", operator="0→1",
+            start_pos=-1, end_pos=-1)
 
     def _store(self):
         class _S:
@@ -617,11 +599,8 @@ class TestSpec023ColdHangRegistry:
                 return _mutant_record(m, "timeout", "probe", src="")
             return _mutant_record(m, "killed", "probe", src="")
 
-        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
-        pairs = runner._run_cold_legs(
-            "calc.gd", str(tmp_path), "src", "bak", [self._mutant()], self.FACE, set(),
-            False, None, "", "", "", None, None, self._store(), {},
-            {"sc": "h"}, kill_bail=False)
+        _p_leg, _proot_leg, _src_leg, _slot_leg, _trel_leg = _make_loop_fixture(monkeypatch, fake_leg, [self._mutant()], str(tmp_path))
+        pairs = runner._run_cold_legs(_p_leg, _proot_leg, _src_leg, "bak", [self._mutant()], self.FACE, set(), False, slot=_slot_leg, auto_name="", target_rel=_trel_leg, target_res="res://calc.gd", ownership_fn=None, reporter=None, store2=self._store(), prior_entries={}, scopes={"sc": "h"}, kill_bail=False)
         v = pairs[0][1]
         assert v["verdict"] == "killed", v
         assert not v.get("killed_by_nontermination"), v
@@ -643,11 +622,8 @@ class TestSpec023ColdHangRegistry:
             from godot_qa_toolkit.mutation.reporting import _mutant_record
             return _mutant_record(m, "timeout", "probe", src="")
 
-        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
-        runner._run_cold_legs(
-            "calc.gd", str(tmp_path), "src", "bak", [self._mutant()], self.FACE, set(),
-            False, None, "", "", "", None, None, self._store(), {},
-            {"sc": "h"}, kill_bail=False)
+        _p_leg, _proot_leg, _src_leg, _slot_leg, _trel_leg = _make_loop_fixture(monkeypatch, fake_leg, [self._mutant()], str(tmp_path))
+        runner._run_cold_legs(_p_leg, _proot_leg, _src_leg, "bak", [self._mutant()], self.FACE, set(), False, slot=_slot_leg, auto_name="", target_rel=_trel_leg, target_res="res://calc.gd", ownership_fn=None, reporter=None, store2=self._store(), prior_entries={}, scopes={"sc": "h"}, kill_bail=False)
         rows = hang_registry.rows()
         assert rows, "每次卡住都要登记"
         assert all(r.get("waited_ms") == 15000 for r in rows), rows

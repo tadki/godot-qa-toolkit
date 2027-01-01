@@ -308,19 +308,36 @@ def _mutated_text_for(src: str, m) -> str:
     return "".join(lines)
 
 
+def resolve_leg_out(out, request: RunRequest) -> RunResult:
+    """统一腿结果解析：``"timeout"`` 抛 TimeoutExpired；``"killed"``/``"survived"``
+    给带 GUT 流证据的标准输出；``"tail:<原文>"`` 或 ``(rc, tail)`` 自定义尾；
+    异常实例/类上抛；RunResult 原样返回。"""
+    if isinstance(out, BaseException):
+        raise out
+    if isinstance(out, type) and issubclass(out, BaseException):
+        raise out()
+    if out == "timeout":
+        raise subprocess.TimeoutExpired(cmd=["godot"],
+                                        timeout=request.timeout_s)
+    if out == "killed":
+        return make_leg_result(1, KILL_TAIL_STD, status="failed",
+                               label=request.label)
+    if out == "survived":
+        return make_leg_result(0, SURVIVE_TAIL_STD, status="passed",
+                               label=request.label)
+    if isinstance(out, str) and out.startswith("tail:"):
+        return make_leg_result(1, out[5:], status="failed",
+                               label=request.label)
+    return coerce_result(out, request)
+
+
 class SlotLegPlan:
     """按影子槽内真实注入后的目标文件内容识别 mutant 的腿替身。
 
     真身 ``_run_single_mutant`` 已把变异写进 ``request.project_root``（即影子槽
     目录）下的目标文件；本替身只读这个外部落盘产物映射回 mutant 对象，调用
-    ``outcome_fn(m, nth_for_m, nth_total, request)`` 得到该腿外部结果：
-      - ``"timeout"`` → 抛 ``subprocess.TimeoutExpired``（与真身超时同路径）
-      - ``"killed"`` → 返回带新失败标记与 GUT 流证据的 ``RunResult``
-      - ``"survived"`` → 返回通过腿 ``RunResult``
-      - ``str``（以 ``tail:`` 开头取余下原文）或 ``(rc, tail)`` → 自定义腿输出
-      - ``RunResult`` / ``BaseException`` → 原样返回或抛出
-    注入未发生（如基线腿，文件仍是原文）时 ``m=None`` 传给回调。
-    """
+    ``outcome_fn(m, nth_for_m, nth_total, request)`` 得到该腿外部结果。
+    注入未发生（如基线腿，文件仍是原文）时 ``m=None`` 传给回调。"""
 
     def __init__(self, mutants, original_src: str, target_rel: str, outcome_fn):
         self.target_rel = target_rel
@@ -344,24 +361,95 @@ class SlotLegPlan:
         nth_m = self._per_m.get(key, 0) + 1
         self._per_m[key] = nth_m
         self.calls.append(getattr(m, "stable_id", None))
-        out = self.outcome_fn(m, nth_m, len(self.calls), request)
-        if isinstance(out, BaseException):
-            raise out
-        if isinstance(out, type) and issubclass(out, BaseException):
-            raise out()
-        if out == "timeout":
-            raise subprocess.TimeoutExpired(cmd=["godot"],
-                                            timeout=request.timeout_s)
-        if out == "killed":
-            return make_leg_result(1, KILL_TAIL_STD, status="failed",
-                                   label=request.label)
-        if out == "survived":
-            return make_leg_result(0, SURVIVE_TAIL_STD, status="passed",
-                                   label=request.label)
-        if isinstance(out, str) and out.startswith("tail:"):
-            t = out[5:]
-            return make_leg_result(1, t, status="failed", label=request.label)
-        return coerce_result(out, request)
+        return resolve_leg_out(self.outcome_fn(m, nth_m, len(self.calls), request),
+                               request)
+
+
+def _current_leg_tail() -> str:
+    m = sys.modules.get("godot_qa_toolkit.mutation.runner")
+    v = m.__dict__.get("_LAST_LEG_TAIL") if m is not None else None
+    return v if isinstance(v, str) else ""
+
+
+def mutant_fake_to_leg(fake_fn, *, baseline_out: str = "survived"):
+    """把旧 mutant 级假函数桥成腿判定来源（不补丁任何生产函数）。
+
+    回调拿到由槽文件内容识别出的 mutant ``m`` 后调用 ``fake_fn(m)``——旧假函数
+    内部的闭包计数、``_LAST_LEG_TAIL`` 写入、领域异常抛出都在真实腿时序上发生；
+    再按它给出的 verdict 转成 ``cold.run_once`` 的外部返回/异常。"""
+
+    def outcome(m, *_):
+        if m is None:
+            return baseline_out
+        rec = fake_fn(m)
+        if isinstance(rec, dict):
+            v = rec.get("verdict")
+            if v == "timeout":
+                return "timeout"
+            if v == "killed":
+                return (1, _current_leg_tail() + "\n" + KILL_TAIL_STD)
+            if v == "survived":
+                return (0, _current_leg_tail() + "\n" + SURVIVE_TAIL_STD)
+            if v == "run_error":
+                return (1, "GQT_BEACON_FAIL: simulated run_error\n")
+        return rec
+
+    return outcome
+
+
+def make_loop_fixture(mp, fake_fn, mutants, root_dir, *,
+                      target_rel: str = "calc.gd",
+                      baseline_out: str = "survived"):
+    """为 ``_run_cold_legs`` 直调测试构造真身可跑的外部槽环境并装上桥接腿。
+
+    返回 ``(path_abs, project_root, original_src, slot_ns, target_rel)`` 供测试
+    传给 ``_run_cold_legs``。mutant 行内容按各 ``m.line`` 与 ``m.original`` 生成，
+    使真身注入器在同一行同一 token 上落变异。"""
+    from types import SimpleNamespace
+    mutants = list(mutants)
+    n_lines = max([getattr(m, "line", 1) or 1 for m in mutants] + [4]) + 2
+    lines = ["value = 9"] * n_lines
+    for m in mutants:
+        lines[(m.line or 1) - 1] = f"value = {m.original}"
+    src = "\n".join(lines) + "\n"
+    slot_dir = Path(str(root_dir)) / "slot_legs"
+    slot_dir.mkdir(parents=True, exist_ok=True)
+    slot_root = str(slot_dir)
+    rel_path = Path(target_rel)
+    abs_target = Path(str(root_dir)) / target_rel
+    abs_target.parent.mkdir(parents=True, exist_ok=True)
+    abs_target.write_text(src, encoding="utf-8")
+    plan = SlotLegPlan(mutants, src, target_rel,
+                       mutant_fake_to_leg(fake_fn, baseline_out=baseline_out))
+    mp.setattr(_cold_mod, "run_once", plan)
+    slot_ns = SimpleNamespace(root=slot_root)
+    slot_target = Path(slot_root) / target_rel
+    slot_target.parent.mkdir(parents=True, exist_ok=True)
+    slot_target.write_text(src, encoding="utf-8")
+    # 槽内目标文件与真实槽路径对齐（slot.root = slot_root，target_rel 指向同一文件）
+    return str(slot_target), slot_root, src, slot_ns, target_rel
+
+
+def install_e2e_bridge(mp, fake_fn, original_src: str, token: str,
+                       replacements: list[str], *,
+                       baseline_out=(0, "baseline ok")):
+    """端到端 ``run_mutation`` 用例的桥：按 token 精确 span 构造候选 mutant
+    供槽文件内容匹配，再用旧 mutant 级假函数 ``fake_fn`` 的判定驱动腿结果。"""
+    from godot_qa_toolkit.mutation.runner import Mutant
+    pos = original_src.index(token)
+    ms = []
+    for n, rep in enumerate(replacements):
+        ms.append(Mutant(
+            file="calc.gd", line=2,
+            column=pos - original_src.rindex("\n", 0, pos) + 1,
+            operator="AOR", original=token, mutated=rep, kind="AOR",
+            start_pos=pos, end_pos=pos + len(token),
+            scope_id="func:add", n=n, stable_id=f"calc.gd#func:add#{n}"))
+    plan = SlotLegPlan(
+        ms, original_src, "calc.gd",
+        mutant_fake_to_leg(fake_fn, baseline_out=baseline_out))
+    mp.setattr("godot_qa_toolkit.gutexec.cold.run_once", plan)
+    return plan
 
 
 def timeout_error(project_root: str = "", timeout_s: float = 1.0):

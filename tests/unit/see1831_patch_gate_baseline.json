@@ -810,8 +810,6 @@
   "private|tests/unit/test_see1728_k.py|godot_qa_toolkit.mutation.runner|_LAST_LEG_TAIL": 1,
   "private|tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.merging|_x": 1,
   "private|tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.runner|_LAST_LEG_TAIL": 8,
-  "private|tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project": 2,
-  "private|tests/unit/test_see1728_k_narrow.py|godot_qa_toolkit.mutation.runner|_run_single_mutant": 10,
   "private|tests/unit/test_see1738_cr_repair.py|godot_qa_toolkit.gherkin.mutate_runner|_shutdown_worker": 1,
   "private|tests/unit/test_see1738_cr_repair.py|godot_qa_toolkit.gherkin.mutate_runner|_spawn_worker": 1,
   "private|tests/unit/test_see1738_hang_projection.py|godot_qa_toolkit.mutation.merging|_x": 1,

@@ -201,12 +201,14 @@ def make_leaf(sub, orig):
         t0 = time.monotonic()
         r = orig(*a, **k)
         dt = time.monotonic() - t0
-        LEAVES.append({"group": grp, "sub": sub, "duration_s": round(dt, 5), "workload": _delta(before)})
+        LEAVES.append({"group": grp, "sub": sub, "duration_s": round(dt, 5), "workload": _delta(before),
+                       "scope_name": st[-1] if st else ""})
         return r
     return w
 def install_seam_hooks():
     from godot_qa_toolkit.attrmap import ledger_cycle as lc, ledger_gate as lg, ledger_writeback as lwb
     from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit.attrmap import ledger_key as lk_probe
     from godot_qa_toolkit.measurement import renew_exec, increment_runner as ir, ledger_gut_leg as lgl
     from godot_qa_toolkit.measurement import ledger_gherkin_leg as lgh
     from godot_qa_toolkit.gutexec import exec_slot
@@ -233,11 +235,24 @@ def install_seam_hooks():
     # §SPEC-074①：写回逐条归因内层叶子（逐条构建 / 逐条落盘 / 索引与
     # 摘要各建一次 / 逐条全表扫描计数——消除后应为 0 次）。缝隙在
     # 基线侧旧代码上可能不存在：容缺记入 skipped_hooks，不炸安装。
-    _safe_leaf(lwb, "_make_new_record", "wb:make_new_record")
     _safe_leaf(lwb, "_store_built", "wb:store_built")
     _safe_leaf(lwb, "_build_script_lane_index", "wb:script_lane_index_build")
     _safe_leaf(lwb, "_build_feature_rel_index", "wb:feature_rel_index_build")
     _safe_leaf(lwb, "_old_script_lane_rec_impl", "wb:script_lane_full_scan")
+    _safe_leaf(lwb, "merge_lines_for_record", "wb:merge_lines_for_record")
+    _safe_leaf(lwb, "_merge_functions_for", "wb:merge_functions")
+    _safe_leaf(lk_probe, "collect_record_inputs", "wb:collect_record_inputs")
+    _safe_leaf(lk_probe, "compute_record_key", "wb:compute_record_key")
+    _safe_leaf(lc, "_prod_universe", "sel:prod_universe")
+    _set(lwb, "_apply_gut_method_facts", make_scope("harvest", "apply_gut_method", lwb._apply_gut_method_facts))
+    _set(lwb, "_apply_script_lane_facts", make_scope("harvest", "apply_script_lane", lwb._apply_script_lane_facts))
+    _set(lwb, "_apply_gherkin_facts", make_scope("harvest", "apply_gherkin", lwb._apply_gherkin_facts))
+    _safe_leaf(lwb, "_gut_opt", "wb:gut_opt")
+    _safe_leaf(lwb, "_gherkin_opt", "wb:gherkin_opt")
+    _safe_leaf(lwb, "_script_skipped", "wb:script_skipped")
+    _safe_leaf(lwb, "_candidates_with_ran", "wb:candidates_with_ran")
+    _safe_leaf(lwb, "_script_lane_cands", "wb:script_lane_cands")
+    _safe_leaf(lwb, "_drop_gherkin_for_rerun_keys", "wb:drop_gherkin_rerun")
     if hasattr(ls, "_write_tmp"):
         orig_wt = ls._write_tmp
 
@@ -577,10 +592,31 @@ def _leg_or_skip(recs, wall):
     return pp.decompose_leg(recs, wall)
 
 
+APPLY_GLUE_SCOPES = ("apply_gut_method", "apply_script_lane", "apply_gherkin")
+
+
+def _apply_glue_records():
+    """§SPEC-074①：「其余」子步——apply 循环体内未被细粒度叶子覆盖的
+    胶水时间 = apply 范围墙钟 − 该范围内已挂叶子的时长（逐条构建、
+    逐条落盘等各自的归因不重复计入）。"""
+    out = []
+    leaves_by_scope = {}
+    for r in LEAVES:
+        leaves_by_scope.setdefault(r.get("scope_name") or "", 0.0)
+        leaves_by_scope[r.get("scope_name") or ""] += r["duration_s"]
+    for s in SCOPES:
+        if s["name"] in APPLY_GLUE_SCOPES and s["group"] == "harvest":
+            glue = round(max(0.0, s["wall_s"] - leaves_by_scope.get(s["name"], 0.0)), 4)
+            if glue > 0:
+                out.append({"name": f"wb:{s['name']}_glue", "duration_s": glue, "workload": {}})
+    return out
+
+
 def _build_substeps(stages, records_total, conc_stat):
     sel = pp.decompose_leg(_group_records("selection"), float(stages.get("selection") or 0.0))
     tpl = pp.decompose_leg(_group_records("templates"), float(stages.get("templates") or 0.0))
-    wb = pp.decompose_leg(_group_records("harvest"), float(stages.get("harvest_writeback") or 0.0))
+    wb = pp.decompose_leg(_group_records("harvest") + _apply_glue_records(),
+                          float(stages.get("harvest_writeback") or 0.0))
     rec = pp.decompose_leg(_group_records("freshness"), float(stages.get("freshness_recheck") or 0.0))
     leg_g = _leg_or_skip(_group_records("gut_prep"), _scope_wall("gut_prepare_wall"))
     leg_h = _leg_or_skip(_group_records("gh_prep"), _scope_wall("gh_prepare_wall"))

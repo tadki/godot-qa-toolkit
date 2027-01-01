@@ -534,60 +534,6 @@ def select_face_covered_lines_from_pack(pack, *, tests_glob=None,
             "stale": bool(pack.get("stale"))}
 
 
-def target_selection_facts(project_root, rel) -> dict:
-    """单目标选面事实包（SEE-1840 B08-1 查询单源）：一次装载（heads +
-    当前指针记录）同时给出统一新鲜状态（R+M+T，全量评估恰一次）与该
-    rel 的探针覆盖包、宇宙在场、文件绑定与 GUT 测试身份的函数面——
-    `truth_select` 文件级/行级/函数级选面共用，目标内零二次装载（显式
-    返回给各解析层复用，无模块级缓存）。
-
-    返回 `{present, fresh, mismatches, pack, in_universe,
-    file_sha256_bound, test_functions}`；无账本 `present=False`、pack 为
-    None。`file_sha256_bound` = 绑定该 rel 的当前记录输入摘要存在且全部
-    与当前盘上 sha 一致（任一漂移即 False——宁严不宽）。`test_functions`
-    = 当前 GUT 臂 test 车道探针记录（行事实覆盖该 rel）的
-    `{identity: 排序函数面}`。只读零写盘。"""
-    from godot_qa_toolkit.attrmap import ledger_gate
-    from godot_qa_toolkit.digest import sha256_file
-
-    root = str(Path(project_root).resolve())
-    heads = ls.read_heads(root)
-    if heads is None:
-        return {"present": False, "fresh": False, "mismatches": [],
-                "pack": None, "in_universe": False,
-                "file_sha256_bound": False, "test_functions": {}}
-    rel_n = _normalize_rel_arg(root, rel)
-    records = lk.load_ledger_records(root, heads)
-    state = ledger_gate.records_state(root, heads=heads, records=records)
-    pack = file_probe_coverage_batch(root, [rel_n], heads=heads,
-                                     records=records)[rel_n]
-    universe = {str(r).removeprefix("res://")
-                for r in _seq(heads, "target_files")}
-    test_functions: dict = {}
-    for rec in records:
-        if rel_n not in _of(rec, "lines"):
-            continue
-        if (rec.get("lane") == ls.LANE_TEST
-                and rec.get("arm") == ls.ARM_GUT
-                and rec.get("source") == ls.PROBE_SOURCE):
-            test_functions[str(rec.get("identity"))] = sorted(
-                set(rec.get("functions") or ()))
-    # file_sha256_bound：注册层绑定（heads.meta.file_sha256[rel] 与当前
-    # 盘上 sha 一致——与旧图 doc.file_sha256 同概念；零引用文件同样经
-    # 注册绑定，T 差集漂移在 R+M+T 内具名）。
-    meta_sha = ((_of(heads, "meta") or {}).get("file_sha256") or {}).get(rel_n)
-    try:
-        disk_sha = sha256_file(Path(root) / rel_n)
-    except OSError:
-        disk_sha = None
-    bound = isinstance(meta_sha, str) and bool(meta_sha) \
-        and disk_sha is not None and meta_sha == disk_sha
-    return {"present": True, "fresh": bool(state["fresh"]),
-            "mismatches": list(state["mismatches"]), "pack": pack,
-            "in_universe": rel_n in universe,
-            "file_sha256_bound": bool(bound),
-            "test_functions": test_functions}
-
 
 def ledger_fingerprint(project_root) -> str:
     """账本绑定指纹（B07b 派生缓存绑定单源；窄修改廉价指针摘要）：指针

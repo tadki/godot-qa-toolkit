@@ -144,7 +144,7 @@
 | `file_probe_coverage_batch` | `ledger_query.file_probe_coverage_batch`（B07a 批量查询单源） | 薄委托 | B07a `coverage/mapping`、`risk/map_measure` 批量消费方接入 |
 | `select_face_covered_lines` | `ledger_query.select_face_covered_lines`（B07b「按选面求覆盖行」全仓唯一实体：候选脚本集（行事实脚本段 ∪ 脚本窗口，零行事实回落 face_dirs）→ `tests_glob` 边界过滤（含 `.gqt-attr-select/` 不截断口径）与显式脚本集求交 → covered（test ∪ script 车道）∩ 可插桩） | 薄委托 | B07b `coverage/mapping`、`risk/map_measure`、`mutation/prefilter` 三入口共用（单源改错三处同红的判别测试在 `test_see1807_unified_api_edges`） |
 | `select_face_covered_lines_from_pack` | `ledger_query.select_face_covered_lines_from_pack`（同一实体的**纯推导层**：装载后单点推导，直接吃已装载覆盖包零二次装载；边界/求交/covered 推导与 `select_face_covered_lines` 逐语句一致） | 薄委托 | B07b 窄修 N1：`risk/map_measure`（闭包批量包）、`coverage/mapping`（`_mapping_ledger_probe` 包复用）走本入口，`mutation/prefilter` live 层经 `select_face_covered_lines`（装载后同走此层）——三入口共用同一纯推导层 |
-| `target_selection_facts` | `ledger_query.target_selection_facts`（B08-1 查询单源：一次装载同时给出统一新鲜状态 R+M+T 恰一次 + 该 rel 探针覆盖包/宇宙在场/文件绑定/GUT 函数面；返回 `{present, fresh, mismatches, pack, in_universe, file_sha256_bound, test_functions}`） | 薄委托 | B08-1 `mutation/truth_select` 文件级/行级/函数级选面共用（目标内零二次装载、无模块级缓存；性能判别测试在 `test_see1840_b081_selection.py`） |
+| `target_selection_facts` | `ledger_facts.target_selection_facts`（B08-1 查询单源，自 ledger_query 物理迁出保持该文件 <800：一次装载同时给出统一新鲜状态 R+M+T 恰一次 + 该 rel 探针覆盖包/宇宙在场/文件绑定/GUT 函数面；返回 `{present, fresh, mismatches, pack, in_universe, file_sha256_bound, test_functions}`） | 薄委托 | B08-1 `mutation/truth_select` 文件级/行级/函数级选面共用（目标内零二次装载、无模块级缓存；性能判别测试在 `test_see1840_b081_selection.py`） |
 | `ledger_fingerprint` | `ledger_query.ledger_fingerprint`（B07b 账本绑定指纹单源；窄修改**廉价指针摘要**：指针表（method_heads/script_heads 的 identity→key，key 含行事实内容）+ heads meta（臂状态/测试面/目标宇宙/可插桩面）的排序稳定 sha256，不内嵌 R+M+T 读门状态、零 `record_mismatches`；R+M+T 新鲜由 `freshness_state` 单次承担） | 薄委托 | B07b `mutation/prefilter` 派生缓存绑定包（指纹漂移 = 缓存失效回退；目标内容漂移由绑定包 target sha 层判） |
 | `verdict_facts` | `ledger_query.verdict_facts` | 薄委托 | B07/B08 消费方接入；B08 `MapView.executable_reds` 薄委托 |
 | `verdict_baseline_snapshots` | `ledger_query.verdict_baseline_snapshots` | 薄委托 | B08 `verdict_source.py` 精简壳单向薄委托本接口（P18） |
@@ -184,7 +184,7 @@
   - 一次装载 heads/记录/声明并复用同批 sha/env 缓存，逐 rel 返回 `{<rel>: <覆盖包>}`；覆盖包键 = `file_probe_coverage` 的同 13 键 + 两个批量专用键：`target_sha256`（P10：优先未过期探针记录 `input_files[rel]`，无记录回落目标当前盘上 sha，不可读为 `""`）与 `gherkin_lines`（Gherkin 臂 `valid` 时该 rel 的记录行并集，臂缺席/非 `valid` 恒 `[]`——invalid 臂边不当命中）。单文件接口签名与返回键不变。
   - `heads`/`records` 可传入外部已装载结果复用（`records` 为当前指针记录全量列表）；缺省自行装载。`tests_glob`/`scripts` 过滤口径与单文件版一致；`rels` 内每个 `rel` 逐个归一校验（任一仓外绝对路径 → `ValueError`）。无账本（heads 缺席）逐 rel 返回与单文件无账本同语义的全空包（附加键 `target_sha256` 逐文件按盘上当前 sha 兜底、`gherkin_lines=[]`）。
   - `record_mismatches` 判过期按记录级共享（同一记录在多 rel 间只判一次）；`stale`/`expired_tests`/`execution` 披露键与单文件版同义。
-- **`target_selection_facts(project_root, rel) -> dict`**（B08-1 入面；只读零写盘）
+- **`target_selection_facts(project_root, rel) -> dict`**（B08-1 入面，定义单源 `attrmap/ledger_facts.py`；只读零写盘）
   - 一次装载（heads + 当前指针记录）同时产出：统一新鲜状态（`records_state` R+M+T，全量评估**恰一次**）、该 rel 探针覆盖包（同 `file_probe_coverage` 13 键 + 批量专用键）、`in_universe`（rel ∈ heads.target_files）、`file_sha256_bound`（绑定该 rel 的当前记录 `input_files[rel]` 存在且全部与当前盘上 sha 一致）、`test_functions`（当前 GUT 臂 test 车道探针记录覆盖该 rel 的 `{identity: 排序函数面}`）。无账本 → `present=False`、`pack=None`、`file_sha256_bound=False`。
   - 消费方（mutation 选面三入口）在同一目标内复用本包（显式传参，零模块级缓存）；底层记录装载次数不随行组/函数组数量增长。
 - **`select_face_covered_lines_from_pack(pack, *, tests_glob=None, scripts=None) -> dict`**（B07b 窄修 N1 入面；纯推导层，只读零写盘零 IO）

@@ -1027,3 +1027,8 @@ def _precompute_baselines(files, project_root, timeout_s, tests_glob,
         if farm_slot is not None:
             shutil.rmtree(farm_slot, ignore_errors=True)
     return baselines, failures
+
+
+# B08-1：行组切分公开缝（零旧图探针等只读驱动入口走公开名；实体本体
+# 即上方 `_line_group_chunks`，别名转发零第二实现）。
+line_group_chunks = _line_group_chunks

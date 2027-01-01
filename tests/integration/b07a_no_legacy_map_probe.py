@@ -297,7 +297,7 @@ def main() -> int:
         print("PROBE planner site_granularity OK:", mapped, sorted(inst))
         # 11) mutation/planning 行组 chunk 切分（账本行事实，组签名分组）
         from godot_qa_toolkit.mutation import planning as _planning
-        chunks, group_meta, uncovered = _planning._line_group_chunks(
+        chunks, group_meta, uncovered = _planning.line_group_chunks(
             str(root / "systems" / "calc.gd"), str(root), "res://tests/unit/",
             None, [mutant], selection_meta, baseline=None,
             timeout_factor=1.0, timeout_s=60, budget=1, mutate_all=False,

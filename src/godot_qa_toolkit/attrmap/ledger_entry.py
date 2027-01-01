@@ -106,12 +106,12 @@ def select_face_covered_lines_from_pack(pack, *, tests_glob=None,
 
 def target_selection_facts(project_root, rel) -> dict:
     """单目标选面事实包（B08-1 查询单源；薄委托
-    `ledger_query.target_selection_facts`）：一次装载同时给出统一新鲜
+    `ledger_facts.target_selection_facts`）：一次装载同时给出统一新鲜
     状态（R+M+T 恰一次）与该 rel 探针覆盖包/宇宙在场/文件绑定/GUT 函数
     面——mutation 选面三入口共用，目标内零二次装载。"""
-    from godot_qa_toolkit.attrmap import ledger_query
+    from godot_qa_toolkit.attrmap import ledger_facts
 
-    return ledger_query.target_selection_facts(project_root, rel)
+    return ledger_facts.target_selection_facts(project_root, rel)
 
 
 def ledger_fingerprint(project_root) -> str:

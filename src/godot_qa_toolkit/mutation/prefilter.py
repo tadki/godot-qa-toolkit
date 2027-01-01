@@ -134,16 +134,29 @@ def _prefilter_live_projection(
                             "for live projection")
     covered = set(res["covered_lines"])
     inst = set(res["instrumentable_lines"])
+    if not inst:
+        # 旧口径 `map lacks instrumentable surface` 语义：无可插桩面（无论
+        # covered 是否非空）= 不一致组合，回退不过滤——inst=set() 的 live
+        # 包会把全部位点判成不可归属，绝不允许以 projection_live 出场。
+        return None, None, "map lacks instrumentable surface"
     binding = _ledger_binding(project_root, file_path, tests_glob)
     if binding is None:
-        return covered, inst, None if covered else \
-            "map lacks instrumentable surface"
+        if not covered:
+            # 失败语义 + 空覆盖：现场包不完整（调用方只判 cov 非 None，
+            # 带 why 的非 None 空 cov 会被当成有效 live 包把可插桩位点
+            # 全部滤掉）——宁 miss 不假过滤；无主缓存也不得落。
+            return None, None, \
+                "ledger binding unavailable for live projection"
+        # 覆盖包完整可用（covered/inst 均非空、记录未过期）：绑定不可用
+        # 只挡缓存落盘（未绑定成功的账本数据不得落缓存），不丢现场结果。
+        return covered, inst, None
     saved = save_coverage(
         covered, len(inst), project_root, file_path, tests_glob,
         binary_kind=binary_kind, instrumentable_lines=inst,
         identity=identity, projection=binding)
     if not saved:
-        return None, None, "coverage cache write failed"
+        # 写缓存只是 best-effort 复用加速：写失败不回滚已算对的现场结果。
+        pass
     return covered, inst, None
 
 
@@ -256,7 +269,10 @@ def resolve_coverage_for_prefilter(
     live_cov, live_inst, live_why = _prefilter_live_projection(
         project_root, file_path, tests_glob, scripts, binary_kind, identity,
         fingerprint)
-    if live_cov is not None:
+    # 契约兜底：只有 live_why is None 且返回包完整可用才允许以
+    # projection_live 出场（带非空失败语义的非 None cov 一律按 miss 下沉，
+    # 宁多跑不假过滤）。
+    if live_cov is not None and live_why is None:
         return live_cov, live_inst, None, "projection_live"
     if live_why:
         reasons.append(f"live projection: {live_why}")

@@ -1234,6 +1234,18 @@ pytest_test(
 )
 
 pytest_test(
+    name = "test_see1807_prefilter_live_guard",
+    srcs = ["test_see1807_prefilter_live_guard.py"],
+    deps = [
+        ":attribution_fixtures",
+        "//src/godot_qa_toolkit:coverlink",
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
     name = "test_coverage_spec1312",
     srcs = ["test_coverage_spec1312.py"],
     deps = [

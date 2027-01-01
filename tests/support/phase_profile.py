@@ -97,6 +97,13 @@ def templates_decomposition(parent_items, stage_wall_s, n_templates_files=0,
     return decompose_leg(items, wall)
 
 
+def parallel_templates_active(n_targets: int, workers: int, min_files) -> bool:
+    """并行模板判定纯函数：基线旧模块缺阈值常量时 min_files 为 None，
+    一律判非并行（串行原路径），避免跨版本 AttributeError。"""
+    return (min_files is not None and int(n_targets or 0) >= int(min_files)
+            and int(workers or 0) > 0)
+
+
 def build_round_args(scenario: str, version: str, root_str: str,
                      fixture_scale: str = "", warmup: bool = False) -> list:
     """轮参数纯函数（§SPEC-075④＋D-026 批次裁决）：KOL 普通复制件分支与

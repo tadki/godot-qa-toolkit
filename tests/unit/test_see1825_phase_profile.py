@@ -12,6 +12,7 @@ from tests.support.phase_profile import (
     load_symmetry,
     median_of,
     overlap_concurrency,
+    parallel_templates_active,
     retry_allowed,
     select_feature_target,
     select_gut_target,
@@ -215,6 +216,9 @@ def test_templates_parallel_pool_item_and_serial_unchanged():
     ser = templates_decomposition([_sub("tpl:leaf", 4.0)], 4.0, parallel=False)
     assert [i["name"] for i in ser["items"]] == ["tpl:leaf"]
     assert ser["over"] is False and ser["ok"] is True
+    assert parallel_templates_active(429, 4, 200) is True
+    assert parallel_templates_active(429, 0, 200) is False
+    assert parallel_templates_active(429, 1, None) is False
 
 
 def test_templates_leaves_exceed_wall_red():

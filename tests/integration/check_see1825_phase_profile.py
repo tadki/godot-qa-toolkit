@@ -235,10 +235,13 @@ def install_seam_hooks():
     def _tpl_once_recorder(root, inst_targets, recipe):
         # D-026：进程池 worker 内的叶子留在 worker 内存——这里只记录父进程
         # 可知的规模与池宽度（不改函数行为与返回值），供并行段整体准备项用。
+        # 容缺：基线 5901c81c 的 increment_runner 尚无 _parallel_workers_from_env，
+        # 读取失败按串行记 1（该版本本身无模板并行池）。
         from godot_qa_toolkit.measurement import increment_runner as _ir
 
+        wfn = getattr(_ir, "_parallel_workers_from_env", None)
         _TPL_META["n"] = len(inst_targets or [])
-        _TPL_META["workers"] = int(_ir._parallel_workers_from_env())
+        _TPL_META["workers"] = int(wfn()) if callable(wfn) else 1
         res = orig_tpl_once(root, inst_targets, recipe)
         _TPL_META["built"] = len(res or {})
         return res
@@ -676,8 +679,9 @@ def _build_substeps(stages, records_total, conc_stat):
     from godot_qa_toolkit.measurement import increment_runner as _ir_mod
 
     tpl_wall = float(stages.get("templates") or 0.0)
-    tpl_par = (_TPL_META.get("n", 0) >= _ir_mod.TEMPLATE_PARALLEL_MIN_FILES
-               and _TPL_META.get("workers", 0) > 0)
+    min_files = getattr(_ir_mod, "TEMPLATE_PARALLEL_MIN_FILES", None)
+    tpl_par = pp.parallel_templates_active(_TPL_META.get("n", 0),
+                                           _TPL_META.get("workers", 0), min_files)
     sel = pp.decompose_leg(_group_records("selection") + _scope_glue_records(
         SEL_GLUE_SCOPES, "selection", "sel"),
         float(stages.get("selection") or 0.0))

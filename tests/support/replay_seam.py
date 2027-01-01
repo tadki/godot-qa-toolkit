@@ -23,6 +23,9 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
+from tests.support.gut_leg_fake import make_leg_result
+from godot_qa_toolkit.gutexec.types import RunRequest, RunResult
+
 from tests.support.replay_contract import (  # noqa: F401 — 公开再导出
     REPLAY_FINGERPRINT_CONTRACT,
     contract_mismatch_message,
@@ -78,8 +81,8 @@ def sequence_diverged(stored, fresh) -> bool:
 # 引擎结果（WorkerLegResult 全字段）录制/回放；会话状态机（parity、
 # canary、致命处置、冷降级）仍由产品代码真实运行。
 SEAM_TARGETS: list[tuple[str, str, str]] = [
-    ("mutation_cold_gut", "godot_qa_toolkit.mutation.runner",
-     "_run_gut_on_project"),
+    ("mutation_cold_gut", "godot_qa_toolkit.gutexec.cold",
+     "run_once"),
     ("measurement_gut", "godot_qa_toolkit.measurement.baseline",
      "_run_one_gut"),
     ("measurement_gut", "godot_qa_toolkit.measurement.increment_runner",
@@ -270,10 +273,19 @@ class _SeamRecorder:
         sig_fn = _SIG_BY_SITE[site]
 
         def wrapper(*args, **kwargs):
-            sig = sig_fn(args, kwargs, self.root, self.home)
+            # SEAM_TARGETS 下沉到 cold.run_once 后本缝收到 RunRequest、返回
+            # RunResult；sig 与录制件字段仍用旧 (project_root, timeout, glob)
+            # 口径，直接按旧元组调 wrap 的单测也照旧兼容。
+            req = args[0] if (args and isinstance(args[0], RunRequest)) else None
+            if req is not None and site == "mutation_cold_gut":
+                tg = req.selection.tests_glob if req.selection is not None else None
+                sig = sig_fn((req.project_root, req.timeout_s, tg), {},
+                             self.root, self.home)
+            else:
+                sig = sig_fn(args, kwargs, self.root, self.home)
             result = real(*args, **kwargs)
             if site == "mutation_cold_gut":
-                rc, tail = result
+                rc, tail = (result.rc, result.tail) if isinstance(result, RunResult) else result
                 self.entries.append({
                     "site": site, "sig": sig, "rc": int(rc),
                     "out": normalize_text(tail or "", self.root, self.home)})
@@ -388,7 +400,13 @@ class _SeamPlayer:
         sig_fn = _SIG_BY_SITE[site]
 
         def wrapper(*args, **kwargs):
-            expected = sig_fn(args, kwargs, self.root, self.home)
+            req = args[0] if (args and isinstance(args[0], RunRequest)) else None
+            if req is not None and site == "mutation_cold_gut":
+                tg = req.selection.tests_glob if req.selection is not None else None
+                expected = sig_fn((req.project_root, req.timeout_s, tg), {},
+                                  self.root, self.home)
+            else:
+                expected = sig_fn(args, kwargs, self.root, self.home)
             key = (site, _canonical_key(expected))
             bucket = self._index.get(key) or []
             idx = next((i for i in bucket if i not in self.consumed), None)
@@ -399,7 +417,10 @@ class _SeamPlayer:
             self.consumed_order.append(idx)
             entry = self.entries[idx]
             self.runtime_entries.append(entry)
-            return _entry_bytes(entry, site, self.root, self.home)
+            val = _entry_bytes(entry, site, self.root, self.home)
+            if req is not None and site == "mutation_cold_gut":
+                return make_leg_result(val[0], val[1], label=req.label)
+            return val
 
         return wrapper
 

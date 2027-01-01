@@ -20,6 +20,8 @@ import pytest
 from godot_qa_toolkit.gutexec import engine as inject
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 TARGET_SRC = (
     "func add(a, b):\n"
@@ -139,8 +141,8 @@ class TestPoisonEntryGuard:
         root, target = _mk_project(tmp_path / "proj")
         calls = {"n": 0}
         monkey_runs = self._fake_gut(calls, mode)
-        orig_gut = mrunner._run_gut_on_project
-        mrunner._run_gut_on_project = monkey_runs
+        orig_gut = _gqt_cold.run_once
+        _gqt_cold.run_once = _wrap_gut_fake(monkey_runs)
         try:
             # SEE-1420：落盘面迁移到 resume v2 store（per-id 条目）。
             store = ResumeStoreV2(str(root), str(target), None)
@@ -148,7 +150,7 @@ class TestPoisonEntryGuard:
                 file_path=str(target), project_root=str(root), budget=4,
                 resume2_store=store)
         finally:
-            mrunner._run_gut_on_project = orig_gut
+            _gqt_cold.run_once = orig_gut
         return result, store
 
     def test_injection_failure_verdicts_not_persisted(self, tmp_path):

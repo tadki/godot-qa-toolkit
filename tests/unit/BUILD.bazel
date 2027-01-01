@@ -140,6 +140,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -4681,6 +4682,7 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 

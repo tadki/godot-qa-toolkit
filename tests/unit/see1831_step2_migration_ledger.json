@@ -1378,6 +1378,24 @@
    "patch_baseline_total_after": 1883,
    "e4a_total_before": 2274,
    "e4a_total_after": 2229
+  },
+  {
+   "batch": "b5i",
+   "files": [
+    "tests/support/replay_seam.py",
+    "tests/unit/test_argv_samesource_see1405.py",
+    "tests/unit/test_see1756_baseline_dirty.py"
+   ],
+   "removed_keys_in_step": [
+    "private|tests/support/replay_seam.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project",
+    "private|tests/unit/test_argv_samesource_see1405.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project",
+    "private|tests/unit/test_see1756_baseline_dirty.py|godot_qa_toolkit.mutation.runner|_run_single_mutant"
+   ],
+   "baseline_total_now": 1879,
+   "patch_baseline_total_before": 1883,
+   "patch_baseline_total_after": 1879,
+   "e4a_total_before": 2229,
+   "e4a_total_after": 2225
   }
  ],
  "baseline_after": {
@@ -1794,9 +1812,7 @@
   "private|tests/support/replay_seam.py|godot_qa_toolkit.measurement.shadowio|_read_hits_merged": 1,
   "private|tests/support/replay_seam.py|godot_qa_toolkit.measurement.shadowio|_read_registries": 1,
   "private|tests/support/replay_seam.py|godot_qa_toolkit.measurement.shadowio|_run_one_gut": 1,
-  "private|tests/support/replay_seam.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project": 1,
   "private|tests/unit/gutrun_exec_fixtures.py|godot_qa_toolkit.cli_preflight|_godot_bin_ready": 1,
-  "private|tests/unit/test_argv_samesource_see1405.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project": 2,
   "private|tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms_exec|_arm_fail_scan": 1,
   "private|tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms_exec|_run_shard_leg": 1,
   "private|tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms|_arm_inject_root": 1,
@@ -2216,7 +2232,6 @@
   "private|tests/unit/test_see1753_map_parallel_switch.py|godot_qa_toolkit.cli_preflight|_bootstrap_import_or_contract": 1,
   "private|tests/unit/test_see1754_decl_scan.py|godot_qa_toolkit.mutation.gdstatic|_scan_store": 2,
   "private|tests/unit/test_see1754_plan_only_eta.py|godot_qa_toolkit.cli_envelope|_emit": 1,
-  "private|tests/unit/test_see1756_baseline_dirty.py|godot_qa_toolkit.mutation.runner|_run_single_mutant": 1,
   "private|tests/unit/test_see1756_baseline_dirty_real.py|godot_qa_toolkit.mutation.runner|_BASELINE_RED_MAP": 1,
   "private|tests/unit/test_see1756_harden_gappins.py|godot_qa_toolkit.attrmap.map_source|_test_scripts_by_name": 2,
   "private|tests/unit/test_see1756_harden_gappins.py|godot_qa_toolkit.mutation.truth_select|_line_script_sets": 2,

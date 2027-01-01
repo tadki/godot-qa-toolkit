@@ -105,6 +105,7 @@ py_library(
     srcs = ["replay_seam.py"],
     visibility = ["//:__subpackages__"],
     deps = [
+        ":gut_leg_fake",
         ":replay_contract",
         ":replay_store",
         "//src/godot_qa_toolkit/attrmap",

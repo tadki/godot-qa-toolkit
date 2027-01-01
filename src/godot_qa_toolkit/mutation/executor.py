@@ -75,7 +75,7 @@ from godot_qa_toolkit.mutation.planning import (  # noqa: F401
 from godot_qa_toolkit.mutation.merging import (  # noqa: F401
     _accumulate_chunk, _attention_details, _chunk_worker, _file_summary,
     _merge_results, _order_results, _see1550_disclosures,
-    _truncation_disclosure, stamp_godot_bin, strip_internal_result_keys,
+    _truncation_disclosure, strip_internal_result_keys,
 )
 
 # SEE-1754 Tidy：impl 编排支撑物理迁至 executor_impl 模块（零行为

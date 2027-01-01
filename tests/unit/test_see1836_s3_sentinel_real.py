@@ -139,26 +139,37 @@ def test_sentinel_covers_both_channels_both_arms(tmp_path, monkeypatch,
     report: dict = {"channels": []}
 
     # ── 通道 A：--godot-bin 指向哨兵（绝对路径） ──
+    # 按臂断言：每臂「调用前计数 → 跑该臂 → 计数增长」——合计增长发现
+    # 不了单臂漏传播（另一臂拉高合计、漏传播臂回退沙箱 env 的真引擎
+    # 依旧 exit 0），只有逐臂计数能钉住。
     n0 = _argv_count(argv_log)
     rc_gut, out_gut = _run_cli(monkeypatch, [
         "gut", "run", "--project-root", str(root), "--jobs", "1",
         "--godot-bin", str(sentinel)])
+    n_gut = _argv_count(argv_log)
+    report_gut_calls = n_gut - n0
     rc_cmp, out_cmp = _run_cli(monkeypatch, [
         "gherkin", "compile",
         str(root / "addons" / "gqt_gherkin" / "features" / "demo.feature"),
         "--project-root", str(root), "--write"])
     assert rc_cmp == 0, f"gherkin compile 必须 exit 0: {out_cmp}"
+    n1 = _argv_count(argv_log)
     rc_ghk, out_ghk = _run_cli(monkeypatch, [
         "gherkin", "run", "--project-root", str(root), "--key", "demo",
         "--godot-bin", str(sentinel)])
-    n1 = _argv_count(argv_log)
+    n2 = _argv_count(argv_log)
+    report_ghk_calls = n2 - n1
     report["channels"].append({
         "channel": "--godot-bin", "sentinel": str(sentinel),
-        "argv_calls_gut": None, "rc_gut": rc_gut, "rc_gherkin": rc_ghk,
-        "argv_total_after": n1, "argv_before": n0})
+        "gut_argv_calls": report_gut_calls,
+        "gherkin_argv_calls": report_ghk_calls,
+        "rc_gut": rc_gut, "rc_gherkin": rc_ghk})
     assert rc_gut == 0, f"GUT 臂（--godot-bin 哨兵）必须 exit 0: {out_gut}"
     assert rc_ghk == 0, f"Gherkin 腿（--godot-bin 哨兵）必须 exit 0: {out_ghk}"
-    assert n1 > n0, "哨兵调用记录必须增长（--godot-bin 通道真实拉起）"
+    assert report_gut_calls > 0, \
+        "GUT 臂哨兵调用必须增长（--godot-bin 通道真实拉起）"
+    assert report_ghk_calls > 0, \
+        "Gherkin 腿哨兵调用必须增长（--godot-bin 通道真实拉起）"
 
     # ── 通道 B：相对路径 GQT_GODOT_BIN（入口解析门按项目根入槽） ──
     rel = "sent-rel/bin/godot"
@@ -183,9 +194,12 @@ def test_sentinel_covers_both_channels_both_arms(tmp_path, monkeypatch,
     n2 = _argv_count(argv_log)
     rc_gut_b, out_gut_b = _run_cli(monkeypatch, [
         "gut", "run", "--project-root", str(root), "--jobs", "1"])
+    n_gut_b = _argv_count(argv_log)
+    report_gut_calls_b = n_gut_b - n2
     rc_ghk_b, out_ghk_b = _run_cli(monkeypatch, [
         "gherkin", "run", "--project-root", str(root), "--key", "demo"])
     n3 = _argv_count(argv_log)
+    report_ghk_calls_b = n3 - n_gut_b
     resolved = seen.get("resolved")
     assert resolved == str(root / rel), \
         f"入口门必须把相对路径解析为哨兵绝对路径: {resolved}"
@@ -193,12 +207,16 @@ def test_sentinel_covers_both_channels_both_arms(tmp_path, monkeypatch,
     report["channels"].append({
         "channel": "relative GQT_GODOT_BIN",
         "resolved": resolved,
-        "rc_gut": rc_gut_b, "rc_gherkin": rc_ghk_b,
-        "argv_total_after": n3, "argv_before": n2})
+        "gut_argv_calls": report_gut_calls_b,
+        "gherkin_argv_calls": report_ghk_calls_b,
+        "rc_gut": rc_gut_b, "rc_gherkin": rc_ghk_b})
     assert rc_gut_b == 0, f"GUT 臂（相对 env 哨兵）必须 exit 0: {out_gut_b}"
     assert rc_ghk_b == 0, \
         f"Gherkin 腿（相对 env 哨兵）必须 exit 0: {out_ghk_b}"
-    assert n3 > n2, "哨兵调用记录必须增长（相对 env 通道真实拉起）"
+    assert report_gut_calls_b > 0, \
+        "GUT 臂哨兵调用必须增长（相对 env 通道真实拉起）"
+    assert report_ghk_calls_b > 0, \
+        "Gherkin 腿哨兵调用必须增长（相对 env 通道真实拉起）"
 
     report["argv_total"] = n3
     # 报告以 junit property 落 test.xml（bazel testlogs 保留 test.xml；

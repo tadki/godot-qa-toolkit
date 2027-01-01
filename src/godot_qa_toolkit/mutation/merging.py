@@ -99,6 +99,10 @@ def _chunk_worker(payload: dict) -> dict:
     # forkserver 子进程不靠 fork 继承；父层盖章见 executor_impl/
     # caliper_parallel），任务结束恢复调用前态——池复用不跨任务泄漏。
     from godot_qa_toolkit.run_switches import use_active_switches
+    # SEE-1836-s3 §SPEC-010：会话槽从 payload 穿线（spawn 子进程不靠
+    # fork 继承；父层在 chunk 构造时注入快照）。
+    from godot_qa_toolkit.gutexec import godot_bin_slot
+    godot_bin_slot.init_worker(payload.get("godot_bin"))
     worker_ctx = {
         "binary_kind": binary_kind, "timeout_factor": timeout_factor,
         "identity": identity, "progress": payload.get("progress"),

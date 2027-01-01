@@ -52,6 +52,7 @@ from godot_qa_toolkit.mutation.runner_dryrun import (_dry_run_envelope_with_perf
 
 # SEE-1796 Code 2A（§SPEC-008/011/022）：动态封顶/原因码/披露块的决策
 # 单源在 gutexec.perf 公开面；executor 只做薄调用与参数传递。
+from godot_qa_toolkit.gutexec import godot_bin_slot
 from godot_qa_toolkit.gutexec import perf
 
 # SEE-1754 Tidy：ETA 聚合胶水物理迁至 eta_online 模块（零行为拆分，同
@@ -92,6 +93,8 @@ from godot_qa_toolkit.mutation.executor_impl import (  # noqa: F401
 )
 
 # 进程池工厂缝（tests setattr 注入替身；§4.6 P2 收敛：裸类赋值改惰性解析）。
+# SEE-1836-s3 §SPEC-010：spawn 传播经 chunk payload 穿线（godot_bin_slot
+# 快照随 payload 走，不依赖 fork 内存复制也不改池构造），见 _chunk_worker。
 _worker_pool = (lambda: ProcessPoolExecutor)()
 
 # §SPEC-203 测量专用 gated 旋钮：缺省 = master 现行为（等价钉子钉死），
@@ -590,6 +593,9 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
         for _ch in chunks:
             _ch.setdefault("progress", {})["run_started_monotonic"] = \
                 run_t0 if run_t0 is not None else t_impl_start
+            # SEE-1836-s3 §SPEC-010：会话槽快照随 payload 穿线（spawn/
+            # forkserver 子进程不靠 fork 继承，镜像 run_switches 穿线口径）。
+            _ch["godot_bin"] = godot_bin_slot.get_godot_bin()
             if command_started_monotonic is not None:
                 _ch["progress"]["command_started_monotonic"] = \
                     command_started_monotonic

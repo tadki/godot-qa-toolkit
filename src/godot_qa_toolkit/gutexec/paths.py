@@ -54,12 +54,17 @@ def resolve_env_godot_bin_relative(base_dir: str) -> str | None:
     GQT_GODOT_BIN 相对路径（路径形态）在入口层按子进程 cwd（project_root）
     解析为绝对路径并注入会话槽——下游解析链（会话槽优先）与子进程 env
     合并面（godot_bin_slot.merge_into_env）均见同一绝对路径，消除 CLI
-    cwd 漂移窗口。绝对路径与裸名原样入槽。进程级 os.environ 零写点。"""
+    cwd 漂移窗口。绝对路径与裸名原样入槽。空值/未设置 → 会话槽清零
+    （None = 无显式路径，不向子进程注入空串）。进程级 os.environ 零写点。"""
     explicit = os.environ.get(ENV_GODOT_BIN, "").strip()
-    if explicit and not os.path.isabs(explicit) and _is_path_form(explicit):
-        explicit = _require_usable_binary(explicit, ENV_GODOT_BIN, base_dir)
     from .godot_bin_slot import set_godot_bin  # noqa: PLC0415
-    set_godot_bin(explicit)
+    if explicit and not os.path.isabs(explicit) and _is_path_form(explicit):
+        set_godot_bin(_require_usable_binary(explicit, ENV_GODOT_BIN,
+                                             base_dir))
+    elif explicit:
+        set_godot_bin(explicit)
+    else:
+        set_godot_bin(None)
     return explicit or None
 
 

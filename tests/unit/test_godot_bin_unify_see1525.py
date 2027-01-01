@@ -57,7 +57,7 @@ def _fresh_kind_cache():
 def _env_guard(monkeypatch):
     # apply_godot_bin_override 直接写 os.environ——经 monkeypatch 登记恢复
     # 点，防真实全局 GQT_GODOT_BIN（~/.bashrc 导出）跨用例泄漏。
-    monkeypatch.setenv("GQT_GODOT_BIN", os.environ.get("GQT_GODOT_BIN", ""))
+    monkeypatch.setenv("GQT_GODOT_BIN", os.getenv("GQT_GODOT_BIN", ""))
     yield
 
 
@@ -278,7 +278,7 @@ class TestCliGodotBin:
         captured: dict = {}
 
         def fake_run_coverage(**kwargs):
-            captured["env_bin"] = godot_bin_slot.get_godot_bin() or os.environ.get("GQT_GODOT_BIN")
+            captured["env_bin"] = godot_bin_slot.get_godot_bin() or os.getenv("GQT_GODOT_BIN")
             return {"tool": "measure.coverage", "ok": True, "summary": {},
                     "failures": []}
 
@@ -297,7 +297,7 @@ class TestCliGodotBin:
         captured: dict = {}
 
         def fake_run_suite(root, feature_key, timeout_s=120):
-            captured["env_bin"] = godot_bin_slot.get_godot_bin() or os.environ.get("GQT_GODOT_BIN")
+            captured["env_bin"] = godot_bin_slot.get_godot_bin() or os.getenv("GQT_GODOT_BIN")
             return {"tool": "gherkin", "ok": True, "summary": {},
                     "failures": []}
 
@@ -488,3 +488,77 @@ class TestFixRoundF1F2:
             ["measure", "coverage", str(target), "--project-root", str(tmp_path)], capsys)
         assert rc == 0
         assert captured["called"] is True
+
+
+def test_spawn_worker_propagates_godot_bin_slot(tmp_path):
+    """SEE-1836-s3 §SPEC-010：spawn 启动方式的进程池工作进程也能解析到
+    --godot-bin 指定的二进制（槽值经 initializer 穿透，不依赖 fork 内存
+    复制）——`_perf_run` / executor / caliper 三处建池点均走本通道。"""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    from godot_qa_toolkit.gutexec import godot_bin_slot
+    from godot_qa_toolkit.gutexec.engine import resolved_godot_path
+
+    elf = _mk_binary(tmp_path / "bin", "godot_spawn")
+    godot_bin_slot.init_worker(str(elf))
+    ctx = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(max_workers=1, mp_context=ctx,
+                             initializer=godot_bin_slot.init_worker,
+                             initargs=(str(elf),)) as pool:
+        seen_slot = pool.submit(godot_bin_slot.get_godot_bin).result()
+        seen_resolved = pool.submit(resolved_godot_path).result()
+    godot_bin_slot.reset_godot_bin()
+    assert seen_slot == str(elf)
+    assert seen_resolved == str(elf)
+    # 清理后回退 env/PATH（本测不依赖该回退方向）
+    assert godot_bin_slot.get_godot_bin() is None
+
+
+def test_toolchain_face_interleaved_bin_changes_hash(tmp_path):
+    """SEE-1836-s3 §SPEC-010：同进程交错用不同 --godot-bin 调用时，工具链
+    面缓存键随会话槽取值切换——两次键不同，第二次不得复用第一次的缓存
+    （cli.main 文档串「交错调用各自行为与在新进程里一致」的契约钉）。"""
+    from godot_qa_toolkit import toolchain_face as tf
+    from godot_qa_toolkit.gutexec import godot_bin_slot
+
+    proj = tmp_path / "proj"
+    proj.mkdir(parents=True)
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
+    install_recipe(proj)
+    ensure_addon_metadata(proj)
+    (proj / "tests" / "unit").mkdir(parents=True, exist_ok=True)
+    (proj / "tests" / "unit" / "test_a.gd").write_text(
+        "extends GutTest\n", encoding="utf-8")
+    (proj / "prod.gd").write_text("extends Node\n", encoding="utf-8")
+    # 可运行的包装二进制：build_recipe 需真实拉起引擎取 --version。
+    # 底层二进制走单源解析回退（conftest 下是 stub 快车道，本机有真
+    # godot 时是真引擎）——包装层自行伪造 --version 输出制造两个不同
+    # 工具链面，与底层是什么引擎无关。
+    from godot_qa_toolkit.gutexec.engine import resolved_godot_path
+    godot_bin_slot.reset_godot_bin()
+    real = resolved_godot_path()
+    assert real, "无可用 godot 二进制（env/PATH 均缺）"
+    bin_a = tmp_path / "godot_a"
+    bin_a.write_text(f"""#!/bin/sh
+if [ "$1" = "--version" ]; then echo "4.6.2-stable.official.wrap_a"; exit 0; fi
+exec {real} "$@"
+""")
+    bin_a.chmod(0o755)
+    bin_b = tmp_path / "godot_b"
+    bin_b.write_text(f"""#!/bin/sh
+if [ "$1" = "--version" ]; then echo "4.6.2-stable.official.wrap_b"; exit 0; fi
+exec {real} "$@"
+""")
+    bin_b.chmod(0o755)
+
+    godot_bin_slot.init_worker(str(bin_a))
+    h1 = tf.current_report_recipe_hash(str(proj))
+    godot_bin_slot.init_worker(str(bin_b))
+    h2 = tf.current_report_recipe_hash(str(proj))
+    godot_bin_slot.reset_godot_bin()
+    assert h1 is not None and h2 is not None
+    # 两个包装二进制各自 --version 输出不同（wrap_a / wrap_b）→ 工具链
+    # 版本字典不同 → 工具链面哈希必须不同（交错调用不复用旧键）。
+    assert h1 != h2, "换 bin 指向必须换工具链面哈希（交错调用不复用）"

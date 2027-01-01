@@ -25,7 +25,8 @@
 from __future__ import annotations
 
 __all__ = ["set_godot_bin", "get_godot_bin", "reset_godot_bin",
-           "merge_into_env", "session_godot_bin"]
+           "merge_into_env", "session_godot_bin", "use_godot_bin",
+           "init_worker", "pool_initargs"]
 
 # 会话槽：None = 当前无显式解析路径（下游全量回退 env 用户配置面）。
 # 只经 set_godot_bin 重绑；get_godot_bin 只读。
@@ -68,3 +69,34 @@ def merge_into_env(env: dict) -> dict:
     if _ACTIVE_GODOT_BIN is not None:
         env["GQT_GODOT_BIN"] = _ACTIVE_GODOT_BIN
     return env
+
+
+def use_godot_bin(value: "str | None"):
+    """任务作用域装载/恢复上下文（worker 分片/任务入口专用）：进入装载
+    payload 携带的槽快照、退出恢复调用前态——池复用 worker 不跨任务
+    泄漏（镜像 run_switches.use_active_switches 的既有模式）。"""
+    from contextlib import contextmanager
+
+    @contextmanager
+    def _ctx():
+        saved = _ACTIVE_GODOT_BIN
+        set_godot_bin(value)
+        try:
+            yield _ACTIVE_GODOT_BIN
+        finally:
+            set_godot_bin(saved)
+
+    return _ctx()
+
+
+def init_worker(value: "str | None") -> None:
+    """ProcessPoolExecutor initializer 形参（模块级函数保证 spawn 下可
+    pickle）：worker 进程启动时装载父层会话槽快照——槽值传递不依赖
+    fork/spawn/forkserver 启动方式。"""
+    global _ACTIVE_GODOT_BIN
+    _ACTIVE_GODOT_BIN = value
+
+
+def pool_initargs() -> tuple:
+    """建池时的 initializer 实参快照（父进程取值）。"""
+    return (get_godot_bin(),)

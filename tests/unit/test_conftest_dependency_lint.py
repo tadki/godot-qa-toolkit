@@ -29,8 +29,13 @@ SOFT_CACHE_CLEAR_MODULES = frozenset({
     "godot_qa_toolkit.mutation.truth_select",
 })
 
-# 实测静态 src 闭包 N=11（perf 簇 8 + godot_bin_slot/engine/paths 增量，
-# SEE-1836-s3 §SPEC-010 会话槽接线）+ 1 余量，仍严于 ≤15 上限。
+# 实测静态 src 闭包 N=11（SEE-1836-s3 §SPEC-010 会话槽接线，BFS 逐成员
+# 测量留痕）：perf 簇 8（perf/_perf_entry/_perf_run/_perf_ledger/
+# _perf_model/_perf_probe/engine/_launch_ledger）+ 拆分增量 2（paths.py、
+# isolation.py，①②批 engine 拆分时已入闭包）+ godot_bin_slot.py 1（本轮
+# 会话槽模块，被 paths/engine 函数级导入静态捕获）= 11；+1 余量 = 13。
+# 惰性导入不可行：godot_bin_slot 需在 resolved_godot_path 解析链上常驻读
+# 取，importlib 动态化会让解析链可读性变差。仍严于 ≤15 外限。
 MAX_SRC_CLOSURE_FILES = 13
 
 

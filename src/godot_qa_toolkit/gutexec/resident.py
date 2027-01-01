@@ -285,6 +285,9 @@ class WorkerSession:
         (Path(self.slot_root) / HOST_SCRIPT_NAME).write_text(
             WORKER_HOST_GD, encoding="utf-8")
         env = dict(os.environ)
+        # SEE-1836-s3 §SPEC-010：会话槽并入子进程 env（godot worker 解析链）
+        from .godot_bin_slot import merge_into_env as _merge_godot_bin  # noqa: PLC0415
+        _merge_godot_bin(env)
         # per-process user:// 隔离（与 M0 同款）；win64/WSLENV 语义复用
         # inject.mutant_env 的通道判定
         from .engine import (detect_binary_kind, make_user_dir, mutant_env,

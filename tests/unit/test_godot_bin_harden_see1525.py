@@ -382,7 +382,8 @@ class TestCliContractHardening:
         captured: dict = {}
 
         def fake_run_coverage(**kwargs):
-            captured["env_bin"] = godot_bin_slot.get_godot_bin() or os.environ.get("GQT_GODOT_BIN")
+            captured["env_bin"] = (godot_bin_slot.get_godot_bin()
+                                   or os.environ.get("GQT_GODOT_BIN"))
             return {"tool": "measure.coverage", "ok": True, "summary": {},
                     "failures": []}
 

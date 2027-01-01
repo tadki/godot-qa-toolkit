@@ -17,9 +17,16 @@ from tests.unit.lint_rules_see1773 import (
 
 def test_e1_real_tree_zero_write_points():
     """真实树正门（SEE-1836-s3 §SPEC-011 零容忍）：src 全树 os.environ
-    写点（赋值/删除/update/pop/setdefault/clear，任意键名）为零。"""
+    写点（赋值/删除/update/pop/setdefault/clear，任意键名）为零。
+    扫描域自检：关键文件（cli.py / gutexec/paths.py / gutexec/
+    godot_bin_slot.py）必须在扫描集合内——门失效（扫描域缩水）时本测
+    自检变红而非假绿。"""
     files = src_files()
-    assert any(rel.startswith("src/") for rel, _t in files), "扫描域失效：src 缺席"
+    rels = {rel for rel, _t in files}
+    for must in ("src/godot_qa_toolkit/cli.py",
+                 "src/godot_qa_toolkit/gutexec/paths.py",
+                 "src/godot_qa_toolkit/gutexec/godot_bin_slot.py"):
+        assert must in rels, f"扫描域失效：{must} 不在扫描集合"
     assert env_switch_registry_offenders(files) == []
 
 

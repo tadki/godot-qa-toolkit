@@ -13,6 +13,8 @@ from __future__ import annotations
 import os as _os
 from pathlib import Path as _Path
 
+from godot_qa_toolkit.gutexec import godot_bin_slot as _godot_bin_slot
+
 
 def build_recipe(project_root: str):
     """当前树 ``build_recipe`` 公开薄包装（账本完整测量通道复用）。"""
@@ -148,4 +150,4 @@ def current_report_recipe_hash(project_root: str) -> "str | None":
     包装层（缓存键含 `GQT_GODOT_BIN` 选择值：换 bin 指向即换键）。"""
     return current_report_recipe_hash_cached(
         str(_Path(project_root).resolve()),
-        _os.environ.get("GQT_GODOT_BIN", ""))
+        _godot_bin_slot.session_godot_bin(_os.environ.get("GQT_GODOT_BIN", "")))

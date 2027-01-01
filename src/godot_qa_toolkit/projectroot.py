@@ -19,6 +19,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from godot_qa_toolkit.gutexec import godot_bin_slot
+
 
 class ProjectRootError(ValueError):
     """显式 project root 非法或无法自动发现。"""
@@ -110,7 +112,8 @@ def ensure_import_cache(project_root: str | Path, *, timeout: float = 300.0,
         with _perf.import_engine_slot():
             proc = run_godot(
                 [cmd, "--headless", "--import", "--path", str(root)],
-                timeout=timeout, cwd=str(root), env=dict(os.environ))
+                timeout=timeout, cwd=str(root),
+                env=godot_bin_slot.merge_into_env(dict(os.environ)))
     except _perf.EngineSlotDenied as e:
         raise ImportBootstrapError(
             f"auto import denied by perf budget for {root}: {e} "

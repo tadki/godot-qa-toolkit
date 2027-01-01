@@ -169,6 +169,9 @@ def _spawn_env(request: RunRequest, iso_env: dict | None) -> dict | None:
     if iso_env is None and request.raw_gut_args is not None:
         return request.env_extra
     env = dict(iso_env) if iso_env is not None else dict(os.environ)
+    # SEE-1836-s3 §SPEC-010：无隔离分支也走 godot 派生 → 会话槽并入 env
+    from .godot_bin_slot import merge_into_env as _merge_godot_bin  # noqa: PLC0415
+    _merge_godot_bin(env)
     if request.env_extra:
         env.update(request.env_extra)
     return env

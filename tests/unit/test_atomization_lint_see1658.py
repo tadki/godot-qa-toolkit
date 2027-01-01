@@ -45,7 +45,7 @@ from tests.unit.lint_rules_see1658_s5_s7 import (
 from tests.unit import lint_parse_cache as _CACHE  # noqa: E402
 
 SUPPORT = TESTS_DIR / "support"
-MARKED_COUNT_PIN = 75  # SEE-1806 §SPEC-009 真机标记开关×通道四组 +4；
+MARKED_COUNT_PIN = 89  # SPEC-078 合并改钉 75→89：本分支既有 14 条真机用例（see1794 runplan e2e 等）与 master 的 75 条并集实测 89（合并台账登记）。
 # SEE-1836-s3 阶段③哨兵真机用例 +1（test_see1836_s3_sentinel_real），同 PR 改钉
 
 # S2 白名单：探测/隔离单源只允许在 tests/support 下定义

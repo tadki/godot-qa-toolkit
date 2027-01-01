@@ -133,6 +133,7 @@ def test_e4c_stale_allowlist_entry_is_red(monkeypatch):
 # 基线按 f6be5edd 生成，本文件零基线事件。
 
 import textwrap  # noqa: E402
+import gc as _gc_self  # noqa: E402
 import pytest as _pytest_self  # noqa: E402
 
 from tests.unit import lint_parse_cache as _SEE1831_CACHE  # noqa: E402
@@ -166,8 +167,12 @@ def _see1831_gate(code):
 
 @_pytest_self.fixture(scope="module")
 def _see1831_src_cache():
-    """门自检共享 src 解析缓存预热（首次解析属缓存加载，pytest 单列 setup）。"""
-    return _see1831_src_files()
+    """门自检共享 src 解析缓存预热与冻结（首次解析与代际冻结属缓存准备，
+    pytest 单列 setup；冻结后后续用例不再反复 gen2 扫描全部 src AST）。"""
+    trees = _see1831_src_files()
+    _gc_self.collect()
+    _gc_self.freeze()
+    return trees
 
 
 _SEE1831_W_POS = [

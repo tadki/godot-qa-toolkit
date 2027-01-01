@@ -6609,6 +6609,7 @@ py_library(
         ":lint_rules_see1773",
         ":lint_rules_see1773_seam",
         ":lint_rules_see1831_classify",
+        ":lint_rules_see1831_src_side",
     ],
 )
 
@@ -6619,5 +6620,16 @@ py_library(
     deps = [
         ":lint_parse_cache",
         ":lint_rules_see1773_seam",
+    ],
+)
+
+py_library(
+    name = "lint_rules_see1831_src_side",
+    srcs = ["lint_rules_see1831_src_side.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":lint_parse_cache",
+        ":lint_rules_see1773",
+        ":lint_rules_see1831_classify",
     ],
 )

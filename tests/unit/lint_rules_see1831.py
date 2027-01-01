@@ -26,6 +26,17 @@ src 符号表只遍历缓存 AST 的顶层 body（交付口径第 9 条：不重
 from __future__ import annotations
 
 import ast
+import gc as _gc
+
+# 热路径身份比较用的 AST 类常量（免每节点模块属性查找）。
+_A_NAME = ast.Name
+_A_CALL = ast.Call
+_A_LIST = ast.List
+_A_ASSIGN = ast.Assign
+_A_IMPORT = ast.Import
+_A_LOAD = ast.Load
+_A_ATTRIBUTE = ast.Attribute
+_A_CONSTANT = ast.Constant
 import json
 from collections import defaultdict
 from pathlib import Path
@@ -45,11 +56,21 @@ from tests.unit.lint_rules_see1831_classify import (  # noqa: F401
     _is_private,
     _literal_patch_table,
     _resolve_deferred,
+    _string_patch_target,
     _Resolver,
     _INSTANCE_TIER,
     _LOCAL,
     _NONCONST,
     _UNRESOLVED,
+)
+from tests.unit.lint_rules_see1831_src_side import (  # noqa: F401
+    _SEAM_REGISTRY as _SEAM_REGISTRY,
+    src_namespace as src_namespace,
+    src_seam_by_value_imports as src_seam_by_value_imports,
+    src_seam_import_offenders as src_seam_import_offenders,
+    bearer_modules as bearer_modules,
+    clearance_scope as clearance_scope,
+    clearance_offenders as clearance_offenders,
 )
 
 _ROOT = Path(__file__).parents[2]
@@ -60,14 +81,6 @@ _ZERO_SCOPE_JSON = Path(__file__).parent / "see1831_zero_scope_names.json"
 
 _SRC_PREFIX = "godot_qa_toolkit"
 
-# 接缝登记表：登记名只在定义模块免判（W20）；改表＝改架构承诺，同提交
-# 补正反例并更新 docs/contract.md §3.2（初值＝交付口径第 4 条五名字）。
-_SEAM_REGISTRY = {
-    "godot_qa_toolkit.gutexec.engine": frozenset({
-        "spawn_godot", "run_godot", "spawn_resident_worker",
-        "spawn_worker_engine"}),
-    "godot_qa_toolkit.gutexec.cold": frozenset({"run_once"}),
-}
 
 _PROVEN_TIERS = ("private", "reexported", "defined_public")
 _NARROW_TIERS = ("opaque", "unattributed")
@@ -117,113 +130,34 @@ def _tests_module_set(files_t) -> "set[str]":
     return out
 
 
-def _tail_module(rel: str) -> str:
-    """src 仓相对路径 → 模块全名（__init__.py 归包名本身）。"""
-    tail = rel[len(f"src/{_SRC_PREFIX}/"):-3]
-    if tail.endswith("/__init__"):
-        tail = tail[:-len("/__init__")]
-    return _SRC_PREFIX + ("." + tail.replace("/", ".") if tail else "")
-
-
-# ---------------------------------------------------------------- src 命名空间
-
-def _bind_import_kinds(stmt, table, mset, mod) -> None:
-    if isinstance(stmt, ast.Import):
-        for a in stmt.names:
-            if a.name in mset:
-                table[a.asname or a.name.split(".")[0]] = "import_src"
-            else:
-                table[a.asname or a.name.split(".")[0]] = "import_ext"
-    elif isinstance(stmt, ast.ImportFrom):
-        level = getattr(stmt, "level", 0) or 0
-        base = stmt.module or ""
-        if level:
-            pkg = mod.split(".")
-            pkg = pkg[:len(pkg) - (level - 1)] if level > 1 else pkg
-            base = ".".join(pkg) + "." + base if base else ".".join(pkg)
-        for a in stmt.names:
-            full = f"{base}.{a.name}" if base else a.name
-            if full in mset:
-                table[a.asname or a.name] = "import_src"
-            elif base.startswith(_SRC_PREFIX):
-                table[a.asname or a.name] = "import_src"
-            else:
-                table[a.asname or a.name] = "import_ext"
-
-
-def _top_level_binders(stmt, depth, mset):
-    """顶层绑定语句；条件块（try/if）向下一至三层收集（延迟导入门面）。"""
-    if depth <= 0:
-        return []
-    if isinstance(stmt, (ast.Import, ast.ImportFrom, ast.Assign,
-                         ast.AnnAssign, ast.FunctionDef,
-                         ast.AsyncFunctionDef, ast.ClassDef)):
-        return [stmt]
-    out: list = []
-    if isinstance(stmt, (ast.Try, ast.If)):
-        for s in list(stmt.body) + list(getattr(stmt, "orelse", [])) \
-                + list(getattr(stmt, "finalbody", [])):
-            out.extend(_top_level_binders(s, depth - 1, mset))
-        for h in getattr(stmt, "handlers", []):
-            for s in h.body:
-                out.extend(_top_level_binders(s, depth - 1, mset))
-    return out
-
-
-def src_namespace(files_s):
-    """derived：({模块路径: {名字: 种类}})。种类 def/class/assign/
-    import_src/import_ext——符号存在性与档位归类（defined_public /
-    reexported / 标准库出口不判）的唯一数据源；只遍历缓存 AST 的顶层
-    body，不重新解析文本（交付口径第 9 条）。"""
-    def compute():
-        mset: set = set()
-        ns: dict = {}
-        for rel, tree in files_s:
-            if not rel.startswith(f"src/{_SRC_PREFIX}/"):
-                continue
-            mod = _tail_module(rel)
-            mset.add(mod)
-            table: dict = {}
-            for st in getattr(tree, "body", []):
-                for b in _top_level_binders(st, 3, mset):
-                    if isinstance(b, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        table[b.name] = "def"
-                    elif isinstance(b, ast.ClassDef):
-                        table[b.name] = "class"
-                    elif isinstance(b, (ast.Import, ast.ImportFrom)):
-                        _bind_import_kinds(b, table, mset, mod)
-                    elif isinstance(b, (ast.Assign, ast.AnnAssign)):
-                        targets = b.targets if isinstance(b, ast.Assign) \
-                            else [b.target]
-                        for t in targets:
-                            if isinstance(t, ast.Name) \
-                                    and not t.id.startswith("__"):
-                                table[t.id] = "assign"
-            ns[mod] = table
-        return mset, ns
-
-    return _CACHE.derived("see1831.src_ns", files_s, compute)
-
-
 def patch_gate_events(files_t=None, files_s=None,
                       prefilter=True) -> "dict[str, int]":
     """全 tests 树的重绑事件计数（键＝档|测试文件|src 模块|符号）。
 
-    ``prefilter=False`` 为预筛关断路径：call 列表换不经函数名预滤的全量
-    （等价性对照用，判定结果必须与开启时逐项相等）。"""
+    ``prefilter=False`` 为预筛关断路径（等价性对照用，判定须逐项相等）。"""
     if files_t is None:
         files_t = _default_tests_files()
     if files_s is None:
         files_s = _default_src_files()
-    # 扫描域 = 仓内测试文件：bazel 的 pytest venv（tests/unit/_test_*.venv/
-    # site-packages）在 runfiles 运行时出现在 tests 树下，不属于仓内补丁面。
+    # 扫描域 = 仓内测试文件（bazel 的 runfiles venv 树不属于补丁面）。
     files_t = [(rel, tree) for rel, tree in files_t if ".venv/" not in rel]
     mset, ns = src_namespace(files_s)
     mset_tests = _tests_module_set(files_t)
+    # 解析器外层构造、闭包共享（r 作形参会让文件自扫描生自指事件）。
+    r = _Resolver(ns, mset, _SEAM_REGISTRY, mset_tests)
 
     def compute_events():
         events: dict = {}
-        r = _Resolver(ns, mset, _SEAM_REGISTRY, mset_tests)
+        # 全量分类期间暂停 GC（freeze_once 同精神；已关则保持关闭）。
+        gc_was = _gc.isenabled()
+        _gc.disable()
+        try:
+            return _compute_events_body(events)
+        finally:
+            if gc_was:
+                _gc.enable()
+
+    def _compute_events_body(events):
         # 局部绑定（首算边际预算：35K+ 节点循环内的属性查找开销）。
         r_func_params_get = r.func_params.get
         r_target = r.target
@@ -239,26 +173,36 @@ def patch_gate_events(files_t=None, files_s=None,
         r_inst_get = r.instances.get
         r_deferred_append = r.deferred.append
         r_deferred_seen = r.deferred_seen
+        r_symsrc_get = r.sym_src.get
+        r_sym_src = r.sym_src
+        r_mset = r.mset
+        r_mset_tests = r.mset_tests
+        r_mod_alias = r.mod_alias
+        r_sym_std = r.sym_std
+        r_pkg_roots = r.pkg_roots
+        cur_func = None
         for rel, tree in files_t:
             nodes = collect_patch_nodes(tree)
             if not prefilter:
                 nodes = _with_all_calls(tree, nodes)
             r.reset(tree, rel)
             for tag, node, func in nodes:
-                # 高频标签内联（读属性 / attr 写全路径 / 普通 Name 调用点 /
-                # 函数与类定义），免去每节点函数派发（首算边际预算）；与
-                # _feed_node 的判定语义逐字一致（r.func 同步，局部导入键
-                # (func, name) 才能命中），逐键对照见交付证据。
-                if r.func != func:
+                # 高频标签内联（判定语义与 _feed_node 逐字一致，r.func
+                # 同步、局部导入键 (func, name) 才能命中）。
+                if func is not cur_func:
                     r.func = func
+                    cur_func = func
+                if tag == "callany":  # 分发按标签频次排（callany 最多）
+                    r_callsites_list.append(node)
+                    continue
                 if tag == "attr":
-                    if node.ctx.__class__ is ast.Load:
+                    if node.ctx.__class__ is _A_LOAD:
                         continue
                     sym = node.attr
                     if sym.startswith("__"):
                         continue
                     recv = node.value
-                    if isinstance(recv, ast.Name):
+                    if recv.__class__ is _A_NAME:
                         rid = recv.id
                         if rid == "self" or rid == "cls":
                             continue
@@ -268,10 +212,7 @@ def patch_gate_events(files_t=None, files_s=None,
                                 r_deferred_seen.add(dkey)
                                 r_deferred_append((func, rid, sym))
                             continue
-                        # Name 接收者快路径（与 name_target 语义一致）：别名/
-                        # 实例/类绑定直接内联，免方法派发；模块级绑定优先查
-                        # （(None, name) 命中率最高），函数级键仅在该文件存在
-                        # 函数局部导入时才查（无局部导入则无遮蔽可能）。
+                        # Name 接收者快路径（name_target 同义，模块级键优先）。
                         key_n = (None, rid)
                         key_f = (func, rid)
                         inst = r_inst_get(key_n) or r_inst_get(key_f)
@@ -299,7 +240,8 @@ def patch_gate_events(files_t=None, files_s=None,
                         bind_src = r.sym_src.get(key_n) or r.sym_src.get(key_f)
                         if bind_src is not None:
                             bmod, _, bcls = bind_src.rpartition(".")
-                            if ns.get(bmod, {}).get(bcls) == "class" \
+                            t3 = ns.get(bmod)
+                            if t3 is not None                                     and t3.get(bcls) == "class" \
                                     and _is_private(sym):
                                 r_emit("private", bmod, sym)
                             continue
@@ -313,28 +255,30 @@ def patch_gate_events(files_t=None, files_s=None,
                     if sym.startswith("_"):
                         r_emit("unattributed", _UNRESOLVED, sym)
                     continue
-                if tag == "callany":
-                    r_callsites_list.append(node)
-                    continue
                 if tag == "func":
-                    r_func_args[node.name] = [a.arg for a in node.args.args]
-                    r_func_params[node.name] = frozenset(
-                        a.arg for a in node.args.args) \
-                        | frozenset(a.arg for a in node.args.kwonlyargs) \
-                        | frozenset(a.arg for a in node.args.posonlyargs)
+                    a_node = node.args
+                    names = [a.arg for a in a_node.args]
+                    r_func_args[node.name] = names
+                    # 纯位置参数存元组（`in` 同义）；有 kw-only/pos-only
+                    # 才付 frozenset 并集成本。
+                    r_func_params[node.name] = \
+                        tuple(names) if not a_node.kwonlyargs \
+                        and not a_node.posonlyargs \
+                        else frozenset(names) \
+                        | frozenset(a.arg for a in a_node.kwonlyargs) \
+                        | frozenset(a.arg for a in a_node.posonlyargs)
                     continue
                 if tag == "class":
                     r_classes_add(node.name)
                     continue
                 if tag == "assign":
-                    # 赋值族内联：别名传递 / 构造器实例 / 声明式表（与
-                    # _feed_node assign 分支语义逐字一致）。
-                    if isinstance(node, ast.Assign):
+                    # 赋值族内联（别名/构造器实例/声明式表，同 _feed_node）。
+                    if node.__class__ is _A_ASSIGN:
                         targets, value = node.targets, node.value
                     else:
                         targets, value = [node.target], node.value
-                    if isinstance(value, ast.List) and targets \
-                            and isinstance(targets[0], ast.Name):
+                    if value.__class__ is _A_LIST and targets \
+                            and targets[0].__class__ is _A_NAME:
                         for tmod, tsym in _literal_patch_table(value, r):
                             hit = _classify_symbol(tmod, tsym, ns, _SEAM_REGISTRY)
                             if hit is not None:
@@ -342,10 +286,10 @@ def patch_gate_events(files_t=None, files_s=None,
                     if value is None:
                         continue
                     for t in targets:
-                        if not isinstance(t, ast.Name):
+                        if t.__class__ is not ast.Name:
                             continue
                         tkey = (func, t.id)
-                        if isinstance(value, ast.Name):
+                        if value.__class__ is _A_NAME:
                             vid = value.id
                             v = r_mod_get((func, vid)) or r_mod_get((None, vid)) \
                                 or r_local_get((func, vid)) \
@@ -360,17 +304,53 @@ def patch_gate_events(files_t=None, files_s=None,
                             if inst is not None:
                                 r.instances[tkey] = inst
                                 continue
-                        if isinstance(value, ast.Call):
-                            cls_mod = _call_class_module(value, r)
-                            if cls_mod is not None:
-                                r.instances[tkey] = cls_mod
+                        if value.__class__ is _A_CALL:
+                            # Name 调用快路径（非 src 类一律 _LOCAL）。
+                            vf = value.func
+                            if vf.__class__ is _A_NAME:
+                                vid2 = vf.id
+                                bind2 = r_symsrc_get((func, vid2)) \
+                                    or r_symsrc_get((None, vid2))
+                                bmod2, _, bcls2 = bind2.rpartition(".") \
+                                    if bind2 else ("", "", "")
+                                t2 = ns.get(bmod2) if bind2 else None
+                                r.instances[tkey] = bmod2 \
+                                    if t2 is not None \
+                                    and t2.get(bcls2) == "class" else _LOCAL
+                            else:
+                                cls_mod = _call_class_module(value, r)
+                                if cls_mod is not None:
+                                    r.instances[tkey] = cls_mod
                     continue
                 if tag == "call":
-                    got = _call_target_and_symbol(node, r)
-                    if got is None:
-                        continue
-                    target, sym, raw = got
-                    if isinstance(raw, ast.Name):
+                    # 快路径：两参位置式 setattr/delattr（其余走原函数）。
+                    nf = node.func
+                    na = nf.attr if nf.__class__ is _A_ATTRIBUTE else \
+                        (nf.id if nf.__class__ is _A_NAME else None)
+                    # 仅 setattr 内联；delattr 留在 classify 唯一活路径
+                    # （双路径冗余会让单点变异杀不死）。
+                    if na == "setattr" and len(node.args) == 2 \
+                            and not node.keywords:
+                        a0, a1 = node.args
+                        if a0.__class__ is _A_CONSTANT \
+                                and isinstance(a0.value, str) \
+                                and a0.value.startswith(_SRC_PREFIX):
+                            got = _string_patch_target(a0.value, r)
+                            if got is not None:
+                                r_classify(got[0], got[1])
+                            continue
+                        sym = a1.value if (a1.__class__ is _A_CONSTANT
+                                           and isinstance(a1.value,
+                                                          str)) \
+                            else _NONCONST
+                        raw = a0
+                        target = r_target(raw)
+                    else:
+                        got = _call_target_and_symbol(node, r)
+                        if got is None:
+                            continue
+                        target, sym, raw = got
+                    if raw.__class__ is _A_NAME:
                         rid = raw.id
                         if rid == "self" or rid == "cls":
                             continue
@@ -396,7 +376,7 @@ def patch_gate_events(files_t=None, files_s=None,
                     mods = []
                     ok = True
                     for elt in elts:
-                        if not isinstance(elt, ast.Name):
+                        if elt.__class__ is not ast.Name:
                             ok = False
                             break
                         v = r_mod_get((func, elt.id)) or r_mod_get((None, elt.id)) \
@@ -410,28 +390,64 @@ def patch_gate_events(files_t=None, files_s=None,
                         targets = node.target.elts if isinstance(
                             node.target, ast.Tuple) else [node.target]
                         for t in targets:
-                            if isinstance(t, ast.Name):
+                            if t.__class__ is _A_NAME:
                                 r.loop_alias[(func, t.id)] = tuple(mods)
                     continue
-                _feed_node(r, tag, node, func)
+                # import 内联（语义与 _feed_node import 分支一致）。
+                if node.__class__ is _A_IMPORT:
+                    for a in node.names:
+                        nm = a.name
+                        if nm in r_mset:
+                            if a.asname:
+                                r_mod_alias[(None, a.asname)] = nm
+                            else:
+                                r_pkg_roots[nm.partition(".")[0]] \
+                                    = _SRC_PREFIX
+                        elif nm.startswith("tests.") or nm == "tests":
+                            if a.asname:
+                                r_mod_alias[(None, a.asname)] = nm
+                            else:
+                                r_pkg_roots[nm.partition(".")[0]] = "tests"
+                        else:
+                            root = nm.partition(".")[0]
+                            if root == "unittest" or root == "mock":
+                                r_sym_std[(None, a.asname or root)] = True
+                    continue
+                base = node.module or ""
+                for a in node.names:
+                    an = a.name
+                    bind = a.asname or an
+                    full = f"{base}.{an}" if base else an
+                    if base == "unittest.mock" \
+                            and (an == "mock" or an == "patch"):
+                        r_sym_std[(None, bind)] = True
+                    elif full in r_mset:
+                        r_mod_alias[(None, bind)] = full
+                    elif full in r_mset_tests or base == "tests" \
+                            or base.startswith("tests."):
+                        r_mod_alias[(None, bind)] = full
+                    elif base == "unittest" and an == "mock":
+                        r_sym_std[(None, bind)] = True
+                    elif base.startswith(_SRC_PREFIX):
+                        r_sym_src[(None, bind)] = full
+                    elif base == "tests" or base.startswith("tests."):
+                        pass  # tests 包内符号导入：不绑定（W25 由模块名绑定承接）
+                    else:
+                        r_sym_std[(None, bind)] = True
             _resolve_deferred(r)
             for k, v in r.events.items():
                 events[k] = events.get(k, 0) + v
         return events
 
-    # 事件计数派生缓存：同一 (files_t, files_s, prefilter) 组合的重复调用
-    # （真实树正门 + offenders + 报告）共享一次分类计算；键用文件 rel 元组
-    # 指纹（id 复用会造成陈旧空结果命中），首算口径不受影响（派生缓存清空
-    # 后仍实测一次全量）。
     fingerprint = (hash(tuple(rel for rel, _t in files_t)),
                    hash(tuple(rel for rel, _t in files_s)), prefilter)
+    # 事件派生缓存：键用 rel 元组指纹（id 复用会命中陈旧结果）。
     return _CACHE.derived(("see1831.patch_events", fingerprint),
                           files_t, compute_events)
 
 
 def _with_all_calls(tree, nodes):
-    """预筛关断：整表换成不经函数名预滤的收集结果（标签与作用域标注
-    完全一致，仅 call 预滤不同——等价性对照用）。"""
+    """预筛关断：换不经函数名预滤的收集结果（等价性对照用）。"""
     return collect_patch_nodes(tree, all_calls=True)
 
 
@@ -571,127 +587,3 @@ def patch_gate_offenders(files) -> "list[str]":
     problems.extend(src_seam_import_offenders())
     return problems
 
-
-# ---------------------------------------------------------------- src 侧小规则
-
-def _resolve_from_module(importer_mod, node, mset):
-    """ImportFrom 的来源模块（含相对导入）；不是确定模块时返回 None。"""
-    level = getattr(node, "level", 0) or 0
-    base = node.module or ""
-    if level == 0:
-        return base or None
-    if not importer_mod:
-        return None
-    pkg = importer_mod.split(".")
-    pkg = pkg[:len(pkg) - (level - 1)] if level > 1 else pkg
-    if base:
-        cand = ".".join(pkg) + "." + base
-        while cand not in mset and "." in cand:
-            cand = cand.rsplit(".", 1)[0]
-        return cand if cand in mset else None
-    while ".".join(pkg) not in mset and len(pkg) > 1:
-        pkg = pkg[:-1]
-    joined = ".".join(pkg)
-    return joined if joined in mset else None
-
-
-def src_seam_by_value_imports(files_s) -> "dict[str, int]":
-    """登记接缝名的按值导入处（src 侧基线唯一数据源，交付口径第 6 条）。
-
-    预筛：文件文本不含任一登记接缝名则整文件跳过（接缝名是按值导入的
-    必要标识符，标识符级严格超集），绝大多数 src 文件免 walk。"""
-    mset, _ns = src_namespace(files_s)
-    seam_names = {n for names in _SEAM_REGISTRY.values() for n in names}
-    counts: dict = {}
-    for rel, tree in files_s:
-        if not rel.startswith(f"src/{_SRC_PREFIX}/"):
-            continue
-        text = _CACHE.tree_text(tree)
-        if text is not None and not any(n in text for n in seam_names):
-            continue
-        importer = _tail_module(rel)
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.ImportFrom):
-                continue
-            target = _resolve_from_module(importer, node, mset)
-            if target is None:
-                continue
-            for name in _SEAM_REGISTRY.get(target, ()):
-                for a in node.names:
-                    if a.name == name:
-                        key = f"{importer}|{target}|{name}"
-                        counts[key] = counts.get(key, 0) + 1
-    return counts
-
-
-def src_seam_import_offenders(files_s=None,
-                              baseline=None) -> "list[str]":
-    """门首提交后登记的接缝名不得被别的模块按值导入；既有按值导入处进
-    只减不增基线（规则代码从 JSON 读取，不在代码里另写集合）。"""
-    if files_s is None:
-        files_s = _default_src_files()
-    if baseline is None:
-        baseline = load_src_seam_baseline()
-    counts = src_seam_by_value_imports(files_s)
-    problems: list = []
-    for key in sorted(counts):
-        n = counts[key]
-        b = baseline.get(key)
-        if b is None:
-            problems.append(
-                f"{key.replace('|', ' :: ')}: 接缝名被按值导入且未登记"
-                "（src 侧小规则）—— 改为模块属性访问，或经 Leader 复核登记")
-        elif n > b:
-            problems.append(
-                f"{key.replace('|', ' :: ')}: 按值导入 {b}→{n} 处上升"
-                "（src 侧基线只减不增）")
-    for key in sorted(set(baseline) - set(counts)):
-        problems.append(
-            f"{key.replace('|', ' :: ')}: src 侧基线条目已无对应按值导入"
-            "（陈旧）—— 从 see1831_src_seam_import_baseline.json 摘除")
-    return problems
-
-
-# ---------------------------------------------------------------- 清零谓词
-
-def bearer_modules(files_s=None, origin_names=None) -> "set[str]":
-    """承接模块：当前 src 树顶层含有任一原始定义名（def/class）的模块
-    （动态闭包，方案 §2.6；不绑模块名）。"""
-    if files_s is None:
-        files_s = _default_src_files()
-    if origin_names is None:
-        origin_names = set(load_zero_scope_names()["names"])
-    _, ns = src_namespace(files_s)
-    bearers: set = set()
-    for mod, table in ns.items():
-        for name, kind in table.items():
-            if kind in ("def", "class") and name in origin_names:
-                bearers.add(mod)
-                break
-    return bearers
-
-
-def clearance_scope(events, origin_names, bearers) -> "dict[str, int]":
-    """动态闭包谓词：非 opaque/unattributed/instance 档、符号 ∈ 原始定
-    义名集合、目标模块 ∈ 承接模块的键（登记名在分类期已免判，天然不在
-    事件里；opaque/归属未明/实例三档不在清零范围，交付口径第 5 条）。"""
-    scope: dict = {}
-    for key, n in events.items():
-        tier, _rel, mod, sym = key.split("|", 3)
-        if tier in _NARROW_TIERS or tier == _INSTANCE_TIER:
-            continue
-        if sym in origin_names and mod in bearers:
-            scope[key] = n
-    return scope
-
-
-def clearance_offenders(events, origin_names=None, bearers=None) -> dict:
-    """清零核对：范围内现存键（第④批逐批缩减到空即 §SPEC-008 完成）。"""
-    if origin_names is None:
-        origin_names = set(load_zero_scope_names()["names"])
-    if bearers is None:
-        bearers = bearer_modules(files_s=_default_src_files(),
-                                 origin_names=origin_names)
-    scope = clearance_scope(events, origin_names, bearers)
-    return {"remaining": scope, "remaining_keys": len(scope),
-            "remaining_events": sum(scope.values())}

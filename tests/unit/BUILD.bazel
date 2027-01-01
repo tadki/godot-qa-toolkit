@@ -1657,10 +1657,7 @@ pytest_test(
     name = "test_godot_bin_unify_see1525",
     srcs = ["test_godot_bin_unify_see1525.py"],
     deps = [
-        ":attribution_fixtures",
-        ":gherkin_fixtures",
         "//src/godot_qa_toolkit:cli",
-        "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/coverage:runner",
         "//src/godot_qa_toolkit/gherkin",
         "//src/godot_qa_toolkit/gutexec",
@@ -6605,6 +6602,20 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//tests:conftest",
         "//tests/support:real_godot",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_godot_bin_propagation_see1836",
+    srcs = ["test_godot_bin_propagation_see1836.py"],
+    deps = [
+        ":attribution_fixtures",
+        ":gherkin_fixtures",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
         "@pypi//pytest",
     ],
 )

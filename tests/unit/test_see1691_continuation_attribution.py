@@ -40,6 +40,8 @@ from godot_qa_toolkit.mutation.scopemanifest import build_manifest
 from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
 
 from tests.unit.attribution_fixtures import install_recipe
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 # 多行语句形态全集：多行字典（4-7）、跨行布尔条件（8-9）、单行语句
 # （10 / 11）。行 5/6/9 是续行位点（括号深度 > 0，插桩不落点），行 4/8
@@ -510,7 +512,7 @@ def test_caliper_cli_report_discloses_folded_lines(tmp_path, monkeypatch):
     def rec(root, timeout_s=60, tests_glob=None):
         return (0, "pass [passed]")
 
-    monkeypatch.setattr(mutation_runner, "_run_gut_on_project", rec)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(rec))
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     # 行 11：有位点（return 1 的 boundary）但映射无该行事实 → 不可归属
     # 负例经 no_mapped_tests 具名；行 99 无位点 → skipped_no_site 披露

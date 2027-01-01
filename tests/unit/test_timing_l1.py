@@ -26,6 +26,8 @@ from godot_qa_toolkit.timing import (
     timeout_scale,
     bootstrap_timeout_s,
 )
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 
 # ---- §SPEC-L1-01: 预算公式四分支 ---------------------------------------------
@@ -215,7 +217,7 @@ def _mutation_fixture(project, monkeypatch):
         time.sleep(0.01)  # 实测耗时 > 0 —— baseline 永远真实跑
         return 0, ""
 
-    monkeypatch.setattr(mut, "_run_gut_on_project", fake_run_gut)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake_run_gut))
     return mut, target, calls
 
 
@@ -282,7 +284,7 @@ def test_baseline_timeout_run_error_carries_suggested_action(project, monkeypatc
     def fake_timeout(project_root, timeout_s=60, tests_glob=None):
         raise subprocess.TimeoutExpired(cmd="godot", timeout=timeout_s)
 
-    monkeypatch.setattr(mut, "_run_gut_on_project", fake_timeout)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake_timeout))
     result = runner_batch.run_mutation(str(target), str(project), budget=5, timeout_s=60,
                               tests_glob="res://tests/")
     assert result["summary"]["run_error"] is True

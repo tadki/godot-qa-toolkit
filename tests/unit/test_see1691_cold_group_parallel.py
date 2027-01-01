@@ -26,6 +26,8 @@ from godot_qa_toolkit.mutation.scopemanifest import build_manifest
 from godot_qa_toolkit.mutation.testscan import concurrency_disclosure
 
 from tests.unit.attribution_fixtures import install_recipe
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 SRC = (
     "extends RefCounted\n"            # 1
@@ -297,9 +299,9 @@ def test_summary_discloses_slice_count(tmp_path, monkeypatch, jobs_cap_env):
         executor, "_run_baseline_snapshot",
         lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
     monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
-    monkeypatch.setattr(runner, "_run_gut_on_project",
-                        lambda root, timeout_s=60, tests_glob=None:
-                        (0, "pass [passed]"))
+    monkeypatch.setattr(_gqt_cold, "run_once",
+                        _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None:
+                        (0, "pass [passed]")))
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     if jobs_cap_env is not None:
         monkeypatch.setenv("GQT_MUTATION_JOBS_CAP", jobs_cap_env)
@@ -396,7 +398,7 @@ def test_serial_vs_parallel_verdicts_identical_per_id(tmp_path, monkeypatch):
             executor, "_run_baseline_snapshot",
             lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
-        monkeypatch.setattr(runner, "_run_gut_on_project", _gut_rec(proj))
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_gut_rec(proj)))
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
         # 清 store：A-EQUIV 只比本轮实跑判定，不吃上一轮差分复用
         import shutil
@@ -527,9 +529,9 @@ def test_summary_jobs_reflects_requested_when_slices_exceed(
         executor, "_run_baseline_snapshot",
         lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
     monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
-    monkeypatch.setattr(runner, "_run_gut_on_project",
-                        lambda root, timeout_s=60, tests_glob=None:
-                        (0, "pass [passed]"))
+    monkeypatch.setattr(_gqt_cold, "run_once",
+                        _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None:
+                        (0, "pass [passed]")))
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     r = executor.run_mutation_files(
         [str(target)], str(proj), budget=50, timeout_s=60, jobs=2,

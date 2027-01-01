@@ -18,6 +18,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
@@ -67,9 +69,9 @@ def _run_core(tmp_path: Path, *, dry_run: bool, monkeypatch):
     proj = _project(tmp_path)
     _ledger_boom(monkeypatch)
     # 干掉 GUT 路径：两径都必须在引擎拉起前具名失败。
-    monkeypatch.setattr(mrunner, "_run_gut_on_project",
-                        lambda *a, **k: (_ for _ in ()).throw(
-                            AssertionError("engine must not be launched")))
+    monkeypatch.setattr(_gqt_cold, "run_once",
+                        _wrap_gut_fake(lambda *a, **k: (_ for _ in ()).throw(
+                            AssertionError("engine must not be launched"))))
     return runner_batch.run_mutation(
         str(proj / "calc.gd"), str(proj), budget=5, timeout_s=60,
         dry_run=dry_run)

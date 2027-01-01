@@ -30,6 +30,8 @@ from godot_qa_toolkit.complexity import parity
 from godot_qa_toolkit.gutexec import engine, perf
 from godot_qa_toolkit.mutation import caliper_parallel, executor
 from godot_qa_toolkit.mutation import runner as runner_mod
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 GD_TARGET = "func add(a, b):\n\treturn a + b\n"
 GD_PARALLEL_TARGET = (
@@ -98,8 +100,8 @@ def recording_pool(monkeypatch):
         lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
     monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
     monkeypatch.setattr(
-        runner_mod, "_run_gut_on_project",
-        lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+        _gqt_cold, "run_once",
+        _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
     return _RecordingPool
 
 
@@ -246,8 +248,8 @@ class TestSerialEntry:
         proj, files = _write_project(tmp_path)
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         plan_seen = {}
         orig_hold = perf.hold
 

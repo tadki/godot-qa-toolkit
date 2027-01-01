@@ -25,6 +25,8 @@ from pathlib import Path
 import pytest
 
 import tests.unit.attribution_fixtures as attribution_fixtures
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 
 def _write_project(tmp_path, target_src="func add(a, b):\n\treturn a + b\n"):
@@ -62,7 +64,7 @@ class TestH1CliContract:
         def boom(*a, **k):
             raise AssertionError("CLI --dry-run must not invoke GUT")
 
-        monkeypatch.setattr(mr, "_run_gut_on_project", boom)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(boom))
         # SEE-1583 §SPEC-012：CLI 默认 select=fn 且无可用映射即 fail-loud
         # （不再静默全脸）。本用例钉的是「dry-run 零 GUT」契约本身，按其
         # 书写时的行为面（全脸）显式传 --select full 保持原判据不变。
@@ -302,8 +304,8 @@ class TestH5SuspectGatesOk:
         dirty = (1, "---- 1 failing tests ----\n* test_old_flaky\n"
                     "    [Failed]: boom\nRan 2 tests.\nRun Summary\n")
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: dirty,
+            "godot_qa_toolkit.gutexec.cold.run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: dirty),
         )
         glob = _materialize_selection(proj, ["test_a.gd"])
         result = run_mutation(str(target), str(proj), budget=2, tests_glob=glob)
@@ -323,8 +325,8 @@ class TestH5SuspectGatesOk:
         dirty = (1, "---- 1 failing tests ----\n* test_old_flaky\n"
                     "    [Failed]: boom\n")  # 无 Run Summary
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: dirty,
+            "godot_qa_toolkit.gutexec.cold.run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: dirty),
         )
         glob = _materialize_selection(proj, ["test_a.gd"])
         result = run_mutation(str(target), str(proj), budget=2, tests_glob=glob)
@@ -348,7 +350,7 @@ class TestH6BudgetZeroNoBaseline:
             raise AssertionError("zero mutants must not trigger baseline GUT")
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.runner._run_gut_on_project", boom)
+            "godot_qa_toolkit.gutexec.cold.run_once", _wrap_gut_fake(boom))
         result = run_mutation(str(target), str(proj), budget=0)
         assert result["ok"] is True
         assert result["summary"]["mutants"] == 0

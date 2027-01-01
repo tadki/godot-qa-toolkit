@@ -532,13 +532,14 @@ def select_face_covered_lines(project_root, rel, *, tests_glob=None,
 
 
 def ledger_fingerprint(project_root) -> str:
-    """账本绑定指纹（B07b 派生缓存绑定单源）：指针表（method_heads/
-    script_heads 的 identity→key，key 含行事实内容）、heads meta（臂状态/
-    测试面/目标宇宙/可插桩面）与账本读门状态（`ledger_gate.ledger_status_dict`
-    的 R+M+T 差集）的排序稳定 sha256。任一记录重写（key 变）、臂状态变、
-    目标/差集漂移即变——派生缓存读回比对不匹配即按未命中回退（宁 miss
-    不假过滤）。"""
-    from godot_qa_toolkit.attrmap import ledger_gate
+    """账本绑定指纹（B07b 派生缓存绑定单源；窄修改廉价指针摘要）：指针
+    表（method_heads/script_heads 的 identity→key，key 含行事实内容）与
+    heads meta（臂状态/测试面/目标宇宙/可插桩面）的排序稳定 sha256。
+    任一记录重写（key 变）、臂状态变、目标宇宙/可插桩面漂移即变——派生
+    缓存读回比对不匹配即按未命中回退（宁 miss 不假过滤）。不内嵌
+    R+M+T 读门状态（零 `record_mismatches`/零整库失配评估，缓存查询
+    廉价可每文件调用）；R+M+T 新鲜由 `freshness_state` 单次承担（消费
+    方解析链显式透传，见 mutation/prefilter `resolve_coverage_for_prefilter`）。"""
     from godot_qa_toolkit.digest import canonical_sha256
 
     root = str(Path(project_root).resolve())
@@ -549,7 +550,6 @@ def ledger_fingerprint(project_root) -> str:
         "meta": heads.get("meta") or {},
         "target_files": heads.get("target_files") or [],
         "instrumentable_lines": heads.get("instrumentable_lines") or {},
-        "records_state": ledger_gate.ledger_status_dict(root),
     })
 
 

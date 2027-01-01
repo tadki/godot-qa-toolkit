@@ -37,15 +37,20 @@ def _ledger_entry():
 
 
 def _ledger_binding(project_root: str, file_path: str,
-                    tests_glob: str) -> "dict | None":
+                    tests_glob: str, fingerprint: "str | None" = None,
+                    freshness_state: "dict | None" = None) -> "dict | None":
     """账本口径绑定包（A05 语义在账本来源下的等价形态）：账本指纹 +
-    测试面摘要 + 目标文件 sha。账本不可读 → None（绝不绑定无主缓存）。"""
+    测试面摘要 + 目标文件 sha。账本不可读 → None（绝不绑定无主缓存）。
+    `fingerprint`/`freshness_state` 可传入调用方已算好的结果（一次解析
+    内各至多评估一次的显式透传）；缺省自行评估（既有调用方兼容）。"""
     _le = _ledger_entry()
-    try:
-        fingerprint = _le.ledger_fingerprint(project_root)
-    except Exception:  # noqa: BLE001 — 账本读门异常 = 不落绑定（宁 miss）
-        return None
-    st = _le.freshness_state(project_root)
+    if fingerprint is None:
+        try:
+            fingerprint = _le.ledger_fingerprint(project_root)
+        except Exception:  # noqa: BLE001 — 账本读门异常 = 不落绑定（宁 miss）
+            return None
+    st = freshness_state if freshness_state is not None \
+        else _le.freshness_state(project_root)
     if not (st.get("present") and st.get("fresh")):
         return None
     return {
@@ -107,15 +112,19 @@ def _prefilter_live_projection(
         project_root: str, file_path: str, tests_glob: str,
         scripts: "list[str] | set[str] | None", binary_kind,
         identity: "dict | None", fingerprint: str,
+        freshness_state: "dict | None" = None,
         ) -> "tuple[set[int] | None, set[int] | None, str | None]":
     """prefilter 解析链 live 层：账本行事实按选面求覆盖（scripts = 本次
     tests_glob 承载的测试脚本集；零第二次插桩/零 GUT），走
     `select_face_covered_lines` 单源，成功后落盘为账本绑定口径的 /2 条目
-    供后续复用。返回 (covered, instrumentable, 失败原因)。"""
+    供后续复用。`freshness_state` 可传入调用方已算好的统一新鲜度（一次
+    解析内至多评估一次的显式透传）；缺省自行评估。返回 (covered,
+    instrumentable, 失败原因)。"""
     if not scripts:
         return None, None, "selection scripts unknown for live projection"
     _le = _ledger_entry()
-    st = _le.freshness_state(project_root)
+    st = freshness_state if freshness_state is not None \
+        else _le.freshness_state(project_root)
     if not st.get("present"):
         return None, None, "no attribution map for live projection"
     rel = project_relative(str(Path(project_root).resolve()),
@@ -139,7 +148,9 @@ def _prefilter_live_projection(
         # covered 是否非空）= 不一致组合，回退不过滤——inst=set() 的 live
         # 包会把全部位点判成不可归属，绝不允许以 projection_live 出场。
         return None, None, "map lacks instrumentable surface"
-    binding = _ledger_binding(project_root, file_path, tests_glob)
+    binding = _ledger_binding(project_root, file_path, tests_glob,
+                              fingerprint=fingerprint,
+                              freshness_state=st)
     if binding is None:
         if not covered:
             # 失败语义 + 空覆盖：现场包不完整（调用方只判 cov 非 None，
@@ -200,12 +211,14 @@ def apply_coverage_prefilter(executed, file_path, project_root, tests_glob,
     return uncovered, pool
 
 
-def prefilter_resolve_map(project_root, map_path, reasons) -> tuple:
+def prefilter_resolve_map(project_root, map_path, reasons,
+                          freshness_state: "dict | None" = None) -> tuple:
     """map_path 三态解析（A06/S2.1，B07b 兼容保留）：未传哨兵 → 账本在场
     判定；显式 None → 显式跳过并披露（绝不重猜默认 map）；路径 → 原样
-    透传。返回 (resolved, doc_or_None)——B07b 起第二元恒 None（行事实
-    来源是账本，不再有整图 doc；`map_path` 仅作 selection 元数据透传，
-    不再用于装载旧图）。"""
+    透传。`freshness_state` 可传入调用方已算好的统一新鲜度（一次解析内
+    至多评估一次的显式透传）；缺省自行评估。返回 (resolved, doc_or_None)
+    ——B07b 起第二元恒 None（行事实来源是账本，不再有整图 doc；
+    `map_path` 仅作 selection 元数据透传，不再用于装载旧图）。"""
     root = str(Path(project_root).resolve())
     resolved: "str | None" = None
     if map_path is MAP_PATH_METADATA_INCONSISTENT:
@@ -215,7 +228,8 @@ def prefilter_resolve_map(project_root, map_path, reasons) -> tuple:
                        "map-derived coverage prefilter skipped")
     elif map_path is MAP_PATH_UNRESOLVED or map_path:
         _le = _ledger_entry()
-        st = _le.freshness_state(root)
+        st = freshness_state if freshness_state is not None \
+            else _le.freshness_state(root)
         if not st.get("present"):
             resolved = None if map_path is MAP_PATH_UNRESOLVED else map_path
             reasons.append("no attribution map for projection: ledger "
@@ -246,13 +260,22 @@ def resolve_coverage_for_prefilter(
        单源；零二次插桩/零 GUT），成功后落盘为账本绑定口径的 /2 条目。
     任一层失败都继续下沉，失败原因逐层保留；全部不可用 →
     (None, None, 原因, state)，调用方回退不过滤（宁多跑不假过滤）。
-    身份或新鲜校验（账本指纹）任一层不匹配 = 未命中回退。"""
+    身份或新鲜校验（账本指纹）任一层不匹配 = 未命中回退。一次解析内
+    fingerprint 与 freshness_state（全量新鲜度评估）各至多计算一次
+    （显式参数向下透传，无模块级缓存）。"""
     if tests_glob is None:
         return None, None, "no tests_glob (full-face audit)", "store_miss"
 
     reasons: list[str] = []
-    resolved, _doc = prefilter_resolve_map(project_root, map_path, reasons)
     _le = _ledger_entry()
+    try:
+        st = _le.freshness_state(project_root)
+    except Exception as e:  # noqa: BLE001 — 账本读门异常按不可用下沉
+        reasons.append(f"ledger freshness unavailable: {e}")
+        return None, None, "; ".join(reasons) or "coverage unavailable", \
+            "store_miss"
+    resolved, _doc = prefilter_resolve_map(project_root, map_path, reasons,
+                                           freshness_state=st)
     try:
         fingerprint = _le.ledger_fingerprint(project_root)
     except Exception as e:  # noqa: BLE001 — 账本读门异常按不可用下沉
@@ -268,7 +291,7 @@ def resolve_coverage_for_prefilter(
         reasons.append(f"projection store: {proj_why}")
     live_cov, live_inst, live_why = _prefilter_live_projection(
         project_root, file_path, tests_glob, scripts, binary_kind, identity,
-        fingerprint)
+        fingerprint, freshness_state=st)
     # 契约兜底：只有 live_why is None 且返回包完整可用才允许以
     # projection_live 出场（带非空失败语义的非 None cov 一律按 miss 下沉，
     # 宁多跑不假过滤）。

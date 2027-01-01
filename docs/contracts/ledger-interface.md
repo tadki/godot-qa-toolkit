@@ -173,7 +173,7 @@
 
 ### 11.3 探针覆盖、判定基线与文件/记录查询
 
-`tests_glob` 过滤口径（`file_probe_coverage` / `verdict_facts` / `verdict_baseline_snapshots` 共用）：`None`/空串或字符串含 `.gqt-attr-select/` 时不按目录截断；其余剥 `res://` 后按 `res://<base.rstrip("/")>/` 脚本路径前缀匹配。`scripts`（仅 `file_probe_coverage`）为显式脚本 `res://` 路径集（非 `res://` 自动补前缀），与 `tests_glob` 同时给出取交集。
+`tests_glob` 过滤口径（`file_probe_coverage` / `verdict_facts` / `verdict_baseline_snapshots` 共用）：`None`/空串或字符串含 `.gqt-attr-select/` 时不按目录截断；其余剥 `res://` 后按 `res://<base.rstrip("/")>/` 前缀匹配。`verdict_facts`/`verdict_baseline_snapshots` 的前缀匹配对象是与快照红对同一口径解析出的 `res://` 脚本路径（`resolve_script(rec.verdict_script or rec.script, ident, basename_registry(heads.meta.tests_face))`，即 `_red_entry_of` 给出的 `script` 分量），与 `red_pairs` 中的脚本路径严格同值——`script` 为裸 basename 或 wrapper 路径而 `verdict_script` 指向真实脚本时，目录选面不会把红对误滤空。`scripts`（仅 `file_probe_coverage`）为显式脚本 `res://` 路径集（非 `res://` 自动补前缀），与 `tests_glob` 同时给出取交集。
 
 - **`file_probe_coverage(project_root, rel, *, tests_glob=None, scripts=None) -> dict`**
   - 返回 13 键：`rel`（归一仓相对路径）、`covered_lines`（排序 int 列表）、`instrumentable_lines`（排序 int 列表）、`covered_count`（int）、`total_lines`（int，`len(instrumentable_lines)`）、`coverage_percent`（float，`round(100.0 * covered_count / total_lines, 2)`，`total_lines==0` 时 `100.0`）、`line_scripts`（`{"<line>": [script_res]}`）、`test_rows`（`{identity: [line]}`）、`script_rows`（`{script_res: [line]}`）、`face_dirs`（`{script_basename: [目录 rel]}`，源 `heads.meta.tests_face`）、`stale`（bool）、`expired_tests`（排序测试 `identity` 列表）、`execution`（`{arms_valid: bool, probes_fired: int|None, state: str|None}`，源 `heads.meta.arms_state`，`arms_valid` 经 `map_facts.arms_valid`）。

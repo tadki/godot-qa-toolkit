@@ -561,10 +561,9 @@ def ledger_fingerprint(project_root) -> str:
     })
 
 
-def _verdict_test_records(root: str, prefix_res) -> list:
+def _verdict_test_records(root: str) -> list:
     return [r for r in ls.current_records(root, lane=ls.LANE_TEST)
-            if r.get("arm") == ls.ARM_GUT and r.get("source") == ls.PROBE_SOURCE
-            and _in_prefix(_record_script_res(r), prefix_res)]
+            if r.get("arm") == ls.ARM_GUT and r.get("source") == ls.PROBE_SOURCE]
 
 
 def _red_entry_of(rec: dict, registry: dict) -> "tuple[str, list]":
@@ -601,12 +600,14 @@ def verdict_facts(project_root, *, tests_glob=None) -> dict:
     idents: list = []
     red_entries: dict = {}
     red_pairs: set = set()
-    for rec in _verdict_test_records(root, prefix):
+    for rec in _verdict_test_records(root):
         ident = str(rec.get("identity"))
+        ident_key, entry = _red_entry_of(rec, registry)
+        if not _in_prefix(entry[1], prefix):
+            continue
         idents.append(ident)
         if rec.get("verdict") != "red":
             continue
-        ident_key, entry = _red_entry_of(rec, registry)
         red_entries[ident_key] = entry
         red_pairs.add((entry[1], entry[2]))
     return {

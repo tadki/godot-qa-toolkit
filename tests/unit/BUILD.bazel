@@ -7633,3 +7633,16 @@ filegroup(
     ),
     visibility = ["//:__subpackages__"],
 )
+
+pytest_test(
+    name = "test_see1807_b082_snapshots",
+    srcs = ["test_see1807_b082_snapshots.py"],
+    deps = [
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+        "//tests:conftest",
+        "//tests/support:ledger_seed",
+        "@pypi//pytest",
+    ],
+)

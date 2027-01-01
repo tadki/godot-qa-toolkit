@@ -17,7 +17,7 @@ SEE-1684 M4 §SPEC-017：S3 / S5 新增，S7 改 AST 语义等价变体并扩到
 
 from __future__ import annotations
 
-import ast
+import ast  # gazelle:include_dep //:cat_tests_all_info
 import re
 from pathlib import Path
 

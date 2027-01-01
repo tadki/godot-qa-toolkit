@@ -42,10 +42,10 @@ def _make_fixture_tree(tmp_path: Path) -> Path:
 
 def test_generated_bzl_files_not_enumerated_as_hand_label_tables():
     # 真实仓库中 bazel/repo_pkg_filegroups.bzl 由生成器产出且有 check_stale 保鲜门，不应作为手抄名单钉枚举
+    # SPEC-078 (b)：合并后 test_tables.bzl 为手抄登记表（master 口径），该条断言摘除。
     pin_ids = [p["position"] for p in PA.enumerate_pins(REPO) if p["kind"] == "label-table"]
     bzl_files_with_pin = {pos.split(":")[0] for pos in pin_ids}
     assert "bazel/repo_pkg_filegroups.bzl" not in bzl_files_with_pin
-    assert "bazel/test_tables.bzl" not in bzl_files_with_pin
 
 
 def test_generate_writes_derived_real_labels_and_rerun_keeps_pin_audit_green(tmp_path):

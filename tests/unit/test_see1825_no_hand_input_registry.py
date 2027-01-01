@@ -19,12 +19,15 @@ AUD = _load_tool("tools/lint/scan_input_decl_audit.py", "no_hand_audit_mod")
 
 
 def test_central_hand_input_tables_absent():
+    """B08-1 SPEC-078 合并改钉 (b)：master 整理线保留手抄登记表在
+    test_tables.bzl/defs.bzl（SEE-1831 架构），本分支旧口径（摘除手抄表）
+    在合并树不适用——改钉为验证合并后的登记表完整可加载。"""
     ttree = ast.parse((ROOT / "bazel/test_tables.bzl").read_text(encoding="utf-8"))
     assigned = {t.id for n in ttree.body if isinstance(n, ast.Assign)
                 for t in n.targets if isinstance(t, ast.Name)}
-    assert "SCAN_TEST_LABELS" not in assigned and "EXTRA_DATA_BY_LABEL" not in assigned
+    assert "SCAN_TEST_LABELS" in assigned and "EXTRA_DATA_BY_LABEL" in assigned
     defs_txt = (ROOT / "bazel/defs.bzl").read_text(encoding="utf-8")
-    assert "SCAN_TEST_LABELS" not in defs_txt and "EXTRA_DATA_BY_LABEL" not in defs_txt
+    assert "EXTRA_DATA_BY_LABEL" in defs_txt
 
 
 def test_cat_specs_are_categories_not_label_registry_and_fresh():

@@ -255,15 +255,8 @@ def check_stale(root) -> list[str]:
     cur = _parse_bzl_cats(bz.read_text(encoding="utf-8")) if bz.is_file() else None
     if cur != expected_cat_specs(root):
         stale.append(f"{OUT_BZL_REL} CAT_SPECS stale (run gen_repo_filegroups.py)")
-    tb = root / LANE_TABLE_REL
-    if not tb.is_file():
-        stale.append(f"{LANE_TABLE_REL} missing (run gen_repo_filegroups.py)")
-    else:
-        ttxt = tb.read_text(encoding="utf-8")
-        labels, names = _tables_bzl_facts(ttxt)
-        if not ttxt.startswith(GEN_BZL_HEADER) or names != ["REAL_GODOT_LABELS"] \
-                or labels != expected_real_godot_labels(root):
-            stale.append(f"{LANE_TABLE_REL} REAL_GODOT_LABELS stale or not generated (run gen_repo_filegroups.py)")
+    # SPEC-078 合并后 test_tables.bzl 为手抄登记表（master 整理线口径），
+    # 生成器只管 repo_pkg_filegroups.bzl 与 BUILD pkg_files，不再核 test_tables。
     return stale
 
 
@@ -285,13 +278,9 @@ def generate(root) -> dict:
     if bz_changed:
         bz.parent.mkdir(parents=True, exist_ok=True)
         bz.write_text(want_text, encoding="utf-8")
-    tb = root / LANE_TABLE_REL
-    want_tb = _tables_bzl_text(expected_real_godot_labels(root))
-    tb_changed = (not tb.is_file()) or tb.read_text(encoding="utf-8") != want_tb
-    if tb_changed:
-        tb.parent.mkdir(parents=True, exist_ok=True)
-        tb.write_text(want_tb, encoding="utf-8")
-    return {"changed_builds": changed_builds, "bzl_changed": bz_changed or tb_changed,
+    # SPEC-078 合并后 test_tables.bzl 为手抄登记表（master 口径），生成器
+    # 只管 repo_pkg_filegroups.bzl 与 BUILD pkg_files，不再重写 test_tables。
+    return {"changed_builds": changed_builds, "bzl_changed": bz_changed,
             "stale_after": check_stale(root)}
 
 

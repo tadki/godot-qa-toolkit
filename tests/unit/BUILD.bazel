@@ -205,10 +205,12 @@ pytest_test(
 pytest_test(
     name = "test_atomization_lint_see1658",
     srcs = ["test_atomization_lint_see1658.py"],
+    data = ["//:cat_tests_all_info"],  # keep
     deps = [
         ":lint_parse_cache",
         ":lint_rules_see1658",
         ":lint_rules_see1658_s5_s7",
+        "//:cat_tests_all_info",
         "//tests:conftest",
     ],
 )
@@ -6536,8 +6538,14 @@ pytest_test(
 pytest_test(
     name = "test_final_review_stage2",
     srcs = ["test_final_review_stage2.py"],
+    data = [
+        "//:cat_docs_all_info",
+        "//:cat_src_all_info",
+    ],  # keep
     deps = [
         ":final_review_fixtures",
+        "//:cat_docs_all_info",
+        "//:cat_src_all_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/measurement:crapbuild",
         "//src/godot_qa_toolkit/measurement:orchestrator",
@@ -6815,9 +6823,11 @@ py_library(
 pytest_test(
     name = "test_atomization_lint_frozen_see1836",
     srcs = ["test_atomization_lint_frozen_see1836.py"],
+    data = ["//:cat_src_all_info"],  # keep
     deps = [
         ":lint_rules_frozen_see1836",
         ":lint_rules_see1773",
+        "//:cat_src_all_info",
         "//tests:conftest",
         "@pypi//pytest",
     ],
@@ -6826,10 +6836,16 @@ pytest_test(
 pytest_test(
     name = "test_atomization_lint_hard_see1836",
     srcs = ["test_atomization_lint_hard_see1836.py"],
+    data = [
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
+    ],  # keep
     deps = [
         ":lint_parse_cache",
         ":lint_rules_see1772",
         ":lint_rules_see1773",
+        "//:cat_src_all_info",
+        "//:cat_tests_all_info",
         "//tests:conftest",
     ],
 )

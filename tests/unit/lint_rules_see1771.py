@@ -133,7 +133,6 @@ _CROSS_DOMAIN_BASELINE: dict = {  # pin: process-ratchet: cross_domain_counts é‡
     "src/godot_qa_toolkit/mutation/plancheck.py|attrmap.map_contract": 1,
     "src/godot_qa_toolkit/mutation/planner.py|measurement.classify": 1,
     "src/godot_qa_toolkit/mutation/planner.py|registry.functions": 1,
-    "src/godot_qa_toolkit/mutation/planning_lines.py|attrmap.map_read": 1,
     "src/godot_qa_toolkit/mutation/planning_lines.py|registry.functions": 1,
     "src/godot_qa_toolkit/mutation/runhelp.py|attrmap.map_source": 1,
     "src/godot_qa_toolkit/mutation/runner.py|attrmap": 1,

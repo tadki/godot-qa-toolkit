@@ -8,7 +8,7 @@
   ``py_line_counts()`` 在 Bazel runfiles 内可见 src/tests 全树。
 """
 
-import ast
+import ast  # gazelle:include_dep //:cat_src_all_info,//:cat_tests_all_info
 from pathlib import Path
 
 from tests.unit import lint_parse_cache as _CACHE

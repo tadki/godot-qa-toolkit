@@ -136,6 +136,9 @@ def _run_round(idx, version, version_src, scenario, source, ws_root, godot, comm
             if ledger_snapshot is not None:
                 _reset_ledger_from_snapshot(fixture_root, ledger_snapshot)
             args = ["--project-root", str(root), "--scenario", scenario]
+            if version == "baseline":
+                # §SPEC-075④：基线轮跳过覆盖与残差校验（报告标明），其余照常
+                args.append("--skip-coverage")
     elif small_fixture:
         root = ws / "fixture"
         args = ["--project-root", str(root), "--fixture", small_fixture,
@@ -165,7 +168,8 @@ def _run_round(idx, version, version_src, scenario, source, ws_root, godot, comm
          "root": rd.get("project_root") or str(root),
          "load_start": l_start, "load_end": l_end,
          "load_mean": round((l_start + l_end) / 2.0, 3),
-         "round_report": {"sums": sums, "loads": rd.get("loads") or {}, "commit": rd.get("commit")},
+         "round_report": {"sums": sums, "loads": rd.get("loads") or {}, "commit": rd.get("commit"),
+                          "coverage_gate": rd.get("coverage_gate")},
          "stdout_tail": (proc.stdout or "")[-400:], "stderr_tail": (proc.stderr or "")[-400:]}
     if fixture_root is not None and proc.returncode == 0:
         snap = _snapshot_round_ledger(fixture_root, ws_root, idx)

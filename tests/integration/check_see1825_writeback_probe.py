@@ -97,7 +97,8 @@ def _build_facts(copy: Path) -> "tuple[dict, str]":
     return facts, digest
 
 
-def _worker(copy: str, facts_path: str, expect_digest: str, out_path: str) -> int:
+def _worker(copy: str, facts_path: str, expect_digest: str, out_path: str,
+            cold: bool = False) -> int:
     sys.path.insert(0, str(REPO / "src"))
     import os as _os
     from godot_qa_toolkit.attrmap import ledger_store as ls
@@ -115,7 +116,9 @@ def _worker(copy: str, facts_path: str, expect_digest: str, out_path: str) -> in
     counters = {"make_new_record": 0, "store_calls": 0, "tmp_write_bytes": 0,
                 "fsync_calls": 0, "merge_heads": 0,
                 "collect_record_inputs_s": 0.0, "compute_key_s": 0.0,
-                "merge_lines_s": 0.0}
+                "merge_lines_s": 0.0,
+                "prod_fold_s": 0.0, "bfs_s": 0.0, "extra_assets_s": 0.0,
+                "digests_s": 0.0}
     orig = {"mnr": lwb._make_new_record, "mh": ls.merge_heads, "fs": _os.fsync}
     if hasattr(ls, "_write_tmp"):
         orig["wt"] = ls._write_tmp
@@ -125,6 +128,14 @@ def _worker(copy: str, facts_path: str, expect_digest: str, out_path: str) -> in
         orig["crk"] = lk.compute_record_key
     if hasattr(lwb, "merge_lines_for_record"):
         orig["ml"] = lwb.merge_lines_for_record
+    if hasattr(lk, "_build_prod_fold"):
+        orig["pf"] = lk._build_prod_fold
+    if hasattr(lk, "_bfs_helpers_assets"):
+        orig["bfs"] = lk._bfs_helpers_assets
+    if hasattr(lk, "_gut_extra_assets"):
+        orig["ga"] = lk._gut_extra_assets
+    if hasattr(lk, "collect_input_digests"):
+        orig["dig"] = lk.collect_input_digests
 
     def mnr(*a, **k):
         counters["make_new_record"] += 1
@@ -167,8 +178,40 @@ def _worker(copy: str, facts_path: str, expect_digest: str, out_path: str) -> in
             counters["merge_lines_s"] += time.perf_counter() - t
             return r
         lwb.merge_lines_for_record = ml
-    out = {}
+    if "pf" in orig:
+        def pf(*a, **k):
+            t = time.perf_counter()
+            r = orig["pf"](*a, **k)
+            counters["prod_fold_s"] += time.perf_counter() - t
+            return r
+        lk._build_prod_fold = pf
+    if "bfs" in orig:
+        def bfs(*a, **k):
+            t = time.perf_counter()
+            r = orig["bfs"](*a, **k)
+            counters["bfs_s"] += time.perf_counter() - t
+            return r
+        lk._bfs_helpers_assets = bfs
+    if "ga" in orig:
+        def ga(*a, **k):
+            t = time.perf_counter()
+            r = orig["ga"](*a, **k)
+            counters["extra_assets_s"] += time.perf_counter() - t
+            return r
+        lk._gut_extra_assets = ga
+    if "dig" in orig:
+        def dig(*a, **k):
+            t = time.perf_counter()
+            r = orig["dig"](*a, **k)
+            counters["digests_s"] += time.perf_counter() - t
+            return r
+        lk.collect_input_digests = dig
+    out = {"cold": cold}
     try:
+        if cold:
+            # §SPEC-077②：冷复制件——被测身份的账本对象不存在（删账本目录
+            # = 全量首建写回路径，基线逐对象落盘同步成本在此出现）
+            shutil.rmtree(Path(copy) / ".qa-cache" / "ledger-v1", ignore_errors=True)
         heads = ls.read_heads(copy)
         records = ls.current_records(copy)
         if isinstance(records, dict):
@@ -189,6 +232,14 @@ def _worker(copy: str, facts_path: str, expect_digest: str, out_path: str) -> in
             lk.compute_record_key = orig["crk"]
         if "ml" in orig:
             lwb.merge_lines_for_record = orig["ml"]
+        if "pf" in orig:
+            lk._build_prod_fold = orig["pf"]
+        if "bfs" in orig:
+            lk._bfs_helpers_assets = orig["bfs"]
+        if "ga" in orig:
+            lk._gut_extra_assets = orig["ga"]
+        if "dig" in orig:
+            lk.collect_input_digests = orig["dig"]
     out.update({"counters": counters, "facts_digest": digest, "ok": True})
     Path(out_path).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({"script": SCRIPT, "mode": "worker", "ok": True}, ensure_ascii=False))
@@ -286,6 +337,8 @@ def main(argv=None) -> int:
     ap.add_argument("--baseline-src", default="")
     ap.add_argument("--report", default="")
     ap.add_argument("--worker", action="store_true")
+    ap.add_argument("--cold", action="store_true",
+                    help="冷复制件：删除账本目录后写回（全量首建写回路径）")
     ap.add_argument("--facts", default="")
     ap.add_argument("--expect-digest", dest="expect_digest", default="")
     ap.add_argument("--out", default="")
@@ -296,7 +349,8 @@ def main(argv=None) -> int:
     report = {"script": SCRIPT, "ok": False}
     report["_report_path"] = str(Path(args.report).resolve())
     if args.worker:
-        return _worker(args.copy_root, args.facts, args.expect_digest, args.out)
+        return _worker(args.copy_root, args.facts, args.expect_digest, args.out,
+                       cold=args.cold)
     if args.templates_face:
         return _templates_face(args.copy_root, args.out, serial=args.serial)
     if args.self_test_small:
@@ -343,14 +397,18 @@ def main(argv=None) -> int:
         child = {}
         bsrc = str(Path(args.baseline_src).resolve())
         plans = [("baseline", bsrc, True, "wb"), ("treated", str(REPO / "src"), False, "wb"),
-                 ("treated", str(REPO / "src"), True, "tf"), ("treated", str(REPO / "src"), False, "tf")]
+                 ("treated", str(REPO / "src"), True, "tf_serial"),
+                 ("treated", str(REPO / "src"), False, "tf_parallel"),
+                 ("baseline", bsrc, True, "wb_cold"), ("treated", str(REPO / "src"), False, "wb_cold")]
         for tag, vsrc, serial, kind in plans:
             e = dict(env)
             e["PYTHONPATH"] = vsrc
             o = work / f"{kind}_{tag}.json"
             cmd = [sys.executable, str(HERE), "--copy-root", str(copies[tag]), "--out", str(o)]
-            if kind == "wb":
+            if kind.startswith("wb"):
                 cmd += ["--worker", "--facts", str(fpath), "--expect-digest", digest]
+                if kind == "wb_cold":
+                    cmd.append("--cold")
             else:
                 cmd += ["--templates-face"] + (["--serial"] if serial else [])
             r = subprocess.run(cmd, capture_output=True, text=True, env=e, timeout=7200)
@@ -358,24 +416,36 @@ def main(argv=None) -> int:
                                       if o.is_file() else {"ok": False, "err": (r.stderr or "")[-300:]})
         wb_b = child.get("wb_baseline", {})
         wb_t = child.get("wb_treated", {})
-        tf_b = child.get("tf_baseline", {})
-        tf_t = child.get("tf_treated", {})
-        report["writeback"] = {"baseline_wall_s": wb_b.get("ingest_wall_s"),
-                               "treated_wall_s": wb_t.get("ingest_wall_s"),
-                               "baseline_counters": wb_b.get("counters"),
-                               "treated_counters": wb_t.get("counters"),
-                               "facts_digest": digest,
-                               "facts_n_records": len(facts["test_to_lines"])}
-        report["templates"] = {"baseline_serial_s": tf_b.get("templates_wall_s"),
-                               "treated_serial_s": tf_b.get("templates_wall_s"),
-                               "treated_parallel_s": tf_t.get("templates_wall_s"),
-                               "n_targets": tf_t.get("n_targets")}
-        report["face_cache"] = {"cache_off_s": tf_b.get("face_cache_off_s"),
-                                "cache_on_first_s": tf_t.get("face_cache_on_first_s"),
-                                "cache_on_second_s": tf_t.get("face_cache_on_second_s")}
+        wbc_b = child.get("wb_cold_baseline", {})
+        wbc_t = child.get("wb_cold_treated", {})
+        tf_s = child.get("tf_serial", {})
+        tf_p = child.get("tf_parallel", {})
+        report["writeback_hot"] = {"baseline_wall_s": wb_b.get("ingest_wall_s"),
+                                   "treated_wall_s": wb_t.get("ingest_wall_s"),
+                                   "baseline_counters": wb_b.get("counters"),
+                                   "treated_counters": wb_t.get("counters"),
+                                   "facts_digest": digest,
+                                   "facts_n_records": len(facts["test_to_lines"])}
+        report["writeback_cold"] = {"baseline_wall_s": wbc_b.get("ingest_wall_s"),
+                                    "treated_wall_s": wbc_t.get("ingest_wall_s"),
+                                    "baseline_counters": wbc_b.get("counters"),
+                                    "treated_counters": wbc_t.get("counters")}
+        report["writeback"] = report["writeback_hot"]
+        report["templates"] = {"treated_serial_s": tf_s.get("templates_wall_s"),
+                               "treated_parallel_s": tf_p.get("templates_wall_s"),
+                               "n_targets": tf_p.get("n_targets")}
+        report["face_cache"] = {"cache_off_s": tf_s.get("face_cache_off_s"),
+                                "cache_on_first_s": tf_p.get("face_cache_on_first_s"),
+                                "cache_on_second_s": tf_p.get("face_cache_on_second_s")}
+        report["collect_split"] = {"baseline": {k: wbc_b.get("counters", {}).get(k) for k in
+                                                ("prod_fold_s", "bfs_s", "extra_assets_s", "digests_s",
+                                                 "collect_record_inputs_s") if k in (wbc_b.get("counters") or {})},
+                                   "treated": {k: wbc_t.get("counters", {}).get(k) for k in
+                                               ("prod_fold_s", "bfs_s", "extra_assets_s", "digests_s",
+                                                "collect_record_inputs_s") if k in (wbc_t.get("counters") or {})}}
         report["commits"] = {"baseline_src": bsrc, "treated_head": head}
         report["load_at_start"] = open("/proc/loadavg").read().split()[0]
-        report["ok"] = bool(wb_b.get("ok") and wb_t.get("ok") and tf_b.get("ok") and tf_t.get("ok"))
+        report["ok"] = bool(wb_b.get("ok") and wb_t.get("ok") and wbc_b.get("ok") and wbc_t.get("ok") and tf_s.get("ok") and tf_p.get("ok"))
         Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=1,
                                                 default=str), encoding="utf-8")
         print(json.dumps({"script": SCRIPT, "ok": report["ok"]}, ensure_ascii=False))

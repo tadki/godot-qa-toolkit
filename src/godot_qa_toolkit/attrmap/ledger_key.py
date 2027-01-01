@@ -311,6 +311,18 @@ def _gherkin_csv_superset(identity, csv_read_rels) -> "set[str]":
     return {norm_rel(str(r)) for r in (csv_read_rels or ()) if str(r).strip()}
 
 
+
+def _build_prod_fold(production_rels, cache=None):
+    """§SPEC-074①：prod_fold 集合构造（可批内缓存——同一批写回里
+    production_rels 恒定，集合只构造一次）。"""
+    if isinstance(cache, dict):
+        key = ("prod_fold", tuple(sorted(production_rels or ())))
+        if key not in cache:
+            cache[key] = {norm_rel(p).casefold() for p in (production_rels or ())}
+        return cache[key]
+    return {norm_rel(p).casefold() for p in (production_rels or ())}
+
+
 def collect_record_inputs(root, identity, lane, lines, *,
                           script_rel=None, feature_path=None,
                           production_rels=(), gd_index=None,
@@ -336,6 +348,7 @@ def collect_record_inputs(root, identity, lane, lines, *,
     hit_lines = {str(k): v for k, v in (lines or {}).items() if v}
     helpers, assets = set(), set()
     cache = batch_cache if isinstance(batch_cache, dict) else None
+    prod_fold = _build_prod_fold(production_rels, cache)
 
     def _cached(key, compute):
         """§SPEC-074②（停点 B 二审第 4 项）：批内缓存——同一批写回里
@@ -347,9 +360,6 @@ def collect_record_inputs(root, identity, lane, lines, *,
             cache[key] = compute()
         return cache[key]
 
-    pf_key = ("prod_fold", tuple(sorted(production_rels or ())))
-    prod_fold = _cached(pf_key, lambda: {
-        norm_rel(p).casefold() for p in (production_rels or ())})
     if not str(identity).startswith("gherkin://"):
         helpers, assets = _cached(("bfs", rel), lambda: _bfs_helpers_assets(
             root, rel, prod_fold, gd_index))

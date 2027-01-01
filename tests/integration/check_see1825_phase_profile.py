@@ -653,6 +653,8 @@ def main() -> int:
     ap.add_argument("--on-small-fixture", action="store_true")
     ap.add_argument("--commit", default="")
     ap.add_argument("--keep-fixture", action="store_true")
+    ap.add_argument("--skip-coverage", action="store_true",
+                    help="基线轮：跳过覆盖与残差校验（§SPEC-075④），其余照常")
     ap.add_argument("--fixture", default="", choices=("", "small", "mid"),
                     help="§SPEC-075：按档位确定性生成夹具（mid 为 KOL 一成到四成量级）")
     args = ap.parse_args()
@@ -725,7 +727,9 @@ def _finalize(report, root, out, outer_wall, files):
         "outer_covers_total": outer_wall >= float(total_wall or 0.0),
         "gut_target_in_range": in_range_ok,
     }
-    report["failures"] = pp.validate_profile_report(report)
+    report["failures"] = pp.validate_profile_report(report, baseline=args.skip_coverage)
+    if args.skip_coverage:
+        report["coverage_gate"] = "baseline-skip (§SPEC-075④)"
     if not report["failures"]:
         report["failures"] = [k for k, v in report["checks"].items() if not v]
     report["ok"] = (not report["failures"]) and all(report["checks"].values())

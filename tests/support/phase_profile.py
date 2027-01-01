@@ -132,7 +132,7 @@ def sums_for_report(stage_totals: dict) -> dict:
                               "freshness_recheck")}}
 
 
-def validate_profile_report(report: dict) -> list:
+def validate_profile_report(report: dict, baseline: bool = False) -> list:
     fails = []
     loads = report.get("loads") or {}
     if not loads.get("fresh"):
@@ -155,6 +155,10 @@ def validate_profile_report(report: dict) -> list:
         if not agg.get("items"):
             fails.append(f"substeps empty for stage {stage}")
         if not agg.get("ok"):
+            if baseline:
+                # §SPEC-075④：基线轮跳过覆盖与残差校验（旧代码没有新缝隙），
+                # rc/计时字段/提交号/负载/负控照常校验。
+                continue
             fails.append(f"{stage}: {agg.get('reason')}")
         prep = agg.get("legs")
         if isinstance(prep, dict):

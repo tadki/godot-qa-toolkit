@@ -20,7 +20,7 @@ pytest 用例；规则实现集中在 `tests/unit/lint_rules_see1658.py`（S1–
 
 | 规则 | 查什么 |
 |---|---|
-| S1 | `real_godot` 已注册；带它的用例条数等于钉死值 `MARKED_COUNT_PIN`（定义在 `test_atomization_lint_see1658.py`，现值 74）。增删真机用例须同一 PR 改钉死值 |
+| S1 | `real_godot` 已注册；带它的用例条数等于钉死值 `MARKED_COUNT_PIN`（定义在 `test_atomization_lint_see1658.py`，现值 75）。增删真机用例须同一 PR 改钉死值 |
 | S1b | `--strict-markers` 真生效：未注册的 marker 让收集报错 |
 | S2 | 不得有引擎可用性 skip（`pytest.skip` / `skipif` / `xfail`，含把理由放进变量的写法）；不得自带探测（`shutil.which("godot")`，真机用例里直读 `GQT_GODOT_BIN`）。`tests/support/` 不受限 |
 | S3 | 真机用例实际能拿到的非 function 夹具只能来自只读模板工厂白名单或已登记的 `tmp_path_factory`；覆盖签名、`usefixtures`、function 夹具转手与 autouse，识别位置参数、关键字和模块常量 scope。显式消费链上的白名单夹具按**实际生效定义是否引用模板工厂**判定，不是只认名字 |

@@ -378,9 +378,10 @@ class TestDepsClosureExcludesKillerScript:
         arm = {"test_to_files": {"test_killer.gd::test_kills_mutation":
                                  ["tests/test_killer.gd"]},
                "script_to_files": {}}
-        doc = {"schema_version": "test-attribution/6",
-               "arms": {"gut_full": arm}}
-        return proj, RuntimeOwnership(str(proj), doc)
+        del arm
+        # B08-1 等价适配：账本身份集构造（identities 列表）。
+        identities = ["test_killer.gd::test_kills_mutation"]
+        return proj, RuntimeOwnership(str(proj), identities)
 
     def _cert(self, proj, ownership):
         from godot_qa_toolkit.mutation.identity import killer_certificate

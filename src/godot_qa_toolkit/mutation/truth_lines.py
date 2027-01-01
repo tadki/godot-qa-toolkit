@@ -62,50 +62,50 @@ def parse_lines_spec(spec: str) -> list[int]:
         raise ValueError(f"empty --lines spec: {spec!r}")
     return sorted(lines)
 
-def _line_script_sets(doc: dict, rel: str,
-                      lines: set[int]) -> dict[int, set[str]]:
-    """行 → 触达它的测试脚本 basename 集合。
+def _line_script_sets(pack: dict, lines: set[int]) -> dict[int, set[str]]:
+    """行 → 触达它的测试脚本 basename 集合（B08-1：入参改账本覆盖包）。
 
-    test 车道（line_to_tests）∪ script 车道（script_to_lines，before_all
-    等脚本级执行同样是该脚本的测试面）。行不在任何行事实 = 空集 =
-    no_mapped_tests。身份两侧统一 basename（注册表身份是全路径）。"""
-    arm = (doc.get("arms") or {}).get("gut_full") or {}
+    test 车道（pack.line_scripts）∪ script 车道（pack.script_rows，
+    before_all 等脚本级执行同样是该脚本的测试面）。行不在任何行事实 =
+    空集 = no_mapped_tests。身份两侧统一 basename。"""
     out: dict[int, set[str]] = {}
-    for ln_s, idents in (arm.get("line_to_tests") or {}).get(rel,
-                                                            {}).items():
+    for ln_s, scripts in (pack.get("line_scripts") or {}).items():
         ln = int(ln_s)
         if ln not in lines:
             continue
-        out.setdefault(ln, set()).update(
-            Path(i.split("::", 1)[0]).name for i in idents)
-    for script, rel_map in (arm.get("script_to_lines") or {}).items():
-        for ln in (rel_map or {}).get(rel, []) or []:
+        out.setdefault(ln, set()).update(Path(s).name for s in scripts)
+    for script, lns in (pack.get("script_rows") or {}).items():
+        for ln in (lns or []):
             if int(ln) in lines:
                 out.setdefault(int(ln), set()).add(Path(script).name)
     return out
 
-def line_identity_sets(doc: dict, rel: str,
+def line_identity_sets(pack: dict,
                        lines: set[int]) -> "tuple[dict[int, list[str]], set[str]]":
     """行 → test 身份列表（test 车道，身份级）∪ 组内 script 车道脚本集。
 
-    SEE-1610 §SPEC-IMPL：test 级 allowlist 数据源——identities 供
-    [script, name] 保留对；script 车道脚本（before_all 等脚本级触达）以
-    整脚本保留（"*"），不可 test 级收窄。"""
-    arm = (doc.get("arms") or {}).get("gut_full") or {}
+    B08-1：入参改账本覆盖包（pack.test_rows = `{identity: [行]}`，先反
+    转为行键再按请求行过滤）。SEE-1610 §SPEC-IMPL：test 级 allowlist
+    数据源——identities 供 [script, name] 保留对；script 车道脚本
+    （before_all 等脚本级触达）以整脚本保留（"*"），不可 test 级收窄
+    （lane 侧归一 basename，与组签名 basename 同口径——消费端再归一）。"""
     out: dict[int, list[str]] = {}
     lane: set[str] = set()
-    for ln_s, idents in (arm.get("line_to_tests") or {}).get(rel, {}).items():
-        ln = int(ln_s)
-        if ln not in lines:
-            continue
-        slot = out.setdefault(ln, [])
-        for i in idents:
-            if i not in slot:
-                slot.append(i)
-    for script, rel_map in (arm.get("script_to_lines") or {}).items():
-        for ln in (rel_map or {}).get(rel, []) or []:
+    by_line: dict[int, list[str]] = {}
+    for ident, lns in (pack.get("test_rows") or {}).items():
+        for ln in (lns or []):
+            slot = by_line.setdefault(int(ln), [])
+            if ident not in slot:
+                slot.append(ident)
+    for ln in sorted(lines):
+        for ident in by_line.get(ln, ()):
+            slot = out.setdefault(ln, [])
+            if ident not in slot:
+                slot.append(ident)
+    for script, lns in (pack.get("script_rows") or {}).items():
+        for ln in (lns or []):
             if int(ln) in lines:
-                lane.add(script)
+                lane.add(Path(script).name)
     return out, lane
 
 
@@ -150,24 +150,25 @@ def materialize_selection(project_root: str, scripts: list[str]) -> str:
     return f"res://{SELECT_ROOT}/{sel_id}/"
 
 class RuntimeOwnership:
-    """kill 证书归属：测试名 → 脚本（来自新鲜映射身份；歧义/缺失 → None）。
+    """kill 证书归属：测试名 → 脚本（来自新鲜账本身份；歧义/缺失 → None）。
 
+    B08-1：构造改 `(project_root, identities)`——identities 为账本当前
+    GUT 身份集（调用方经 `ledger_entry.record_query` 取；含 `::` 的身份
+    参与按名归属，整脚本/gherkin 形态不参与，与旧图口径一致）。
     无映射或过期时由调用方传 None —— 证书不产出（fail-safe 只偏向重跑），
     不与静态归属索引混用（A09 后静态索引已退役）。"""
 
     __test__ = False
 
-    def __init__(self, project_root: str, doc: dict):
+    def __init__(self, project_root: str, identities):
         self.project_root = str(Path(project_root).resolve())
         self._by_name: dict[str, set[str]] = {}
-        arm = doc["arms"]["gut_full"]
-        for identity in (arm.get("test_to_files") or {}):
+        for identity in (identities or ()):
+            identity = str(identity)
+            if "::" not in identity:
+                continue
             script, _, name = identity.partition("::")
             self._by_name.setdefault(name, set()).add(script)
-        for identity in (arm.get("script_to_files") or {}):
-            if "::" in identity:
-                script, _, name = identity.partition("::")
-                self._by_name.setdefault(name, set()).add(script)
         self._name_to_path = _ts()._test_scripts_by_name(self.project_root)
 
     def owner_of(self, test_name: str) -> str | None:
@@ -185,25 +186,24 @@ class RuntimeOwnership:
         return paths[0]
 
 def ownership_for(project_root: str, target_file: str):
-    """新鲜映射 → RuntimeOwnership；无新鲜映射/解析异常 → None（A09）。
+    """新鲜账本 → RuntimeOwnership；无新鲜账本/解析异常 → None（A09）。
 
     None = 不产出 kill 证书 → killed 保守重跑（fail-safe 只偏向重跑）。
     解析异常具名披露到 stderr（不吞错）；绝不回退静态归属索引
-    （结构性兜底已退役——静态归属会给 stale 索引签发 kill 证书）。"""
+    （结构性兜底已退役——静态归属会给 stale 索引签发 kill 证书）。
+    B08-1：账本身份经 `ledger_entry.record_query` 当前 GUT 身份集构造，
+    零旧图读取。"""
     import sys
     try:
         # §SPEC-032/D1：证书归属路径只读（run 侧零续新）
         sel = _ts().resolve_selection(project_root, target_file)
-        mp = sel.get("mapping") or {}
-        # §SPEC-029 谓词单一实现：新鲜判定 = resolve 判 fresh（共享
-        # assert_map_fresh 谓词；source=runtime_mapping 仅在新鲜路径赋值；
-        # recipe_hash_ok 旧字段已退役）。
-        if mp.get("file_sha256_bound") \
-                and sel.get("source") == "runtime_mapping":
-            # C3-R18（定案 22）：doc 装载走契约只读视图（零裸读）。
-            from godot_qa_toolkit.attrmap.map_read import view as _mc_view
-            doc = _mc_view(project_root).doc
-            owner = RuntimeOwnership(project_root, doc)
+        # §SPEC-029 谓词单一实现：新鲜判定 = resolve 判 fresh（账本 R+M+T
+        # 读门；source=runtime_mapping 仅在新鲜且绑定路径赋值）。
+        if sel.get("source") == "runtime_mapping":
+            identities = [
+                str(r.get("identity"))
+                for r in _le().record_query(project_root).get("records", ())]
+            owner = RuntimeOwnership(project_root, identities)
             owner.source = "runtime_mapping"
             return owner
         print(f"ownership: no fresh runtime mapping for {target_file} "
@@ -213,3 +213,9 @@ def ownership_for(project_root: str, target_file: str):
         print(f"ownership: resolution failed ({type(e).__name__}: {e}) — "
               "no kill certificate (conservative rerun)", file=sys.stderr)
         return None
+
+
+def _le():
+    """账本公开门面（惰性 importlib 适配形态）。"""
+    return __import__('importlib').import_module(
+        'godot_qa_toolkit.attrmap.ledger_entry')  # see1819-bazel-adaptation

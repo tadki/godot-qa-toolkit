@@ -181,7 +181,7 @@ def test_timeout_first_cause_consistent():
 # --------------------------------------------------------------------------
 
 def _doc_with_gherkin_state(tmp_path: Path, state: str, invalid_reason=None):
-    import sys
+    """B08-1 等价适配：gherkin 臂改账本种子（gherkin 记录 + 臂状态）。"""
     from tests.unit.attribution_fixtures import install_recipe, line_facts_map
 
     (tmp_path / "tests").mkdir(exist_ok=True)
@@ -192,25 +192,17 @@ def _doc_with_gherkin_state(tmp_path: Path, state: str, invalid_reason=None):
         "extends Node\nfunc a() -> void:\n\tpass\n", encoding="utf-8")
     install_recipe(tmp_path)
     gut_facts = {"test_a.gd::test_x": {"prod.gd": [5]}}
-    gher_facts = {"gherkin://feature/alpha::s0_01": {"prod.gd": [7]}}
-    map_file = line_facts_map(tmp_path, gut_facts,
-                              instrumentable={"prod.gd": [5, 6, 7]},
-                              legacy_compat=True)
-    doc = json.loads(Path(map_file).read_text(encoding="utf-8"))
-    doc["arms"]["gherkin"] = {
-        "test_to_lines": gher_facts, "script_to_lines": {},
-        "line_to_tests": {"prod.gd": {"7": ["gherkin://feature/alpha::s0_01"]}},
-        "feature_to_lines": {"alpha": {"prod.gd": [7]}},
-        "line_to_features": {"prod.gd": {"7": ["alpha"]}},
-        "gherkin_scenarios": {"gherkin://feature/alpha::s0_01": {
-            "feature_key": "alpha", "scenario": "s", "scenario_line": 3,
-            "test_name": "s0_01"}},
-        "gherkin_unmapped_identities": 0}
-    doc["arms_state"]["gherkin"] = {
-        "state": state, "invalid_reason": invalid_reason,
-        "bundles": 1, "pairs": 1, "probes_fired": 9, "vacuous": False}
-    Path(map_file).write_text(json.dumps(doc), encoding="utf-8")
-    return map_file
+    # demo.feature 由 install_recipe 带出（feature_sha256 有 demo → M 判据
+    # 要求其 gherkin 记录在场）；alpha 供披露断言。
+    gher_facts = {"gherkin://feature/alpha::s0_01": {"prod.gd": [7]},
+                  "gherkin://feature/demo::s0_00": {"prod.gd": [7]}}
+    line_facts_map(
+        tmp_path, gut_facts, instrumentable={"prod.gd": [5, 6, 7]},
+        gherkin_facts=gher_facts,
+        gherkin_state={"state": state,
+                       "invalid_reason": invalid_reason,
+                       "bundles": 1, "pairs": 1, "probes_fired": 9,
+                       "vacuous": False})
 
 
 def test_invalid_gherkin_arm_disclosure_unavailable(tmp_path):

@@ -9,6 +9,7 @@ py_library(
         ":gherkin_fixtures",
         "//src/godot_qa_toolkit:coverlink",
         "//src/godot_qa_toolkit:gdself",
+        "//src/godot_qa_toolkit:map_facts",
         "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:recipe",
@@ -1250,6 +1251,18 @@ pytest_test(
     srcs = ["test_see1807_prefilter_resolve_cost.py"],
     deps = [
         ":attribution_fixtures",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
+    ],
+)
+
+pytest_test(
+    name = "test_see1840_b081_selection",
+    srcs = ["test_see1840_b081_selection.py"],
+    deps = [
+        ":attribution_fixtures",
+        "//src/godot_qa_toolkit:map_facts",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
@@ -3433,7 +3446,7 @@ pytest_test(
     name = "test_see1623_m10_empty_face_and_universe",
     srcs = ["test_see1623_m10_empty_face_and_universe.py"],
     deps = [
-        ":attribution_fixtures",
+        "//src/godot_qa_toolkit:digest",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/coverage:mapping",
         "//src/godot_qa_toolkit/mutation",
@@ -3645,7 +3658,7 @@ pytest_test(
     name = "test_see1654_universe_gate_pin",
     srcs = ["test_see1654_universe_gate_pin.py"],
     deps = [
-        ":attribution_fixtures",
+        "//src/godot_qa_toolkit:digest",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/coverage:mapping",
         "//src/godot_qa_toolkit/mutation",
@@ -3995,9 +4008,9 @@ pytest_test(
     name = "test_see1667_target_derivation",
     srcs = ["test_see1667_target_derivation.py"],
     deps = [
-        ":attribution_fixtures",
         "//:cli_subproc_py_info",
         "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:digest",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
@@ -4962,7 +4975,7 @@ pytest_test(
     name = "test_see1756_fn_granularity",
     srcs = ["test_see1756_fn_granularity.py"],
     deps = [
-        "//src/godot_qa_toolkit/attrmap",
+        ":attribution_fixtures",
         "//src/godot_qa_toolkit/mutation",
         "//src/godot_qa_toolkit/registry:functions",
         "//tests:conftest",

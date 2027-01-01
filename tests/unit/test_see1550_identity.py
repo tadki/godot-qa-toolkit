@@ -23,13 +23,9 @@ from godot_qa_toolkit.mutation.truth_select import RuntimeOwnership
 
 
 def _runtime_ownership(proj, idents):
-    """A09：kill 证书归属唯一来源 = 运行时真值映射（手写 /6 文档）。"""
-    arm = {"test_to_files": {}, "script_to_files": {}}
-    for ident, files in idents.items():
-        arm["test_to_files"][ident] = list(files)
-    doc = {"schema_version": "test-attribution/6",
-           "arms": {"gut_full": arm}}
-    return RuntimeOwnership(str(proj), doc)
+    """A09：kill 证书归属唯一来源 = 运行时真值映射。B08-1 等价适配：
+    账本身份集构造（identities 列表，替代旧 /6 doc）。"""
+    return RuntimeOwnership(str(proj), list(idents.keys()))
 
 
 from godot_qa_toolkit.gutexec.version_probe import godot_version_string

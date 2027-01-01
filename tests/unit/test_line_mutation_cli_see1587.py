@@ -31,6 +31,7 @@ from godot_qa_toolkit import cli
 from godot_qa_toolkit import coverlink
 from godot_qa_toolkit.mutation import planner, runner, truth_select
 from godot_qa_toolkit.coverlink import save_coverage
+from godot_qa_toolkit.digest import sha256_file
 from godot_qa_toolkit.mutation.prefilter import resolve_coverage_for_prefilter
 from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
 from godot_qa_toolkit.mutation.truth_select import parse_lines_spec
@@ -226,25 +227,28 @@ def _write_map(proj: Path, doc: dict) -> str:
 
 def _line_map(proj: Path, target: Path) -> str:
     """行 4/7 → test_a；行 10 → test_b；行 13 无映射（身份 = 运行时注册表
-    裸名形态：GUT CollectedScript.get_filename() = path.get_file()）。"""
-    doc = _map_doc(proj, target, {
-        4: ["test_a.gd::t1"],
-        7: ["test_a.gd::t1"],
-        10: ["test_b.gd::t2"],
-    })
-    return _write_map(proj, doc)
+    裸名形态：GUT CollectedScript.get_filename() = path.get_file()）。
+    B08-1 等价适配：账本供面（返回账本标识路径）。"""
+    from tests.unit.attribution_fixtures import line_facts_map
+
+    rel = str(target.resolve().relative_to(proj.resolve()))
+    line_facts_map(proj, {"test_a.gd::t1": {rel: [4, 7]},
+                          "test_b.gd::t2": {rel: [10]}},
+                   instrumentable={rel: [4, 7, 10]})
+    return str(proj / ".qa-cache" / "ledger-v1")
 
 
 def test_line_script_sets_handles_res_identity_and_script_lane():
-    doc = {
-        "arms": {"gut_full": {
-            "line_to_tests": {"calc.gd": {
-                "4": ["test_a.gd::t1"],
-                "7": ["test_a.gd::t1", "test_b.gd::t2"]}},
-            "script_to_lines": {"res://tests/unit/test_b.gd": {
-                "calc.gd": [13]}},
-        }}}
-    sets = truth_select._line_script_sets(doc, "calc.gd", {4, 7, 13, 99})
+    """B08-1 等价适配：入参改账本覆盖包（pack）。line_scripts 值为
+    res:// 脚本路径（basename 归一等价旧 line_to_tests 身份脚本段）；
+    script_rows = script 车道。"""
+    pack = {
+        "line_scripts": {"4": ["res://tests/unit/test_a.gd"],
+                         "7": ["res://tests/unit/test_a.gd",
+                               "res://tests/unit/test_b.gd"]},
+        "script_rows": {"res://tests/unit/test_b.gd": [13]},
+    }
+    sets = truth_select._line_script_sets(pack, {4, 7, 13, 99})
     assert sets[4] == {"test_a.gd"}
     assert sets[7] == {"test_a.gd", "test_b.gd"}
     # 脚本车道行事实（before_all 等）计入该脚本测试面
@@ -526,9 +530,17 @@ def test_prefilter_stale_map_falls_back_unfiltered_with_reasons(tmp_path):
 
 def test_prefilter_identity_drift_reason_kept_in_fallback(tmp_path):
     proj, target = _project(tmp_path)
-    map_path = _line_map(proj, target)
-    doc = json.loads(Path(map_path).read_text(encoding="utf-8"))
-    binding = coverlink._projection_binding(doc, "calc.gd")
+    _line_map(proj, target)
+    # B08-1：绑定包改账本口径（PROJECTION_SOURCE_LEDGER + 账本指纹 +
+    # 目标 sha，公开名构造）；store 条目身份漂移（gut_addon_hash）→
+    # 基础 provenance 具名 identity drift → 未命中回退。
+    from godot_qa_toolkit.attrmap import ledger_entry as _le
+    binding = {
+        "source": coverlink.PROJECTION_SOURCE_LEDGER,
+        "ledger_fingerprint": _le.ledger_fingerprint(str(proj)),
+        "tests_glob": "res://tests/",
+        "target_file_sha256": sha256_file(target),
+    }
     glob = "res://tests/"
     from godot_qa_toolkit.mutation.identity import identity_pack
     ident = identity_pack(str(proj), "linux")
@@ -571,25 +583,15 @@ def test_projection_requires_full_res_identity():
     """SEE-1594 A12：行事实按完整 res:// 身份归属——全路径身份与全路径
     selection 精确匹配（选面侧 `_line_script_sets` 的名字解析含同名歧义
     披露，属另一机制，不受投影侧影响）。"""
-    doc = {
-        "schema_version": "test-attribution/7",
-        "recipe_hash_pristine": "pristine-1",
-        "file_sha256": {}, "tests_face": {}, "instrumentable_lines": {},
-        "arms_state": {"gut_full": {"state": "valid", "bundles": 1,
-                                    "pairs": 1}},
-        "arms": {"gut_full": {
-            "test_to_lines": {
-                "res://tests/unit/test_a.gd::t1": {
-                    "calc.gd": [4, 7]},
-            },
-            "line_to_tests": {"calc.gd": {
-                "4": ["res://tests/unit/test_a.gd::t1"],
-                "7": ["res://tests/unit/test_a.gd::t1"]}},
-            "script_to_lines": {
-                "res://tests/unit/test_b.gd": {"calc.gd": [10]}},
-        }},
+    # B08-1：入参改账本覆盖包形态（line_scripts/test_rows/script_rows，
+    # 键面见契约 ledger-interface.md §11.3）。
+    pack = {
+        "line_scripts": {"4": ["res://tests/unit/test_a.gd"],
+                         "7": ["res://tests/unit/test_a.gd"]},
+        "test_rows": {"res://tests/unit/test_a.gd::t1": [4, 7]},
+        "script_rows": {"res://tests/unit/test_b.gd": [10]},
     }
-    sets = truth_select._line_script_sets(doc, "calc.gd", {4, 10})
+    sets = truth_select._line_script_sets(pack, {4, 10})
     assert sets[4] == {"test_a.gd"}
     assert sets[10] == {"test_b.gd"}
 
@@ -621,12 +623,8 @@ def test_plan_file_chunks_records_requested_jobs(tmp_path):
     """SEE-1589 M5 硬化：并行规划 ctx 必须携带 requested_jobs，供 _inject_one
     在签名组数 < 请求并发时披露 jobs_limit_reason=selection_groups。"""
     proj, target = _project(tmp_path)
-    doc = _map_doc(proj, target, {
-        4: ["test_a.gd::t1"],
-        7: ["test_a.gd::t1"],
-        10: ["test_b.gd::t2"],
-    })
-    map_path = _write_map(proj, doc)
+    # B08-1 等价适配：行事实账本供面（同线事实集 4/7→t1、10→t2）。
+    map_path = _line_map(proj, target)
     from godot_qa_toolkit.mutation import executor as ex
     chunks, ctx, settled = ex._plan_file_chunks(
         str(target), str(proj), 50, 60, "res://tests/", 16, "linux",

@@ -634,9 +634,13 @@ def site_granularity(project_root: str, path, src: str, mutants: list,
     else:
         return None, None, None, None
     from godot_qa_toolkit.map_error_types import MapContractError
-    from godot_qa_toolkit.attrmap.map_read import view as _mc_view
+
+    def _le():
+        return __import__('importlib').import_module(
+            'godot_qa_toolkit.attrmap.ledger_entry')  # see1819-bazel-adaptation
+
     try:
-        doc = _mc_view(root).doc
+        pack = _le().file_probe_coverage(root, rel)
     except MapContractError:
         return None, None, None, None
     from godot_qa_toolkit.mutation import truth_select as _ts
@@ -646,7 +650,7 @@ def site_granularity(project_root: str, path, src: str, mutants: list,
         faces, selections, _fn_mapped = _site_fn_granularity(
             project_root, path, src, rel, selection_meta, mutants)
         return faces, selections, None, None
-    return _site_line_granularity(_mc_view, _ts, root, rel, src, doc,
+    return _site_line_granularity(_ts, root, rel, src, pack,
                                   mutants, by_name)
 
 
@@ -654,16 +658,13 @@ def _site_fn_granularity(project_root: str, path, src: str, rel: str,
                          selection_meta: dict,
                          mutants: list) -> "tuple":
     """函数组粒度（site_granularity 机械抽取，判定顺序与缓存键不变）：
-    每个位点所在函数的选面（与 _fn_group_chunks 同源）。"""
+    每个位点所在函数的选面（与 _fn_group_chunks 同源）。B08-1：账本事实
+    包本目标内恰一次装载，逐函数纯推导（性能判别：装载不随函数组数
+    增长）。"""
     from godot_qa_toolkit.registry.functions import build_file_registry
     from godot_qa_toolkit.mutation import truth_select as _tself
     registry = build_file_registry(src, file_label=rel)
-    file_selection = {
-        "source": "runtime_mapping",
-        "tests": (selection_meta or {}).get("tests") or [],
-        "tests_glob": (selection_meta or {}).get("tests_glob"),
-        "mapping": (selection_meta or {}).get("mapping"),
-    }
+    facts = _tself.selection_facts(str(project_root), rel)
     faces: "dict[str, str]" = {}
     selections: "dict[str, list]" = {}
     fn_cache: "dict[str, tuple]" = {}
@@ -671,10 +672,9 @@ def _site_fn_granularity(project_root: str, path, src: str, rel: str,
         key = _fn_group_of(registry, m)
         if key not in fn_cache:
             try:
-                sel = _tself.resolve_function_selection(
-                    project_root, str(path), key,
-                    file_selection=file_selection)
-                tests = sel.get("tests") or []
+                scripts, _ambiguous = _tself.function_tests(
+                    str(project_root), facts["test_functions"], rel, key)
+                tests = scripts
             except _tself.MutationSelectionError:
                 tests = []
             fn_cache[key] = (store_face_digest(None, tests)
@@ -701,18 +701,19 @@ def _fn_group_of(registry: dict, m) -> str:
     return fid or ""
 
 
-def _site_line_granularity(_mc_view, _ts, root: str, rel: str, src: str,
-                           doc, mutants: list,
+def _site_line_granularity(_ts, root: str, rel: str, src: str,
+                           pack, mutants: list,
                            by_name: dict) -> "tuple":
     """行组粒度（site_granularity 机械抽取，判定顺序不变）：
-    折叠行 → 组脚本；instrumentable 集随映射返回（§SPEC-007 load_time
-    判定输入——不可插桩位点在覆盖段标记 load_time，不计 uncovered）。"""
-    instrumentable = set(_mc_view(root).projection_inputs(rel))
+    折叠行 → 组脚本；instrumentable 集随覆盖包返回（§SPEC-007 load_time
+    判定输入——不可插桩位点在覆盖段标记 load_time，不计 uncovered）。
+    B08-1：数据源 = 账本覆盖包（零二次装载）。"""
+    instrumentable = set(pack.get("instrumentable_lines") or ())
     from godot_qa_toolkit.mutation.sitefold import fold_for_file
     want = {getattr(m, "line", -1) for m in mutants}
     folded, _unattributed = fold_for_file(root, rel, want, src=src)
     lookup = {folded.get(ln, ln) for ln in want}
-    by_line = _ts._line_script_sets(doc, rel, lookup)
+    by_line = _ts._line_script_sets(pack, lookup)
     mapped: "dict[int, list]" = {}
     for fl in lookup:
         # 只有可插桩行才进映射层判定集；无映射测试的可插桩行记空表 →

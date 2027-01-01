@@ -88,14 +88,20 @@ def report_recipe_hash(project_root) -> str:
 
 def _seed_ledger(project_root: Path, facts: "dict[str, dict[str, list[int]]]",
                  *, instrumentable: "dict[str, list[int]] | None",
-                 probes: int) -> str:
+                 probes: int,
+                 functions: "dict[str, list[str]] | None" = None,
+                 script_facts: "dict[str, dict[str, list[int]]] | None" = None,
+                 gherkin_facts: "dict[str, dict[str, list[int]]] | None" = None,
+                 gherkin_state: "dict | None" = None) -> str:
     """账本探针记录种子（write_map/line_facts_map 共用内部单点）：
     `ledger_store.make_record`/`put_records` 写等价 lines/verdict/input_files
     的 probe 记录（零引用身份无行事实不建记录），`heads` 写
     target_files（当前生产宇宙全集，保 T 差集零失配）/instrumentable_lines/
     file_identities 与 meta.arms_state（probes_fired=probes、gherkin 臂随
     feature 指纹带出）/tests_face/file_sha256/feature_sha256。返回账本标识
-    路径（P3 字符串）。"""
+    路径（P3 字符串）。`functions`：身份 → 函数面（fn 级选面测试供面）。
+    `script_facts`：脚本 res 路径 → {rel: 行集}（B08-1 script 车道种子，
+    pack.script_rows 供面）。"""
     from godot_qa_toolkit import gdself, toolchain_face
     from godot_qa_toolkit.attrmap import ledger_gate
     from godot_qa_toolkit.attrmap import ledger_key as lk
@@ -115,6 +121,28 @@ def _seed_ledger(project_root: Path, facts: "dict[str, dict[str, list[int]]]",
             root, lane="test", arm="gut_full", identity=str(ident),
             script=_script_res_of(str(ident), face),
             lines={str(r): [int(x) for x in lns] for r, lns in by_rel.items()},
+            functions=sorted((functions or {}).get(str(ident), ())),
+            verdict="green", gd_index=index, sha_cache=sha_cache))
+    for script_res, by_rel in sorted((script_facts or {}).items()):
+        if not by_rel:
+            continue
+        recs.append(lk.make_record(
+            root, lane="script", arm="gut_full", identity=str(script_res),
+            script=str(script_res),
+            lines={str(r): [int(x) for x in lns] for r, lns in by_rel.items()},
+            verdict="green", gd_index=index, sha_cache=sha_cache))
+    for ident, by_rel in sorted((gherkin_facts or {}).items()):
+        if not by_rel:
+            continue
+        from godot_qa_toolkit.map_facts import gherkin_feature_of
+        key = gherkin_feature_of(str(ident))
+        recs.append(lk.make_record(
+            root, lane="test", arm="gherkin", identity=str(ident),
+            script=str(ident),
+            lines={str(r): [int(x) for x in lns] for r, lns in by_rel.items()},
+            feature_key=key,
+            feature_path=(f"addons/gqt_gherkin/features/{key}.feature"
+                          if key else None),
             verdict="green", gd_index=index, sha_cache=sha_cache))
     fshas = _feature_sha_of(p_root)
     arms_state = {"gut_full": {"state": "valid", "invalid_reason": None,
@@ -123,6 +151,11 @@ def _seed_ledger(project_root: Path, facts: "dict[str, dict[str, list[int]]]",
     if fshas:
         arms_state["gherkin"] = {"state": "valid", "bundles": 1, "pairs": 1,
                                  "probes_fired": 2, "vacuous": False}
+    if gherkin_facts:
+        # B08-1：gherkin 臂状态可定制（invalid/invalid_reason 供披露判据）
+        arms_state["gherkin"] = dict(gherkin_state) if gherkin_state \
+            else {"state": "valid", "bundles": 1, "pairs": 1,
+                  "probes_fired": 9, "vacuous": False}
     # T 差集判据按生产宇宙逐 rel 比对登记摘要：meta.file_sha256 取宇宙
     # 全集当前盘上 sha（merge_heads 的 meta 为整键替换，需自合并历史）。
     universe = toolchain_face.production_gd_universe(root)
@@ -254,10 +287,15 @@ def line_facts_map(project_root: Path,
                    instrumentable: dict[str, list[int]] | None = None,
                    probes: int = 640,
                    path: str | Path | None = None,
-                   legacy_compat: bool = False) -> str:
+                   legacy_compat: bool = False,
+                   functions: "dict[str, list[str]] | None" = None,
+                   script_facts: "dict[str, dict[str, list[int]]] | None" = None,
+                   gherkin_facts: "dict[str, dict[str, list[int]]] | None" = None,
+                   gherkin_state: "dict | None" = None) -> str:
     """SEE-1594 S2：可配置行事实种子（完整 res:// 身份 → {rel: 行集}）。
 
-    instrumentable：rel → 可插桩行集（缺省 [2, 3]）；probes：执行证据。
+    instrumentable：rel → 可插桩行集（缺省 [2, 3]）；probes：执行证据；
+    functions：身份 → 函数面（B08-1 fn 级选面测试供面）。
     B07a：种子账本探针记录，返回账本标识路径；`legacy_compat=True` 时经
     `_legacy_doc` 单点过渡写出旧图（`path` 仅影响该过渡写出的目标路径，
     账本标识路径固定；C4，B09 前清零）。"""
@@ -272,7 +310,10 @@ def line_facts_map(project_root: Path,
                                              instrumentable=inst, probes=probes),
                                  path)
     out = _seed_ledger(project_root, facts, instrumentable=inst,
-                       probes=probes)
+                       probes=probes, functions=functions,
+                       script_facts=script_facts,
+                       gherkin_facts=gherkin_facts,
+                       gherkin_state=gherkin_state)
     return out
 
 

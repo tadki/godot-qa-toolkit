@@ -27,6 +27,11 @@ ATTRIBUTION_SCHEMA = "test-attribution/7"
 GHERKIN_IDENTITY_PREFIX = "gherkin://feature/"
 FEATURES_REL_PREFIX = "addons/gqt_gherkin/features/"
 
+# 账本标识字符串（SEE-1840 P3 报告口径，B08-1 中立化）：选面/规划信封
+# `mapping.path` 填的非空账本标识（与 attrmap.ledger_store.LEDGER_DIR_REL
+# 同值）。任何代码不得把它当文件路径 open。
+LEDGER_IDENTITY_REL = ".qa-cache/ledger-v1"
+
 
 def current_tests_face(project_root) -> dict[str, str]:
     """tests/ 树全部 .gd 的 rel→sha256 现算（A11 单一实现）。"""

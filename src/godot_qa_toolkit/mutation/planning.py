@@ -26,7 +26,7 @@ from godot_qa_toolkit.mutation.identity import WORKER_SCHEME, certificate_valid
 from godot_qa_toolkit.mutation.reporting import _mutant_record
 from godot_qa_toolkit.mutation.runner import (DEFAULT_BASELINE_DIRTY_TRIGGER, _resolve_auto_glob,
                      _res_path_of)
-from godot_qa_toolkit.coverlink import selection_map_path
+from godot_qa_toolkit.coverlink import MAP_PATH_METADATA_INCONSISTENT
 
 
 def _x(name: str):
@@ -143,7 +143,15 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
                                file_label=f, scopes=scope_hashes)
     clock = clock or StageClock()
     prefilter_disclosures: dict = {}
-    map_path = selection_map_path(selection_meta or {})
+    # B08-1：直接读选面元数据里的账本标识（coverlink.selection_map_path
+    # 调用清零，helper 本身归 B08-2 退役）；S2.2 哨兵语义本地保留——
+    # source=runtime_mapping 而无标识 → 元数据不一致哨兵（绝不误报
+    # explicit --tests、绝不默认重猜）。
+    _sel_mapping = (selection_meta or {}).get("mapping")
+    map_path = (_sel_mapping or {}).get("path")
+    if not map_path and (selection_meta or {}).get("source") \
+            == "runtime_mapping":
+        map_path = MAP_PATH_METADATA_INCONSISTENT
     # 契约 5 粒度：行级选面下按「位点所在行的测试组」算选面与摘要。
     from godot_qa_toolkit.mutation import planner as _planner_mod
     from godot_qa_toolkit.mutation.planner import site_granularity
@@ -542,20 +550,36 @@ def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
     for m in executed_list:
         fid = _fid_of_line(registry, getattr(m, "line", -1))
         groups.setdefault(fid, []).append(m)
-    file_selection = {
-        "source": "runtime_mapping", "zero_ref": False,
-        "tests": selection_meta.get("tests") or [],
-        "tests_glob": file_glob,
-        "mapping": selection_meta.get("mapping"),
-    }
+    # B08-1：账本事实包本目标内恰一次装载，逐函数纯推导（fn 组数增长时
+    # 底层记录装载次数不随之增长——性能判别测试锚）。
+    facts = truth_select.selection_facts(
+        str(Path(project_root).resolve()), rel)
     chunks: list[dict] = []
     meta: list[dict] = []
     for fid, mutants in sorted(groups.items(), key=lambda kv: str(kv[0])):
         try:
-            sel = truth_select.resolve_function_selection(
-                project_root, f, fid or "", file_selection=file_selection)
-        except truth_select.MutationSelectionError:
-            raise
+            scripts, ambiguous = truth_select.function_tests(
+                str(project_root), facts["test_functions"], rel, fid or "")
+            if ambiguous:
+                raise truth_select.MutationSelectionError(
+                    "ambiguous_test_names", str(sorted(ambiguous)[:5]))
+            if not scripts:
+                sel = {"source": "file_fallback",
+                       "reason": "function_not_in_mapping",
+                       "function_id": fid or "",
+                       "tests": selection_meta.get("tests") or [],
+                       "tests_glob": file_glob}
+            else:
+                sel = {"source": "function_mapping",
+                       "reason": "function_mapping_fresh",
+                       "function_id": fid or "",
+                       "tests": scripts,
+                       "tests_glob": truth_select.materialize_selection(
+                           str(Path(project_root).resolve()), scripts),
+                       "zero_ref": False}
+        except OSError as e:
+            raise truth_select.MutationSelectionError(
+                "selection_materialize_failed", str(e)) from e
         group_glob = sel.get("tests_glob") or file_glob
         source = ("file_fallback" if fid is None else sel.get("source"))
         reason = ("module_scope" if fid is None else sel.get("reason"))
@@ -586,11 +610,13 @@ def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
 
 def _line_map_sets(f, project_root, selection_meta, executed_list,
                    src=None) -> tuple:
-    """S2.3 守卫（runtime_mapping 必携带 resolved map path——缺失 = 具名
-    fail-loud，绝不回退默认路径重猜）+ 映射装载 + 行/名双表。
+    """S2.3 守卫（runtime_mapping 必携带账本标识——缺失 = 具名 fail-loud，
+    绝不回退默认重猜）+ 账本行事实包装载 + 行/名双表。
 
-    SEE-1691 §SPEC-001：续行位点按折叠后的语句起始行取行事实（cov 键是
-    语句起始行），结果按原位点行键控——分组签名/披露键保持位点原行。"""
+    B08-1：数据源 = `ledger_entry.file_probe_coverage`（零旧图、零
+    `view().doc`）。SEE-1691 §SPEC-001：续行位点按折叠后的语句起始行取
+    行事实（cov 键是语句起始行），结果按原位点行键控——分组签名/披露键
+    保持位点原行。"""
     from godot_qa_toolkit.mutation import truth_select
 
     mapping_path = (selection_meta.get("mapping") or {}).get("path")
@@ -598,14 +624,19 @@ def _line_map_sets(f, project_root, selection_meta, executed_list,
         raise truth_select.MutationSelectionError(
             "selection_metadata_inconsistent",
             "line_group_chunks: source=runtime_mapping without a resolved "
-            "map path — refusing to re-guess the default attribution map")
+            "ledger identity — refusing to re-guess the default "
+            "attribution map")
     rel = _res_path_of(f, project_root).removeprefix("res://")
-    # C3-R18（定案 22）：doc 装载走契约只读视图（零裸读/零路径查找）。
+    # B08-1：账本行事实经统一公开接口（读门异常 → 具名 fail-loud）。
     from godot_qa_toolkit.map_error_types import MapContractError
-    from godot_qa_toolkit.attrmap.map_read import view as _mc_view
+
+    def _le():
+        return __import__('importlib').import_module(
+            'godot_qa_toolkit.attrmap.ledger_entry')  # see1819-bazel-adaptation
 
     try:
-        doc = _mc_view(str(Path(project_root).resolve())).doc
+        pack = _le().file_probe_coverage(str(Path(project_root).resolve()),
+                                         rel)
     except MapContractError as e:  # noqa: BLE001 — 不可用即 fail-loud
         raise truth_select.MutationSelectionError(
             "line_selection_map_unusable", str(e)) from e
@@ -614,10 +645,10 @@ def _line_map_sets(f, project_root, selection_meta, executed_list,
     folded, _unattributed = fold_for_file(
         str(Path(project_root).resolve()), rel, want, src=src)
     lookup = {folded.get(ln, ln) for ln in want}
-    by_line_folded = truth_select._line_script_sets(doc, rel, lookup)
+    by_line_folded = truth_select._line_script_sets(pack, lookup)
     # SEE-1610 §SPEC-IMPL：test 级 allowlist 数据（身份 + script 车道）。
     from godot_qa_toolkit.mutation.truth_lines import line_identity_sets
-    idents_folded, lane = line_identity_sets(doc, rel, lookup)
+    idents_folded, lane = line_identity_sets(pack, lookup)
     by_line = {ln: by_line_folded.get(folded.get(ln, ln), set())
                for ln in want}
     idents = {ln: idents_folded.get(folded.get(ln, ln), []) for ln in want}

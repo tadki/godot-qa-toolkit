@@ -136,12 +136,18 @@ def _chunks_for(proj, target, map_path, jobs):
 
 def _write_group_map(proj: Path, target: Path,
                      line_to_tests: dict[int, list[str]]) -> str:
-    """物化磁盘归属映射（组内分片判据共用，形态同 _map_doc）。"""
-    map_path = proj / ".qa-cache" / "attribution-map.json"
-    map_path.parent.mkdir(parents=True, exist_ok=True)
-    map_path.write_text(json.dumps(_map_doc(proj, target, line_to_tests)),
-                        encoding="utf-8")
-    return str(map_path)
+    """B08-1 等价适配：行事实改账本种子（同一线事实集）；返回账本标识
+    路径（selection_meta mapping.path 填充用，non-empty 守卫语义不变）。"""
+    from tests.unit.attribution_fixtures import line_facts_map
+
+    rel = str(target.resolve().relative_to(proj.resolve()))
+    facts: dict[str, dict[str, list[int]]] = {}
+    for ln, ids in line_to_tests.items():
+        for ident in ids:
+            facts.setdefault(str(ident), {}).setdefault(rel, []).append(ln)
+    line_facts_map(proj, facts,
+                   instrumentable={rel: sorted(line_to_tests)})
+    return str(proj / ".qa-cache" / "ledger-v1")
 
 
 def _assert_slices_cover_whole_group(chunks, target):
@@ -192,12 +198,11 @@ def test_group_chunks_split_by_mutant_within_signature_group(tmp_path):
 
 def test_group_chunks_respect_jobs_budget(tmp_path):
     proj, target = _project(tmp_path)
-    map_path = proj / ".qa-cache" / "attribution-map.json"
-    map_path.parent.mkdir(parents=True, exist_ok=True)
-    map_path.write_text(json.dumps(_map_doc(proj, target, {
+    # B08-1 等价适配：行事实账本供面（同线事实集）。
+    map_path = _write_group_map(proj, target, {
         4: ["test_a.gd::t1"], 9: ["test_a.gd::t1"],
         11: ["test_a.gd::t1"], 12: ["test_a.gd::t1"],
-    })), encoding="utf-8")
+    })
     n_ids = len({m.stable_id for m in _mutants_of(target)})
     chunks, _groups, _no_mapped = _chunks_for(proj, target, str(map_path), 2)
     assert len(chunks) == min(2, n_ids), \
@@ -208,12 +213,9 @@ def test_multi_group_all_split_independently(tmp_path):
     """多签名组各自分片：组数 2、jobs=8 → 组内位点数即分片数；组签名
     不串组。"""
     proj, target = _project(tmp_path)
-    map_path = proj / ".qa-cache" / "attribution-map.json"
-    map_path.parent.mkdir(parents=True, exist_ok=True)
-    map_path.write_text(json.dumps(_map_doc(proj, target, {
+    map_path = _write_group_map(proj, target, {
         4: ["test_a.gd::t1"], 9: ["test_a.gd::t1"],
-        11: ["test_b.gd::t2"], 12: ["test_b.gd::t2"],
-    })), encoding="utf-8")
+        11: ["test_b.gd::t2"], 12: ["test_b.gd::t2"]})
     chunks, groups, no_mapped = _chunks_for(proj, target, str(map_path), 8)
     assert no_mapped == []
     assert len(groups) == 2
@@ -267,11 +269,8 @@ def test_summary_discloses_slice_count(tmp_path, monkeypatch, jobs_cap_env):
     from godot_qa_toolkit.mutation.executor import default_jobs
 
     proj, target = _project(tmp_path)
-    map_path = proj / ".qa-cache" / "attribution-map.json"
-    map_path.parent.mkdir(parents=True, exist_ok=True)
-    map_path.write_text(json.dumps(_map_doc(proj, target, {
-        4: ["test_a.gd::t1"], 9: ["test_a.gd::t1"],
-    })), encoding="utf-8")
+    map_path = _write_group_map(proj, target, {
+        4: ["test_a.gd::t1"], 9: ["test_a.gd::t1"]})
 
     class _SerialPool:
         def __init__(self, max_workers=None):
@@ -346,12 +345,9 @@ def test_serial_vs_parallel_verdicts_identical_per_id(tmp_path, monkeypatch):
     注：单文件 jobs=1 走串行快速路径（文件级并集面，既有语义），与分组
     并行的组面判定本就不同源——对拍对象是同一编排路径的两种并发度。"""
     proj, target = _project(tmp_path)
-    map_path = proj / ".qa-cache" / "attribution-map.json"
-    map_path.parent.mkdir(parents=True, exist_ok=True)
-    map_path.write_text(json.dumps(_map_doc(proj, target, {
+    map_path = _write_group_map(proj, target, {
         4: ["test_a.gd::t1"], 9: ["test_a.gd::t1"],
-        11: ["test_b.gd::t2"], 12: ["test_b.gd::t2"],
-    })), encoding="utf-8")
+        11: ["test_b.gd::t2"], 12: ["test_b.gd::t2"]})
 
     class _SerialPool:
         def __init__(self, max_workers=None):
@@ -428,11 +424,8 @@ def test_serial_vs_parallel_verdicts_identical_per_id(tmp_path, monkeypatch):
 def test_chunk_worker_channel_and_identity_unchanged_by_splitting(tmp_path):
     """分片继承组 chunk 的通道与身份字段——路由安全门不因分片改变。"""
     proj, target = _project(tmp_path)
-    map_path = proj / ".qa-cache" / "attribution-map.json"
-    map_path.parent.mkdir(parents=True, exist_ok=True)
-    map_path.write_text(json.dumps(_map_doc(proj, target, {
-        4: ["test_a.gd::t1"], 9: ["test_a.gd::t1"],
-    })), encoding="utf-8")
+    map_path = _write_group_map(proj, target, {
+        4: ["test_a.gd::t1"], 9: ["test_a.gd::t1"]})
     chunks, _groups, _no_mapped = _chunks_for(proj, target, str(map_path), 4)
     for ch in chunks:
         assert ch["worker_channel"] is None
@@ -460,12 +453,9 @@ def test_worker_scheme_group_chunk_not_split_cold_still_split(tmp_path):
     cold-shadow/1 与未解析 None（默认冷）仍按 mutant 分片。"""
     from godot_qa_toolkit.mutation.identity import COLD_SCHEME, WORKER_SCHEME
     proj, target = _project(tmp_path)
-    map_path = proj / ".qa-cache" / "attribution-map.json"
-    map_path.parent.mkdir(parents=True, exist_ok=True)
-    map_path.write_text(json.dumps(_map_doc(proj, target, {
+    map_path = _write_group_map(proj, target, {
         4: ["test_a.gd::t1"], 9: ["test_a.gd::t1"],
-        11: ["test_b.gd::t2"], 12: ["test_b.gd::t2"],
-    })), encoding="utf-8")
+        11: ["test_b.gd::t2"], 12: ["test_b.gd::t2"]})
     n_ids = len({m.stable_id for m in _mutants_of(target)})
     # worker-reset 合格目标：不拆分（整组单 chunk，原有形态）
     worker_pack = {"exec_scheme": WORKER_SCHEME}
@@ -496,12 +486,9 @@ def test_summary_jobs_reflects_requested_when_slices_exceed(
     """返修 MEDIUM-1：多签名组、总片数 > 请求 jobs 时，summary.jobs 反映
     真实有效并发（= 请求 jobs），chunk_slices 独立保留总片数。"""
     proj, target = _project(tmp_path)
-    map_path = proj / ".qa-cache" / "attribution-map.json"
-    map_path.parent.mkdir(parents=True, exist_ok=True)
-    map_path.write_text(json.dumps(_map_doc(proj, target, {
+    map_path = _write_group_map(proj, target, {
         4: ["test_a.gd::t1"], 9: ["test_a.gd::t1"],
-        11: ["test_b.gd::t2"], 12: ["test_b.gd::t2"],
-    })), encoding="utf-8")
+        11: ["test_b.gd::t2"], 12: ["test_b.gd::t2"]})
 
     class _SerialPool:
         def __init__(self, max_workers=None):

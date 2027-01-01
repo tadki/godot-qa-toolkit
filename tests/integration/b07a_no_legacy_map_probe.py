@@ -256,6 +256,56 @@ def main() -> int:
         assert attribution_usable(str(amap), _time.monotonic() - 5.0,
                                   str(root)) is True
         print("PROBE run_exit OK: attribution_usable True")
+        # 8) mutation/truth_select 文件级/行级/函数级选面（B08-1；账本行
+        # 事实，零旧图）
+        from types import SimpleNamespace as _NS
+        from godot_qa_toolkit.mutation import truth_select as _ts
+        sel = _ts.resolve_selection(str(root),
+                                    str(root / "systems" / "calc.gd"))
+        assert sel["source"] == "runtime_mapping", sel
+        assert sel["tests"] == ["res://tests/unit/test_a.gd"], sel
+        assert sel["mapping"]["path"].endswith(".qa-cache/ledger-v1"), sel
+        print("PROBE truth_select file OK:", sel["source"], sel["tests"])
+        lsel = _ts.resolve_line_group_selection(
+            str(root), str(root / "systems" / "calc.gd"), [2, 3],
+            file_selection=sel)
+        assert lsel["source"] == "line_mapping", lsel
+        print("PROBE truth_select line OK:", sorted(lsel["tests"]))
+        fsel = _ts.resolve_function_selection(
+            str(root), str(root / "systems" / "calc.gd"), "calc.gd::work",
+            file_selection=sel)
+        assert fsel["source"] in ("function_mapping", "file_fallback"), fsel
+        print("PROBE truth_select fn OK:", fsel["source"],
+              sorted(fsel["tests"]))
+        # 9) mutation/truth_lines ownership_for（kill 证书归属，账本身份）
+        owner = _ts.ownership_for(str(root), str(root / "systems" / "calc.gd"))
+        assert owner is not None and owner.source == "runtime_mapping", owner
+        assert owner.owner_of("test_work") == "res://tests/unit/test_a.gd"
+        print("PROBE truth_lines ownership OK: runtime_mapping")
+        # 10) mutation/planner.site_granularity（行组粒度，账本覆盖包）
+        from godot_qa_toolkit.mutation.planner import site_granularity
+        selection_meta = {"source": "runtime_mapping",
+                          "mapping": sel["mapping"],
+                          "tests": sel["tests"],
+                          "tests_glob": sel["tests_glob"]}
+        mutant = _NS(line=2, stable_id="m1")
+        prod_src = (root / "systems" / "calc.gd").read_text(encoding="utf-8")
+        faces, selections, mapped, inst = site_granularity(
+            str(root), str(root / "systems" / "calc.gd"), prod_src,
+            [mutant], selection_meta, "line")
+        assert mapped and inst, (faces, selections, mapped, inst)
+        print("PROBE planner site_granularity OK:", mapped, sorted(inst))
+        # 11) mutation/planning 行组 chunk 切分（账本行事实，组签名分组）
+        from godot_qa_toolkit.mutation import planning as _planning
+        chunks, group_meta, uncovered = _planning._line_group_chunks(
+            str(root / "systems" / "calc.gd"), str(root), "res://tests/unit/",
+            None, [mutant], selection_meta, baseline=None,
+            timeout_factor=1.0, timeout_s=60, budget=1, mutate_all=False,
+            attention=None, run_id="probe", identity=None,
+            worker_channel=None, total_sites=1, src=prod_src)
+        assert chunks, (chunks, group_meta, uncovered)
+        print("PROBE planning line_group_chunks OK:",
+              len(chunks), "chunk(s)")
     finally:
         guard.uninstall()
 

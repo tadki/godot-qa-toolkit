@@ -105,6 +105,7 @@ EXPECTED_SIGNATURES = {
         ["project_root", "identity", "file_rel"],
         {"identity": None, "file_rel": None}, ["file_rel"]),
     "file_identities_of": (["project_root"], {}, []),
+    "target_selection_facts": (["project_root", "rel"], {}, []),
     "target_universe": (["project_root"], {}, []),
     "instrumentable_lines_of": (["project_root", "rel"], {}, []),
     "execution_evidence": (["project_root"], {}, []),

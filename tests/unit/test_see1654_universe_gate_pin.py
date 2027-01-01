@@ -37,15 +37,19 @@ from godot_qa_toolkit.attrmap import map_source as ams
 
 
 def _universe_fixture(tmp_path, monkeypatch, *, legacy=True):
-    """M10 同款 + scope 收口：预存映射只绑定 src/a.gd，目标 src/other.gd
+    """M10 同款 + scope 收口：预存账本只绑定 src/a.gd，目标 src/other.gd
     被范围规则排除在宇宙外（真实语义：宇宙内新文件会先触发 ensure 重建，
-    只有宇宙外目标才以「地图新鲜但不绑定」形态命中门）；mode=auto；
-    测量臂 boom（零白跑）。
-    B07a：legacy=True（默认）走夹具过渡兼容写旧图（B08 消费方入口测试）；
-    本批 coverage 投影入口测试传 legacy=False 走纯账本种子 + mode=off。"""
+    只有宇宙外目标才以「账本新鲜但不绑定」形态命中门）；测量臂 boom
+    （零白跑）。
+    B08-1 等价适配：账本供面（target_files 仅注册 a.gd——与旧 doc
+    target_files 语义同构；手动 put_records/merge_heads，不做 fresh 断言
+    ——gate 在 fresh 评估前触发）。`legacy` 形参转义为 mode 选择器：
+    True→auto（mutation 选面门场景）、False→off（coverage 投影场景，
+    _mapping_ensure mode=off 只读跳过）。"""
     import json as _json
 
-    from tests.unit.attribution_fixtures import write_map
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit.digest import sha256_file
 
     root = tmp_path / "proj"
     root.mkdir()
@@ -57,7 +61,17 @@ def _universe_fixture(tmp_path, monkeypatch, *, legacy=True):
         {"production": {"include":
                         [{"kind": "file", "value": "src/a.gd"}]}}),
         encoding="utf-8")
-    write_map(root, {"src/a.gd": []}, legacy_compat=legacy)
+    root_s = str(root)
+    ls.put_records(root_s, [], meta_updates={
+        "arms_state": {"gut_full": {"state": "valid",
+                                    "invalid_reason": None,
+                                    "bundles": 1, "pairs": 0,
+                                    "probes_fired": 12, "vacuous": False}},
+        "file_sha256": {"src/a.gd": sha256_file(root / "src/a.gd")},
+        "tests_face": {}, "feature_sha256": {}})
+    ls.merge_heads(root_s, {"target_files": ["src/a.gd"],
+                            "instrumentable_lines": {"src/a.gd": [2, 3]},
+                            "file_identities": {}})
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto" if legacy else "off")
     from godot_qa_toolkit.mutation import truth_select as ts
     ams._fresh_recipe_hash.cache_clear()

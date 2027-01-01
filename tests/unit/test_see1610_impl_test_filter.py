@@ -59,20 +59,26 @@ def test_parse_test_face_marker():
 
 
 def _doc(**kw):
-    base = {"line_to_tests": {"src/x.gd": {
-                "10": ["test_a.gd::t1", "test_b.gd::t2"],
-                "12": ["test_a.gd::t1"]}},
-            "script_to_lines": {"test_c.gd": {"src/x.gd": [10]}},
-            "test_to_functions": {},
-            "test_to_lines": {"test_a.gd::t1": {"src/x.gd": [10]},
-                              "test_b.gd::t2": {"src/x.gd": [10]}},
-            "unattributed_files": []}
+    """B08-1 等价适配：行事实改账本覆盖包形态（pack，键面与
+    ledger-interface.md §11.3 file_probe_coverage 13 键契约一致）——
+    test_rows = {identity: [行]}、script_rows = {脚本: [行]}、
+    line_scripts = {行: [res:// 脚本]}。旧 doc 特有键
+    （unattributed_files/test_to_functions）以惰性键保留——语义 =
+    无整文件面/无 fn 扩面。"""
+    base = {"line_scripts": {"10": ["res://tests/test_a.gd",
+                                    "res://tests/test_b.gd"],
+                             "12": ["res://tests/test_a.gd"]},
+            "script_rows": {"test_c.gd": [10]},
+            "test_rows": {"test_a.gd::t1": [10, 12],
+                          "test_b.gd::t2": [10]},
+            "unattributed_files": [],
+            "test_to_functions": {}}
     base.update(kw)
-    return {"arms": {"gut_full": base}}
+    return base
 
 
 def test_line_identity_sets_split_lanes():
-    idents, lane = line_identity_sets(_doc(), "src/x.gd", {10, 12})
+    idents, lane = line_identity_sets(_doc(), {10, 12})
     assert idents[10] == ["test_a.gd::t1", "test_b.gd::t2"]
     assert idents[12] == ["test_a.gd::t1"]
     assert lane == {"test_c.gd"}
@@ -80,12 +86,13 @@ def test_line_identity_sets_split_lanes():
 
 def test_unattributed_listing_does_not_change_selection():
     """D1 回退：unattributed_files 命中目标不再改变选面——稀疏行无整文件
-    面，有行事实的行照常严格行级（正例 + 反例）。"""
+    面，有行事实的行照常严格行级（正例 + 反例）。B08-1 等价适配：pack
+    形态无整文件面概念，惰性键断言不扩面语义不变。"""
     doc = _doc(unattributed_files=["src/x.gd"])
-    idents, lane = line_identity_sets(doc, "src/x.gd", {99})
+    idents, lane = line_identity_sets(doc, {99})
     assert 99 not in idents
     assert lane == set()
-    idents_dense, lane_dense = line_identity_sets(doc, "src/x.gd", {10})
+    idents_dense, lane_dense = line_identity_sets(doc, {10})
     assert idents_dense == {10: ["test_a.gd::t1", "test_b.gd::t2"]}
     assert lane_dense == {"test_c.gd"}
 
@@ -93,8 +100,8 @@ def test_unattributed_listing_does_not_change_selection():
 def test_legacy_map_without_list_keeps_strict_lines():
     """名单键缺失（legacy/增量产物）同语义：行级身份照常，无整文件面。"""
     doc = _doc()
-    doc["arms"]["gut_full"].pop("unattributed_files")
-    idents, lane = line_identity_sets(doc, "src/x.gd", {10})
+    doc.pop("unattributed_files")
+    idents, lane = line_identity_sets(doc, {10})
     assert idents == {10: ["test_a.gd::t1", "test_b.gd::t2"]}
     assert lane == {"test_c.gd"}
 
@@ -102,7 +109,7 @@ def test_legacy_map_without_list_keeps_strict_lines():
 def test_sparse_lines_get_no_fn_or_file_widening():
     """D1 回退：稀疏行不再 fn→file 扩面——test_to_functions 在册也不回退。"""
     doc = _doc(test_to_functions={"test_fn.gd::t9": ["src/x.gd::work"]})
-    idents, lane = line_identity_sets(doc, "src/x.gd", {77, 78})
+    idents, lane = line_identity_sets(doc, {77, 78})
     assert 77 not in idents and 78 not in idents
     assert lane == set()
 
@@ -361,6 +368,7 @@ def test_worker_session_sends_and_reads_allow_tests(tmp_path, monkeypatch):
 from tests.support.impl_test_filter import (  # SEE-1658 S4 单源
     _fixture_project,
     _feature_sha_1610,
+    _seed_line_ledger_1610,
     _write_line_map_1610,
 )
 
@@ -368,14 +376,16 @@ from tests.support.impl_test_filter import (  # SEE-1658 S4 单源
 def test_line_selection_and_chunk_carry_tests_allow(tmp_path):
     """resolve（--lines 串行）与 planning chunk 同源组装 tests_allow：
     identities 并集、script 车道整脚本保留；严格行级——unattributed
-    名单在场不改变选面、稀疏行只具名披露（D1 回退后无 scope 键）。"""
+    名单在场不改变选面、稀疏行只具名披露（D1 回退后无 scope 键）。
+    B08-1 等价适配：供面改账本种子；script 车道 lane 值随数据源为
+    res:// 脚本路径（消费端 runner_support 归一 basename）。"""
     from godot_qa_toolkit.mutation import truth_select
     from godot_qa_toolkit.mutation.executor import _line_group_chunks
     from godot_qa_toolkit.mutation.ops import _collect_mutations
     from godot_qa_toolkit.mutation.scopemanifest import build_manifest
 
     proj, target = _fixture_project(tmp_path)
-    map_path = _write_line_map_1610(proj, target)
+    map_path = _seed_line_ledger_1610(proj, target)
     # 1) resolve 侧：请求含稀疏行 5（无行事实）
     sel = truth_select.resolve_line_group_selection(
         proj, str(target), [4, 7, 10, 5])

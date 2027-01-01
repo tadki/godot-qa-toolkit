@@ -264,9 +264,14 @@ class TestSiteFnGranularity:
             ["res://tests/unit/test_a.gd"]
 
     def test_ambiguous_scripts_fail_loud_and_site_drops(self, tmp_path):
-        """窄修 F1 端到端判别②（真实账本种子）：同名两目录测试脚本同测
-        某函数 → resolve_function_selection 抛 MutationSelectionError
-        （不误选部分脚本）；site_granularity 对该函数按无测试处理。"""
+        """窄修 G1（真实账本种子）：同名两目录测试脚本同测某函数 →
+        resolve_function_selection 抛 MutationSelectionError（不误选部分
+        脚本）；site_granularity 对该函数按无测试处理（歧义路径真正到达，
+        非空回退恒真）。函数面种子 = `build_file_registry` 公开算出的 fid
+        （仓相对口径，与 site_granularity 建注册表的 file_label 一致——
+        首交误用 `res://` 前缀常量致对不上，Atlas G1 指正）。"""
+        from godot_qa_toolkit.registry.functions import build_file_registry \
+            as _bfr
         from tests.unit.attribution_fixtures import line_facts_map
 
         proj = tmp_path / "proj"
@@ -277,17 +282,38 @@ class TestSiteFnGranularity:
         (proj / "tests" / "other" / "test_a.gd").write_text(
             "extends GutTest\n", encoding="utf-8")
         (proj / "calc.gd").write_text(SRC, encoding="utf-8")
+        registry = _bfr(SRC, file_label="calc.gd")
+        fid_alpha = next(e["fid"] for e in registry["entries"]
+                         if e.get("instrumentable")
+                         and e.get("kind") != "top"
+                         and "alpha" in str(e.get("fid")))
         line_facts_map(
             proj, {"res://tests/unit/test_a.gd::ta": {"calc.gd": [4]},
                    "res://tests/other/test_a.gd::tb": {"calc.gd": [4]}},
             instrumentable={"calc.gd": [4]},
-            functions={"res://tests/unit/test_a.gd::ta": [ALPHA_FID],
-                       "res://tests/other/test_a.gd::tb": [ALPHA_FID]})
+            functions={"res://tests/unit/test_a.gd::ta": [fid_alpha],
+                       "res://tests/other/test_a.gd::tb": [fid_alpha]})
         with pytest.raises(
                 truth_select_mod.MutationSelectionError) as ei:
             truth_select_mod.resolve_function_selection(
-                str(proj), str(proj / "calc.gd"), ALPHA_FID)
+                str(proj), str(proj / "calc.gd"), fid_alpha)
         assert ei.value.reason == "ambiguous_test_names"
+        # 窄修 G1：补 facts 路径断言（site_granularity 走的就是这条路径）。
+        # 信封手工组装（同名两目录脚本在本场景文件级也歧义、resolve_selection
+        # 先 fail-loud，真实链路 fn 级歧义仅在文件级无碰撞时到达——信封形态
+        # 与 site_granularity 入参一致即可验 fn 级判定）。
+        file_sel = {"source": "runtime_mapping", "zero_ref": False,
+                    "tests": [], "tests_glob": None,
+                    "mapping": {"path": str(
+                        proj / ".qa-cache" / "ledger-v1")}}
+        with pytest.raises(
+                truth_select_mod.MutationSelectionError) as ei2:
+            truth_select_mod.resolve_function_selection(
+                str(proj), str(proj / "calc.gd"), fid_alpha,
+                file_selection=file_sel,
+                facts=truth_select_mod.selection_facts(
+                    str(proj), "calc.gd"))
+        assert ei2.value.reason == "ambiguous_test_names"
         faces, selections, _mapped, _inst = planner.site_granularity(
             str(proj), proj / "calc.gd", SRC,
             [_mutant(4, "c.gd#func:alpha#1")], self._meta(proj),

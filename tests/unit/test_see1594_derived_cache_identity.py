@@ -448,30 +448,144 @@ class TestS23Consistency:
                 worker_channel=None, total_sites=1)
         assert "selection_metadata_inconsistent" in str(ei.value)
 
+    @staticmethod
+    def _planning_map_path_probe(tmp_path, monkeypatch, sel_meta, proj=None):
+        import tempfile
+        from godot_qa_toolkit.mutation import (
+            executor as ex, planner, prefilter as pf, truth_select as ts)
+
+        if proj is None:
+            work_base = Path(tempfile.mkdtemp(dir=str(tmp_path)))
+            proj = _proj(work_base)
+        for extra in ("utils/t2.gd", "utils/t3.gd"):
+            (Path(proj) / extra).write_text(SRC, encoding="utf-8")
+        fx.line_facts_map(proj, {UNIT: {TARGET: [2]}},
+                          instrumentable={TARGET: [2, 3]})
+        real_resolve = pf.resolve_coverage_for_prefilter
+        captured = []
+
+        def _spy_resolve(*args, **kwargs):
+            captured.append(kwargs.get("map_path"))
+            return (None, None, "captured_unfiltered", "store_miss")
+
+        def _fake_resolve_sel(*a, **k):
+            out = {"reason": "stub_sel", "tests": [UNIT],
+                   "tests_glob": "res://tests/unit/", "zero_ref": False}
+            out.update(sel_meta)
+            return out
+
+        with monkeypatch.context() as m:
+            m.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+            m.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+            m.setattr(planner, "site_granularity", lambda *a, **k: ({}, {}, None, None))
+            m.setattr(ts, "resolve_selection", _fake_resolve_sel)
+            m.setattr(pf, "resolve_coverage_for_prefilter", _spy_resolve)
+            m.setattr(ex, "run_mutation", lambda *a, **k: {
+                "ok": True, "failures": [],
+                "summary": {"mutants": 1, "killed": 1, "budget": 10,
+                            "scoped": True, "baseline_reused": True}})
+            from godot_qa_toolkit.attrmap import map_source as ams
+            try:
+                ex.run_mutation_files(
+                    [str(Path(proj) / TARGET), str(Path(proj) / "utils/t2.gd"),
+                     str(Path(proj) / "utils/t3.gd")],
+                    str(proj), budget=10, timeout_s=30, tests_glob=None, jobs=2,
+                    select_mode="line")
+            except ams.MutationSelectionError as e:
+                assert "selection_metadata_inconsistent" in str(e), str(e)
+        return captured, real_resolve, proj
+
+    @staticmethod
+    def _runner_plan_map_path_probe(tmp_path, monkeypatch, sel_meta, proj=None):
+        import tempfile
+        from godot_qa_toolkit.mutation import (
+            prefilter as pf, runner, runner_batch)
+
+        if proj is None:
+            proj = _proj(Path(tempfile.mkdtemp(dir=str(tmp_path))))
+        fx.line_facts_map(proj, {UNIT: {TARGET: [2]}},
+                          instrumentable={TARGET: [2, 3]})
+        real_resolve = pf.resolve_coverage_for_prefilter
+        captured = []
+
+        def _spy_plan_exec(*args, **kwargs):
+            captured.append(kwargs.get("map_path"))
+            return ({}, [], [], {}, [], [])
+
+        full_sel = {"reason": "fresh", "tests": [UNIT],
+                    "tests_glob": "res://tests/unit/", "zero_ref": False}
+        full_sel.update(sel_meta)
+        with monkeypatch.context() as m:
+            m.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+            m.setattr(runner, "plan_execution", _spy_plan_exec)
+            runner_batch.run_mutation(
+                str(Path(proj) / TARGET), str(proj), budget=10, timeout_s=30,
+                tests_glob="res://tests/unit/", select_mode="line",
+                selection_meta=full_sel)
+        return captured, real_resolve, proj
+
     def test_selection_map_path_pathless_runtime_mapping_is_inconsistent(
-            self, tmp_path):
-        """MEDIUM：selection_map_path 单一出处——runtime_mapping 无 path →
-        不一致哨兵（消费侧具名披露）；显式 tests → None；有 path → 原样。"""
-        from godot_qa_toolkit import coverlink
-        from godot_qa_toolkit.mutation import prefilter
-        assert coverlink.selection_map_path(
-            {"source": "runtime_mapping", "mapping": {}}) \
-            is coverlink.MAP_PATH_METADATA_INCONSISTENT
-        assert coverlink.selection_map_path(
-            {"source": "explicit_tests", "mapping": None}) is None
-        assert coverlink.selection_map_path(
-            {"source": "runtime_mapping",
-             "mapping": {"path": "/tmp/m.json"}}) == "/tmp/m.json"
+            self, tmp_path, monkeypatch):
+        """MEDIUM（B08-2 哨兵生产派生点）：`planning` 与 `runner_plan` 对
+        runtime_mapping 无 path 派生不一致哨兵 → 预筛具名不一致原因披露、
+        不误报 explicit --tests。"""
+        bare = _proj(tmp_path / "bare_for_prefilter_reason")
+        for probe in (self._planning_map_path_probe,
+                      self._runner_plan_map_path_probe):
+            captured, real_resolve, proj = probe(
+                tmp_path, monkeypatch, {"source": "runtime_mapping", "mapping": {}})
+            sentinels = [mp for mp in captured
+                         if mp is coverlink.MAP_PATH_METADATA_INCONSISTENT]
+            assert sentinels, (probe.__name__, len(captured),
+                               [str(x)[-20:] for x in captured])
+            cov, inst, reason, state = real_resolve(
+                str(bare), str(Path(bare) / TARGET), "res://tests/unit/",
+                scripts=[UNIT], map_path=sentinels[0])
+            assert cov is None and inst is None and state == "store_miss", (cov, inst, reason, state)
+            assert "selection metadata inconsistent" in (reason or ""), reason
+            assert "explicit --tests" not in (reason or ""), reason
 
     def test_selection_map_path_none_mapping_runtime_mapping_is_inconsistent(
-            self, tmp_path):
-        """S3 首项残余：runtime_mapping + mapping=None 同走不一致哨兵——
-        不漏回 explicit-None 文案（ecaf319 上返回 None，RED）。"""
-        from godot_qa_toolkit import coverlink
-        from godot_qa_toolkit.mutation import prefilter
-        assert coverlink.selection_map_path(
-            {"source": "runtime_mapping", "mapping": None}) \
-            is coverlink.MAP_PATH_METADATA_INCONSISTENT
+            self, tmp_path, monkeypatch):
+        """S3 首项残余（B08-2 生产派生点）：runtime_mapping + mapping=None 同走
+        不一致哨兵；显式 tests → None；有 path → 原样透传。"""
+        cases = [
+            ({"source": "runtime_mapping", "mapping": None}, "sentinel"),
+            ({"source": "explicit_tests", "mapping": None}, "none_only"),
+        ]
+        for sel_part, mode in cases:
+            sel_meta = {"reason": "fresh", "tests": [UNIT],
+                        "tests_glob": "res://tests/unit/", "zero_ref": False,
+                        **sel_part}
+            for probe in (self._planning_map_path_probe,
+                          self._runner_plan_map_path_probe):
+                captured, _, _ = probe(
+                    tmp_path, monkeypatch, sel_meta)
+                short = [("SENTINEL" if mp is coverlink.MAP_PATH_METADATA_INCONSISTENT
+                          else str(mp)[-20:]) for mp in captured]
+                if mode == "sentinel":
+                    assert coverlink.MAP_PATH_METADATA_INCONSISTENT in captured, (probe.__name__, short)
+                else:
+                    assert captured and all(mp is None for mp in captured), (probe.__name__, short)
+        # 非空 mapping.path → 原样透传（runner_plan 派生点直接捕获 kwargs map_path）
+        from godot_qa_toolkit.mutation import runner, runner_batch
+        p_path = "/ledger/id/probe"
+        seen_kw = []
+
+        def _spy_pe(*a, **kw):
+            seen_kw.append(kw.get("map_path"))
+            return ({}, [], [], {}, [], [])
+
+        monkeypatch.setattr(runner, "plan_execution", _spy_pe)
+        sel_meta = {"source": "runtime_mapping", "mapping": {"path": p_path},
+                    "reason": "fresh", "tests": [UNIT],
+                    "tests_glob": "res://tests/unit/", "zero_ref": False}
+        proj3 = _proj(tmp_path / "path_passthrough")
+        runner_batch.run_mutation(
+            str(Path(proj3) / TARGET), str(proj3), budget=10, timeout_s=30,
+            tests_glob="res://tests/unit/", select_mode="line",
+            selection_meta=sel_meta)
+        assert seen_kw and p_path in seen_kw, seen_kw
 
     def test_resolve_metadata_inconsistent_reason_is_truthful(
             self, tmp_path):

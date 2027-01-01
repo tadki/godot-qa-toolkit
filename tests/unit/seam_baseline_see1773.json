@@ -111,8 +111,6 @@
     "tests/unit/test_c2r1_prepare_renewal_see1631.py|godot_qa_toolkit.attrmap.verdict_source|_verify_prepared": 3,
     "tests/unit/test_c2r1_prepare_renewal_see1631.py|godot_qa_toolkit.cli|_p1_prepare_gate": 2,
     "tests/unit/test_c2r2_qa_fixes_see1631.py|godot_qa_toolkit.attrmap.map_view|_red_entries": 2,
-    "tests/unit/test_c2r2_qa_fixes_see1631.py|godot_qa_toolkit.attrmap.verdict_source|_assert_fresh": 3,
-    "tests/unit/test_c2r2_qa_fixes_see1631.py|godot_qa_toolkit.attrmap.verdict_source|_load_map_doc": 3,
     "tests/unit/test_c2r2_qa_fixes_see1631.py|godot_qa_toolkit.measurement.arms|_arm_doc": 2,
     "tests/unit/test_c2r2_qa_fixes_see1631.py|godot_qa_toolkit.measurement.attribution|_test_verdict_table": 1,
     "tests/unit/test_c2r2_qa_fixes_see1631.py|godot_qa_toolkit.measurement.increment|_merged_test_verdicts": 4,

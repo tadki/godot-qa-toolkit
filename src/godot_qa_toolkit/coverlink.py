@@ -602,23 +602,6 @@ def load_projected_coverage(
 
 
 
-def selection_map_path(selection_meta: dict) -> "str | None | object":
-    """selection_meta → prefilter map_path（S2.2/S2.3/S3 单一出处）。
-
-    - source=runtime_mapping 但无 resolved map path（mapping 为 None 或
-      无 path 的 dict 均算）→ MAP_PATH_METADATA_INCONSISTENT（元数据不一致
-      哨兵：消费侧以具名不一致原因披露，绝不误报 explicit --tests、绝不
-      默认重猜）；
-    - 其余按既有语义返回 path 或 None（显式 tests/全脸 = selection 无映射，
-      explicit-None 披露归其专属）。"""
-    sel_mapping = selection_meta.get("mapping")
-    map_path = (sel_mapping or {}).get("path")
-    if not map_path and selection_meta.get("source") == "runtime_mapping":
-        return MAP_PATH_METADATA_INCONSISTENT
-    return map_path
-
-
-
 COVERAGE_PREFILTER_MISS_STATES = ("store_miss", "instrumentable_face_missing")
 COVERAGE_PREFILTER_SOURCES = ("projection_store", "projection_live")
 

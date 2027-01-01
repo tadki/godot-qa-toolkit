@@ -55,40 +55,25 @@ def _sha256(path: Path) -> str:
 
 
 def _map_line_project(tmp_path: Path) -> tuple[Path, list[str]]:
-    """两生产文件 + 行级映射证据的最小新鲜地图项目（真实产物形态派生）。"""
+    """两生产文件 + 行级账本证据的最小新鲜账本工程（纯账本供面）。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from tests.support.ledger_seed import seed_ledger
+
     proj = _make_project(tmp_path)
     (proj / "tests" / "unit" / "test_b.gd").write_text(
         "extends GutTest\n", encoding="utf-8")
     (proj / "prod.gd").write_text(PROD_SRC, encoding="utf-8")
     (proj / "prod2.gd").write_text(PROD_SRC, encoding="utf-8")
-    doc = _fresh_doc(proj)
-    doc["target_files"] = ["prod.gd", "prod2.gd"]
-    doc["file_sha256"] = {
-        "prod.gd": _sha256(proj / "prod.gd"),
-        "prod2.gd": _sha256(proj / "prod2.gd"),
-    }
-    doc["tests_face"]["tests/unit/test_b.gd"] = _sha256(
-        proj / "tests" / "unit" / "test_b.gd")
-    doc["instrumentable_lines"] = {
-        "prod.gd": [2, 3, 4], "prod2.gd": [2, 3, 4]}
-    arm = doc["arms"]["gut_full"]
-    arm["test_to_files"] = {
-        ident: [rel] for rel, ident in IDENTITIES.items()}
-    arm["test_to_lines"] = {
-        ident: {rel: [2, 3, 4]} for rel, ident in IDENTITIES.items()}
-    arm["line_to_tests"] = {
-        rel: {str(ln): [ident] for ln in (2, 3, 4)}
-        for rel, ident in IDENTITIES.items()}
-    doc["test_verdicts"] = {
-        IDENTITIES["prod.gd"]: {"verdict": "red"}}
-    _write_map(proj, doc)
-    # B08-1 等价适配：选面改账本供面（行事实账本种子；旧图仍在默认位置
-    # 供 map 源基线合成——runner 基线切源归 B08-2）。
-    from tests.unit.attribution_fixtures import line_facts_map
-    line_facts_map(proj, {
-        IDENTITIES["prod.gd"]: {"prod.gd": [2, 3, 4]},
-        IDENTITIES["prod2.gd"]: {"prod2.gd": [2, 3, 4]}},
-        instrumentable={"prod.gd": [2, 3, 4], "prod2.gd": [2, 3, 4]})
+    recs = []
+    for rel, ident in IDENTITIES.items():
+        is_red = rel == "prod.gd"
+        recs.append(ls.make_record(
+            str(proj), lane="test", arm="gut_full", identity=ident,
+            script=ident.split("::")[0], lines={rel: [2, 3, 4]},
+            verdict=("red" if is_red else "green"),
+            classification=("pre_existing" if is_red else None)))
+    seed_ledger(proj, recs, instrumentable_lines={
+        "prod.gd": [2, 3, 4], "prod2.gd": [2, 3, 4]})
     return proj, [str(proj / "prod.gd"), str(proj / "prod2.gd")]
 
 

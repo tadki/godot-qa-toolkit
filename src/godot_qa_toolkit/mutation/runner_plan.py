@@ -5,6 +5,7 @@ from pathlib import Path  # noqa: F401 — 签名注解模块级绑定
 from godot_qa_toolkit.stagetiming import StageClock  # noqa: F401
 from godot_qa_toolkit.mutation.ops import Mutant  # noqa: F401
 from godot_qa_toolkit.mutation.runner import DEFAULT_BASELINE_DIRTY_TRIGGER  # noqa: F401
+from godot_qa_toolkit.coverlink import MAP_PATH_METADATA_INCONSISTENT
 
 
 
@@ -81,7 +82,7 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
             c["attention"], mutant_slice, original_src, identity=identity,
             clock=clock,
             tests_scripts=selection_meta.get("tests") or None,
-            map_path=_seer_mod_handle_runner.selection_map_path(selection_meta),
+            map_path=_plan_map_path_of(selection_meta),
             equivalent=c.get("equivalent"),
             site_faces=site_faces,
             site_selections=c.get("site_selections"),
@@ -235,25 +236,36 @@ def _run_baseline(project_root: str, tests_glob: str | None, timeout_s: int
     return rc, tail, _seer_mod_handle_runner.time.monotonic() - t0
 
 
+def _plan_map_path_of(selection_meta: dict | None) -> "str | None | object":
+    """selection_meta → prefilter map_path（本地派生，与 planning.py 同口径）：
+    `mapping.path` 非空直接取；`source == "runtime_mapping"` 且无 `path` →
+    `coverlink.MAP_PATH_METADATA_INCONSISTENT`（同一常量对象）。"""
+    sel_mapping = (selection_meta or {}).get("mapping")
+    map_path = (sel_mapping or {}).get("path")
+    if not map_path and (selection_meta or {}).get("source") == "runtime_mapping":
+        map_path = MAP_PATH_METADATA_INCONSISTENT
+    return map_path
+
+
 def _synthesized_map_baseline(path, project_root, tests_glob):
-    """SEE-1631 §SPEC-020：判定基线单一真源——map 源时由 verdict 表合成
+    """SEE-1631 §SPEC-020：判定基线单一真源——map 源时由账本判定快照合成
     既有形状的快照（下游解析/判定零改动）；非 map 源/显式 off 返回 None
     （冷启动照旧）。
 
     §SPEC-021：prepare 阶段（CLI）已自动续新；此处为库内直调兜底——
-    合成前再校验一致性，漂移即具名 fail-loud（不静默退化、run 期零续新，
-    §SPEC-032 ④：D1 run 只读）。引擎重新导入已在 CLI prepare 链中先于
-    refresh 完成（C3-R11 退回2 根因修复：侧车纳入 map 指纹）。"""
+    合成前再校验账本新鲜，漂移即具名 fail-loud（不静默退化、run 期零续新，
+    §SPEC-032 ④：D1 run 只读）。"""
     _seer_mod_handle_runner = __import__('godot_qa_toolkit.mutation.runner', fromlist=["x"])  # noqa: PLC0415
     from godot_qa_toolkit.attrmap.map_source import mode as _map_mode
+    from godot_qa_toolkit.attrmap.ledger_entry import verdict_baseline_snapshots
     from godot_qa_toolkit.attrmap.verdict_source import (
-        BaselineSourceError, baseline_source, map_baseline_snapshots,
+        BaselineSourceError, baseline_source,
     )
 
     if baseline_source() != "map" or _map_mode() == "off":
         return None
     try:
-        syn, _fail = map_baseline_snapshots(
+        syn, _fail = verdict_baseline_snapshots(
             [str(path)], project_root, tests_glob)
     except BaselineSourceError as e:
         raise BaselineSourceError(

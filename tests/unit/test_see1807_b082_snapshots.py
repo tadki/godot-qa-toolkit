@@ -272,3 +272,78 @@ def test_equivalent_baseline_source_cold_early_return(env, tmp_path, monkeypatch
     root = _seed_root(tmp_path)
     monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
     assert _eq_guard_reason(root, f"{S_A}::test_a") == "guard_test_unverified"
+
+
+def test_verdict_source_map_baseline_snapshots_thin_delegates(env, tmp_path, monkeypatch):
+    import ast
+    import inspect
+    from godot_qa_toolkit.attrmap import verdict_source as vs
+
+    src = inspect.getsource(vs.map_baseline_snapshots)
+    tree = ast.parse(src)
+    assert "attribution-map.json" not in src and "_load_map_doc" not in src
+    assert not any(isinstance(n, (ast.If, ast.For, ast.While))
+                   for n in ast.walk(tree))
+    assert len([n for n in ast.walk(tree) if isinstance(n, ast.Return)]) == 1
+    root = _seed_root(tmp_path)
+    sentinel = ({None: {"marker": True}}, {})
+    hits = []
+
+    def _spy(*args, **kwargs):
+        hits.append((args, kwargs))
+        return sentinel
+
+    monkeypatch.setattr(le, "verdict_baseline_snapshots", _spy)
+    got = vs.map_baseline_snapshots(["prod.gd"], root, None)
+    assert got is sentinel and len(hits) == 1 and hits[0][0] == (["prod.gd"], root, None, "full")
+
+
+def test_executor_impl_baselines_loaded_once_regardless_of_file_count(env, tmp_path, monkeypatch):
+    from godot_qa_toolkit.mutation import (
+        executor as ex, prefilter as pf)
+
+    monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    proj = seed.make_project(tmp_path, "ex_impl_load_once", files={
+        "prod.gd": "extends Node\nfunc f(a):\n\tif a:\n\t\treturn a\n\treturn 0\n",
+        "prod2.gd": "extends Node\nfunc g(a):\n\tif a:\n\t\treturn a\n\treturn 0\n",
+        "prod3.gd": "extends Node\nfunc h(a):\n\tif a:\n\t\treturn a\n\treturn 0\n",
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"]),
+    }, features=())
+    recs = []
+    for rel in ("prod.gd", "prod2.gd", "prod3.gd"):
+        recs.append(ls.make_record(
+            str(proj), lane="test", arm="gut_full",
+            identity=f"{S_A}::{rel.replace('.', '_')}",
+            script=S_A, lines={rel: [3]}, verdict="green"))
+    seed.seed_ledger(proj, recs)
+    assert le.freshness_state(str(proj))["fresh"] is True
+
+    calls = []
+    real_snap = le.verdict_baseline_snapshots
+
+    def _spy_snap(*args, **kwargs):
+        calls.append((args, kwargs))
+        return real_snap(*args, **kwargs)
+
+    monkeypatch.setattr(le, "verdict_baseline_snapshots", _spy_snap)
+    monkeypatch.setattr(pf, "resolve_coverage_for_prefilter",
+                        lambda *a, **k: (None, None, "test_no_prefilter", "store_miss"))
+    monkeypatch.setattr(ex, "run_mutation", lambda *a, **k: {
+        "ok": True, "failures": [],
+        "summary": {"mutants": 1, "killed": 1, "budget": 10,
+                    "scoped": True, "baseline_reused": True}})
+    plan_stub = {"problems": [], "estimated_costs": [],
+                 "budget_s": 10.0, "elapsed_s": 0.0, "exhaustive": True}
+
+    def _run_n(n):
+        calls.clear()
+        ex.run_mutation_files(
+            [str(proj / f) for f in ("prod.gd", "prod2.gd", "prod3.gd")[:n]],
+            str(proj), budget=10, timeout_s=30, tests_glob="res://tests/unit/",
+            jobs=1, select_mode="full", precomputed_plan=dict(plan_stub))
+        return len(calls)
+
+    n2 = _run_n(2)
+    n3 = _run_n(3)
+    assert n2 == 1 and n3 == 1 and n2 == n3, (n2, n3)

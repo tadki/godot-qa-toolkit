@@ -65,49 +65,35 @@ def test_d1_verdict_table_normalizes_res_path_to_basename_universe():
     assert table["test_green.gd::test_green"]["verdict"] == "green"
 
 
-def test_d1_map_source_synthesis_carries_red_for_skip():
-    """map 源合成基线：归一后的红对进入 red_pairs（物理跳过可消费）。"""
-    from godot_qa_toolkit.attrmap.verdict_source import (
-        map_baseline_snapshots,
-    )
+def test_d1_map_source_synthesis_carries_red_for_skip(tmp_path):
+    """map 源合成基线：账本红对进入 red_pairs（物理跳过可消费）；
+    `verdict_source.map_baseline_snapshots` 薄委托账本统一接口（P18）。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit.attrmap.verdict_source import map_baseline_snapshots
+    from tests.support import ledger_seed as seed
 
-    doc = {
-        "schema_version": "test-attribution/7",
-        "report_recipe_hash": "rh", "recipe_hash_pristine": "pr",
-        "project_root": "/p", "identity": "res://script::test_name",
-        "causal": {"enabled": False},
-        "file_sha256": {"src/calc.gd": "x"}, "target_files": ["src/calc.gd"],
-        "tests_face": {}, "instrumentable_lines": {},
-        "arms": {"gut_full": {"test_to_lines": {}, "script_to_lines": {},
-                              "tests": 0, "scripts": 0, "files": 0,
-                              "pairs": 0, "function_pairs": 0,
-                              "test_to_functions": {},
-                              "script_to_functions": {},
-                              "file_to_tests": {}, "file_to_scripts": {},
-                              "line_pairs": 0, "script_line_pairs": 0,
-                              "test_to_lines": {}, "script_to_lines": {},
-                              "line_to_tests": {}}},
-        "arms_state": {"gut_full": {"state": "valid", "bundles": 1,
-                                    "pairs": 2, "probes_fired": 5,
-                                    "vacuous": False}},
-        "test_verdicts": {
-            "test_red.gd::test_red_always_fails": {
-                "verdict": "red", "classification": "pre_existing",
-                "script": "res://tests/unit/test_red.gd"},
-            "test_green.gd::test_green": {"verdict": "green"}},
-        "notes": [],
-    }
-    import godot_qa_toolkit.attrmap.verdict_source as vs
-    orig_load = vs._load_map_doc
-    orig_fresh = vs._assert_fresh
-    vs._load_map_doc = lambda root: doc
-    vs._assert_fresh = lambda *a, **k: None
-    try:
-        baselines, failures = vs.map_baseline_snapshots(
-            ["src/calc.gd"], "/p", None)
-    finally:
-        vs._load_map_doc = orig_load
-        vs._assert_fresh = orig_fresh
+    proj = seed.make_project(tmp_path, "c2r2_d1", files={
+        "src/calc.gd": "extends Node\nfunc f():\n\tpass\nfunc g():\n\tpass\n",
+        "tests/unit/test_red.gd": seed.gut_src(["test_red_always_fails"]),
+        "tests/unit/test_green.gd": seed.gut_src(["test_green"]),
+    }, features=())
+    recs = [
+        ls.make_record(
+            str(proj), lane="test", arm="gut_full",
+            identity="res://tests/unit/test_red.gd::test_red_always_fails",
+            script="res://tests/unit/test_red.gd",
+            lines={"src/calc.gd": [2]}, verdict="red",
+            classification="pre_existing"),
+        ls.make_record(
+            str(proj), lane="test", arm="gut_full",
+            identity="res://tests/unit/test_green.gd::test_green",
+            script="res://tests/unit/test_green.gd",
+            lines={"src/calc.gd": [2]}, verdict="green"),
+    ]
+    seed.seed_ledger(proj, recs)
+    baselines, failures = map_baseline_snapshots(
+        ["src/calc.gd"], str(proj), None)
+    assert failures == {}
     snap = baselines[None]
     assert snap["rc"] == 1
     names = {n for _s, n in snap["red_pairs"]}

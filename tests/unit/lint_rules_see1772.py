@@ -28,11 +28,10 @@ measurement/classify、gutexec/workspace 槽克隆排除集——归 SEE-1771，
   第一批授权；收敛另行立项。
 
 L3 ``file_length_offenders``——单文件 <800 行（§SPEC-005）。扫描域：
-``src/`` 与 ``tests/`` 全树 Python 文件。判定：不在基线且 ≥800 行 =
-新增超线；基线内文件行数超过登记值 = 变长。存量超线文件以
-``_FILE_LENGTH_BASELINE`` 登记（只摘不增）；文件删除或降回线内 =
-条目陈旧，由 ``file_length_baseline_hygiene`` 判红。函数长度不做
-lint（Owner 2026-12-20 裁决）；行数口径与基线语义见 L3 节的注释。
+``src/`` 与 ``tests/`` 全树 Python 文件。判定：任何文件 ≥800 行即红、
+799 行即绿，无基线白名单（存量超线文件已全部拆分降线，豁免机制随
+SEE-1836⑤ 摘除）。函数长度不做 lint（Owner 2026-12-20 裁决）；
+行数口径见 L3 节的注释。
 
 L4–L8 cli 家族边界契约（§SPEC-006，五条）。扫描域：``cli.py`` 与 11 个
 ``cli_*`` 模块（L5 只看 ``cli_measure_static.py``，L7 只看 ``cli.py``）。
@@ -47,8 +46,7 @@ L4–L8 cli 家族边界契约（§SPEC-006，五条）。扫描域：``cli.py``
   属性」；禁止模块级 ``from .cli_x import 名字``；任何层级不得导入
   ``cli`` 本身；模块级导入图无环。
 - L7 ``entry_purity_offenders``：``cli.py`` 顶层只定义 build_parser/
-  main/_add_godot_bin_arg/_drift_tool_name/_CLI_PROC_ENV_KEYS，其余一律
-  再导出。
+  main/_add_godot_bin_arg/_drift_tool_name，其余一律再导出。
 - L8 ``residency_offenders``：驻留清单——``cli_envelope`` 8 个、
   ``cli_preflight`` 4 个顶层定义名精确钉死，多一个少一个都红。
 
@@ -68,22 +66,24 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from tests.support.lint_tree_guard import require_tree_sentinels
+from tests.unit import lint_parse_cache as _CACHE
 
 
 def iter_src_py():
     """(rel, path)：src/ 全树 Python 文件，rel 带 ``src/`` 仓相对前缀。"""
     src = Path(__file__).parents[2] / "src"
-    items = [("src/" + p.relative_to(src).as_posix(), p)
-             for p in sorted(src.rglob("*.py"))]
-    require_tree_sentinels(items, ["src/godot_qa_toolkit/digest.py"])
-    yield from items
+    for p in sorted(src.rglob("*.py")):
+        yield "src/" + p.relative_to(src).as_posix(), p
 
 
 def src_files():
-    """[(rel, tree)]：src/ 全树已解析 AST（L1 扫描域）。"""
-    return [(rel, ast.parse(p.read_text(encoding="utf-8"), filename=rel))
-            for rel, p in iter_src_py()]
+    """[(rel, tree)]：L1/L2 扫描域视图，**非全树**（树只解析 mutation/、
+    gdscan 与含 ``__all__`` 的文件，其余挂共享空模块占位；新增全树规则
+    须先扩 needed——契约见 ``lint_parse_cache.scoped_src_files``）。"""
+    return _CACHE.scoped_src_files(
+        "src_files", iter_src_py,
+        lambda rel, text: rel.startswith("src/godot_qa_toolkit/mutation/")
+        or rel == _L2_SHARED_MODULE or "__all__" in text)
 
 
 def mutation_src_files():
@@ -126,9 +126,13 @@ def _all_assign_nodes(tree):
 
 
 def private_export_offenders(files) -> list:
-    """[(rel, tree)] 内 ``__all__`` 私有名违规文案（L1）。"""
+    """[(rel, tree)] 内 ``__all__`` 私有名违规文案（L1）。子串预筛：
+    源文本无 ``__all__`` 的共享解析树不可能命中，直接跳过。"""
     out = []
     for rel, tree in files:
+        text = _CACHE.tree_text(tree)
+        if text is not None and "__all__" not in text:
+            continue
         for stmt in _all_assign_nodes(tree):
             for node in ast.walk(stmt):
                 if (isinstance(node, ast.Constant)
@@ -257,101 +261,34 @@ def offenders(files, exempt=_L2_EXEMPT) -> list:
 # Owner 2026-12-20 裁决：文件长度加 lint，函数长度不做 lint、不因行数
 # 硬拆函数；函数复杂度由既有 CRAP 检查承担。本门只管单文件行数。
 
-FILE_LINE_LIMIT = 800  # pin: implementation-behavior: FILE_LINE_LIMIT 单文件行数上限 800 行门限出处为 Owner 裁决
-
-# 存量超线基线（初建于交付头 871ae05a；cli.py 条目于 §SPEC-001 拆分
-# 降回 641 行后摘除；随并入 master b7708162 的
-# SEE-1769 增量在 4665c371 重述——cli/runner/planning/equivalent/
-# test_risk/test_see1564 六条计数上抬与 executor.py 新条目均为并入侧
-# 既有事实，非本批增长；orchestrator/truth_select/test_c3_integration
-# 三条在 SEE-1773 A3 交付随其授权结构化增量重述为交付头真实行数——
-# mutate_runner 一条在返修2 分桶交付随其授权增量重述为 871（同口径）；
-# 钉当前值，后续任何增长立即红；splitlines 口径）：只登记当前真实
-# ≥800 行的文件，不得用来掩盖新增超线文件。文件降回 <800 行或被删除
-# → 条目陈旧须摘除；基线内文件行数超过登记值 → 变长即红；回落
-# （仍 ≥800）不红（棘轮 max_seen 口径：登记值即历史最高，允许回落
-# 后再回升到登记值以内）。
-_FILE_LENGTH_BASELINE = {  # pin: process-ratchet: py_line_counts 重算超八百行棘轮基线 800 只降写回
-    "src/godot_qa_toolkit/gherkin/mutate_runner.py": 871,
-    "src/godot_qa_toolkit/gutexec/engine.py": 1052,
-    "src/godot_qa_toolkit/measurement/arms.py": 1605,
-    "src/godot_qa_toolkit/measurement/attribution.py": 1240,
-    "src/godot_qa_toolkit/measurement/increment.py": 2051,
-    "src/godot_qa_toolkit/measurement/orchestrator.py": 839,
-    "src/godot_qa_toolkit/mutation/equivalent.py": 850,
-    "src/godot_qa_toolkit/mutation/identity.py": 842,
-    "src/godot_qa_toolkit/mutation/planning.py": 998,
-    "src/godot_qa_toolkit/mutation/reporting.py": 1071,
-    "src/godot_qa_toolkit/mutation/runner.py": 1359,
-    "tests/unit/test_c3_integration_see1631.py": 903,
-    "tests/unit/test_canonical_report_see1546.py": 1729,
-    "tests/unit/test_final_review_r25.py": 1511,
-    "tests/unit/test_gherkin_v2_see1468.py": 985,
-    "tests/unit/test_gut_run_exec_see1706.py": 885,
-    "tests/unit/test_isolation_runner_gate.py": 903,
-    "tests/unit/test_mutation_eta_see1754.py": 919,
-    "tests/unit/test_risk_see1546.py": 853,
-    "tests/unit/test_see1666_cli_envelope.py": 952,
-    "tests/unit/test_see1668_harden_threading.py": 855,
-    "tests/unit/test_see1728_k.py": 865,
-}
+FILE_LINE_LIMIT = 800
 
 
 def py_line_counts():
     """[(rel, 行数)]：src/ 与 tests/ 全树 Python 文件（splitlines 计数，
-    带 `src/`/`tests/` 仓相对前缀，与 L1/L2 的 rel 形态一致）。"""
+    带 `src/`/`tests/` 仓相对前缀，与 L1/L2 的 rel 形态一致；单文件行数
+    经共享缓存，进程内每文件只读一次）。"""
     root = Path(__file__).parents[2]
     out = []
     for top in ("src", "tests"):
         base = root / top
         for p in sorted(base.rglob("*.py")):
             rel = f"{top}/" + p.relative_to(base).as_posix()
-            out.append((rel, len(p.read_text(encoding="utf-8").splitlines())))
-    return require_tree_sentinels(
-        out, ["src/godot_qa_toolkit/digest.py", "tests/conftest.py"])
+            out.append((rel, _CACHE.line_count(p)))
+    return out
 
 
-def file_length_offenders(pairs, baseline=_FILE_LENGTH_BASELINE) -> list:
-    """L3 违规文案（行数对 [(rel, n)]）：不在基线的 ≥800 行文件 = 新增
-    超线；基线内文件行数超过登记值 = 基线内变长。"""
+def file_length_offenders(pairs) -> list:
+    """L3 违规文案（行数对 [(rel, n)]）：任何文件 ≥800 行即超线，无基线
+    豁免（800 红、799 绿）。"""
     out = []
     for rel, n in pairs:
-        if rel in baseline:
-            if n > baseline[rel]:
-                out.append(
-                    f"{rel}: 行数 {n} 超过基线登记值 {baseline[rel]}"
-                    " —— 基线内文件继续变长即红（SEE-1772-L3/§SPEC-005）")
-        elif n >= FILE_LINE_LIMIT:
+        if n >= FILE_LINE_LIMIT:
             out.append(
-                f"{rel}: 单文件 {n} 行 ≥ {FILE_LINE_LIMIT} 且不在存量基线"
-                " —— 新增超线即红（SEE-1772-L3/§SPEC-005）；拆文件收敛，"
-                "或经 Leader/Owner 裁决后再登记基线")
+                f"{rel}: 单文件 {n} 行 ≥ {FILE_LINE_LIMIT}"
+                " —— 超线即红（SEE-1772-L3/§SPEC-005）；拆文件收敛，"
+                "行数门不允许白名单豁免")
     return out
-
-
-def file_length_baseline_hygiene(pairs,
-                                 baseline=_FILE_LENGTH_BASELINE) -> list:
-    """L3 基线卫生自检：条目对应文件已删除或已降回 <800 行 = 条目陈旧，
-    须摘除登记（只摘不增——基线不得新增条目掩盖新增超线文件）。"""
-    counts = dict(pairs)
-    out = []
-    for rel in baseline:
-        n = counts.get(rel)
-        if n is None:
-            out.append(f"L3 基线条目 {rel} 对应文件已不存在"
-                       "（条目陈旧：摘除基线登记）")
-        elif n < FILE_LINE_LIMIT:
-            out.append(f"L3 基线条目 {rel} 现为 {n} 行"
-                       f"（< {FILE_LINE_LIMIT}）—— 条目陈旧：文件已降回"
-                       "线内，摘除基线登记")
-    return out
-
-
-def file_length_offenders_all(pairs,
-                              baseline=_FILE_LENGTH_BASELINE) -> list:
-    """L3 全量违规文案：超线违规 + 基线卫生自检。"""
-    return file_length_offenders(pairs, baseline) \
-        + file_length_baseline_hygiene(pairs, baseline)
 
 
 # ───────────── L4–L8 cli 家族边界契约（§SPEC-006，5 条） ─────────────
@@ -380,7 +317,7 @@ def envelope_write_exit_offenders(files) -> list:
     for rel, path in files:
         if rel.endswith("cli_envelope.py"):
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        tree = _CACHE.parse_file(path, rel)
         # Pass 1: 收集 json/sys 别名
         json_aliases = {"json"}
         sys_aliases = {"sys"}
@@ -456,7 +393,7 @@ def static_module_boundary_offenders(rel, path) -> list:
     绝对导入）、经 cli_preflight 使用白名单之外的装载、延迟导入域超出
     白名单 → 红。"""
     out = []
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+    tree = _CACHE.parse_file(path, rel)
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
@@ -517,7 +454,7 @@ def sibling_import_offenders(files) -> list:
     for rel, path in files:
         if rel == CLI_ENTRY:
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        tree = _CACHE.parse_file(path, rel)
         me = rel.rsplit("/", 1)[-1][:-3]
         graph.setdefault(me, set())
         family_names = {"cli_envelope", "cli_preflight", "cli_gherkin",
@@ -572,13 +509,13 @@ def sibling_import_offenders(files) -> list:
     return out
 
 
-# L7 入口纯度：cli.py 顶层只定义 5 个入口名，其余只能是再导出
-CLI_ENTRY_DEFS = {"_add_godot_bin_arg", "_CLI_PROC_ENV_KEYS",
-                  "_drift_tool_name", "main", "build_parser"}
+# L7 入口纯度：cli.py 顶层只定义 4 个入口名，其余只能是再导出
+CLI_ENTRY_DEFS = {"_add_godot_bin_arg", "_drift_tool_name",
+                  "main", "build_parser"}
 
 
 def entry_purity_offenders(rel, path) -> list:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+    tree = _CACHE.parse_file(path, rel)
     defined = {n.name for n in tree.body
                if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
     defined |= {t.id for n in tree.body if isinstance(n, ast.Assign)
@@ -589,8 +526,8 @@ def entry_purity_offenders(rel, path) -> list:
     bad = defined - CLI_ENTRY_DEFS
     if bad:
         return [f"{rel}: 顶层定义 {sorted(bad)} 超出入口纯度清单 —— 入口只定义 "
-                "build_parser/main/_add_godot_bin_arg/_drift_tool_name/"
-                "_CLI_PROC_ENV_KEYS，其余一律再导出（SEE-1772-L7/§SPEC-006）"]
+                "build_parser/main/_add_godot_bin_arg/_drift_tool_name，"
+                "其余一律再导出（SEE-1772-L7/§SPEC-006）"]
     return []
 
 
@@ -612,7 +549,7 @@ def residency_offenders(files) -> list:
     for rel, path in files:
         if rel not in _RESIDENCY:
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        tree = _CACHE.parse_file(path, rel)
         defined = {n.name for n in tree.body
                    if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
         defined |= {t.id for n in tree.body if isinstance(n, ast.Assign)
@@ -671,7 +608,7 @@ def entry_private_import_offenders(files) -> list:
     绑定域包别名，之后再判多级点链访问私有名。"""
     out = []
     for rel, path in files:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        tree = _CACHE.parse_file(path, rel)
         # Phase 1: import 语句实际绑定的名字 → 归一化目标（域相对形态）
         bindings: dict = {}
         for node in ast.walk(tree):
@@ -780,7 +717,10 @@ def layering_offenders(files) -> list:
                 or parts[1] != "godot_qa_toolkit"
                 or parts[2] not in _LAYERING_DOMAIN_DIRS):
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        # 子串预筛：命中文案必然含 ``cli``（源文本无 ``cli`` 不可能命中）。
+        if "cli" not in _CACHE.file_text(path):
+            continue
+        tree = _CACHE.parse_file(path, rel)
         for node in ast.walk(tree):
             for target in _entry_layer_import_names(node):
                 out.append(

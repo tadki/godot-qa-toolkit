@@ -23,6 +23,7 @@ import ast
 from pathlib import Path
 
 from tests.support.lint_tree_guard import require_tree_sentinels
+from tests.unit import lint_parse_cache as _CACHE
 
 PERF_ALLOWED_PROBE_FILES = (
     "src/godot_qa_toolkit/gutexec/perf.py",
@@ -52,7 +53,8 @@ _PROBE_BASELINE = {
 }
 
 _POOL_BASELINE = {
-    ("src/godot_qa_toolkit/measurement/arms.py", "ThreadPoolExecutor"): 2,
+    ("src/godot_qa_toolkit/measurement/arms.py", "ThreadPoolExecutor"): 1,
+    ("src/godot_qa_toolkit/measurement/arms_exec.py", "ThreadPoolExecutor"): 1,
 }
 
 
@@ -68,24 +70,37 @@ def iter_src_py():
 
 
 def src_files():
-    return [(rel, ast.parse(p.read_text(encoding="utf-8"), filename=rel))
-            for rel, p in iter_src_py()]
+    return _CACHE.derived_tree(
+        "src_files", iter_src_py,
+        lambda: [(rel, _CACHE.parse_file(p, rel))
+                 for rel, p in iter_src_py()])
+
+
+def _probe_counts(files) -> dict:
+    """{(文件, 标记): 计数}（同一 files 列表共享派生结果，P1 两规则
+    共用一次扫描，SEE-1831 §SPEC-004）。"""
+
+    def compute() -> dict:
+        counts: dict = {}
+        for rel, tree in files:
+            if rel in PERF_ALLOWED_PROBE_FILES:
+                continue
+            docstrings = _docstring_nodes(tree)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and \
+                        isinstance(node.value, str) and \
+                        id(node) not in docstrings:
+                    for marker in PROBE_MARKERS:
+                        if marker in node.value:
+                            key = (rel, marker)
+                            counts[key] = counts.get(key, 0) + 1
+        return counts
+
+    return _CACHE.derived("see1796.probe_counts", files, compute)
 
 
 def perf_probe_offenders(files) -> list:
-    counts: dict = {}
-    for rel, tree in files:
-        if rel in PERF_ALLOWED_PROBE_FILES:
-            continue
-        docstrings = _docstring_nodes(tree)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Constant) and \
-                    isinstance(node.value, str) and \
-                    id(node) not in docstrings:
-                for marker in PROBE_MARKERS:
-                    if marker in node.value:
-                        key = (rel, marker)
-                        counts[key] = counts.get(key, 0) + 1
+    counts = _probe_counts(files)
     out = []
     for key, n in sorted(counts.items()):
         base = _PROBE_BASELINE.get(key)
@@ -114,19 +129,7 @@ def _docstring_nodes(tree):
 
 
 def perf_probe_baseline_stale(files) -> list:
-    counts: dict = {}
-    for rel, tree in files:
-        if rel in PERF_ALLOWED_PROBE_FILES:
-            continue
-        docstrings = _docstring_nodes(tree)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Constant) and \
-                    isinstance(node.value, str) and \
-                    id(node) not in docstrings:
-                for marker in PROBE_MARKERS:
-                    if marker in node.value:
-                        key = (rel, marker)
-                        counts[key] = counts.get(key, 0) + 1
+    counts = _probe_counts(files)
     out = []
     for key, base in sorted(_PROBE_BASELINE.items()):
         n = counts.get(key)
@@ -137,38 +140,49 @@ def perf_probe_baseline_stale(files) -> list:
     return out
 
 
+def _pool_counts(files) -> dict:
+    """{(文件, 池名): 计数}（同一 files 列表共享派生结果，P2 两规则
+    共用一次扫描，SEE-1831 §SPEC-004）。"""
+
+    def compute() -> dict:
+        counts: dict = {}
+        for rel, tree in files:
+            if rel in PERF_ALLOWED_POOL_FILES:
+                continue
+            # M8: 解析 import 别名
+            aliases: dict = {}
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and \
+                        node.module and "concurrent" in node.module:
+                    for a in node.names:
+                        if a.name in POOL_NAMES:
+                            aliases[a.asname or a.name] = a.name
+                elif isinstance(node, ast.Import):
+                    for a in node.names:
+                        tail = a.name.rsplit(".", 1)[-1]
+                        if tail in POOL_NAMES:
+                            aliases[a.asname or tail] = tail
+            for node in ast.walk(tree):
+                name = None
+                if isinstance(node, ast.Call):
+                    fn = node.func
+                    if isinstance(fn, ast.Name):
+                        name = aliases.get(fn.id, fn.id)
+                    elif isinstance(fn, ast.Attribute):
+                        name = fn.attr
+                elif isinstance(node, ast.Assign) and \
+                        isinstance(node.value, ast.Name):
+                    name = node.value.id
+                if name in POOL_NAMES:
+                    key = (rel, name)
+                    counts[key] = counts.get(key, 0) + 1
+        return counts
+
+    return _CACHE.derived("see1796.pool_counts", files, compute)
+
+
 def perf_pool_offenders(files) -> list:
-    counts: dict = {}
-    for rel, tree in files:
-        if rel in PERF_ALLOWED_POOL_FILES:
-            continue
-        # M8: 解析 import 别名
-        aliases: dict = {}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and \
-                    node.module and "concurrent" in node.module:
-                for a in node.names:
-                    if a.name in POOL_NAMES:
-                        aliases[a.asname or a.name] = a.name
-            elif isinstance(node, ast.Import):
-                for a in node.names:
-                    tail = a.name.rsplit(".", 1)[-1]
-                    if tail in POOL_NAMES:
-                        aliases[a.asname or tail] = tail
-        for node in ast.walk(tree):
-            name = None
-            if isinstance(node, ast.Call):
-                fn = node.func
-                if isinstance(fn, ast.Name):
-                    name = aliases.get(fn.id, fn.id)
-                elif isinstance(fn, ast.Attribute):
-                    name = fn.attr
-            elif isinstance(node, ast.Assign) and \
-                    isinstance(node.value, ast.Name):
-                name = node.value.id
-            if name in POOL_NAMES:
-                key = (rel, name)
-                counts[key] = counts.get(key, 0) + 1
+    counts = _pool_counts(files)
     out = []
     for key, n in sorted(counts.items()):
         base = _POOL_BASELINE.get(key)
@@ -182,36 +196,7 @@ def perf_pool_offenders(files) -> list:
 
 
 def perf_pool_baseline_stale(files) -> list:
-    counts: dict = {}
-    for rel, tree in files:
-        if rel in PERF_ALLOWED_POOL_FILES:
-            continue
-        aliases: dict = {}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and \
-                    node.module and "concurrent" in node.module:
-                for a in node.names:
-                    if a.name in POOL_NAMES:
-                        aliases[a.asname or a.name] = a.name
-            elif isinstance(node, ast.Import):
-                for a in node.names:
-                    tail = a.name.rsplit(".", 1)[-1]
-                    if tail in POOL_NAMES:
-                        aliases[a.asname or tail] = tail
-        for node in ast.walk(tree):
-            name = None
-            if isinstance(node, ast.Call):
-                fn = node.func
-                if isinstance(fn, ast.Name):
-                    name = aliases.get(fn.id, fn.id)
-                elif isinstance(fn, ast.Attribute):
-                    name = fn.attr
-            elif isinstance(node, ast.Assign) and \
-                    isinstance(node.value, ast.Name):
-                name = node.value.id
-            if name in POOL_NAMES:
-                key = (rel, name)
-                counts[key] = counts.get(key, 0) + 1
+    counts = _pool_counts(files)
     out = []
     for key, base in sorted(_POOL_BASELINE.items()):
         n = counts.get(key)

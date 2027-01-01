@@ -116,7 +116,7 @@ gqt
 |---|---|---|
 | `measurement/acc_govern.py` 的 `ACCEPTANCE_FAILURE_CLASSES`、`acceptance_identity`、`classify_acceptance_failure`、`classify_red_quadrant`、`acceptance_evidence_block`、`intolerant_draft` | 只剩测试在调的辅助函数与常量（产品流程已不调用）：验收对等治理的失败分类表、场景身份、失败分类、红象限、证据块、不耐受声明草稿。同模块只有 `parse_gherkin_scenarios` 接进了生产 | `tests/unit/test_see1615_acc_govern.py` |
 | `mutation/equivalent.py::disclose_summary` | 只剩测试在调的辅助函数（产品流程已不调用）：等价账本的报告面加法键（`equivalent_registered` / `equivalent_ineffective`） | `tests/unit/test_see1756_project_entries.py` |
-| `measurement/increment.py::diff_artifacts` | 只剩测试在调的辅助函数（产品流程已不调用）：两张归属产物的逐边差分 | `tests/unit/test_canonical_increment_see1581.py` |
+| `measurement/increment_rerun.py::diff_artifacts`（经 `increment.py` 再导出） | 只剩测试在调的辅助函数（产品流程已不调用）：两张归属产物的逐边差分 | `tests/unit/test_canonical_increment_see1581.py` |
 | `gutexec/engine.py::reset_binary_kind_cache` | 复位或隔离钩子：清空进程内的二进制类型判定缓存 | 多个单测，如 `tests/unit/test_godot_bin_unify_see1525.py` |
 | `gutexec/engine.py::reset_warn_state` | 复位或隔离钩子：恢复「只告警一次」的状态 | `tests/unit/test_global_gate.py`、`tests/bdd/test_see1400_global_gate.py` |
 | `mutation/hang_registry.py::reset_local` | 复位或隔离钩子：单元测试隔离——清空进程内存兜底表并解除存储根绑定，落盘表不动 | 多个单测，如 `tests/unit/test_see1738_hang_and_samples.py` |
@@ -132,21 +132,21 @@ gqt
 | `mutation/channel_router.py::route_project_census` | 只剩测试在调的辅助函数（产品流程已不调用）：全量静态路由 census，纯源码读取、零引擎成本 | `tests/integration/run_see1589_e2e.py`、`tests/unit/test_see1550_channel_router.py` 等 4 个 |
 | `coverlink.py（顶层共享基座）::load_projected_coverage` | 只剩测试在调的辅助函数（产品流程已不调用）：读回投影条目的 covered 行集 | `tests/unit/test_coverage_prefilter_reuse_see1420.py` 等 5 个 |
 | `mutation/killbail.py::order_scripts_by_history` | 只剩测试在调的辅助函数（产品流程已不调用）：按历史击杀数降序排测试脚本，同分保持原序 | `tests/unit/test_see1615_perf_order.py` |
-| `mutation/reporting.py::validate_plan` | 只剩测试在调的辅助函数（产品流程已不调用）：计划静态完整性 lint，运行路径不调用 | `tests/unit/test_see1615_plan_phase2.py` |
+| `mutation/reporting_plan.py::validate_plan`（经 `reporting.py` 再导出） | 只剩测试在调的辅助函数（产品流程已不调用）：计划静态完整性 lint，运行路径不调用 | `tests/unit/test_see1615_plan_phase2.py` |
 | `mutation/scopemanifest.py::scopes_map` | 只剩测试在调的辅助函数（产品流程已不调用）：全部 scope 的 hash 表，id 标定与诊断用 | `tests/unit/test_scope_manifest_see1420.py` |
 | `mutation/testscan.py::scan_test_refs` | 只剩测试在调的辅助函数（产品流程已不调用）：引用目标文件的测试文件清单（退役诊断面，有意保留） | `tests/unit/test_see1594_semantic_retirement.py`、`tests/unit/test_testscan.py` |
-| `attrmap/map_contract.py::prepare_map_for_baseline` | 只剩测试在调的辅助函数（产品流程已不调用）：map 源判定基线的 prepare 薄适配器，阶梯本体在 `map_contract.refresh` | `tests/integration/check_see1654_structure.py`、`tests/unit/test_c2r1_prepare_renewal_see1631.py` 等 4 个 |
-| `risk/identity.py::collect_function_identities` | 只剩测试在调的辅助函数（产品流程已不调用）：从 registry 取 func_def 身份 | `tests/bdd/test_see1546_shadow.py`、`tests/unit/test_risk_see1546.py` |
-| `risk/identity.py::t_census` | 只剩测试在调的辅助函数（产品流程已不调用）：身份集的行号并集 | 同左两个测试文件 |
+| `attrmap/map_contract.py::prepare_map_for_baseline` | 只剩测试在调的辅助函数（产品流程已不调用）：map 源判定基线的 prepare 薄适配器，阶梯本体在 `map_contract.refresh` | `tests/integration/check_see1654_structure.py`、`tests/unit/test_c2r1_prepare_renewal_see1631.py` 等 5 个 |
+| `risk/identity.py::collect_function_identities` | 只剩测试在调的辅助函数（产品流程已不调用）：从 registry 取 func_def 身份 | `tests/bdd/test_see1546_shadow.py`、`tests/unit/test_risk_crap_contract.py`、`tests/unit/test_risk_identity_shadow.py` |
+| `risk/identity.py::t_census` | 只剩测试在调的辅助函数（产品流程已不调用）：身份集的行号并集 | 同左三个测试文件 |
 | `risk/identity.py::build_probe_manifest` | 只剩测试在调的辅助函数（产品流程已不调用）：probe-manifest/2 的 M2 形态适配 | `tests/unit/test_risk_hardener_see1546.py`、`tests/bdd/test_see1546_shadow.py` |
-| `risk/shadow.py::default_measure` | 只剩测试在调的辅助函数（产品流程已不调用）：测试专用测量适配器，生产路径为地图闭包 `map_scan_measure` | `tests/unit/test_risk_see1546.py`、`tests/unit/test_risk_hardener_see1546.py` 等 5 个 |
+| `risk/shadow.py::default_measure` | 只剩测试在调的辅助函数（产品流程已不调用）：测试专用测量适配器，生产路径为地图闭包 `map_scan_measure` | `tests/unit/test_risk_crap_contract.py`、`tests/unit/test_risk_hardener_see1546.py` 等 5 个 |
 | `mutation/eta.py::ETA_ACTUAL_KEYS`、`ETA_ACTUAL_OPTIONAL_KEYS` | 键集常量：`eta_actual` 的键集与可选键清单，测试与实现共用同一份 | `tests/unit/test_see1770_eta_actual_schema.py` |
 | `mutation/beacon.py::BEACON_RUN_ERROR_RC` | 键集或取值常量：beacon 宿主的 run_error 退出码 4 | `tests/unit/test_see1550_beacon.py` |
 | `mutation/resume2.py::RESUME_V1_DIRNAME` | 键集或取值常量：退役 v1 续跑目录名 | `tests/unit/test_resume_v2_see1420.py` |
-| `risk/contract.py::SCORE_STATUS_VALUES` | 键集常量：风险得分的合法状态取值集 | `tests/unit/test_risk_see1546.py` |
-| `risk/shadow.py::PERFORMANCE_FIELDS` | 键集常量：性能块的字段名清单 | `tests/unit/test_risk_see1546.py` |
+| `risk/contract.py::SCORE_STATUS_VALUES` | 键集常量：风险得分的合法状态取值集 | `tests/unit/test_risk_crap_contract.py`、`tests/unit/test_risk_identity_shadow.py` |
+| `risk/shadow.py::PERFORMANCE_FIELDS` | 键集常量：性能块的字段名清单 | `tests/unit/test_risk_identity_shadow.py` |
 | `gutexec/engine.py::GlobalGodotGate.held_slot` | 只剩测试在调的成员面（产品流程已不调用）：并发闸当前持有槽位的只读属性 | `tests/unit/test_global_gate.py` |
-| `gherkin/compile.py::CompiledSuite.generated_gd` | 只剩测试在调的成员面：编译产物文本字段，src 只在构造时写入，读取只在测试 | `tests/unit/test_gherkin_see1426.py`、`tests/unit/test_gherkin_v2_see1468.py` 等 5 个 |
+| `gherkin/compile.py::CompiledSuite.generated_gd` | 只剩测试在调的成员面：编译产物文本字段，src 只在构造时写入，读取只在测试 | `tests/unit/test_gherkin_see1426.py`、`tests/unit/test_gherkin_v2_stage2.py` 等 5 个 |
 | `attrmap/ledger_store.py::file_identities_map`、`save_decl_deps` | `heads.file_identities` 映射副本读取与声明文件写盘：产品写回链读声明走 `load_decl_deps`，这两个公开函数在 `src/` 内无调用方，仅测试直调 | `tests/unit/test_see1794_ledger_store.py`（`save_decl_deps` 另见 `test_see1794_ledger_coverage_source.py`、`test_see1794_ledger_read_api.py`） |
 | `attrmap/ledger_key.py` 的 `is_record_fresh`、`fresh_records`、`expired_records`、`expired_records_by_file` | 单记录新鲜判断与按新鲜/过期/文件过滤当前记录的便捷接口（组合读门走 `collect_ledger_record_mismatches`，这四个便捷入口在 `src/` 内无调用方） | `tests/unit/test_see1794_ledger_key.py` |
 | `attrmap/ledger_key.py::remove_rel_data_from_records` | 从当前记录 `lines`/`input_files` 剔除指定文件键并按保留摘要重算 key 写回（供第 4 块删文件清理调用的公开原语，本期产品链未调用） | `tests/unit/test_see1794_ledger_key.py`、`tests/unit/test_see1813_harden_round.py` |

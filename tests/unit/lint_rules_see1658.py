@@ -33,6 +33,7 @@ import re
 from pathlib import Path
 
 from tests.support.lint_tree_guard import require_tree_sentinels
+from tests.unit import lint_parse_cache as _CACHE
 
 TESTS_DIR = Path(__file__).parents[1]
 MARKER = "real_godot"
@@ -255,7 +256,7 @@ def _iter_marked_files():
     """(rel, path, tree)——AST 判定携带 real_godot 标记的测试文件
     （模块 pytestmark 或任意 test_ 函数/类装饰器）。"""
     for rel, p in _iter_test_py():
-        tree = ast.parse(p.read_text(encoding="utf-8"), filename=rel)
+        tree = _CACHE.parse_file(p, rel)
         if _module_marked(tree) or _marked_test_functions(tree):
             yield rel, p, tree
 

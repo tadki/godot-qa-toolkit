@@ -12,6 +12,9 @@
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import inspect
 
 import pytest
@@ -57,8 +60,8 @@ class TestCliDefault:
 
 @pytest.mark.parametrize("func", [
     runner_mod._run_gut_on_project,
-    runner_mod.run_mutation,
-    runner_mod._run_mutation_core,
+    runner_batch.run_mutation,
+    runner_plan._run_mutation_core,
     executor_mod.run_mutation_files,
     executor_mod._run_mutation_files_impl,
 ])

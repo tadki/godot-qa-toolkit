@@ -2,8 +2,8 @@
 
 > **源码边界**：`src/godot_qa_toolkit/`（全部顶层包与顶层模块）
 > **关联契约**：[契约入口](../contract.md)；未接线模块的消费方语义与测试 seam 登记见其中第 3 节
-> **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)、[ADR-0026](../adr/0026-d003-runtime-grammar-override.md)；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-26，源码 `39493b13`。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
+> **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0026](../adr/0026-d003-runtime-grammar-override.md)（运行时语法覆盖层）、[ADR-0036](../adr/0036-env-readonly-and-godot-bin-override-via-session-slot.md)（环境变量只读与会话槽）；落点见[文档索引](../README.md)
+> **核对基准**：2027-01-01，源码 `f33bd1a4`。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -40,7 +40,7 @@ TIMING -.-> GUTEXEC; FSPROBE["fsprobe.py（未接线）"] -.-> GUTEXEC; MUTATION
 RUNPLAN["runplan/（U1 未接线）"] --> GUTEXEC
 ```
 
-读图：实线=模块级 import，虚线=仅函数内延迟 import；分组节点（H7、STATIC、LEAF）内部归属见 §2.1。`run_switches.py` 为跨单元边全延迟的中立叶（§3.1、§4.1）；`map_facts`/`toolchain_face`/`coverlink` 非 §3.1 中立叶；`projectroot`/`timing`/`fsprobe` 为准叶，`fsprobe` 零 importer（§3.3）；`gutexec/diagnostics_ledger.py` 读写边并入 `gutexec/`；`runplan/`（U1 跑法决策与调度）仅 M→`gutexec`，`src/` 内 importer 为 `measurement/` 账本闭环腿薄适配（§3.3）。
+读图：实线为模块级 import，虚线为仅函数内延迟 import；分组节点（H7、STATIC、LEAF）内部逐模块归属以 §2.1 矩阵为准。`run_switches.py` 为跨单元边全部延迟的中立叶（§3.1、§4.1）；`map_facts`/`toolchain_face`/`coverlink` 不属于 §3.1 中立叶；`projectroot.py`/`timing.py`/`fsprobe.py` 为准叶，其中 `fsprobe.py` 零 importer（§3.3）；`gutexec/diagnostics_ledger.py` 的读写边并入 `gutexec/`。包内子模块不进本图；业务包内按职责拆出的模块登记在 [overview.md](overview.md) 第 2.3 节。
 
 ### 2.1 依赖矩阵
 
@@ -101,7 +101,7 @@ M、D 皆空的 4 个顶层模块：`ledger_evidence.py`、`map_fresh.py`、`map
 
 | 模块 | 一句话契约 | 边界要点 |
 |---|---|---|
-| `cli.py` | 一级入口注册与分发：`build_parser`、`main`、`_add_godot_bin_arg`、`_drift_tool_name`、`_CLI_PROC_ENV_KEYS` | 只定义这 5 个名，其余同名再导出同一对象（L7） |
+| `cli.py` | 一级入口注册与分发：`build_parser`、`main`、`_add_godot_bin_arg`、`_drift_tool_name` | 只定义这 4 个名，其余同名再导出同一对象（L7） |
 | `cli_envelope.py` | 家族唯一 stdout JSON 写出口与规范失败信封；兼 JSON 输入装载与报告落盘、未命中排除提示 | 顶层名字 8 个被 L8 钉死：`_emit`、`emit_error`、`_error_envelope`、`_usage_exit`、`_emit_godot_unavailable`、`read_json_document`、`write_json_report`、`print_unmatched_exclusions` |
 | `cli_preflight.py` | 四道运行环境门：godot-bin 覆盖、启动校验、项目根解析、导入引导 | 顶层名字 4 个被 L8 钉死：`_godot_bin_ready`、`_apply_godot_bin_or_contract`、`_resolve_project_root_or_contract`、`_bootstrap_import_or_contract` |
 | `cli_gherkin.py` | `gherkin` 的 compile/run/mutate 三分支入口 | `_gherkin_import_cache_gate` 住本模块，不上收共享底座 |
@@ -130,7 +130,7 @@ M、D 皆空的 4 个顶层模块：`ledger_evidence.py`、`map_fresh.py`、`map
 
 L1–L10、D1–D5、E1–E4、S1–S8 判定与守卫测试统一见 [testing-lint.md](../engineering/testing-lint.md)（唯一事实来源）；seam 与退役别名见[契约入口](../contract.md)第 3 节。豁免与基线随代码同提交改；函数长度不 lint。
 
-图重放（临时路径）：`python3 tests/arch/see1771_scc/graph_scan.py --out /tmp/see1813-g.json` → `python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/see1813-g.json --require-clean`。2026-12-26 `39493b13` 实测 rc=0：183 节点 / 840 边 / 1265 语句，`cross_domain_sccs=[]`。
+图工具现扫与重放（命令与实测尺寸见 [testing-lint.md](../engineering/testing-lint.md) D4）。
 
 ### 3.1 共享叶模块清单
 
@@ -172,11 +172,11 @@ L1–L10、D1–D5、E1–E4、S1–S8 判定与守卫测试统一见 [testing-l
 
 **边界规则**（Owner 2026-12-21 裁决）：跨域调用只调目标功能核心的公开接口/输出，不伸入内部子模块或私有名；多域共用的子模块中立化为共用基座。
 
-- **功能归属与 `attrmap` 分层**：`mutation` 管变异，`measurement` 管双臂测量，`attrmap/` 为地图共享域（§2.1）。公开核心接口 = `map_contract` 与 `map_source` 查询面（[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)）。账本模块（[ADR-0029](../adr/0029-ledger-key-immutable-objects-and-transition-gates.md)）：`ledger_store`（存储）、`ledger_key`（key/失配）、`ledger_ingest`（旧写回）、`ledger_projection`（旧投影）、`ledger_query`（查询）、`ledger_select`（选测单源）、`ledger_csv`（CSV 原语）、`ledger_writeback`（写回/收割）、`ledger_cycle`（原生闭环）、`ledger_entry`（D18 门面）、`ledger_replay`/`ledger_perturb`（回放）；切源见 [ledger-interface.md](../contracts/ledger-interface.md) §11。`exec_slot.py` 见 [gutexec.md](gutexec.md)。
-- **顶层共享基座与单源**：`map_decision.py`（`classify_changes`/`compute_invalidation`/`baseline_gherkin_feature_keys`/`fid_file_of`/`script_name_of` 与两个 0.05 常量 `DEFAULT_RERUN_FULL_FACE_RATIO`/`DEFAULT_GHERKIN_RERUN_FULL_FACE_RATIO`；不 import `attrmap` 或 `measurement` 执行模块）；`map_facts.py`（`ATTRIBUTION_SCHEMA`/`FEATURES_REL_PREFIX`/`current_tests_face`/`feature_disk_key`/`features_disk_sha256`/`gherkin_feature_of`/`arms_valid`，只依赖 `digest`）；`map_plan.py`（`RefreshPlan`/`decide` 纯决策表）；`map_errors.py`（`MapContractError`/`MapLockWaitTimeoutError`/`BaselineSourceError`）；`toolchain_face.py`（`fresh_recipe_hash`/`current_report_recipe_hash`/`current_report_recipe_hash_cached` 无缓存纯实现，缓存仅在 `map_source` lru 包装）；`coverlink.py`（中立投影/缓存，零业务出边）；`gdscan`/`gdself`/`test_identity`/`stagetiming`/`gutexec/version_probe`。mutation 预筛 `apply_coverage_prefilter`/`resolve_coverage_for_prefilter`/`prefilter_resolve_map` 在 `mutation/prefilter.py`（B07b 起行事实经 `attrmap.ledger_entry` 账本批量接口惰性读取，`/2` 派生缓存绑定账本指纹）。
-- **measurement / coverage 基座**：`measurement/toolchain.py::inject_toolchain` 与 `measurement/baseline.py` 的 `acquire_lazy_baseline`/`gutconfig_face_args` 唯一实现（`orchestrator` 仅再导出 `acquire_lazy_baseline`；`mutation/runner.py` 与 `arms.py` 走公共家）；`measurement/errors.py`（`MeasurementError`/`GutTimeoutError`）、`intolerance.py`（`_parse_intolerant_config` 定义处，`orchestrator` 再导出）、`arms_stage.py`、`shadowio.py` 与 `coverage/model.py`/`probe.py`（同域共享、零跨域依赖）。公共单源复用：`map_facts`/`map_decision` 上述入口、`measurement.increment.fallback_full_face`；`map_contract.MapView` 与 `map_view.MapView` 同一类，`verdict_source` 的 `_red_entries` 也是 `map_view` 同一函数。
-- **续新单链与 D4/D5**：`map_contract.refresh`（B08 前路径）仍走 `ledger_renew`（`_renewal_ladder`/`_prepare_*`），B05a 起 `ledger_entry.refresh_ledger`/`select_and_renew` 走 `ledger_cycle` 原生闭环（`map_contract`/`map_status` 薄委托与 `view` 定稿归 B08）；`resolve_selection` 无 `renew` 形参。`coverage` 经 CLI 传 `prepare_fn`（缺且需续新抛 `CoverageMappingError`）。`measurement → mutation`/`attrmap` 为 0；D5 `run_measurement` 仅 `map_generate.py` 绑定、经 `measure_map_doc`；D4 模块级无环 + 跨域 SCC 零容忍，单域 SCC 只单列不钉尺寸。
-- **mutation 串行与披露入口**：executor 串行公开入口 `run_mutation_serial` 与 `serial_request`（`mutation_serial` 请求字面单点）在 `executor_impl.py` 定义、`executor.py` 再导出。`runner_dryrun.py` 三 helper：`_dry_run_envelope_with_perf`（dry-run 信封与预览块）、`_parallel_perf_block`（并行块与快照）、`_parallel_perf_disclosure`（写各文件与 `summary.perf` 并细化 `jobs_limit_reason`）。`executor.py` 模块级薄调（`executor → runner_dryrun`）；helper 内函数级 `from . import executor` 活绑定回引（保住 `executor.*` 桩点、不成模块级环）。
+- **功能归属与 `attrmap` 分层**：`mutation` 管变异，`measurement` 管双臂测量，`attrmap/` 为地图共享域（§2.1）。公开核心接口 = `map_contract`（`status`/`view`/`refresh` 与读查询）及 `map_source` 查询面（[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)）。只读层：`map_read`、`map_status`、`map_view`（`MapView`）、`map_fresh`（`assert_map_fresh`）、`map_source`（装载/锁与 `read_map_doc_soft`）；维护侧：`map_contract`（`refresh` 与门面再导出）、`map_build`（`ensure_map`）、`map_generate`（`measure_map_doc`）、`verdict_source`（`baseline_source` 基线与续新）、`map_disclosure`、`face_events`。账本模块（[ADR-0029](../adr/0029-ledger-key-immutable-objects-and-transition-gates.md)）：`ledger_store`（存储）、`ledger_key`（key/超集/失配）、`ledger_ingest`（写回）、`ledger_projection`（投影/导出）、`ledger_query`（`line_to_features`/`select_tests`）；`map_read` 薄委托、`map_contract` 再导出，`MapView` 加 `line_to_features`；`exec_slot.py` 见 [gutexec.md](gutexec.md)。
+- **顶层共享基座与单源**：`map_decision.py`（`classify_changes`/`compute_invalidation`/`baseline_gherkin_feature_keys`/`fid_file_of`/`script_name_of` 与 `DEFAULT_RERUN_FULL_FACE_RATIO`/`DEFAULT_GHERKIN_RERUN_FULL_FACE_RATIO` 两个 0.05 常量；不 import `attrmap` 或 `measurement` 执行模块）；`map_facts.py`（`ATTRIBUTION_SCHEMA`/`FEATURES_REL_PREFIX`/`current_tests_face`/`feature_disk_key`/`features_disk_sha256`/`gherkin_feature_of`/`arms_valid`，只依赖 `digest`）；`map_plan.py`（`RefreshPlan`/`decide` 纯决策表，外部不拿它直接驱动续新）；`map_errors.py`（`MapContractError`/`MapLockWaitTimeoutError`/`BaselineSourceError`）；`toolchain_face.py`（无缓存 `fresh_recipe_hash`/`current_report_recipe_hash`/`current_report_recipe_hash_cached` 纯实现，缓存唯一在 `map_source` lru 包装）；`coverlink.py`（中立投影/缓存，零业务域出边）；`gdscan`/`gdself`/`test_identity`/`stagetiming`/`gutexec/version_probe`。mutation 预筛 `apply_coverage_prefilter`/`resolve_coverage_for_prefilter`/`prefilter_resolve_map` 在 `mutation/prefilter.py`（经 `map_read.view` 读图）。
+- **measurement / coverage 基座与跨层单源**：`measurement/toolchain.py::inject_toolchain` 与 `measurement/baseline.py` 的 `acquire_lazy_baseline`/`gutconfig_face_args` 唯一定义（`orchestrator` 仅再导出 `acquire_lazy_baseline`；`mutation/runner_batch.py` 与 `measurement/arms_gate.py` 走公共家）；`measurement/errors.py`（`MeasurementError`/`GutTimeoutError`）、`intolerance.py`（`_parse_intolerant_config` 定义处，`orchestrator` 再导出）、`arms_stage.py`、`shadowio.py` 与 `coverage/model.py`/`probe.py`（同域共享、零跨域依赖）。跨层复用公共名、不另写第二实现：`map_facts`/`map_decision` 上述入口、`measurement.increment.fallback_full_face`；`map_contract.MapView` 与 `map_view.MapView` 同一类，`verdict_source` 的 `_red_entries` 也是 `map_view` 同一函数。
+- **续新单链、run 零续新与 D4/D5**：续新唯一链 = `map_contract.refresh` → `_renewal_ladder`/`ledger_renew`（`_prepare_build_missing`/`_prepare_full_rebuild`/`_prepare_increment_renewal`），锁内复检与 `face_events` 捕获挂在正门链上；`resolve_selection` 无 `renew` 形参，run 侧结构零续新。`coverage` 由 CLI 显式透传 `prepare_fn`（`cli_measure_coverage` 注 `refresh` 组合适配；缺 `prepare_fn` 且需续新即具名 `CoverageMappingError`，无全局默认回调；预检与 `vacuous` 短路先行）。`measurement → mutation` 与 `measurement → attrmap` 均为 0；D5 `run_measurement` 只许 `attrmap/map_generate.py` 绑定、测量腿唯一经 `measure_map_doc`（G-R9 诊断吸收同点经 `diagnostics_ledger.merge_scope`）；D4 为模块级/类体无环 + 全 AST 文件级跨域 SCC 零容忍（域标签 ≥2 判红、D3 白名单不豁免、单域只单列不判红不钉尺寸，直查真实源码 AST）。
+- **mutation 串行与披露入口**：executor 串行公开入口为 `run_mutation_serial`（单文件串行命令入口）与 `serial_request`（`mutation_serial` 请求字面单点），均在 `executor_impl.py` 定义、`executor.py` 重导出。`runner_dryrun.py` 三 helper 职责：`_dry_run_envelope_with_perf`（dry-run 信封与预览 perf 块）、`_parallel_perf_block`（并行披露块与细化快照）、`_parallel_perf_disclosure`（写各文件与顶层 `summary.perf` 并细化 `jobs_limit_reason`）。`executor.py` 模块级导入并薄调用（`executor → runner_dryrun`）；helper 内函数级 `from . import executor` 活绑定回引（保住 `executor.*` 桩点，不成模块级环）。
 - **D3-M1 私有名边界**：业务域与根目录业务共用顶层 `.py` 之间的跨单元私有名 import 判红（排除 `gutexec` 与入口层文件，见 [testing-lint.md](../engineering/testing-lint.md) D3/D3-M1 行）。GUT 诊断账本唯一持有者与注入约定见 [gutexec.md](gutexec.md) §5.1。
 
 ## 4. 关键状态与副作用
@@ -190,8 +190,8 @@ L1–L10、D1–D5、E1–E4、S1–S8 判定与守卫测试统一见 [testing-l
 | §3.1 叶清单 | 新增零内部依赖模块或叶加包内 import | 同步清单与 §2.1 矩阵并改 `NEUTRAL_LEAVES` |
 | §3.2 延迟登记 | 延迟与模块级 import 互转 | 更新登记；改模块级前查无加载期循环 |
 | §3.3 未接线表 | 引入未接线模块或接线/删除 | 同步本表与契约入口 deferred 登记 |
-| §4.1 开关通道 | 旗标开关或域读点/env 键增删 | 改 `RunSwitches`/消费点并核对 `_CLI_PROC_ENV_KEYS` |
-| E2/E3 状态与账本 | 模块级可变状态/账本别名变化 | 改 `lint_rules_see1773.py` 的 `_MUTABLE_STATE_REGISTRY`/`_GUT_LEDGER_REGISTRY`（测试补丁缝记 `_PATCH_SEAM_NOTES`） |
+| §4.1 开关通道 | 旗标开关或域读点/env 键/会话槽增删 | 改 `RunSwitches`/消费点；新增会话槽状态须 Owner 裁决（E2-F 只减不增） |
+| E2/E3 状态与账本 | 模块级可变状态/账本别名变化 | 改 `lint_rules_see1773.py` 的 `_MUTABLE_STATE_REGISTRY`/`_GUT_LEDGER_REGISTRY`（测试补丁缝记 `_PATCH_SEAM_NOTES`）；登记表只减不增，冻结允许集与更新规则见 [testing-lint.md](../engineering/testing-lint.md) E2-F |
 | D3–D5 跨域门 | 跨域边/私有名/顶层模块归属/`run_measurement` 点变化 | 同步 `_CROSS_DOMAIN_BASELINE` 与 §2.1；私有名转正；保持 D4/D5 守卫绿并同步 §3.4 |
 
 ### 4.1 旗标开关通道：会话槽与进程环境变量
@@ -204,12 +204,12 @@ L1–L10、D1–D5、E1–E4、S1–S8 判定与守卫测试统一见 [testing-l
 | `--intolerant-tests <path>` | `intolerant_tests` | `GQT_MEASUREMENT_INTOLERANT_TESTS` | `attrmap/map_build._intolerant_tests_config` |
 | `--fail-on-red-baseline` | `fail_on_red_baseline` | `GQT_MEASUREMENT_FAIL_ON_RED_BASELINE` | `orchestrator.fail_on_red_baseline`（`measurement/`） |
 
-会话槽经 `executor_impl._stamp_worker_switches`/`caliper_parallel.run_parallel` 写入 payload，`merging._chunk_worker` 用 `use_active_switches` 装载恢复（生产不在 worker 读这三开关）。下表 env 键在 `main()` 结束按 `_CLI_PROC_ENV_KEYS` 恢复（E1；依据 `grep -rn` 于 `src/` 实测 `8330e037`）：
+会话槽经 `executor_impl._stamp_worker_switches` 与 `caliper_parallel.run_parallel` 盖进分片 payload，`merging._chunk_worker` 用 `use_active_switches` 装载并恢复（不靠 fork；当前生产不在 worker 里读这三开关）。`src/` 不写进程环境变量（E1 零容忍），下表 env 键只有读点，也不做进程级保存恢复：
 
 | 环境变量键 | src 写点 | 域读点 | 恢复 |
 |---|---|---|---|
-| `GQT_GODOT_BIN`（`--godot-bin`） | `engine.py` 的 `apply_godot_bin_override`/`resolve_env_godot_bin_relative`（由 `cli_preflight` 调） | `gutexec/engine.py`、`measurement/recipe.py`、`toolchain_face.py`（作 `_godot_sel` 缓存键） | `_CLI_PROC_ENV_KEYS` |
-| `GQT_ATTRIBUTION_MAP_MODE` | 无（仅外部传入） | `attrmap/map_source.py::mode` | `_CLI_PROC_ENV_KEYS` + `_DEFENSIVE_RESTORE_KEYS` |
+| `GQT_GODOT_BIN`（`--godot-bin`） | 无写点。`--godot-bin` 与相对路径 env 值由 `gutexec/paths.py` 的 `apply_godot_bin_override`/`resolve_env_godot_bin_relative` 解析后 `set_godot_bin` 放进会话槽 `gutexec/godot_bin_slot.py::_ACTIVE_GODOT_BIN`（唯一真身，经 `cli_preflight._apply_godot_bin_or_contract`） | 会话槽优先、回退 env：`gutexec/engine.py`、`measurement/recipe.py`、`toolchain_face.py`（作 `_godot_sel` 缓存键）；子进程 env 经 `merge_into_env` 并入 | 无进程级恢复。`main()` 出口恢复调用前的槽值；分片 worker 经 `use_godot_bin` 装载 payload 的槽快照并恢复 |
+| `GQT_ATTRIBUTION_MAP_MODE` | 无（仅外部传入） | `attrmap/map_source.py::mode` | 不做进程级保存恢复 |
 
 ## 5. 已知限制
 

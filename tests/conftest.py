@@ -29,6 +29,18 @@ def _reset_attribution_map_ledger() -> None:
         reset()
 
 
+def _reset_godot_bin_slot() -> None:
+    """SEE-1836-s3 §SPEC-010：godot_bin 会话槽动态复位（仅在槽模块已被
+    加载时触达，避免根 conftest 静态依赖 gutexec.godot_bin_slot——B lint
+    白名单不新增元素）。"""
+    mod = sys.modules.get("godot_qa_toolkit.gutexec.godot_bin_slot")
+    if mod is None:
+        return
+    reset = getattr(mod, "reset_godot_bin", None)
+    if callable(reset):
+        reset()
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     """BDD 插件选项：仅根 conftest/初始插件可注册 addoption。"""
     parser.addoption(
@@ -386,3 +398,13 @@ def _perf_budget_isolated(request, monkeypatch, tmp_path_factory):
     perf.reset_snapshot_cache()
     perf.clear_command_perf_block()
     perf.close_command_scope()
+
+
+@pytest.fixture(autouse=True)
+def _godot_bin_slot_isolated():
+    """SEE-1836-s3 §SPEC-010：godot_bin 会话槽每用例隔离复位——入口解析
+    门注入的覆盖值不得跨用例泄漏（镜像 run_switches 的测试隔离口径）；
+    用例内经 set_godot_bin 注入的值在用例结束自动清除。"""
+    _reset_godot_bin_slot()
+    yield
+    _reset_godot_bin_slot()

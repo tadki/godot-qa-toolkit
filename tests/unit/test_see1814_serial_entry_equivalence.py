@@ -5,13 +5,15 @@ see1814_shape_probe.py 在收敛头导出上重跑，与 `dd462256` 基线输出
 TOTAL_DIFF_CASES=0 后冻结）。本文件在重构前后都必须全绿：
 
 - 只经公开名驱动与打桩：`cli.main` / `cli.cmd_mutation`、
-  `executor.run_mutation` 与 `runner.run_mutation`（同一个 spy 挂两处，
+  `executor.run_mutation` 与 `runner_batch.run_mutation`（同一个 spy 挂两处，
   因为重构前后串行面的核心桩点不同）、`perf.ask`；
 - 路由与两径的判别用核心实参：串行入口面不传 `identity`，编排面传；
 - 路由判定与 dry-run 无关（`cli_mutation_run.py:84-91`），统一用 dry-run
   过 plan 门；非 dry 形态用 `--select full`（免映射准备）。
 """
 from __future__ import annotations
+
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
 
 import json
 import os
@@ -82,7 +84,7 @@ def core(monkeypatch):
             s["execution_plan_meta"] = {"plan_id": "stable-id"}
         return {"tool": "mutation", "ok": True, "summary": s, "failures": []}
 
-    monkeypatch.setattr(runner, "run_mutation", _spy)
+    monkeypatch.setattr(runner_batch, "run_mutation", _spy)
     monkeypatch.setattr(executor, "run_mutation", _spy)
     return calls
 
@@ -226,7 +228,7 @@ def test_serial_entry_overwrites_core_perf_block(serial_project, monkeypatch,
                             "perf": {"plan": {"entry": "stub_core"}}},
                 "failures": []}
 
-    monkeypatch.setattr(runner, "run_mutation", _core)
+    monkeypatch.setattr(runner_batch, "run_mutation", _core)
     monkeypatch.setattr(executor, "run_mutation", _core)
     rc, doc, _ = _cmd(capsys, _argv(
         target, proj, ["--jobs", "1", "--select", "full"]))
@@ -293,7 +295,7 @@ def test_serial_entry_resets_then_projects(serial_project, monkeypatch, capsys):
                 "failures": []}
 
     monkeypatch.setattr(run_lifecycle, "reset_run_state", _counting_reset)
-    monkeypatch.setattr(runner, "run_mutation", _core)
+    monkeypatch.setattr(runner_batch, "run_mutation", _core)
     monkeypatch.setattr(executor, "run_mutation", _core)
     rc, doc, _ = _run(capsys, _argv(
         target, proj, ["--dry-run", "--jobs", "1", "--select", "full"]))
@@ -323,7 +325,7 @@ def test_serial_entry_projects_hang_events(serial_project, monkeypatch, capsys):
                 "summary": {"file": str(file_path), "mutants": 1},
                 "failures": []}
 
-    monkeypatch.setattr(runner, "run_mutation", _core)
+    monkeypatch.setattr(runner_batch, "run_mutation", _core)
     monkeypatch.setattr(executor, "run_mutation", _core)
     hang_registry.reset_local()
     host_wait.reset_history()

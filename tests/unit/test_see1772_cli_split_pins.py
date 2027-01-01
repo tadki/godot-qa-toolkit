@@ -134,8 +134,8 @@ def test_no_symbol_dropped_from_split_map():
         / "src" / "godot_qa_toolkit" / "cli.py"
     tree = ast.parse(cli_src.read_text(encoding="utf-8"))
     mapped = set(CLI_REEXPORT_SYMBOLS)
-    stay = {"_add_godot_bin_arg", "_CLI_PROC_ENV_KEYS", "_drift_tool_name",
-            "main", "build_parser"}
+    stay = {"_add_godot_bin_arg", "_drift_tool_name", "main",
+            "build_parser"}
     top_names = {n.name for n in tree.body
                  if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
     top_names |= {t.id for n in tree.body if isinstance(n, ast.Assign)

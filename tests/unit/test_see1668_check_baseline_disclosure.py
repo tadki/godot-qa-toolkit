@@ -12,6 +12,8 @@ R-039 起点（42cc467 复现）：新鲜图 dry-run 形态跑了恰好一次未
 自包含：快车道（基线健康探测打桩，不拉真引擎）。
 """
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import sys
 from pathlib import Path
 
@@ -58,10 +60,10 @@ def _dry_run_with_baseline(tmp_path, monkeypatch, health) -> dict:
     """新鲜图 dry-run 形态（库级 run_mutation 直接进 _core_dry_run），
     基线健康探测打桩为给定 health。"""
     proj, target = _write_project(tmp_path)
-    monkeypatch.setattr(mrunner, "_baseline_health_precondition",
+    monkeypatch.setattr(runner_batch, "_baseline_health_precondition",
                         lambda root, timeout_s: dict(health))
     monkeypatch.setenv("GQT_MUTATION_CHECK_BASELINE", "1")
-    r = mrunner.run_mutation(str(target), str(proj), budget=5,
+    r = runner_batch.run_mutation(str(target), str(proj), budget=5,
                              dry_run=True)
     return r
 
@@ -111,7 +113,7 @@ class TestNotRequestedZeroBaseline:
             "godot_qa_toolkit.measurement.baseline.acquire_lazy_baseline",
             sentinel)
         monkeypatch.delenv("GQT_MUTATION_CHECK_BASELINE", raising=False)
-        r = mrunner.run_mutation(str(target), str(proj), budget=5,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=5,
                                  dry_run=True)
         s = r["summary"]
         assert s["static_preconditions"]["baseline_health"] == {

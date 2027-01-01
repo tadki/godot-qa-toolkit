@@ -15,7 +15,7 @@ SEE-1684 M4 §SPEC-017：S3 / S5 新增，S7 改 AST 语义等价变体并扩到
 """
 
 
-from __future__ import annotations  # gazelle:include_dep //:cat_features_all_info,//:cat_tests_all_info,//:cli_subproc_py_info,//src/godot_qa_toolkit/mutation,@pypi//pytest_bdd
+from __future__ import annotations
 
 import ast
 import re
@@ -42,8 +42,11 @@ from tests.unit.lint_rules_see1658_s5_s7 import (
     _s5_offenders,
     _s7_scan_units,
 )
+from tests.unit import lint_parse_cache as _CACHE  # noqa: E402
 
 SUPPORT = TESTS_DIR / "support"
+MARKED_COUNT_PIN = 75  # SEE-1806 §SPEC-009 真机标记开关×通道四组 +4；
+# SEE-1836-s3 阶段③哨兵真机用例 +1（test_see1836_s3_sentinel_real），同 PR 改钉
 
 # S2 白名单：探测/隔离单源只允许在 tests/support 下定义
 _S2_ALLOW_FILES = {"tests/support/real_godot.py"}
@@ -57,9 +60,36 @@ def test_s1_marker_registered_and_strict_pinned(request):
                    for m in request.config.getini("markers")}
     assert MARKER in ini_markers, (
         "real_godot marker 未注册（conftest pytest_configure）")
-    # 旧 S1 手写计数钉已按 §SPEC-050/051 退役：真机车道成员一致性改由
-    # test_see1825_real_godot_lane_consistency 的「标记 ↔ REAL_GODOT_LABELS
-    # ↔ 宏接线」结构检查承担（不依赖手写计数，增删真机测试不需要手改数字）。
+
+
+def _count_marked_real_godot_items():
+    """真实收集计数（parametrize / bdd 场景都精确）。
+
+    必须用**子进程**收集：进程内嵌套 pytest.main 会污染外层会话的
+    插件状态（bdd contract 钩子挂在同一 Config 对象上）。"""
+    import re
+    import subprocess
+    import sys
+
+    r = subprocess.run(
+        [sys.executable, "-m", "pytest", "tests/", "-m", MARKER,
+         "--collect-only", "-q", "-p", "no:cacheprovider"],
+        capture_output=True, text=True, timeout=300)
+    # -q --collect-only 输出为「文件: 条数」汇总行（非逐 id 行）
+    per_file = {}
+    for ln in r.stdout.splitlines():
+        m = re.fullmatch(r"(tests/\S+): (\d+)", ln.strip())
+        if m:
+            per_file[m.group(1)] = int(m.group(2))
+    total = sum(per_file.values())
+    return total, per_file
+
+
+def test_s1_marked_real_godot_count_pinned():
+    got, per_file = _count_marked_real_godot_items()
+    assert got == MARKED_COUNT_PIN, (
+        f"real_godot 收集条数 {got} != 钉死值 {MARKED_COUNT_PIN}"
+        "（改数须同 PR 改 MARKED_COUNT_PIN）；\n" + str(per_file))
 
 
 def test_s1b_unregistered_marker_fails_under_strict_markers():
@@ -106,7 +136,7 @@ def test_s2_no_engine_availability_skips_or_probes_outside_support():
     for rel, p in _iter_test_py():
         if rel in _S2_ALLOW_FILES or rel.startswith("tests/support/"):
             continue
-        text = p.read_text(encoding="utf-8")
+        text = _CACHE.file_text(p)
         if 'pytest.skip("real godot' in text or \
                 'pytest.skip("real GUT' in text or \
                 'pytest.skip("real Godot' in text:
@@ -118,7 +148,7 @@ def test_s2_no_engine_availability_skips_or_probes_outside_support():
                 offenders.append(f"{rel}: 自带探测 {probe}")
         if not _TEST_MODULE.search(rel):
             continue
-        tree = ast.parse(text, filename=rel)
+        tree = _CACHE.parse_file(p, rel)
         imported_support = _support_probe_names(tree)
         offenders += _s2_skip_family_offenders(rel, tree, imported_support)
         offenders += _s2_which_probe_offenders(rel, tree)
@@ -133,7 +163,7 @@ def test_s2_no_engine_availability_skips_or_probes_outside_support():
 def test_s4_no_test_module_imports():
     offenders = []
     for rel, p in _iter_test_py():
-        tree = ast.parse(p.read_text(encoding="utf-8"), filename=rel)
+        tree = _CACHE.parse_file(p, rel)
         for node in ast.walk(tree):
             names = []
             if isinstance(node, ast.Import):
@@ -165,7 +195,7 @@ def test_s6_no_machine_path_literals():
          "本机项目根 Windows 拼法（X:\\GodotProjects|KingOfLikes|Users\\jerry）"),
     )
     for rel, p in _iter_test_py():
-        text = p.read_text(encoding="utf-8")
+        text = _CACHE.file_text(p)
         for lit in banned:
             if lit in text:
                 offenders.append(f"{rel}: {lit}")
@@ -183,8 +213,7 @@ def test_s6_no_machine_path_literals():
 def test_s3_marked_nonfunction_fixtures_whitelisted():
     trees_by_rel = {}
     for rel, p in _iter_test_py():
-        trees_by_rel[rel] = ast.parse(p.read_text(encoding="utf-8"),
-                                      filename=rel)
+        trees_by_rel[rel] = _CACHE.parse_file(p, rel)
     registry = _fixture_registry(trees_by_rel)
     offenders = _s3_offenders(trees_by_rel, registry)
     assert not offenders, "S3 违规：\n" + "\n".join(offenders)

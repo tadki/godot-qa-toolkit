@@ -8,6 +8,12 @@ xdg 清理、shadow_disclosure 求和、bundles 计数。拆分后断言不变�
 
 from __future__ import annotations
 
+from godot_qa_toolkit.gutexec import paths  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.measurement import arms_exec  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.measurement import arms_gate  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.mutation import runner_plan  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+from godot_qa_toolkit.mutation import runner_batch  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
+
 
 from pathlib import Path
 
@@ -34,9 +40,9 @@ def _wire(monkeypatch):
                  timed_out, evidence_dir):
         return {rel: {"vacuous": True} for rel in vacuous_rels}
 
-    monkeypatch.setattr(arms, "_arm_hit_bundles", fake_hit)
+    monkeypatch.setattr(arms_exec, "_arm_hit_bundles", fake_hit)
     monkeypatch.setattr(arms, "_collect_attribution", fake_attr)
-    monkeypatch.setattr(arms, "_arm_vacuous_bundles", fake_vac)
+    monkeypatch.setattr(arms_exec, "_arm_vacuous_bundles", fake_vac)
     return seen
 
 

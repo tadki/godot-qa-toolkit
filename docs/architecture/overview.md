@@ -3,11 +3,11 @@
 > **源码边界**：`src/godot_qa_toolkit/`
 > **关联契约**：[契约入口](../contract.md)；公共信封与边界见 [envelope.md](../contracts/envelope.md)
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）；其余决策记录见[文档索引](../README.md)
-> **核对基准**：2026-12-23，源码 `8330e037`（Doc 提交只改文档与 docstring，不改结构）。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：第 2.3 节为 2027-01-01，源码 `f33bd1a4`；其余节为 2026-12-23，源码 `8330e037`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
-- **负责**：把 Gherkin 验收、GUT 执行、覆盖与复杂度测量、CRAP 风险、变异测试和安装自检收敛到同一套 CLI、同一个 JSON 信封和同一组退出码；给出一眼可见的分层与数据流向。
+- **负责**：把 Gherkin 验收、GUT 执行、覆盖与复杂度测量、CRAP 风险、变异测试和安装自检收敛到同一套 CLI、同一个 JSON 信封和同一组退出码；给出一眼可见的分层与数据流向；登记业务包内按职责拆出的模块（第 2.3 节）。
 - **不负责**：旗标、JSON 字段与退出码的精确定义（归[契约](../contract.md)）；模块级依赖矩阵与红线（归 [module-map.md](module-map.md)）；制品读写权（归 [artifacts-and-cache.md](artifacts-and-cache.md)）；执行层接口（归 [gutexec.md](gutexec.md)）；变异流水线内部（归 [mutation-pipeline.md](mutation-pipeline.md)）。
 
 ## 2. 结构与数据流
@@ -141,6 +141,34 @@ flowchart LR
 ```
 
 读图：`attrmap/map_contract.py` 的 `refresh` 串行化地图写入，`attrmap/map_generate.py` 经公开接口调用 `measurement` 完成测量执行；各消费面从地图域的只读视图或查询面取数，不自行解析地图 JSON。有账本时测量产物先逐记录写入 `.qa-cache/ledger-v1/`，兼容图是记录全 fresh 时导出的投影，读门只看逐记录判据；账本链路见 [ledger.md](ledger.md)。各制品的写入方、读取方与失效锚点见 [artifacts-and-cache.md](artifacts-and-cache.md)。
+
+### 2.3 业务包内按职责拆出的模块
+
+原模块保留公开入口；搬走的名字经模块级静态再导出，或经模块级 `__getattr__` 转发（`measurement/arms.py`、`mutation/runner.py`、`gutexec/engine.py` 三个原模块），仍可从原模块取到。定义处如下（2027-01-01 源码 `f33bd1a4`）：
+
+| 新模块 | 职责 |
+|---|---|
+| `measurement/increment_baseline.py` | 增量基线读取、两臂与行事实归并、身份规范化与删除面家族态（原模块 `increment.py`） |
+| `measurement/increment_verdict.py` | 重跑执行分桶、逐脚本与 gherkin 的 verdict 重算、计划 verdict 归并（原模块 `increment.py`） |
+| `measurement/increment_rerun.py` | 续跑面裁剪、gherkin 腿执行与续跑节、产物差分 `diff_artifacts`（原模块 `increment.py`） |
+| `measurement/arms_exec.py` | 臂执行链（`_arm_stage`、`_arm_fanout`、`_arm_execute`、`_arm_readback`）与分片扫描（原模块 `arms.py`） |
+| `measurement/arms_gate.py` | 臂门控判定、对账、懒基线并入与证据、结果装配（原模块 `arms.py`） |
+| `measurement/attribution_map.py` | 行事实与派生视图、lane 计数、臂级 payload 与 `build_attribution_map`（原模块 `attribution.py`） |
+| `measurement/attribution_verdict.py` | 两臂 red 收集、身份碰撞与唯一判定、`_test_verdict_table`（原模块 `attribution.py`） |
+| `measurement/orchestrator_report.py` | failures、intolerant、union、crap、coverage-semantics 各报告节与 `_assemble_report`（原模块 `orchestrator.py`） |
+| `mutation/runner_plan.py` | 执行计划、卡尺提前、基线循环与逐 mutant 循环（原模块 `runner.py`） |
+| `mutation/runner_batch.py` | 批次编排、`run_mutation`、基线健康前置与 `_record_eta_actual`（原模块 `runner.py`） |
+| `mutation/planning_baseline.py` | 共享基线、farm 槽位预备与基线预跑（原模块 `planning.py`） |
+| `mutation/planning_lines.py` | 行映射集、分区、行级与函数级分片（原模块 `planning.py`） |
+| `mutation/reporting_plan.py` | 执行计划与计划元数据披露、`validate_plan`（原模块 `reporting.py`） |
+| `mutation/reporting_worker.py` | worker 腿分类 `classify_worker_leg`（原模块 `reporting.py`） |
+| `mutation/equivalent_ledger.py` | 项目等价账本的加载、条目校验、位点匹配与有效性判定（原模块 `equivalent.py`） |
+| `mutation/identity_certificate.py` | 击杀证书的构建与校验、killer 闭包与依赖闭包哈希、动态调用判定（原模块 `identity.py`） |
+| `gherkin/mutate_ir.py` | 变异 IR、mutant 轮执行链失真与 kill 归因判定、测试流计数、豁免记账、豁免收口与基线失败两类合同（原模块 `mutate_runner.py`） |
+| `gherkin/mutate_worker.py` | worker 逐轮细节：读行超时、verdict 归一、轮异常归类（原模块 `mutate_runner.py`） |
+| `gutexec/paths.py` | 二进制定位与可执行性校验：`GQT_GODOT_BIN` 常量与入槽解析、shebang 与 ELF 探测、`godot_project_path`（原模块 `engine.py`，见 [gutexec.md](gutexec.md) 第 2 节） |
+| `gutexec/godot_bin_slot.py` | Godot 二进制覆盖值的进程内会话槽：注入、取值、子进程环境并入与分片装载恢复，不写进程环境变量；所有权与读写者见 [module-map.md](module-map.md) 第 4.1 节 |
+| `gutexec/isolation.py` | 临时文件登记表、`make_user_dir` 与 pid 标记目录清扫（原模块 `engine.py`，见 [gutexec.md](gutexec.md) 第 2 节） |
 
 ## 3. 依赖与红线
 

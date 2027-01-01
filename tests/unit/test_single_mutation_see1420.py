@@ -5,6 +5,8 @@
 道）；无命中 = 显式错误契约（ok=false，绝不静默空跑）。
 """
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import json
 import sys
 from pathlib import Path
@@ -56,7 +58,7 @@ class TestSingleMutation:
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
         sid = _first_id(tmp_path)
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/",
                                  select_ids=[sid])
         # 卡尺判据：GUT 调用计数 = 2（1 baseline + 1 mutant）
@@ -74,7 +76,7 @@ class TestSingleMutation:
             return (1, KILL_TAIL)
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
-        mrunner.run_mutation(str(target), str(proj), budget=10,
+        runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob="res://tests/")
         calls2 = {"n": 0}
 
@@ -85,7 +87,7 @@ class TestSingleMutation:
             return (1, KILL_TAIL)
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", counting)
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/",
                                  select_ids=[sid])
         assert calls2["n"] == 2  # 无视 diff 复用：baseline + 强制执行
@@ -99,7 +101,7 @@ class TestSingleMutation:
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
         try:
-            mrunner.run_mutation(str(target), str(proj), budget=10,
+            runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/",
                                  select_ids=["calc.gd#nope#99"])
             raised = False
@@ -122,7 +124,7 @@ class TestMutationLines:
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
         # SRC 行 2 = `return a + b`（3 个 AOR 位点）
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/", select_lines=[2])
         assert r["summary"]["executed"] == 3
         assert calls["n"] == 4  # baseline + 3
@@ -134,7 +136,7 @@ class TestMutationLines:
                             lambda root, timeout_s=60, tests_glob=None:
                             (0, "baseline ok"))
         try:
-            mrunner.run_mutation(str(target), str(proj), budget=10,
+            runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/",
                                  select_lines=[999])
             raised = False

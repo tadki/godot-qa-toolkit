@@ -8,6 +8,8 @@ worker 腿 allow_info → 同键）、summary test_filter 披露计数派生。
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import pytest
 
 import tests.unit.attribution_fixtures as attribution_fixtures
@@ -307,13 +309,13 @@ def test_run_mutation_core_assembles_allow_from_selection_meta(monkeypatch):
            "mutants": [], "scope_hashes": {}, "total_sites": 0,
            "header_hash": "h"}
     monkeypatch.setattr(runner, "_core_setup", lambda *a, **k: (None, ctx))
-    monkeypatch.setattr(runner, "_core_caliper_and_early",
+    monkeypatch.setattr(runner_plan, "_core_caliper_and_early",
                         lambda *a, **k: (None, "glob", meta))
-    monkeypatch.setattr(runner, "_core_plan", lambda *a, **k: None)
+    monkeypatch.setattr(runner_plan, "_core_plan", lambda *a, **k: None)
     monkeypatch.setattr(runner, "_no_sites_result", lambda p, s: {"ok": True})
     monkeypatch.setattr(runner, "_ACTIVE_ALLOW_TESTS", None)
     monkeypatch.setattr(runner, "_ACTIVE_ALLOW_SCOPE", None)
-    assert runner._run_mutation_core("x.gd", ".", selection_meta=meta) == {
+    assert runner_plan._run_mutation_core("x.gd", ".", selection_meta=meta) == {
         "ok": True}
     assert runner._ACTIVE_ALLOW_TESTS == [
         ["a.gd", "t1"], ["b.gd", "t2"], ["c.gd", "*"]]
@@ -429,12 +431,12 @@ def test_run_mutation_core_respects_off_switch(monkeypatch):
            "mutants": [], "scope_hashes": {}, "total_sites": 0,
            "header_hash": "h"}
     monkeypatch.setattr(runner, "_core_setup", lambda *a, **k: (None, ctx))
-    monkeypatch.setattr(runner, "_core_caliper_and_early",
+    monkeypatch.setattr(runner_plan, "_core_caliper_and_early",
                         lambda *a, **k: (None, "glob", meta))
-    monkeypatch.setattr(runner, "_core_plan", lambda *a, **k: None)
+    monkeypatch.setattr(runner_plan, "_core_plan", lambda *a, **k: None)
     monkeypatch.setattr(runner, "_no_sites_result", lambda p, s: {"ok": True})
     monkeypatch.setattr(runner, "_ACTIVE_ALLOW_TESTS", None)
-    runner._run_mutation_core("x.gd", ".", selection_meta=meta)
+    runner_plan._run_mutation_core("x.gd", ".", selection_meta=meta)
     assert runner._ACTIVE_ALLOW_TESTS is None
 
 

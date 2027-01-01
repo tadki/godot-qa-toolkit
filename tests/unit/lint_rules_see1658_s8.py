@@ -33,6 +33,7 @@ from tests.unit.lint_rules_see1658_s5_s7 import (
     _S5_SUBPROCESS_MEMBERS,
     _subprocess_bindings,
 )
+from tests.unit import lint_parse_cache as _CACHE
 
 _REPO_ROOT = TESTS_DIR.parent
 _SRC_DIR = _REPO_ROOT / "src"
@@ -62,9 +63,12 @@ def iter_src_py():
 
 
 def src_files():
-    """[(rel, tree)]：src/ 全树的已解析 AST（S8 扫描域）。"""
-    return [(rel, ast.parse(p.read_text(encoding="utf-8"), filename=rel))
-            for rel, p in iter_src_py()]
+    """[(rel, tree)]：src/ 全树的已解析 AST（S8 扫描域；进程内解析一次
+    共享，SEE-1831 §SPEC-004）。"""
+    return _CACHE.derived_tree(
+        "src_files", iter_src_py,
+        lambda: [(rel, _CACHE.parse_file(p, rel))
+                 for rel, p in iter_src_py()])
 
 
 def _host_functions(tree):
@@ -159,20 +163,26 @@ def _is_subprocess_proc_call(node, mods, members) -> bool:
 
 
 def _engine_launch_hits(files):
-    """yield (rel, node, host)：src/ 全树引擎拉起命中（subprocess 过程
+    """[(rel, node, host)]：src/ 全树引擎拉起命中（subprocess 过程
     创建 + 引擎 argv 判定）。``launch_offenders`` 与 ``exemption_hygiene``
-    共用同一扫描，遍历次序与判定拆分前后逐项一致。"""
-    for rel, tree in files:
-        mods, members = _subprocess_bindings(tree)
-        hosts = _host_functions(tree)
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            if not _is_subprocess_proc_call(node, mods, members):
-                continue
-            if not node.args or not _is_engine_launch(node):
-                continue
-            yield rel, node, _innermost_host(hosts, node)
+    共用同一扫描（同一 files 列表共享派生结果，SEE-1831 §SPEC-004），
+    遍历次序与判定拆分前后逐项一致。"""
+
+    def scan():
+        for rel, tree in files:
+            mods, members = _subprocess_bindings(tree)
+            hosts = _host_functions(tree)
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                if not _is_subprocess_proc_call(node, mods, members):
+                    continue
+                if not node.args or not _is_engine_launch(node):
+                    continue
+                yield rel, node, _innermost_host(hosts, node)
+
+    return _CACHE.derived("s8.launch_hits", files,
+                          lambda: list(scan()))
 
 
 def launch_offenders(files, allow_funcs=_S8_ALLOW_FUNCS) -> list:

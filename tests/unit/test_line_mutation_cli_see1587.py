@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import hashlib
 import json
 import subprocess as sp
@@ -383,7 +385,7 @@ def test_mutation_caliper_uses_line_test_set(tmp_path, monkeypatch):
     _line_map(proj, target)
     rec = _GutRecorder()
     monkeypatch.setattr(runner, "_run_gut_on_project", rec)
-    r = runner.run_mutation(
+    r = runner_batch.run_mutation(
         str(target), str(proj), budget=10, select_ids=[_id_on_line(target, 4)],
         reuse_coverage=False, select_mode="line")
     # 行 4 的测试集 = test_a → 单 glob 只含 test_a（非文件级双脚本面）
@@ -400,7 +402,7 @@ def test_mutation_caliper_no_mapped_tests_executes_with_disclosure(
     _line_map(proj, target)
     rec = _GutRecorder()
     monkeypatch.setattr(runner, "_run_gut_on_project", rec)
-    r = runner.run_mutation(
+    r = runner_batch.run_mutation(
         str(target), str(proj), budget=10,
         select_ids=[_id_on_line(target, 13)], reuse_coverage=False,
         select_mode="line")
@@ -417,7 +419,7 @@ def test_lines_caliper_multi_segment_union_and_disclosure(tmp_path,
     rec = _GutRecorder()
     monkeypatch.setattr(runner, "_run_gut_on_project", rec)
     # 4-7 覆盖 4（test_a）与 7（test_a）；6 无位点 → skipped 披露
-    r = runner.run_mutation(
+    r = runner_batch.run_mutation(
         str(target), str(proj), budget=10, select_lines=[4, 5, 6, 7],
         reuse_coverage=False, select_mode="line")
     disc = r["summary"].get("lines_selection") or {}
@@ -435,7 +437,7 @@ def test_lines_caliper_all_no_site_fails_loud(tmp_path, monkeypatch):
     rec = _GutRecorder()
     monkeypatch.setattr(runner, "_run_gut_on_project", rec)
     with pytest.raises(ValueError, match="no mutation sites"):
-        runner.run_mutation(str(target), str(proj), budget=10,
+        runner_batch.run_mutation(str(target), str(proj), budget=10,
                             select_lines=[999], reuse_coverage=False,
                             select_mode="line")
     assert not rec.globs  # 零 GUT 调用
@@ -447,7 +449,7 @@ def test_explicit_tests_discloses_line_selection_not_used(tmp_path,
     _line_map(proj, target)
     rec = _GutRecorder()
     monkeypatch.setattr(runner, "_run_gut_on_project", rec)
-    r = runner.run_mutation(str(target), str(proj), budget=10,
+    r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                             tests_glob="res://tests/", reuse_coverage=False,
                             select_mode="line")
     meta = r["summary"]["test_selection"]
@@ -570,7 +572,7 @@ def test_mutation_default_line_mode_uses_projection_prefilter(tmp_path,
     # 行 10（test_b）无 test_a 覆盖 → 但文件级测试面含 test_a+test_b →
     # 文件级投影覆盖 4/7/10 全部 → 无 uncovered；行 13 无映射 → 不在
     # 文件级测试面的行事实 → 文件级投影未覆盖 → uncovered 标记
-    r = runner.run_mutation(str(target), str(proj), budget=50,
+    r = runner_batch.run_mutation(str(target), str(proj), budget=50,
                             reuse_coverage=True, select_mode="line")
     pf = r["summary"]["coverage_prefilter"]
     assert pf["source"] == "projection_live"

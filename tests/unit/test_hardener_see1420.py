@@ -16,6 +16,8 @@
   仅位移所在 scope、同名消歧漂移绝不陈旧复用、header 编辑不动 scope hash。
 """
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import json
 import sys
 import threading
@@ -431,16 +433,16 @@ class TestDiffVsAllWithPinnedPrior:
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", gut)
         monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
-        r1 = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r1 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/")
         assert r1["summary"]["killed"] == 6
         assert r1["summary"]["nontermination_killed"] == 3
         assert r1["summary"].get("timeout", 0) == 0
         monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
-        r2 = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r2 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/")
         monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
-        r3 = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r3 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/",
                                   mutate_all=True)
         fkey = lambda fs: sorted(  # noqa: E731

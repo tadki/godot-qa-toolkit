@@ -5,6 +5,8 @@ budget 按差分后 retry 数计，强制披露 retry_total/executed/untouched�
 号区间）。
 """
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import sys
 from pathlib import Path
 
@@ -108,7 +110,7 @@ class TestDiffDefaultOn:
             return (1, "* test_x\n\t\ttest_x [Failed]")
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
-        mrunner.run_mutation(str(target), str(proj), budget=10,
+        runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob=_materialize_selection(proj, ["test_x.gd"]))
         calls2 = {"n": 0}
 
@@ -117,7 +119,7 @@ class TestDiffDefaultOn:
             return (1, "* test_x\n\t\ttest_x [Failed]")
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", counting_kill_all)
-        r2 = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r2 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob=_materialize_selection(proj, ["test_x.gd"]))
         # 差分默认开启（无 --mutate-all / --resume）：killed 全复用
         assert r2["summary"]["resumed"] == 3
@@ -131,7 +133,7 @@ class TestDiffDefaultOn:
             return (1, "* test_x\n\t\ttest_x [Failed]")
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
-        mrunner.run_mutation(str(target), str(proj), budget=10,
+        runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob=_materialize_selection(proj, ["test_x.gd"]))
         calls2 = {"n": 0}
 
@@ -140,7 +142,7 @@ class TestDiffDefaultOn:
             return (1, "* test_x\n\t\ttest_x [Failed]")
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", counting_kill_all)
-        r2 = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r2 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob=_materialize_selection(proj, ["test_x.gd"]), mutate_all=True)
         # --mutate-all：全部位点重跑（executed == retry_total == 3）
         assert r2["summary"]["executed"] == 3
@@ -173,10 +175,10 @@ class TestDiffDefaultOn:
         ams._test_scripts_by_name.cache_clear()
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
-        mrunner.run_mutation(str(target), str(proj), budget=10,
+        runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob=_materialize_selection(proj, ["test_x.gd"]),
                              select_mode="line", reuse_coverage=False)
-        r2 = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r2 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob=_materialize_selection(proj, ["test_x.gd"]),
                                   select_mode="line", reuse_coverage=False)
         skipped = r2["summary"]["diff_skipped"]
@@ -230,7 +232,7 @@ class TestBudgetOnRetryEndToEnd:
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
         monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())
         _seed_map()
-        full = mrunner.run_mutation(str(target), str(proj), budget=10,
+        full = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                     tests_glob=_materialize_selection(proj, ["test_x.gd"]),
                                     reuse_coverage=False)
         # 位点数：one = AOR 3 + boundary 2 = 5；two = AOR 3 → 共 8
@@ -239,7 +241,7 @@ class TestBudgetOnRetryEndToEnd:
         target.write_text(src.replace("return a + 2", "return a + 22"))
         _seed_map()
         monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())
-        r2 = mrunner.run_mutation(str(target), str(proj), budget=1,
+        r2 = runner_batch.run_mutation(str(target), str(proj), budget=1,
                                   tests_glob=_materialize_selection(proj, ["test_x.gd"]),
                                   reuse_coverage=False)
         s = r2["summary"]

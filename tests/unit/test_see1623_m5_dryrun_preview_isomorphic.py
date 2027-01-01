@@ -12,6 +12,8 @@ selection_preview 单一判定出处）；全无位点 dry-run 显式失败（ok
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 from godot_qa_toolkit.mutation.ops import Mutant
 from godot_qa_toolkit.mutation.planner import selection_preview
 
@@ -59,7 +61,7 @@ class TestDryRunEstimateIsomorphic:
                        "\treturn a + b\n\n"
                        "func g(a, b):\n"
                        "\treturn a - b\n")
-        r = runner_mod.run_mutation(
+        r = runner_batch.run_mutation(
             str(src), str(tmp_path), dry_run=True, select_lines=[4],
             select_mode="full")
         s = r["summary"]
@@ -78,7 +80,7 @@ class TestDryRunEstimateIsomorphic:
         src.write_text("extends RefCounted\n\n"
                        "func f(a, b):\n"
                        "\treturn a + b\n")
-        r = runner_mod.run_mutation(
+        r = runner_batch.run_mutation(
             str(src), str(tmp_path), dry_run=True, select_lines=[999],
             select_mode="full")
         assert r["ok"] is False

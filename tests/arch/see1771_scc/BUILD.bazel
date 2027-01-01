@@ -4,7 +4,10 @@ py_binary(
     name = "graph_scan",
     srcs = ["graph_scan.py"],
     visibility = ["//:__subpackages__"],
-    deps = ["//tests/unit:lint_rules_see1771"],
+    deps = [
+        "//tests/unit:lint_parse_cache",
+        "//tests/unit:lint_rules_see1771",
+    ],
 )
 
 py_binary(

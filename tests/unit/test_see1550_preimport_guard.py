@@ -6,6 +6,8 @@
 形态零变化）。
 """
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import subprocess
 import sys
 from pathlib import Path
@@ -125,7 +127,7 @@ class TestGutSeamWiring:
             return 0, "pass [passed]"
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", _no_gut)
-        result = mrunner.run_mutation(str(target), str(proj), budget=2)
+        result = runner_batch.run_mutation(str(target), str(proj), budget=2)
         s = result["summary"]
         assert s.get("run_error") is True
         assert "--import" in (s.get("error", "") + " ".join(

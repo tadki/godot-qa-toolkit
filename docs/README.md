@@ -47,7 +47,7 @@
 
 | 文档 | 讲什么 |
 |---|---|
-| [`docs/architecture/overview.md`](architecture/overview.md) | 全局分层、五个一级入口到源码包的映射、主数据流、设计原则 |
+| [`docs/architecture/overview.md`](architecture/overview.md) | 全局分层、五个一级入口到源码包的映射、主数据流、业务包内按职责拆出的模块、设计原则 |
 | [`docs/architecture/module-map.md`](architecture/module-map.md) | 实测依赖矩阵、依赖红线、共享叶模块、延迟导入、未接线模块登记 |
 | [`docs/architecture/artifacts-and-cache.md`](architecture/artifacts-and-cache.md) | `.qa-cache/` 与项目外制品的读写矩阵、写入纪律 |
 | [`docs/architecture/gutexec.md`](architecture/gutexec.md) | 执行层三个入口、选面投影、通道路由、隔离与槽位闸 |
@@ -116,6 +116,9 @@
 | [ADR-0031](adr/0031-ledger-single-source-read-gate-and-no-full-fallback.md) | 账本路径以逐记录判据为单源、环境子键分三层并取消全量回退（修订 ADR-0029 第 3、4 点） |
 | [ADR-0032](adr/0032-bazel-ledger-selection-and-two-tier-ci.md) | 账本选测与两层 CI（取代 ADR-0014，关闭 Nx / Turborepo 旧提议） |
 | [ADR-0033](adr/0033-python-baseline-312.md) | Python 基线收敛为 3.12 |
+| [ADR-0036](adr/0036-env-readonly-and-godot-bin-override-via-session-slot.md) | `src/` 内环境变量只读不写，Godot 二进制覆盖值改走会话槽 |
+| [ADR-0037](adr/0037-mutable-state-registry-only-shrinks-frozen-at-69.md) | 模块级可变状态登记表只减不增，冻结在 69 条 |
+| [ADR-0038](adr/0038-file-length-gate-drops-baseline-whitelist.md) | 行数门取消基线白名单 |
 
 ### 3.5 操作指南
 

@@ -20,6 +20,8 @@ py_library(
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
     deps = [
+        ":arms_exec",  # keep
+        ":arms_gate",  # keep
         ":arms_stage",
         ":attribution",
         ":backup",
@@ -27,7 +29,6 @@ py_library(
         ":crapbuild",
         ":errors",
         ":exclusion_face",
-        ":instrument",
         ":probe_templates",
         ":shadowio",
         "//src/godot_qa_toolkit/coverage:evidence",
@@ -61,6 +62,8 @@ py_library(
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
     deps = [
+        ":attribution_map",
+        ":attribution_verdict",
         ":classify",
         ":errors",
         ":shadowio",
@@ -165,21 +168,19 @@ py_library(
         ":attribution",
         ":backup",
         ":classify",
-        ":errors",
+        ":increment_baseline",
+        ":increment_rerun",
         ":increment_runner",
+        ":increment_verdict",
         ":orchestrator",
         ":shadowio",
         ":toolchain",
         "//src/godot_qa_toolkit:digest",
         "//src/godot_qa_toolkit:map_decision",
         "//src/godot_qa_toolkit:map_error_types",
-        "//src/godot_qa_toolkit:map_facts",
         "//src/godot_qa_toolkit:map_plan",
         "//src/godot_qa_toolkit:toolchain_face",
-        "//src/godot_qa_toolkit/coverage:evidence",
         "//src/godot_qa_toolkit/coverage:runner",
-        "//src/godot_qa_toolkit/gherkin",
-        "//src/godot_qa_toolkit/gutexec",
     ],
 )
 
@@ -250,6 +251,7 @@ py_library(
         ":exclusion_face",
         ":instrument",
         ":intolerance",
+        ":orchestrator_report",
         ":prepcache",
         ":probe_templates",
         ":recipe",
@@ -331,7 +333,6 @@ py_library(
     ],
 )
 
-# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "py_tree",
@@ -354,17 +355,94 @@ py_library(
 )
 
 py_library(
-    name = "ledger_legs",
-    srcs = ["ledger_legs.py"],
+    name = "attribution_map",
+    srcs = ["attribution_map.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit:map_facts"],
+)
+
+py_library(
+    name = "attribution_verdict",
+    srcs = ["attribution_verdict.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit:map_facts"],
+)
+
+py_library(
+    name = "increment_baseline",
+    srcs = ["increment_baseline.py"],
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
     deps = [
+        ":attribution",
+        "//src/godot_qa_toolkit:map_facts",
+        "//src/godot_qa_toolkit/gherkin",
+    ],
+)
+
+py_library(
+    name = "increment_rerun",
+    srcs = ["increment_rerun.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":attribution",
+        ":errors",
+        ":increment_baseline",
         ":increment_runner",
-        ":ledger_gherkin_leg",
-        ":ledger_gut_leg",
-        ":renew_runtime",
+        ":orchestrator",
+        "//src/godot_qa_toolkit:map_decision",
+        "//src/godot_qa_toolkit:map_facts",
+        "//src/godot_qa_toolkit/coverage:evidence",
+        "//src/godot_qa_toolkit/gherkin",
+    ],
+)
+
+py_library(
+    name = "increment_verdict",
+    srcs = ["increment_verdict.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":attribution",
+        ":increment_baseline",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:map_facts",
         "//src/godot_qa_toolkit/gutexec",
     ],
+)
+
+py_library(
+    name = "orchestrator_report",
+    srcs = ["orchestrator_report.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [":crapbuild"],
+)
+
+py_library(
+    name = "arms_exec",
+    srcs = ["arms_exec.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":arms_stage",
+        ":attribution",
+        ":baseline",
+        ":instrument",
+        ":probe_templates",
+        ":shadowio",
+    ],
+)
+
+py_library(
+    name = "arms_gate",
+    srcs = ["arms_gate.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [":baseline"],
 )
 
 py_library(
@@ -404,11 +482,17 @@ py_library(
 )
 
 py_library(
-    name = "renew_runtime",
-    srcs = ["renew_runtime.py"],
+    name = "ledger_legs",
+    srcs = ["ledger_legs.py"],
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
-    deps = ["//src/godot_qa_toolkit/gutexec"],
+    deps = [
+        ":increment_runner",
+        ":ledger_gherkin_leg",
+        ":ledger_gut_leg",
+        ":renew_runtime",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
 )
 
 py_library(
@@ -426,24 +510,10 @@ py_library(
     ],
 )
 
-# keep
-filegroup(
-    name = "pkg_files",
-    srcs = glob(
-        ["**"],
-        allow_empty = True,
-        exclude = [
-            "**/__pycache__/**",
-            "**/*.pyc",
-            ".git/**",
-            ".qa-cache/**",
-            ".grepai/**",
-            ".pytest_cache/**",
-            ".dev/**",
-            ".coverage*",
-            "bazel-*",
-            "third_party/**",
-        ],
-    ),
+py_library(
+    name = "renew_runtime",
+    srcs = ["renew_runtime.py"],
+    imports = ["../.."],
     visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/gutexec"],
 )

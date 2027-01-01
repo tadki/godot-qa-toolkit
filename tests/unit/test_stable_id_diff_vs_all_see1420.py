@@ -1,6 +1,8 @@
 """§SPEC-1420-04（报告 id 列）+ §SPEC-1420-10（一致性回归：差分 vs
 --mutate-all 全量跑 verdict 完全一致 / untouched 全披露）。
 """
+
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
 from godot_qa_toolkit.attrmap import map_source as ams
 
 import sys
@@ -49,7 +51,7 @@ class TestReportIdColumn:
             return (0, "all passed")
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", all_pass)
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/")
         assert r["failures"]
         for f in r["failures"]:
@@ -68,9 +70,9 @@ class TestReportIdColumn:
             return (0, "all passed")
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", all_pass)
-        r1 = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r1 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/")
-        r2 = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r2 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/")
         key = lambda fs: sorted((f["kind"], f["original"], f["mutated"],
                                  f["id"]) for f in fs)  # noqa: E731
@@ -104,17 +106,17 @@ class TestDiffVsMutateAllConsistency:
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", gut)
         monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
-        diff_run = mrunner.run_mutation(str(target), str(proj), budget=10,
+        diff_run = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                         tests_glob="res://tests/")
         assert diff_run["summary"]["killed"] == 3
         assert diff_run["summary"]["survived"] == 3
         # 二轮（零改动）：add 的 killed 复用 + sub 的 survived 重跑
         monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
-        r2 = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r2 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/")
         # 三轮 --mutate-all：全位点重跑
         monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
-        all_run = mrunner.run_mutation(str(target), str(proj), budget=10,
+        all_run = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                        tests_glob=_sel_face_killer(proj),
                                        mutate_all=True)
         # verdict 面：非 killed 明细逐一对照 + killed 计数对照
@@ -173,7 +175,7 @@ class TestDiffVsMutateAllConsistency:
         # SEE-1631 §SPEC-020 映射：本测试主体为 legacy 冷启动
         # 判定链——显式回退 cold 源（map 源行为有专属新测试）。
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
-        full = mrunner.run_mutation(str(target), str(proj), budget=10,
+        full = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                     tests_glob=_sel_face_killer(proj),
                                     reuse_coverage=False)
         assert full["summary"]["killed"] == 8
@@ -184,7 +186,7 @@ class TestDiffVsMutateAllConsistency:
         # 判定链——显式回退 cold 源（map 源行为有专属新测试）。
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
         monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())
-        r2 = mrunner.run_mutation(str(target), str(proj), budget=2,
+        r2 = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                   tests_glob=_sel_face_killer(proj),
                                   reuse_coverage=False)
         s = r2["summary"]

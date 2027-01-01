@@ -8,6 +8,8 @@ covered 位点 verdict 与全量跑一致 + uncovered 全部显式标记（不�
 位点防假阴性的通道。
 """
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import json
 import sys
 from pathlib import Path
@@ -147,7 +149,7 @@ class TestCoveragePrefilter:
         monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
         # S2.1：显式 --tests 不再消费 map 派生 prefilter——行为钉走
         # selection 真实解析路径（行级选面 + 新鲜映射）
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  select_mode="line", reuse_coverage=True)
         uncovered = [f for f in r["failures"] if f["verdict"] == "uncovered"]
         assert len(uncovered) == 3  # sub 的 3 个位点全部显式标记
@@ -172,7 +174,7 @@ class TestCoveragePrefilter:
             return (1, KILL_TAIL)
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  select_mode="line", reuse_coverage=True)
         assert r["ok"] is True  # covered 全 killed + uncovered 显式跳过
 
@@ -192,7 +194,7 @@ class TestCoveragePrefilter:
             return (1, KILL_TAIL)
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob=GLOB,
                                  reuse_coverage=True)
         assert r["summary"]["coverage_prefilter"] == "store_miss"
@@ -220,7 +222,7 @@ class TestCoveragePrefilter:
 
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
         monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
-        r = mrunner.run_mutation(str(target), str(proj), budget=2,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  select_mode="line", reuse_coverage=True)
         s = r["summary"]
         # one 的 5 位点 uncovered 显式标记；two 的 3 位点 covered，budget=2 截断
@@ -252,7 +254,7 @@ class TestCoveredVerdictConsistency:
         # 种子先行：auto 选面（mode=auto）在两腿都需要新鲜映射；
         # 全量对照腿显式关断 prefilter（reuse_coverage=False）。
         _seed_projection(proj, target, {2}, {2, 5})
-        full = mrunner.run_mutation(str(target), str(proj), budget=10,
+        full = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                     select_mode="line", mutate_all=True,
                                     reuse_coverage=False)
         # SEE-1756 R3-M6 改钉：四条入口的覆盖段同一判定——行级选面下，
@@ -260,7 +262,7 @@ class TestCoveredVerdictConsistency:
         # covered 位点（行 2 × 3）两腿 verdict 集合逐位一致。
         assert full["summary"]["killed"] == 3
         monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())
-        filtered = mrunner.run_mutation(str(target), str(proj), budget=10,
+        filtered = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                         select_mode="line", mutate_all=True,
                                         reuse_coverage=True)
         # covered 位点（3 个）与全量跑同口径 killed；uncovered 3 显式标记
@@ -289,7 +291,7 @@ class TestExplicitTestsNoMapPrefilter:
             return (1, KILL_TAIL)
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob=GLOB,
                                  reuse_coverage=True)
         s = r["summary"]
@@ -319,7 +321,7 @@ class TestCaliperBypassesPrefilter:
             return (1, KILL_TAIL)
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob=GLOB,
                                  select_ids=[sid], reuse_coverage=True)
         # uncovered 位点仍被强制执行（1 baseline + 1 mutant）

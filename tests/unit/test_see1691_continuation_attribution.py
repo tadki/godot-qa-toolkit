@@ -23,6 +23,8 @@ Attribution Map schema、行事实与 CRAP 覆盖口径不变；stable id 保留
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import hashlib
 import json
 from pathlib import Path
@@ -527,7 +529,7 @@ def test_caliper_cli_report_discloses_folded_lines(tmp_path, monkeypatch):
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     # 行 11：有位点（return 1 的 boundary）但映射无该行事实 → 不可归属
     # 负例经 no_mapped_tests 具名；行 99 无位点 → skipped_no_site 披露
-    r = mutation_runner.run_mutation(
+    r = runner_batch.run_mutation(
         str(target), str(proj), budget=10, select_lines=[5, 6, 9, 11, 99],
         reuse_coverage=False, select_mode="line")
     sel = r["summary"]["test_selection"]
@@ -548,7 +550,7 @@ def test_caliper_dry_run_report_discloses_folded_lines(tmp_path, monkeypatch):
         4: ["test_a.gd::t1"], 8: ["test_a.gd::t1"], 10: ["test_b.gd::t2"],
     })
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    r = mutation_runner.run_mutation(
+    r = runner_batch.run_mutation(
         str(target), str(proj), budget=10, dry_run=True,
         select_lines=[5, 6, 9], reuse_coverage=False, select_mode="line")
     sel = r["summary"]["test_selection"]

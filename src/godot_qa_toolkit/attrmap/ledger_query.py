@@ -463,6 +463,96 @@ def file_probe_coverage_batch(project_root, rels, *, tests_glob=None,
     return packs
 
 
+def _in_face(s: str, face: str) -> bool:
+    """选面边界匹配（SEE-1623 M9 口径单源）：目录以 `face/` 为前缀或
+    单文件精确相等。"""
+    s = str(s)
+    prefix = face if face.endswith("/") else face + "/"
+    return s == face or s.startswith(prefix)
+
+
+def select_face_covered_lines(project_root, rel, *, tests_glob=None,
+                              scripts=None) -> dict:
+    """按选面求覆盖行（SEE-1840 B07b 单源）：`measure coverage`、
+    `measure risk` 与 mutation 覆盖预筛三个消费入口的「选面脚本集 →
+    covered 行集」推导**全仓仅此一处**，消费方不得再各自实现第二份。
+
+    候选脚本集 = 该 `rel` 行事实的脚本身份段（账本记录 `script` 恢复的
+    `res://` 全路径）∪ 脚本窗口记录路径；零行事实回落 `face_dirs`
+    （`heads.meta.tests_face` 裸名→目录重建，与旧图 tests_face 键集同
+    口径）。`tests_glob` 给定时按边界匹配过滤候选；`scripts` 给定时再按
+    显式脚本集求交。covered = 候选脚本命中的 test 车道行 ∪ script 车道
+    行，与可插桩行取交（无可插桩面时保持原 covered）。
+
+    返回 `{"scripts": [...], "covered_lines": [...],
+    "instrumentable_lines": [...], "empty_face": bool, "stale": bool}`；
+    `empty_face` = 给了 `tests_glob` 且候选过滤后为空——消费方按各自域
+    语义处置（coverage/risk 报空面哨兵、mutation 预筛回退不过滤）；
+    `stale` = 覆盖该 rel 的记录任一过期（P6 披露）。`tests_glob` 含
+    `.gqt-attr-select/`（selection 派生 glob）时不做目录截断（与
+    `file_probe_coverage` 的 `tests_glob` 口径一致）。"""
+    root = str(Path(project_root).resolve())
+    rel_n = _normalize_rel_arg(root, rel)
+    heads = ls.read_heads(root)
+    inst = sorted({int(v) for v in
+                   (_of(heads, "instrumentable_lines").get(rel_n) or ())})
+    stale = True
+    acc = _empty_cov_acc()
+    if heads is not None:
+        deps = ls.load_decl_deps(root)
+        acc = _collect_probe_lines(
+            root, rel_n,
+            _arm_probe_records(root, ls.ARM_GUT, None, None), deps)
+        stale = bool(acc["any_expired"])
+    pack = _probe_core(rel_n, inst, acc, heads, stale)
+    candidates = {s for ss in pack["line_scripts"].values() for s in ss} \
+        | set(pack["script_rows"])
+    if not candidates:
+        candidates = {f"res://{d}/{n}"
+                      for n, ds in pack["face_dirs"].items() for d in ds}
+    face_filter_on = bool(tests_glob) and ".gqt-attr-select/" \
+        not in str(tests_glob)
+    if face_filter_on:
+        candidates = {s for s in candidates if _in_face(s, str(tests_glob))}
+    if scripts is not None:
+        keep = {str(s) for s in scripts}
+        candidates = {s for s in candidates if s in keep}
+    face_set = set(candidates)
+    covered = {int(ln) for ln, ss in pack["line_scripts"].items()
+               if face_set & set(ss)}
+    covered |= {int(ln) for s, rows in pack["script_rows"].items()
+                if s in face_set for ln in rows}
+    inst = set(pack["instrumentable_lines"])
+    if inst:
+        covered &= inst
+    return {"scripts": sorted(candidates), "covered_lines": sorted(covered),
+            "instrumentable_lines": sorted(inst),
+            "empty_face": face_filter_on and not candidates,
+            "stale": stale}
+
+
+def ledger_fingerprint(project_root) -> str:
+    """账本绑定指纹（B07b 派生缓存绑定单源）：指针表（method_heads/
+    script_heads 的 identity→key，key 含行事实内容）、heads meta（臂状态/
+    测试面/目标宇宙/可插桩面）与账本读门状态（`ledger_gate.ledger_status_dict`
+    的 R+M+T 差集）的排序稳定 sha256。任一记录重写（key 变）、臂状态变、
+    目标/差集漂移即变——派生缓存读回比对不匹配即按未命中回退（宁 miss
+    不假过滤）。"""
+    from godot_qa_toolkit.attrmap import ledger_gate
+    from godot_qa_toolkit.digest import canonical_sha256
+
+    root = str(Path(project_root).resolve())
+    heads = ls.read_heads(root) or {}
+    return canonical_sha256({
+        "method_heads": heads.get("method_heads") or {},
+        "script_heads": heads.get("script_heads") or {},
+        "meta": heads.get("meta") or {},
+        "target_files": heads.get("target_files") or [],
+        "instrumentable_lines": heads.get("instrumentable_lines") or {},
+        "records_state": ledger_gate.ledger_status_dict(root),
+    })
+
+
 def _verdict_test_records(root: str, prefix_res) -> list:
     return [r for r in ls.current_records(root, lane=ls.LANE_TEST)
             if r.get("arm") == ls.ARM_GUT and r.get("source") == ls.PROBE_SOURCE

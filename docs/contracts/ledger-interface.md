@@ -129,7 +129,7 @@
 
 ## 11. 统一账本公开门面 `ledger_entry`
 
-`attrmap/ledger_entry.py` 是 D18 账本对外统一门面：函数内惰性导入定义模块、调用时读当前公开属性调用（保补丁缝），不导入旧三门面/`verdict_source`，无旧图投影/直接 IO/模块级可变状态。`__all__` 恰为下表 15 个函数（B07a 起 `file_probe_coverage_batch` 入面）；消费方按切源批次改接本门面，禁止直读 `.qa-cache/ledger-v1/` 内部文件。
+`attrmap/ledger_entry.py` 是 D18 账本对外统一门面：函数内惰性导入定义模块、调用时读当前公开属性调用（保补丁缝），不导入旧三门面/`verdict_source`，无旧图投影/直接 IO/模块级可变状态。`__all__` 恰为下表 17 个函数（B07a 起 `file_probe_coverage_batch` 入面；B07b 起 `select_face_covered_lines`/`ledger_fingerprint` 入面）；消费方按切源批次改接本门面，禁止直读 `.qa-cache/ledger-v1/` 内部文件。
 
 ### 11.1 定义单源、薄委托关系与切源批次
 
@@ -142,6 +142,8 @@
 | `select_tests` | `ledger_select.select_tests_for_changes`（三键 `ledger_select.select_tests`） | 四门 `select_tests` 全部薄委托 `ledger_select.select_tests` | CSV D17 已接（B04）；旧 `rerun_plan` 留 B08 随 `map_status` 切源 |
 | `file_probe_coverage` | `ledger_query.file_probe_coverage` | 薄委托 | B07 `coverage/mapping`、`risk/map_measure`、`prefilter` 等消费方接入 |
 | `file_probe_coverage_batch` | `ledger_query.file_probe_coverage_batch`（B07a 批量查询单源） | 薄委托 | B07a `coverage/mapping`、`risk/map_measure` 批量消费方接入 |
+| `select_face_covered_lines` | `ledger_query.select_face_covered_lines`（B07b「按选面求覆盖行」全仓唯一实体：候选脚本集（行事实脚本段 ∪ 脚本窗口，零行事实回落 face_dirs）→ `tests_glob` 边界过滤（含 `.gqt-attr-select/` 不截断口径）与显式脚本集求交 → covered（test ∪ script 车道）∩ 可插桩） | 薄委托 | B07b `coverage/mapping`、`risk/map_measure`、`mutation/prefilter` 三入口共用（单源改错三处同红的判别测试在 `test_see1807_unified_api_edges`） |
+| `ledger_fingerprint` | `ledger_query.ledger_fingerprint`（B07b 账本绑定指纹单源：指针表 + heads meta + R+M+T 读门状态的排序稳定 sha256） | 薄委托 | B07b `mutation/prefilter` 派生缓存绑定包（指纹漂移 = 缓存失效回退） |
 | `verdict_facts` | `ledger_query.verdict_facts` | 薄委托 | B07/B08 消费方接入；B08 `MapView.executable_reds` 薄委托 |
 | `verdict_baseline_snapshots` | `ledger_query.verdict_baseline_snapshots` | 薄委托 | B08 `verdict_source.py` 精简壳单向薄委托本接口（P18） |
 | `record_query` / `file_identities_of` / `target_universe` / `instrumentable_lines_of` / `execution_evidence` / `gherkin_face_for` | `ledger_query` 同名函数 | 薄委托（`file_identities_of` 内部复用 `ledger_store.file_identities_map`） | B07/B08 消费方与 `MapView` 对应方法薄委托接入 |

@@ -32,6 +32,9 @@ from godot_qa_toolkit.timing import binary_kind_tag, project_relative, store_key
 SCHEMA_COVERAGE = "see1420-coverage/1"
 SCHEMA_COVERAGE_PROJECTION = "see1420-coverage/2"
 PROJECTION_SOURCE = "attribution_line_facts"
+# B07b：账本绑定口径的派生缓存条目来源（绑定包 = 账本指纹 + 目标 sha，
+# 见 mutation/prefilter 的 `_ledger_binding`/`_ledger_binding_reject`）。
+PROJECTION_SOURCE_LEDGER = "ledger_line_facts"
 
 COVERAGE_CACHE_DIRNAME = "gqt-coverage"
 
@@ -507,6 +510,35 @@ def _projection_binding_reject(
         return ("projection binding stale (execution evidence changed "
                 "since projection)")
     return None
+
+
+def load_projection_entry(
+        project_root: str, file_path: str, tests_glob: str,
+        binary_kind=None, identity: "dict | None" = None,
+        ) -> "tuple[dict | None, str | None]":
+    """投影条目读取 + 基础 provenance 校验（B07b 账本绑定口径的读入口）。
+
+    只做缓存条目自身的基础校验（schema 分流 / rel / glob / kind / 身份包 /
+    源码 sha1）；绑定包校验由调用方按其数据源（账本指纹）执行——与旧图
+    绑定校验（`load_projection_raw`）解耦，旧入口保留至 B10 随旧图机退役。"""
+    kind = binary_kind_tag(binary_kind)
+    path = coverage_cache_path(project_root, file_path, tests_glob,
+                               binary_kind=kind)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, "no projected coverage for this (file, tests_glob)"
+    if not isinstance(raw, dict):
+        return None, "coverage cache malformed"
+    reason = _projection_cache_basic_reject(raw, project_root, file_path,
+                                            tests_glob, kind, identity)
+    if reason is not None:
+        return None, reason
+    binding = raw.get("projection")
+    if not isinstance(binding, dict) \
+            or binding.get("source") != PROJECTION_SOURCE_LEDGER:
+        return None, "coverage cache lacks ledger projection binding"
+    return raw, None
 
 
 def load_projection_raw(

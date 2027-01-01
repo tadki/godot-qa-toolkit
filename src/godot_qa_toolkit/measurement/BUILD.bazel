@@ -303,11 +303,6 @@ py_library(
     srcs = ["run_exit.py"],
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
-    deps = [
-        ":recipe",
-        "//src/godot_qa_toolkit:map_facts",
-        "//src/godot_qa_toolkit:toolchain_face",
-    ],
 )
 
 py_library(

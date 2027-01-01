@@ -442,6 +442,8 @@ py_binary(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/coverage:mapping",
         "//src/godot_qa_toolkit/coverage:runner",
+        "//src/godot_qa_toolkit/measurement:run_exit",
+        "//src/godot_qa_toolkit/mutation",
         "//src/godot_qa_toolkit/risk:map_measure",
         "//tests/unit:attribution_fixtures",
     ],

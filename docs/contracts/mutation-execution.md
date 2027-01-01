@@ -29,11 +29,11 @@
 
 ## 4. coverage prefilter
 
-- **coverage prefilter 默认启用**：prefilter 默认自动启用，无需 flag；`--no-reuse-coverage` 显式关断全部过滤层。解析顺序 = 同轮 `/2` 投影 store（绑定映射内容与执行证据）→ 新鲜 `/7` 行级主真值现场投影；`/1` store 不被读取，盘上残留条目按 schema 分流永不命中。每层校验自己的 provenance/绑定，漂移即失效并披露；全部不可用才回退不过滤。uncovered 不进 ok 门禁、不跑 GUT、不占 budget。
+- **coverage prefilter 默认启用**：prefilter 默认自动启用，无需 flag；`--no-reuse-coverage` 显式关断全部过滤层。B07b 起解析顺序 = 同轮 `/2` 投影 store（绑定**账本指纹**：`ledger_entry.ledger_fingerprint`）→ 账本行事实现场投影（`ledger_entry.select_face_covered_lines` 单源）；`/1` store 不被读取，盘上残留条目按 schema 分流永不命中。每层校验自己的 provenance/绑定，漂移即失效并披露；全部不可用才回退不过滤。uncovered 不进 ok 门禁、不跑 GUT、不占 budget。
 
 - **coverage 身份归一**：覆盖行是**通道无关事实**（行覆盖不依赖执行通道），prefilter 的查找/校验身份归一为 canonical cold（写侧 coverage CLI 恒 cold，为 no-op）；manifest/store2 键**不经**此归一（维持通道身份）。其余身份成分（ops / Godot 版本 / wiring / GUT 哈希）仍全匹配校验——任一漂移仍禁用并披露（宁 miss 不假绿）。
 
-- **coverage prefilter 的取值与跳过锚**：统一经 `resolve_coverage_for_prefilter` 按 **`/2` 投影 store → 现场投影** 取值；`/1` store 不被读取，盘上残留 `/1` 条目按 schema 分流永不命中。`/2` 由 `/7` map 中实际 `tests_glob` 所承载测试的行事实并集投影（派生缓存，非第二真源），现场投影使用 selection 已解析的同一映射与同一数据源且零第二次插桩/GUT；两层共享同一次映射加载。`/2` 绑定包含映射内容 sha 与执行证据 sha——map 任一内容/证据变化即显式失效；其余路径、源码、tests_glob、binary/identity 及 map/recipe/tests-face 绑定匹配同前，漂移原因逐层聚合披露。全部失效 = 告警 + 不过滤。跳过锚 = **可插桩 ∧ 未覆盖**：`uncovered` 不执行、不进 ok 门禁、不消耗 budget；不可插桩行上的位点不判 `uncovered`，归 `load_time`（见 [mutation-selection.md](mutation-selection.md)），可插桩集不可得也不过滤。成功 `coverage_prefilter` 披露 `source=projection_store|projection_live` 与 uncovered/covered_executed 计数。
+- **coverage prefilter 的取值与跳过锚**：统一经 `resolve_coverage_for_prefilter` 按 **`/2` 投影 store → 现场投影** 取值；`/1` store 不被读取，盘上残留 `/1` 条目按 schema 分流永不命中。`/2` 绑定包含账本指纹与目标文件 sha——账本任一记录重写（key 变）/臂状态变/目标差集漂移即指纹漂移显式失效（身份或新鲜校验任一层不匹配即按未命中回退）；现场投影走 `select_face_covered_lines` 单源（与 `measure coverage`/`measure risk` 同一实体，零第二次插桩/GUT），账本记录任一过期（P6）或 selection 脚本与账本行事实面无交集 → 回退不过滤；其余路径、源码、tests_glob、binary/identity 及 map/recipe/tests-face 绑定匹配同前，漂移原因逐层聚合披露。全部失效 = 告警 + 不过滤。跳过锚 = **可插桩 ∧ 未覆盖**：`uncovered` 不执行、不进 ok 门禁、不消耗 budget；不可插桩行上的位点不判 `uncovered`，归 `load_time`（见 [mutation-selection.md](mutation-selection.md)），可插桩集不可得也不过滤。成功 `coverage_prefilter` 披露 `source=projection_store|projection_live` 与 uncovered/covered_executed 计数。
 
 ## 5. 通道身份与收集面
 

@@ -199,16 +199,16 @@ def test_prefilter_consumers_go_through_the_single_chain():
 
 def test_measure_coverage_manual_entry_is_the_only_store1_writer():
     """SEE-1594 §SPEC-027 A04：`/1` 独立覆盖真源写者已退役——`measure
-    coverage` 不再写 `/1`；唯一 `save_coverage(` 调用在 `mutation/coverlink`
-    的**行事实投影**路径（`projection=` → `/2` 派生缓存），不是第二真源。"""
+    coverage` 不再写 `/1`；`save_coverage(` 的调用方只有 `mutation/coverlink`
+    （定义）与 `mutation/prefilter`（B07b 账本绑定口径：live 投影显式落盘
+    `/2` 派生缓存），均写 `/2` 派生缓存、不是第二真源。"""
     writers = [path for path, text in _src_texts().items()
                if "save_coverage(" in text and "def save_coverage" not in text]
-    # A04：`coverage/runner.py` 不再写 `/1`；唯一 `save_coverage(` 仅存于其
-    # 定义文件 `mutation/coverlink.py`（投影路径写 `/2` 派生缓存，非第二真源），
-    # 故外部写者列表为空。
+    # A04：`coverage/runner.py` 不再写 `/1`；`save_coverage(` 调用方 =
+    # coverlink（定义）+ prefilter（B07b live 投影写 /2 派生缓存）。
     assert "coverage/runner.py" in _src_texts(), "runner module should remain"
     assert "coverage/runner.py" not in writers, writers
-    assert writers == [], writers
+    assert writers == ["mutation/prefilter.py"], writers
 
 
 # ------------------------------------------------------------ 消费面迁移

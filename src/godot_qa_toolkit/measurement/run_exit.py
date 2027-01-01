@@ -13,50 +13,33 @@ from __future__ import annotations
 
 def attribution_usable(attribution_out, run_started: float,
                        project_root: str | None = None) -> bool:
-    """行映射可用性（A22 中央校验）：schema/臂执行证据/目标文件绑定/
-    recipe 全部一致才算可用（定案 21：增量不可用的拒绝门作废）。
+    """行映射可用性（A22 中央校验；B07b 按 P11 改账本口径）：账本在场、
+    账本新鲜（R+M+T 读门）且执行臂有效才算可用；`--test-attribution`
+    的显式导出只是一次性导出产物，不再作为判可用性的输入读取
+    （不读 `recipe_hash_pristine`/`report_recipe_hash`）。
 
     union 不可认证 ≠ 产物不可用——陈旧产物不得冒充本轮可用证据。
     """
     if not attribution_out:
         return False
-    import json as _json
     from pathlib import Path as _P
 
     try:
-        from godot_qa_toolkit.measurement.recipe import build_recipe, recipe_hash as _raw_hash
-        from godot_qa_toolkit.map_facts import arms_valid
-        map_file = _P(attribution_out)
-        doc = _json.loads(map_file.read_text(encoding="utf-8"))
-        # 中央校验 1：臂执行完整性（probes/bundles/pairs）
-        if not arms_valid(doc.get("arms_state") or {}):
-            return False
-        # project_root 由调用侧显式传入（--attribution-out/--out 可指到
-        # 仓库外，路径算术猜根会把校验错归因为 recipe 漂移）。
+        _le = __import__('importlib').import_module(
+            'godot_qa_toolkit.attrmap.ledger_entry')  # see1819-bazel-adaptation
         root = _P(project_root) if project_root \
             else _P(attribution_out).parent.parent
-        # 中央校验 3：recipe 一致（当前树可复算同一 pristine 哈希）。
-        if doc.get("recipe_hash_pristine"):
-            recipe, error = build_recipe(root)
-            if error is not None:
-                return False
-            # C3-R22（D3）：pristine 复算与 `_fresh_recipe_hash`/orchestrator
-            # 同口径——剥离 toolchain（环境无关的磁盘树面）。
-            if _raw_hash({k: v for k, v in recipe.items()
-                          if k not in ("recipe_hash", "toolchain")}) != \
-                    doc.get("recipe_hash_pristine"):
-                return False
-        # C3-R23（R1）：中央校验 3b——工具链面（存储注入域哈希 vs 现算）
-        # 与新鲜度入口同一现算口径；漂移 = Godot/GUT/gqt 版本或 bin 指向
-        # 变化，陈旧产物不得冒充本轮可用证据。
-        stored_report = doc.get("report_recipe_hash")
-        if isinstance(stored_report, str) and stored_report:
-            from godot_qa_toolkit.toolchain_face import current_report_recipe_hash
-            if current_report_recipe_hash(str(root)) != stored_report:
-                return False
-        # 中央校验 4：本轮时间锚（映射文件不早于本轮开始——替代原 mtime
-        # 单点判新，仍保留防止上轮产物冒充）
-        return map_file.stat().st_mtime >= run_started - 1.0
+        # 中央校验 1：账本在场且新鲜（R+M+T 单一读门）。
+        st = _le.freshness_state(str(root))
+        if not (st.get("present") and st.get("fresh")):
+            return False
+        # 中央校验 2：臂执行完整性（arms_valid = probes/bundles/pairs
+        # 执行证据判定，账本 arms_state 同源）。
+        if not _le.execution_evidence(str(root)).get("arms_valid"):
+            return False
+        # 中央校验 3：本轮时间锚（导出文件不早于本轮开始——防止上轮
+        # 产物冒充本轮证据）。
+        return _P(attribution_out).stat().st_mtime >= run_started - 1.0
     except (OSError, ValueError):
         return False
 

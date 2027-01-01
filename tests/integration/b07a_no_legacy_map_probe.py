@@ -176,6 +176,12 @@ def main() -> int:
     root.mkdir()
     _build_project(root)
     _seed(root)
+    # run_exit 用例的 --test-attribution 导出产物在拦截安装前写好
+    # （拦截开启后该路径的写会被抓红——产物写属于旧图写边界）。
+    amap = root / ".qa-cache" / "attribution-map.json"
+    amap.parent.mkdir(parents=True, exist_ok=True)
+    amap.write_text("{}", encoding="utf-8")
+    _pre_probe_amap = amap
     env = dict(os.environ)
     env["GQT_ATTRIBUTION_MAP_MODE"] = "off"
     os.environ.update(env)
@@ -183,6 +189,9 @@ def main() -> int:
     from godot_qa_toolkit.coverage.mapping import project_file_coverage
     from godot_qa_toolkit.coverage.runner import run_coverage
     from godot_qa_toolkit.risk.map_measure import map_scan_measure
+    from godot_qa_toolkit.mutation.prefilter import resolve_coverage_for_prefilter
+    from godot_qa_toolkit.mutation.testscan import explicit_face_warning
+    from godot_qa_toolkit.measurement.run_exit import attribution_usable
 
     guard = _Guard()
     guard.install()
@@ -225,6 +234,28 @@ def main() -> int:
         assert report_doc["coverage_diagnostic"], report_doc
         print("PROBE cli_measure_risk cmd OK: rc=0,",
               "diagnostic entries =", len(report_doc["coverage_diagnostic"]))
+        # 5) mutation/prefilter 代表入口（账本行事实 live 投影 + 缓存绑定）
+        pf_cov, pf_inst, pf_reason, pf_source = resolve_coverage_for_prefilter(
+            str(root), str(root / "systems" / "calc.gd"),
+            "res://tests/unit/",
+            scripts=["res://tests/unit/test_a.gd"])
+        assert pf_source in ("projection_live", "projection_store"), (
+            pf_source, pf_reason)
+        assert 2 in pf_cov, (pf_cov, pf_reason)
+        print("PROBE prefilter OK:", pf_source, sorted(pf_cov))
+        # 6) mutation/testscan 代表入口（归因脚本集账本口径）
+        warn = explicit_face_warning(
+            str(root), "res://systems/calc.gd", "res://tests/unit/")
+        assert warn is None or isinstance(warn, dict), warn
+        print("PROBE testscan OK:", warn)
+        # 7) measurement/run_exit 代表入口（账本新鲜 + 臂有效 + 时间锚；
+        # --test-attribution 导出文件在拦截开启下不可写——改用预置文件绕过
+        # 写路径，只验账本判定面）
+        import time as _time
+        amap = _pre_probe_amap  # 拦截安装前已写好（见 guard.install 前）
+        assert attribution_usable(str(amap), _time.monotonic() - 5.0,
+                                  str(root)) is True
+        print("PROBE run_exit OK: attribution_usable True")
     finally:
         guard.uninstall()
 

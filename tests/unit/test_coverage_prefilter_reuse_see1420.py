@@ -15,6 +15,8 @@ from pathlib import Path
 
 import tests.unit.attribution_fixtures as fx
 from godot_qa_toolkit import coverlink
+from godot_qa_toolkit.coverlink import save_coverage
+from godot_qa_toolkit.digest import sha256_file
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation import truth_select
 from godot_qa_toolkit.mutation.identity import identity_pack
@@ -56,21 +58,17 @@ def _write_project(tmp_path, src=SRC):
 
 
 def _seed_projection(proj, target, covered, instrumentable, *, identity=True):
-    """经生产写侧落 /2 派生缓存：先写映射（行事实 = covered），再由
-    project_coverage_from_map 投影落盘（绑定包与映射内容全绑定）。"""
+    """B07b 双供面：`run_mutation` 全链同时穿过 selection（truth_select
+    属 B08，仍读旧图 → `legacy_compat=True` 供面）与 prefilter（B07b 账本
+    → 非 legacy 种账本供面）。同身份同行事实两写幂等（create-if-absent）。"""
     rel = "calc.gd"
-    map_path = fx.line_facts_map(
+    fx.line_facts_map(
         proj, {IDENT: {rel: sorted(covered)}},
         instrumentable={rel: sorted(instrumentable)},
         legacy_compat=True)
-    doc = json.loads(Path(map_path).read_text(encoding="utf-8"))
-    scripts = ["res://tests/test_x.gd"]
-    got, why = coverlink.project_coverage_from_map(
-        str(proj), doc, str(target), scripts, GLOB,
-        identity=_ident(proj) if identity else None,
-        current_recipe_pristine=ams._fresh_recipe_hash(str(proj)))
-    assert got is not None, why
-    return doc
+    fx.line_facts_map(
+        proj, {IDENT: {rel: sorted(covered)}},
+        instrumentable={rel: sorted(instrumentable)})
 
 
 def _current_doc(proj):
@@ -80,23 +78,40 @@ def _current_doc(proj):
 
 class TestProjectionCacheProvenance:
     def test_save_and_load_roundtrip(self, tmp_path):
+        """B07b 账本绑定口径：save_coverage 写 /2 条目（账本绑定包）→
+        `load_projection_entry` 读回 covered 行集（基础 provenance 通过）。"""
         proj, target = _write_project(tmp_path)
-        _seed_projection(proj, target, {2, 3, 5}, {2, 3, 5})
-        lines, reason = coverlink.load_projected_coverage(
-            str(proj), str(target), GLOB,
-            current_doc=_current_doc(proj),
-            current_recipe_pristine=ams._fresh_recipe_hash(
-                str(proj)))
-        assert lines == {2, 3, 5}
+        from godot_qa_toolkit.attrmap import ledger_entry as _le
+        binding = {"source": coverlink.PROJECTION_SOURCE_LEDGER,
+                   "ledger_fingerprint": _le.ledger_fingerprint(str(proj)),
+                   "tests_glob": GLOB,
+                   "target_file_sha256": sha256_file(target)}
+        assert save_coverage({2, 3, 5}, 6, str(proj), str(target), GLOB,
+                             instrumentable_lines={2, 3, 5},
+                             identity=_ident(proj),
+                             projection=binding) is True
+        raw, reason = coverlink.load_projection_entry(
+            str(proj), str(target), GLOB, identity=_ident(proj))
         assert reason is None
+        assert raw["covered_lines"] == [2, 3, 5]
 
     def test_source_change_invalidates(self, tmp_path):
+        """B07b 账本绑定口径：目标源码变更 → 基础 provenance（source
+        sha1）失配 → 显式失效（宁 miss 不假过滤）。"""
         proj, target = _write_project(tmp_path)
-        _seed_projection(proj, target, {2, 3}, {2, 3})
+        from godot_qa_toolkit.attrmap import ledger_entry as _le
+        binding = {"source": coverlink.PROJECTION_SOURCE_LEDGER,
+                   "ledger_fingerprint": _le.ledger_fingerprint(str(proj)),
+                   "tests_glob": GLOB,
+                   "target_file_sha256": sha256_file(target)}
+        assert save_coverage({2, 3}, 6, str(proj), str(target), GLOB,
+                             instrumentable_lines={2, 3},
+                             identity=_ident(proj),
+                             projection=binding) is True
         target.write_text(SRC + "\n# touched\n")
-        lines, reason = coverlink.load_projected_coverage(
-            str(proj), str(target), GLOB)
-        assert lines is None
+        raw, reason = coverlink.load_projection_entry(
+            str(proj), str(target), GLOB, identity=_ident(proj))
+        assert raw is None
         assert "source changed" in reason
 
     def test_glob_mismatch_invalidates(self, tmp_path):

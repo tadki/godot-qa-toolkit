@@ -12,7 +12,6 @@ GUT glob。扫描零命中返回 None——由 runner 自动退回全量。
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 from pathlib import Path
@@ -199,25 +198,20 @@ def face_switch_warning(attribution_scripts: "set | None",
 
 
 def _attribution_scripts_from_map(root: Path, file_res: str) -> "set | None":
-    """§SPEC-013：地图中该文件归属行集合覆盖的脚本集（身份按 `::` 截到
-    脚本路径，H-1 同口径）；映射不可读 → None。"""
-    map_path = root / ".qa-cache" / "attribution-map.json"
+    """§SPEC-013（B07b 账本口径）：账本中该文件归属行集合覆盖的脚本集
+    （身份按 `::` 截到脚本路径，H-1 同口径）；无账本或账本接口不可用 →
+    None（不警示）。零行事实返回空集（与旧图 rel 缺席行为等价）。"""
+    _le = __import__('importlib').import_module(
+        'godot_qa_toolkit.attrmap.ledger_entry')  # see1819-bazel-adaptation
     try:
-        doc = json.loads(map_path.read_text(encoding="utf-8"))
-        rel = str(file_res)
-        if rel.startswith("res://"):
-            rel = rel[len("res://"):]
-        else:
-            rootp = str(root.resolve())
-            if rel.startswith(rootp):
-                rel = rel[len(rootp):].lstrip("/")
-        l2t = ((doc.get("arms") or {}).get("gut_full") or {}).get(
-            "line_to_tests") or {}
-        rows = l2t.get(rel) or {}
-        return {t.split("::", 1)[0]
-                for tests in rows.values() for t in tests}
-    except (OSError, ValueError, AttributeError):
+        st = _le.freshness_state(str(root))
+        if not st.get("present"):
+            return None
+        pack = _le.file_probe_coverage(str(root), str(file_res))
+    except Exception:  # noqa: BLE001 — 账本不可用 = 无归因面可比
         return None
+    idents = set(pack.get("test_rows") or {})
+    return {str(i).split("::", 1)[0] for i in idents}
 
 
 def _selected_scripts_for_glob(root: Path, tests_glob: str) -> set:

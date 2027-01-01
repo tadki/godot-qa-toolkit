@@ -291,22 +291,24 @@ def project_file_coverage(
             f"target {rel} is outside the project's production scope "
             "universe bound by the ledger; pass a production .gd target "
             "or run `gqt measure map-update` to refresh the ledger")
+    # B07b 单源：「按选面求覆盖行」实体计算全仓仅 `ledger_query
+    # .select_face_covered_lines` 一处（coverage/risk/prefilter 三入口共用）。
     all_pack = _mapping_ledger_probe(root_s, rel, [], None)
-    # 选面候选 = 覆盖该文件的行事实脚本集（账本记录 script 恢复的
-    # res:// 全路径，无 basename 猜测）∪ 脚本窗口记录路径。
-    scripts = sorted({s for ss in all_pack["line_scripts"].values()
-                      for s in ss}
-                     | set(all_pack["script_rows"]))
-    face = tests_glob or "res://tests/"
-    if tests_glob:
+    res = _le.select_face_covered_lines(root_s, rel, tests_glob=tests_glob)
+    if res["empty_face"]:
         # SEE-1623 M9：空选择面具名哨兵（filter_selection_face 单一出处）。
-        scripts = filter_selection_face(scripts, tests_glob)
-    pack = _mapping_ledger_probe(root_s, rel, scripts, tests_glob or None)
-    covered = set(pack["covered_lines"])
-    inst = set(pack["instrumentable_lines"])
+        raise CoverageMappingError(
+            f"empty selection face: tests_glob {tests_glob!r} matched no "
+            "test scripts in the mapping selection — refusing "
+            "authoritative 0.0% (named sentinel; check the glob or "
+            "omit --tests to cover the mapped face)")
+    scripts = res["scripts"]
+    covered = set(res["covered_lines"])
+    inst = set(res["instrumentable_lines"])
+    face = tests_glob or "res://tests/"
     gh_state = (_le.execution_evidence(root_s).get("gherkin_state") or {})
     return _mapping_report(path, covered, inst, scripts, tests_glob, face,
                            map_path,
                            gherkin=_gherkin_disclosure_from_facts(
-                               set(pack["gherkin_lines"]), gh_state,
+                               set(all_pack["gherkin_lines"]), gh_state,
                                covered))

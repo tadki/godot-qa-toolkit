@@ -46,7 +46,6 @@ py_library(
     deps = [
         "//src/godot_qa_toolkit:digest",
         "//src/godot_qa_toolkit/attrmap",
-        "//src/godot_qa_toolkit/coverage:mapping",
         "//src/godot_qa_toolkit/coverage:union",
     ],
 )

@@ -339,3 +339,72 @@ def test_file_probe_coverage_batch_stale_disclosure_p6(tmp_path):
     assert "res://tests/unit/test_a.gd::test_a" in packs["prod.gd"]["expired_tests"]
     assert packs["prod.gd"]["covered_lines"] == []
     assert packs["other.gd"]["stale"] is False
+
+
+def _three_entry_proj(tmp_path):
+    """三入口单源判别共用账本：prod.gd 行 2/3 被 test_a 覆盖、行 4 可插桩
+    未覆盖；tests/unit 与 other 目录各一脚本（跨目录不串染）。"""
+    proj = seed.make_project(tmp_path, files={
+        "prod.gd": seed.node_src(extra="\nfunc h() -> void:\n\tpass\n"),
+        "other.gd": seed.node_src(),
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"]),
+        "tests/other/test_b.gd": seed.gut_src(["test_b"]),
+    }, features=("demo",))
+    root = str(proj)
+    ra = seed.make_rec(root, "res://tests/unit/test_a.gd::test_a",
+                       "res://tests/unit/test_a.gd",
+                       {"prod.gd": [2, 3], "other.gd": [2]})
+    rb = seed.make_rec(root, "res://tests/other/test_b.gd::test_b",
+                       "res://tests/other/test_b.gd", {"prod.gd": [4]})
+    seed.seed_ledger(proj, [ra, rb], instrumentable_lines={
+        "prod.gd": [2, 3, 4], "other.gd": [2]})
+    return root
+
+
+def test_three_entries_covered_lines_equal_from_single_source(tmp_path):
+    """B07b 单源判别：同一账本、同一 tests_glob 下 `measure coverage`
+    （mapping）、`measure risk`（map_measure）、mutation 预筛（prefilter）
+    三入口的 covered 行集逐行相等（单源 = ledger_query
+    .select_face_covered_lines，全仓一处推导）。"""
+    root = _three_entry_proj(tmp_path)
+    from godot_qa_toolkit.coverage.mapping import project_file_coverage
+    from godot_qa_toolkit.mutation.prefilter import resolve_coverage_for_prefilter
+    from godot_qa_toolkit.risk.map_measure import map_scan_measure
+    prod = str(Path(root) / "prod.gd")
+    glob = "res://tests/unit/"
+    m_cov = project_file_coverage(root, prod, glob)["covered_lines"]
+    m_cov = set(m_cov) & {2, 3, 4}
+    mm = map_scan_measure(root)
+    r_cov = set(mm("prod.gd", "src", glob,
+                   lane="core")["summary"]["hits_lines"])
+    p_cov, p_inst, _reason, _source = resolve_coverage_for_prefilter(
+        root, prod, glob, scripts=["res://tests/unit/test_a.gd"])
+    assert m_cov == r_cov == set(p_cov) == {2, 3}, (
+        m_cov, r_cov, p_cov)
+
+
+def test_single_source_error_turns_all_three_red(tmp_path):
+    """单源被改错 → 三入口同时变红（monkeypatch 单源注入错行集）。"""
+    root = _three_entry_proj(tmp_path)
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.coverage.mapping import project_file_coverage
+    from godot_qa_toolkit.mutation.prefilter import resolve_coverage_for_prefilter
+    from godot_qa_toolkit.risk.map_measure import map_scan_measure
+    prod = str(Path(root) / "prod.gd")
+    glob = "res://tests/unit/"
+    real = le.select_face_covered_lines
+
+    def _wrong(*a, **k):
+        out = dict(real(*a, **k))
+        out["covered_lines"] = [99]
+        return out
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(le, "select_face_covered_lines", _wrong)
+        m_cov = set(project_file_coverage(root, prod, glob)["covered_lines"])
+        mm = map_scan_measure(root)
+        r_cov = set(mm("prod.gd", "src", glob,
+                       lane="core")["summary"]["hits_lines"])
+        p_cov, _inst, _reason, _source = resolve_coverage_for_prefilter(
+            root, prod, glob, scripts=["res://tests/unit/test_a.gd"])
+    assert m_cov == r_cov == set(p_cov) == {99}, (m_cov, r_cov, p_cov)

@@ -52,7 +52,6 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
     from pathlib import Path as _P
 
     from godot_qa_toolkit.attrmap import ledger_entry as _le
-    from godot_qa_toolkit.coverage.mapping import filter_selection_face
     from godot_qa_toolkit.coverage.union import UNION_VERSION, union_file
     from godot_qa_toolkit.digest import canonical_json
 
@@ -105,30 +104,10 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
                               "probes_fired": probes_fired,
                               "state": gut_state.get("state")}}
 
-    def _face_scripts(pack: dict) -> "list[str]":
-        """选面候选：行事实脚本集（账本记录 script 恢复的 res:// 全路径）
-        ∪ 脚本窗口记录路径；零行事实回落账本 tests_face 全集（face_dirs
-        裸名 → 目录重建 res:// 路径，与旧图 tests_face 键集同口径）。"""
-        if pack.get("test_rows") or pack.get("script_rows"):
-            return sorted({s for ss in (pack.get("line_scripts") or {}).values()
-                           for s in ss}
-                          | set(pack.get("script_rows") or {}))
-        return sorted({f"res://{d}/{n}"
-                       for n, ds in (pack.get("face_dirs") or {}).items()
-                       for d in ds})
-
-    def _face_covered(pack: dict, sel: "list[str]") -> "set[int]":
-        """face 过滤后的覆盖行集（选中脚本 ∩ 行事实；批量包为全量装载，
-        逐车道本地裁剪与旧 matcher 归属逐点等价）。"""
-        face_set = set(sel)
-        covered = {int(ln) for ln, ss in (pack.get("line_scripts") or {}).items()
-                   if face_set & set(ss)}
-        covered |= {int(ln) for s, rows in (pack.get("script_rows") or {}).items()
-                    if s in face_set for ln in rows}
-        return covered
-
     def _gut_projection(rel: str, tests_glob: "str | None") -> tuple:
-        """GUT 臂 face 过滤投影（两车道共用；不写覆盖缓存）。"""
+        """GUT 臂 face 过滤投影（两车道共用；不写覆盖缓存）。B07b：选面
+        推导走 `ledger_query.select_face_covered_lines` 单源（与
+        `measure coverage`、mutation 预筛同一实体，本文件不再有第二份）。"""
         pack = (packs or {}).get(rel)
         if pack is None:
             # 宇宙外 rel：零行事实零可插桩面（与旧图缺键同径）。
@@ -136,19 +115,14 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
         if not (pack.get("execution") or {}).get("arms_valid"):
             # 原投影链 arms_valid 拒绝门保留（臂无效 → 具名 run_error）。
             return None, None, "projection_failed: attribution map arms invalid"
-        identities = _face_scripts(pack)
-        try:
-            sel = (list(filter_selection_face(identities, tests_glob))
-                   if tests_glob else identities)
-        except Exception as e:  # noqa: BLE001 — 旧 _cov_fail 形态：单文件
-            # 具名 run_error（如 empty selection face 哨兵），不炸整批。
-            return None, None, f"projection_failed: {e}"
-        covered = _face_covered(pack, sel)
-        try:
-            inst = {int(x) for x in (pack.get("instrumentable_lines") or [])}
-        except (TypeError, ValueError):
-            inst = set()
-        return (covered & inst if inst else covered), inst, None
+        res = _le.select_face_covered_lines(root_s, rel, tests_glob=tests_glob)
+        if res["empty_face"]:
+            return None, None, (
+                "projection_failed: empty selection face: tests_glob "
+                f"{tests_glob!r} matched no test scripts in the mapping "
+                "selection — refusing authoritative 0.0% (named sentinel; "
+                "check the glob or omit --tests to cover the mapped face)")
+        return set(res["covered_lines"]), set(res["instrumentable_lines"]), None
 
     def _arm_record(arm: str, rel: str, lines: set, inst: set,
                     state_rec: dict) -> dict:

@@ -306,22 +306,20 @@ def seed_projection(project_root: Path, target: Path,
                     tests_glob: str = "res://tests/",
                     identity=None, legacy_compat: bool = False) -> str:
     """SEE-1594 S2：经生产写侧落 /2 派生缓存条目（绑定映射内容与执行
-    证据；A04 后 prefilter store 层的唯一合法种子方式）。返回账本标识路径。
-
-    B07a：账本种子后用 `_legacy_doc` 组装的内存 doc（零旧图落盘）走
-    `coverlink.project_coverage_from_map` 既有投影入口落缓存条目；
-    `legacy_compat=True` 时额外过渡写出旧图（C4，B09 前清零）。"""
+    证据）。B07b 三写种子：账本（prefilter live 层供面）+ 旧图与旧投影
+    缓存（selection 侧 truth_select 属 B08 仍读旧图；旧口径测试直调
+    `load_projected_coverage` 的读回面）。`legacy_compat=True` 返回旧图
+    路径（供 selection 断言），否则返回账本标识路径（P3）。"""
     from godot_qa_toolkit import coverlink
     from godot_qa_toolkit.mutation import truth_select  # noqa: F401 — 保留 BUILD 传递依赖（闭包含 mutation）
     project_root = Path(project_root)
     inst = dict(instrumentable)
-    if legacy_compat:
-        map_file = line_facts_map(project_root, facts,
-                                  instrumentable=inst, legacy_compat=True)
-        doc = json.loads(Path(map_file).read_text(encoding="utf-8"))
-    else:
-        _seed_ledger(project_root, facts, instrumentable=inst, probes=640)
-        doc = _legacy_doc(project_root, facts, instrumentable=inst, probes=640)
+    # B07b 恒种账本（prefilter live 层供面）；legacy 只额外写旧图 + 返回
+    # 旧图路径（selection 侧 truth_select 属 B08 仍读旧图）。
+    _seed_ledger(project_root, facts, instrumentable=inst, probes=640)
+    map_file = line_facts_map(project_root, facts,
+                              instrumentable=inst, legacy_compat=True)
+    doc = json.loads(Path(map_file).read_text(encoding="utf-8"))
     pristine = ams._fresh_recipe_hash(str(project_root))
     covered, why = coverlink.project_coverage_from_map(
         str(project_root), doc, str(target), scripts, tests_glob,

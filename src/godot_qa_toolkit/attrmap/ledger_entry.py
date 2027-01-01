@@ -16,12 +16,14 @@ __all__ = [
     "file_probe_coverage",
     "file_probe_coverage_batch",
     "freshness_state",
+    "ledger_fingerprint",
     "gherkin_face_for",
     "instrumentable_lines_of",
     "line_to_features",
     "record_query",
     "refresh_ledger",
     "select_and_renew",
+    "select_face_covered_lines",
     "select_tests",
     "target_universe",
     "verdict_baseline_snapshots",
@@ -73,6 +75,28 @@ def file_probe_coverage_batch(project_root, rels, *, tests_glob=None,
     return ledger_query.file_probe_coverage_batch(
         project_root, rels, tests_glob=tests_glob, scripts=scripts,
         heads=heads, records=records)
+
+
+def select_face_covered_lines(project_root, rel, *, tests_glob=None,
+                              scripts=None) -> dict:
+    """按选面求覆盖行（B07b 三消费入口共用单源；薄委托
+    `ledger_query.select_face_covered_lines`）。返回 `{"scripts",
+    "covered_lines", "instrumentable_lines", "empty_face"}`——`empty_face`
+    为给了 `tests_glob` 且候选过滤后为空，消费方按各自域语义处置。"""
+    from godot_qa_toolkit.attrmap import ledger_query
+
+    return ledger_query.select_face_covered_lines(
+        project_root, rel, tests_glob=tests_glob, scripts=scripts)
+
+
+def ledger_fingerprint(project_root) -> str:
+    """账本绑定指纹（B07b 派生缓存绑定单源；薄委托
+    `ledger_query.ledger_fingerprint`）：账本读门组装单源结果的排序稳定
+    sha256——任一记录/目标/环境漂移即变，派生缓存读回时比对，不匹配即
+    按未命中回退（宁 miss 不假过滤）。"""
+    from godot_qa_toolkit.attrmap import ledger_query
+
+    return ledger_query.ledger_fingerprint(project_root)
 
 
 def verdict_facts(project_root, *, tests_glob=None) -> dict:

@@ -35,8 +35,9 @@ from godot_qa_toolkit.mutation.prefilter import resolve_coverage_for_prefilter
 from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
 from godot_qa_toolkit.mutation.truth_select import parse_lines_spec
 from godot_qa_toolkit import cli_mutation_run
+from godot_qa_toolkit.digest import sha256_file
 
-from tests.unit.attribution_fixtures import install_recipe
+from tests.unit.attribution_fixtures import install_recipe, line_facts_map
 
 SRC = ("extends RefCounted\n"
        "\n"
@@ -457,6 +458,10 @@ def test_explicit_tests_discloses_line_selection_not_used(tmp_path,
 def test_prefilter_live_projection_then_cache(tmp_path):
     proj, target = _project(tmp_path)
     map_path = _line_map(proj, target)
+    # B07b 账本口径：行事实种账本（4/7 → test_a、10 → test_b、inst 1..13）。
+    line_facts_map(proj, {"test_a.gd::t1": {"calc.gd": [4, 7]},
+                          "test_b.gd::t2": {"calc.gd": [10]}},
+                   instrumentable={"calc.gd": list(range(1, 14))})
     glob = "res://.gqt-attr-select/proj-test/"
     cov, inst, reason, source = resolve_coverage_for_prefilter(
         str(proj), str(target), glob,
@@ -478,15 +483,21 @@ def test_prefilter_live_projection_then_cache(tmp_path):
 
 
 def test_prefilter_store_takes_priority(tmp_path):
-    """SEE-1594 A04/A05：store 层 = /2 派生缓存（绑定当前映射）；命中优先
-    于 live 投影——种子行事实不同于映射事实可证先后。"""
+    """SEE-1594 A04/A05（B07b 账本绑定口径）：store 层 = /2 派生缓存
+    （绑定账本指纹）；命中优先于 live 投影——种子行事实不同于缓存事实
+    可证先后。"""
     proj, target = _project(tmp_path)
-    map_path = _line_map(proj, target)
-    doc = json.loads(Path(map_path).read_text(encoding="utf-8"))
-    rel = "calc.gd"
-    binding = coverlink._projection_binding(doc, rel)
-    assert binding is not None
+    _line_map(proj, target)
+    # 账本行事实 {4,7}；缓存条目写 {2}——store 命中优先于账本 live 可证。
+    line_facts_map(proj, {"test_a.gd::t1": {"calc.gd": [4, 7]}},
+                   instrumentable={"calc.gd": [1, 2, 3, 4, 5, 6]})
+    from godot_qa_toolkit.attrmap import ledger_entry as _le
+    fingerprint = _le.ledger_fingerprint(str(proj))
     glob = "res://tests/"
+    binding = {"source": coverlink.PROJECTION_SOURCE_LEDGER,
+               "ledger_fingerprint": fingerprint,
+               "tests_glob": glob,
+               "target_file_sha256": sha256_file(target)}
     assert save_coverage({2}, 6, str(proj), str(target), glob,
                          instrumentable_lines={1, 2, 3, 4, 5, 6},
                          projection=binding) is True
@@ -499,14 +510,18 @@ def test_prefilter_store_takes_priority(tmp_path):
 def test_prefilter_stale_map_falls_back_unfiltered_with_reasons(tmp_path):
     proj, target = _project(tmp_path)
     _line_map(proj, target)
+    # B07b 账本口径：行事实种账本后改目标 → 记录过期 → live 层按 P6
+    # 回退不过滤（宁多跑不假过滤）。
+    line_facts_map(proj, {"test_a.gd::t1": {"calc.gd": [4, 7]}},
+                   instrumentable={"calc.gd": [4, 7]})
     target.write_text(SRC.replace("\treturn a + b", "\treturn a + b + 0"))
     cov, inst, reason, state = resolve_coverage_for_prefilter(
         str(proj), str(target), "res://.gqt-attr-select/x/",
         scripts=["res://tests/unit/test_a.gd"])
     assert cov is None and inst is None
     assert state == "store_miss"
-    # C3-R20 迁移：stale 原因经契约视图具名（内容面因素文案）
-    assert "target file drift" in (reason or "")
+    # B07b 改钉（账本口径）：stale 原因经账本记录过期具名
+    assert "ledger records stale" in (reason or "")
 
 
 def test_prefilter_identity_drift_reason_kept_in_fallback(tmp_path):
@@ -533,6 +548,11 @@ def test_mutation_default_line_mode_uses_projection_prefilter(tmp_path,
     不再常态 store miss（披露 source=projection_live）。"""
     proj, target = _project(tmp_path)
     _line_map(proj, target)
+    # B07b 账本口径：行事实种账本（4/7 → test_a、10 → test_b、inst 1..13；
+    # 行 13 无行事实 → uncovered 标记）。
+    line_facts_map(proj, {"test_a.gd::t1": {"calc.gd": [4, 7]},
+                          "test_b.gd::t2": {"calc.gd": [10]}},
+                   instrumentable={"calc.gd": list(range(1, 14))})
     rec = _GutRecorder()
     monkeypatch.setattr(runner, "_run_gut_on_project", rec)
     # 行 10（test_b）无 test_a 覆盖 → 但文件级测试面含 test_a+test_b →
@@ -622,14 +642,13 @@ def test_plan_file_chunks_records_requested_jobs(tmp_path):
 
 
 def test_prefilter_projection_handles_res_identity(tmp_path):
-    """端到端回归：映射行事实身份为全路径（res://）时投影并集仍非空——
-    修复前按裸名比对会静默产出空 covered（全量假 uncovered）。"""
+    """端到端回归（B07b 账本口径）：账本行事实身份为全路径（res://）时
+    投影并集仍非空——修复前按裸名比对会静默产出空 covered（全量假
+    uncovered）。"""
     proj, target = _project(tmp_path)
-    doc = _map_doc(proj, target, {
-        4: ["res://tests/unit/test_a.gd::t1"],
-        7: ["res://tests/unit/test_a.gd::t1"],
-    })
-    _write_map(proj, doc)
+    line_facts_map(proj, {
+        "res://tests/unit/test_a.gd::t1": {"calc.gd": [4, 7]}},
+        instrumentable={"calc.gd": [4, 7]})
     cov, inst, reason, source = resolve_coverage_for_prefilter(
         str(proj), str(target), "res://.gqt-attr-select/res-ident/",
         scripts=["res://tests/unit/test_a.gd"])

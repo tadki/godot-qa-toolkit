@@ -84,6 +84,13 @@ EXPECTED_SIGNATURES = {
         {"tests_glob": None, "scripts": None, "heads": None, "records": None},
         ["tests_glob", "scripts", "heads", "records"],
     ),
+    "ledger_fingerprint": (
+        ["project_root"], {}, []),
+    "select_face_covered_lines": (
+        ["project_root", "rel", "tests_glob", "scripts"],
+        {"tests_glob": None, "scripts": None},
+        ["tests_glob", "scripts"],
+    ),
     "verdict_facts": (
         ["project_root", "tests_glob"], {"tests_glob": None}, ["tests_glob"]),
     "verdict_baseline_snapshots": (

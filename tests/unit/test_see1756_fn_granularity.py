@@ -247,8 +247,8 @@ class TestSiteFnGranularity:
         assert sel["source"] == "file_fallback"
         assert sel["reason"] == "function_not_in_mapping"
         assert sel["tests"] == ["res://tests/unit/test_a.gd"]
-        # site_granularity fn 模式：位点保留（文件级回退测试集）——
-        # selection_meta 用真实 resolve_selection 信封（tests=文件级选面）。
+        # site_granularity fn 模式（公开入口）：位点保留（文件级回退测试
+        # 集）——selection_meta 用真实 resolve_selection 信封。
         file_sel = truth_select_mod.resolve_selection(
             str(proj), str(proj / "calc.gd"))
         assert file_sel["source"] == "runtime_mapping"
@@ -256,9 +256,9 @@ class TestSiteFnGranularity:
                 "tests": file_sel["tests"],
                 "tests_glob": file_sel["tests_glob"],
                 "mapping": file_sel["mapping"]}
-        faces, selections, _mapped = planner._site_fn_granularity(
-            str(proj), proj / "calc.gd", SRC, "res://calc.gd",
-            meta, [_mutant(3, "c.gd#func:alpha#1")])
+        faces, selections, _mapped, _inst = planner.site_granularity(
+            str(proj), proj / "calc.gd", SRC,
+            [_mutant(3, "c.gd#func:alpha#1")], meta, select_mode="fn")
         assert faces is not None and selections is not None
         assert selections["c.gd#func:alpha#1"] == \
             ["res://tests/unit/test_a.gd"]
@@ -288,7 +288,8 @@ class TestSiteFnGranularity:
             truth_select_mod.resolve_function_selection(
                 str(proj), str(proj / "calc.gd"), ALPHA_FID)
         assert ei.value.reason == "ambiguous_test_names"
-        faces, selections, _mapped = planner._site_fn_granularity(
-            str(proj), proj / "calc.gd", SRC, "res://calc.gd",
-            self._meta(proj), [_mutant(4, "c.gd#func:alpha#1")])
+        faces, selections, _mapped, _inst = planner.site_granularity(
+            str(proj), proj / "calc.gd", SRC,
+            [_mutant(4, "c.gd#func:alpha#1")], self._meta(proj),
+            select_mode="fn")
         assert faces is None and selections is None

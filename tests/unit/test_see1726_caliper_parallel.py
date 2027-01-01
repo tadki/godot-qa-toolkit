@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import inspect
 from functools import partial
 
@@ -460,7 +462,7 @@ def test_run_parallel_gate_requires_explicit_multisite_jobs(tmp_path,
         return sentinel
 
     monkeypatch.setattr(caliper_parallel, "run_parallel", fake_parallel)
-    r = runner.run_mutation(str(target), str(proj), budget=10,
+    r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                             select_lines=[4, 7], reuse_coverage=False,
                             select_mode="full", jobs=4)
     assert r is sentinel
@@ -490,7 +492,7 @@ def test_run_serial_when_jobs_one_or_mutation_only(tmp_path, monkeypatch):
         if "select_ids" in kwargs:
             continue
         with pytest.raises(_Boom):
-            runner.run_mutation(str(target), str(proj), budget=10,
+            runner_batch.run_mutation(str(target), str(proj), budget=10,
                                 reuse_coverage=False, select_mode="full",
                                 **kwargs)
     assert calls == []

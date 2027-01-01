@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 from godot_qa_toolkit.mutation.planner import coverage_gate_callback
 from godot_qa_toolkit.mutation.sitegate import GateOutcome, decide
 from godot_qa_toolkit.mutation.ops import Mutant
@@ -113,7 +115,7 @@ def test_all_load_time_zero_execution_not_no_sites(tmp_path):
     from godot_qa_toolkit.mutation import runner as mrunner
     disc = {"count": 2, "sites": {"d1": 20, "d2": 33},
             "site_decisions": {"d1": "load_time", "d2": "load_time"}}
-    r = mrunner._execute_planned(
+    r = runner_batch._execute_planned(
         "x.gd", str(tmp_path), "src", "src", [], [], [], [], [], [],
         {"load_time": disc}, 10, None, None, 60, None, None, 2.0, "h",
         None, True, 2)
@@ -145,7 +147,7 @@ def test_run_mutation_level_all_load_time_real_wiring(tmp_path,
         raise AssertionError("全 load_time 不得触发任何 GUT 调用")
 
     monkeypatch.setattr(mrunner, "_run_gut_on_project", no_gut)
-    r = mrunner.run_mutation(str(target), str(proj), budget=10,
+    r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                              reuse_coverage=False)
     s = r["summary"]
     assert s.get("load_time") == disc, s

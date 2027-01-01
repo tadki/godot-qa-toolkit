@@ -3,6 +3,8 @@
 不删、显式披露）。
 """
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import json
 import sys
 from pathlib import Path
@@ -146,7 +148,7 @@ class TestV1Supersession:
             return (1, "* test_x\n\t\ttest_x [Failed]")
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/")
         assert r["summary"]["killed"] == 3
         assert calls["n"] == 4  # baseline + 3（v1 历史不迁移不读取——A14 后

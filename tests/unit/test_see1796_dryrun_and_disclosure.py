@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import contextlib
 import hashlib
 import io
@@ -218,7 +220,7 @@ def _dirty_abort_run(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("GQT_MAP_SOURCE", "off")
     monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
     baseline = {"rc": 1, "tail": "- test_fa\n[Failed]\n", "elapsed": 0.5}
-    return runner_mod.run_mutation(
+    return runner_batch.run_mutation(
         file_path=str(gd), project_root=proj, budget=10, timeout_s=60,
         select_lines=[3, 5], jobs=4,
         break_on_baseline_failure=True, precomputed_baseline=baseline)
@@ -236,7 +238,7 @@ class TestSee1811DisclosureBudget:
         root = Path(os.environ["GQT_PERF_BUDGET_DIR"])
         asks = _spy_ask(monkeypatch)
         before = _files_with_hash(root)
-        result = runner_mod.run_mutation(
+        result = runner_batch.run_mutation(
             file_path=str(gd), project_root=proj, dry_run=True,
             select_lines=[3, 5], jobs=4, timeout_s=60)
         after = _files_with_hash(root)

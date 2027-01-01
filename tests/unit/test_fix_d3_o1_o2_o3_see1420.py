@@ -5,6 +5,8 @@ manifest 告警）+ O2（executed 实际执行语义）+ O3（--mutate-all 披�
 每项断言均锚定修复前的具体错误形态（红→绿实证）。
 """
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import sys
 from pathlib import Path
 
@@ -88,7 +90,7 @@ class TestD3NonInstrumentableNotUncovered:
         _seed(proj, target, set(), {7})
         monkeypatch.setattr(mrunner, "_run_gut_on_project", _mk_kill_fake())
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  select_mode="line", reuse_coverage=True)
         s = r["summary"]
         # 行 3/4（不可插桩）位点绝不标 uncovered（原修复意图不变）
@@ -194,7 +196,7 @@ class TestO2ExecutedIsActualExecution:
 
         monkeypatch.setattr(_rep, "_split_invalid_mutants",
                             split_with_one_invalid)
-        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/", mutate_all=True)
         s = r["summary"]
         # 8 位点（手算见 §13 口径）；1 个被静态预检剔除 → 实际执行 7
@@ -210,7 +212,7 @@ class TestO2ExecutedIsActualExecution:
                "\treturn a + 1\n")
         proj, target = _write_project(tmp_path, src)
         monkeypatch.setattr(mrunner, "_run_gut_on_project", _mk_kill_fake())
-        r = mrunner.run_mutation(str(target), str(proj), budget=2,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob="res://tests/", mutate_all=True)
         s = r["summary"]
         assert s["executed"] == 2
@@ -268,7 +270,7 @@ class TestO3MutateAllDisclosureAligned:
                                                    monkeypatch):
         proj, target = _write_project(tmp_path, INIT_SRC)
         monkeypatch.setattr(mrunner, "_run_gut_on_project", _mk_kill_fake())
-        r = mrunner.run_mutation(str(target), str(proj), budget=50,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=50,
                                  tests_glob="res://tests/", mutate_all=True)
         s = r["summary"]
         for key in ("retry_total", "executed", "untouched_ranges",

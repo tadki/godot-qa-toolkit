@@ -17,7 +17,7 @@
 | 抖动即红 | `common --flaky_test_attempts=1` | 禁重试掩盖抖动 |
 | 本地并发 | `test --local_test_jobs=8` | 限 8 路防子进程挤爆计时敏感用例，命令行可覆盖 |
 
-仓内不配远端缓存/执行与默认 `test_tag_filters`；`py_test` 无 `manual` 标签，裸 `bazel test //...` 含 27 个真机目标。主检出 `/home/jerry/tools/godot-qa-toolkit` 里不跑 Bazel，只在受管 worktree / 隔离副本跑。
+仓内不配远端缓存/执行与默认 `test_tag_filters`；`py_test` 无 `manual` 标签，裸 `bazel test //...` 含 28 个真机目标。主检出 `/home/jerry/tools/godot-qa-toolkit` 里不跑 Bazel，只在受管 worktree / 隔离副本跑。
 
 ## 常用命令
 
@@ -42,7 +42,7 @@ bazel test //:ruff_f821_test --nocache_test_results
 # 增删测试或改 import 后更新 Gazelle 账本（rc=0，无 failed to parse 告警）
 bazel run //:gazelle
 
-# 列出 27 个真机目标
+# 列出 28 个真机目标
 bazel query 'attr(tags, "real_godot", kind("py_test rule", //tests/...))' --output=label
 
 # 定位本次运行的 JUnit test.xml 根目录
@@ -53,12 +53,12 @@ bazel info bazel-testlogs
 |---|---|---|
 | 新鲜度三目标 | `bazel test //:gazelle_test //:requirements_test //:gazelle_python_manifest_test` | rc=0；判据见 [testing-lint.md](testing-lint.md)「Bazel 适配 lint 与门目标」 |
 | 三道静态门 | `bazel test //:ruff_f821_test //:import_gate_test //:complexity_gate_test` | rc=0（分别输出 `ruff F821 clean`、`import gate: compileall + 19 leaves PASS`、`complexity gate PASS`）；负控含 `F821`、叶子 import 失败、复杂度超限时非零退出 |
-| KOL 名单一致性 | `bazel test //:kol_targets_manifest_test` | rc=0，`kol_targets: 4 entries PASS` |
-| 18 条上限与基线 | `PYTHONPATH="$PWD/src" python3 tools/lint/see1819_cap.py` | 末行 `manifest_entries=102 checked_files=<非真机收集文件数> PASS`、rc=0（口径见 [testing-lint.md](testing-lint.md)） |
+| KOL 名单一致性 | `bazel test //:kol_targets_manifest_test` | rc=0，`kol_targets: 5 entries PASS` |
+| 18 条上限与基线 | `PYTHONPATH="$PWD/src" python3 tools/lint/see1819_cap.py` | 末行 `manifest_entries=101 checked_files=<非真机收集文件数> PASS`、rc=0（口径见 [testing-lint.md](testing-lint.md)） |
 
 缓存差异：`//:gazelle_test` 自带 `external`、`no-cache`、`no-sandbox` 每次真跑；`//:gazelle_python_manifest.test`（`test_suite` 展开的 `go_test`）与 `//:requirements_test` 输入未变可命中缓存。
 
-真机目标接线（输入钉法与升级见 [testing-ci-gate.md](testing-ci-gate.md)「Bazel 真机车道与 GUT 钉值」，影响因素见 [testing-gate.md](testing-gate.md)「真机影响因素盘点表」）：`REAL_GODOT_LABELS` 27 个目标去 `fast`/`manual` 加 `real_godot`（不带 `no-cache`，走原生结果缓存与依赖图选测）；`data` 加 `@godot_engine//:godot`、`@gut//:gut`、`@gut//:gut_cmdln`；`env` 传 `GQT_GODOT_BIN`（`$(rootpath @godot_engine//:godot)`）与 `GQT_FORMS_GUT_CMDLN`（`$(rootpath @gut//:gut_cmdln)`），由 `conftest._see1820_resolve_real_input_paths` 解析为绝对路径；`args` 前导 `["-p", "no:randomly", "-m", "real_godot"]`（漏 `-m` 会被默认 `not real_godot` 反选成 0 条）；默认沙箱、`timeout` 缺省 `"long"`，日常加 `--local_test_jobs=4`。
+真机目标接线（输入钉法与升级见 [testing-ci-gate.md](testing-ci-gate.md)「Bazel 真机车道与 GUT 钉值」，影响因素见 [testing-gate.md](testing-gate.md)「真机影响因素盘点表」）：`REAL_GODOT_LABELS` 28 个目标去 `fast`/`manual` 加 `real_godot`（不带 `no-cache`，走原生结果缓存与依赖图选测）；`data` 加 `@godot_engine//:godot`、`@gut//:gut`、`@gut//:gut_cmdln`；`env` 传 `GQT_GODOT_BIN`（`$(rootpath @godot_engine//:godot)`）与 `GQT_FORMS_GUT_CMDLN`（`$(rootpath @gut//:gut_cmdln)`），由 `conftest._see1820_resolve_real_input_paths` 解析为绝对路径；`args` 前导 `["-p", "no:randomly", "-m", "real_godot"]`（漏 `-m` 会被默认 `not real_godot` 反选成 0 条）；默认沙箱、`timeout` 缺省 `"long"`，日常加 `--local_test_jobs=4`。
 
 ## 账本（BUILD）与 Gazelle 规则
 
@@ -111,10 +111,10 @@ bazel test //tests/unit:test_foo //:gazelle_test
 
 | 常量表 | 所在文件 | 挂法与理由 |
 |---|---|---|
-| `KOL_TARGET_LABELS` | `bazel/defs.bzl` | 4 个 KOL 目标加三标签与两棵 tar；因 `kol_targets_manifest_check.py` 正则直读该文件而放这里 |
-| `REAL_GODOT_LABELS` | `bazel/test_tables.bzl` | 27 个真机目标名单；接线见「常用命令」末段 |
+| `KOL_TARGET_LABELS` | `bazel/defs.bzl` | 5 个 KOL 目标加三标签与两棵 tar；因 `kol_targets_manifest_check.py` 正则直读该文件而放这里 |
+| `REAL_GODOT_LABELS` | `bazel/test_tables.bzl` | 28 个真机目标名单；接线见「常用命令」末段 |
 | `CLI_SUBPROC_TEST_LABELS` | `bazel/test_tables.bzl` | 子进程调 `gqt` 的目标 `data` 加 `//tools/gates:gqt_cli`（子进程输入，非 import `deps`） |
-| `SCAN_TEST_LABELS` | `bazel/test_tables.bzl`（实测 39 标签） | `data` 加 `//:gqt_all_py_tree`、`//:gqt_repo_data_tree`、`//:gqt_features`、`//:github_tree` |
+| `SCAN_TEST_LABELS` | `bazel/test_tables.bzl`（实测 44 标签） | `data` 加 `//:gqt_all_py_tree`、`//:gqt_repo_data_tree`、`//:gqt_features`、`//:github_tree` |
 | `EXTRA_DATA_BY_LABEL` / `EXTRA_DEPS_BY_LABEL` | `bazel/test_tables.bzl` | 按单个目标精确补 `tests/fixtures/`、`benchmarks` 目标、`tests/bdd` 树与动态 `importlib` 模块 |
 
 `gqt_all_py_tree` 含 src 各包 `py_tree`、benchmarks `py_binary` 与 tests 各包 `py_tree`/`data_tree`；`gqt_repo_data_tree` 含 `scripts/**`、`docs/**`、`benchmarks/**`、根配置与 `evidence/**`（排除 `BUILD.bazel`、`third_party/**` 等）。改 `docs/` 会触发这些扫描目标重跑（真实输入面）；改文档后至少跑 `//:gazelle_test` 与 `//tests/unit:test_see1594_governance_semantics_gate`。
@@ -157,14 +157,15 @@ KOL_DIR=/path/to/KingOfLikes-Godot GODOT_MCP_DIR=/path/to/godot-mcp \
 
 ### 目标、三标签与缓存边界
 
-4 个 `KOL_TARGET_LABELS` 目标与 `bazel/kol_targets_see1819.txt` 由 `//:kol_targets_manifest_test` 核对一致。标签恰为 `["fast", "local", "no-cache", "no-remote-exec"]`（不带 `external`），`data` 同时挂两棵 tar：
+5 个 `KOL_TARGET_LABELS` 目标与 `bazel/kol_targets_see1819.txt` 由 `//:kol_targets_manifest_test` 核对一致。标签恰为 `["fast", "local", "no-cache", "no-remote-exec"]`（不带 `external`），`data` 同时挂两棵 tar：
 
 | 目标 | 输入与用途 |
 |---|---|
 | `//tests/bdd:test_see1288_fork_cli` | 树 2 tar；fork CLI 真子进程执行，需宿主 `node` 与预构建 `server/dist` |
 | `//tests/bdd:test_see1546_wp1a_kol` | 树 1 tar；wp1a BDD 真实 KOL 树钉 |
 | `//tests/unit:test_complexity_wp1a_see1546` | 树 1 tar；复杂度真树钉 |
-| `//tests/unit:test_risk_see1546` | 树 1 tar；风险真树钉 |
+| `//tests/unit:test_risk_crap_contract` | 树 1 tar；风险真树钉（CRAP-Line 公式与状态契约） |
+| `//tests/unit:test_risk_identity_shadow` | 树 1 tar；风险真树钉（identity/probe、shadow 选择与 performance 契约） |
 
 - **标签语义与缓存边界**：`no-cache` 只关 disk cache（官方算本地缓存）与远端缓存的结果读写，不关本地 persistent action cache（同 output base 再跑仍可能 `(cached) PASSED`）；`local` 强制本地执行，`no-remote-exec` 禁远端执行。不用 `external`（每次重跑却仍写缓存；`gazelle_test` 的 `external` 属官方新鲜度宏）。
 - **CI 三窄缓存路径**（`ci-bazel.yml` 两 job 与 prewarm 的 `actions/cache@v4` 各仅三条）：`~/.cache/bazel-bin/8.9.0`、`~/.cache/bazel/*/cache/repos`（`<output_user_root>/cache/repos`）、`~/.cache/bazel-disk-cache`。绝不缓存整个 `~/.cache/bazel`（含 `execroot`、`bazel-out`、`_tmp` 会把 KOL 内容带进 GitHub 缓存）。
@@ -173,7 +174,7 @@ KOL_DIR=/path/to/KingOfLikes-Godot GODOT_MCP_DIR=/path/to/godot-mcp \
 
 | 情形 | Bazel 车道（`TEST_SRCDIR` 或 `RUNFILES_DIR` 在位） | 原生 `pytest` 车道（非 Bazel） |
 |---|---|---|
-| 树 1 不可得 | 缺 tar 先输入解析红；夹具取不到一律 `pytest.fail`，`skipped=0` | 无 tar 且无 KOL 检出时 `test_see1546_wp1a_kol.py` 模块级 skip，另两文件部分函数 `skipif` 跳过；KOL 在位实跑 |
+| 树 1 不可得 | 缺 tar 先输入解析红；夹具取不到一律 `pytest.fail`，`skipped=0` | 无 tar 且无 KOL 检出时 `test_see1546_wp1a_kol.py` 模块级 skip，另三文件部分函数 `skipif` 跳过；KOL 在位实跑 |
 | 树 2 不可得 | 缺 tar 先输入解析红；收集期 `_tree2_path()` 无合格树 2 抛 `pytest.UsageError` 非零退出，`skipped=0` | `pytest.skip(..., allow_module_level=True)` 模块级跳过（D-006，2026-12-27 Atlas 裁决） |
 
 - **原生对照 `fork_cli`**：`native-fast-pytest` 按树 2 底提交 `ae05b3e5…`（`submodules: recursive`）检出 KOL 到 `KingOfLikes-Godot` 并设 `SEE1288_REPO`；Bazel 车道用树 2 tar（含 `launch/`）实跑不跳过。
@@ -198,17 +199,17 @@ KOL_DIR=/path/to/KingOfLikes-Godot GODOT_MCP_DIR=/path/to/godot-mcp \
 选测靠 Bazel 原生 `rdeps` 与结果缓存。`tests/` 测试目标 `deps` 都直挂 `//tests:conftest`，依赖图都含其传递闭包。
 
 - **闭包实测**（2026-12-29 于本分支 `bazel query`）：`deps(//tests:conftest) intersect kind("py_library rule", //src/...)` 为 **2** 个 `py_library`（`//src/godot_qa_toolkit/gutexec:gutexec`、`//src/godot_qa_toolkit:digest`）；`tests/bdd:plugin` 的 py_test `rdeps` 为 **13** 个 `//tests/bdd:*` 目标（非 BDD 单测不进入）。根 `conftest.py` 不静态 import `attrmap` 与 `tests.bdd.plugin`（模式环境变量名用常量 `GQT_ATTRIBUTION_MAP_MODE`、账本仅在 `map_source` 已入 `sys.modules` 时复位），业务侧只保留 `gutexec.perf`。
-- **影响面双探针**（`rdeps` py_test 命中数、真机命中）：`//src/godot_qa_toolkit:cli_envelope.py` 为 **197** 个、真机 **11/27**；`//src/godot_qa_toolkit:map_errors.py` 为 **66** 个、真机 **2/27**（公开错误类型定义在 `map_error_types.py`，`map_errors.py` 作兼容再导出，命中为直接引用兼容叶的目标与全树扫描类目标）。日常 `bazel test` 叠加结果缓存跳过未变目标。
+- **影响面双探针**（`rdeps` py_test 命中数、真机命中；2027-01-02 于 `1fd54cca` `bazel query` 实测）：`//src/godot_qa_toolkit:cli_envelope.py` 为 **210** 个、真机 **12/28**；`//src/godot_qa_toolkit:map_errors.py` 为 **71** 个、真机 **2/28**（公开错误类型定义在 `map_error_types.py`，`map_errors.py` 作兼容再导出，命中为直接引用兼容叶的目标与全树扫描类目标）。日常 `bazel test` 叠加结果缓存跳过未变目标。
 - **公共背包防回归 lint**：`tests/unit/test_conftest_dependency_lint.py` 全 AST（含函数体内）检查根 `tests/conftest.py`：禁 `import *`；`godot_qa_toolkit*` / `tests.bdd*` import 须在白名单 `ALLOWED_ROOT_CONFTEST_IMPORTS`（仅 `godot_qa_toolkit.gutexec.perf`）；纯 Python AST 静态 `src/godot_qa_toolkit/` 传递闭包文件数上限 `MAX_SRC_CLOSURE_FILES = 10`（实测 8）。
 
-目标计数口径（2026-12-29 于本分支实测 `git ls-files` 与 `bazel query`，随增删测试变化）：
+目标计数口径（2027-01-02 于 `1fd54cca` 实测 `git ls-files` 与 `bazel query`，随增删测试变化）：
 
 | 口径 | 实测值 | 查法与构成 |
 |---|---|---|
-| `tests/**/test_*.py` 数 = `py_test` 目标数 | **546 = 546** | `git ls-files 'tests/**/test_*.py'` 与 `bazel query 'kind("py_test rule", //tests/...)'` |
-| `real_godot` 真机目标 | **27** | `attr(tags, "real_godot", kind("py_test rule", //tests/...))`（10 原纯真机 + 17 `tests/real`，无 `manual`） |
-| `tests/` 下 `fast` 标签目标 | **519** | `attr(tags, "fast", kind("py_test rule", //tests/...))`（546 - 27） |
-| 日常 `--test_tag_filters=-real_godot //...` 目标数 | **526** | `tests(//...) except attr(tags, "real_godot", tests(//...))` = 519 + 7 个根非真机测试目标（5 个手写门、`//:gazelle_test`、套件展开 `//:gazelle_python_manifest.test`）；`tests(//...)` 全展开 553 |
+| `tests/**/test_*.py` 数 = `py_test` 目标数 | **568 = 568** | `git ls-files 'tests/**/test_*.py'` 与 `bazel query 'kind("py_test rule", //tests/...)'` |
+| `real_godot` 真机目标 | **28** | `attr(tags, "real_godot", kind("py_test rule", //tests/...))`（11 个 `tests/real/` 之外的目标 + 17 `tests/real`，无 `manual`） |
+| `tests/` 下 `fast` 标签目标 | **540** | `attr(tags, "fast", kind("py_test rule", //tests/...))`（568 - 28） |
+| 日常 `--test_tag_filters=-real_godot //...` 目标数 | **547** | `tests(//...) except attr(tags, "real_godot", tests(//...))` = 540 + 7 个根非真机测试目标（5 个手写门、`//:gazelle_test`、套件展开 `//:gazelle_python_manifest.test`）；`tests(//...)` 全展开 575 |
 
 - `*_bootstrap` 是 `py_binary` 非测试目标，不计入上表。
 - **与原生逐条对账方法**：同机放好两棵 tar 时，比对原生 `-m "not real_godot"` nodeid 与 `"$(bazel info bazel-testlogs)"` 下 `test.xml` 的 `<testcase>`（`classname` 转 `路径.py` + 类名拼 `name`，保留参数化后缀）的 `comm -3`。通过条件：双向差 0、`failures=0`、`errors=0`、KOL 无 `<skipped/>`；总条数不写死。
@@ -223,7 +224,7 @@ KOL_DIR=/path/to/KingOfLikes-Godot GODOT_MCP_DIR=/path/to/godot-mcp \
 - **独立预热**：`ci-bazel-prewarm.yml` 只有 `schedule`（`17 3 * * *` UTC）与 `workflow_dispatch`（无 `pull_request`），job `prewarm` 无 `if`、零 pip，跑快慢全量预热保存 master 作用域缓存；prewarm 的 key 因 `github.job` 为 `prewarm` 由第二行公共前缀供 PR 回退命中。
 - **KOL tar 实际机制（局部 `git -C ... config` + 无 `--filter` 三 SHA fetch，具名 fail-fast）**：`actions/setup-node@v4`（`20`）在 tar 步骤前；tar 步骤无 `if: env.KOL_TOKEN != ''`，首查 `KOL_TOKEN`（`${{ secrets.KOL_CHECKOUT_TOKEN }}`）为空即报 `KOL tar fail-fast: KOL_CHECKOUT_TOKEN is empty` 退出 1；在 `/tmp/kol`、`/tmp/godot-mcp` 用 `git -C /tmp/kol config url."https://x-access-token:${KOL_TOKEN}@github.com/".insteadOf "https://github.com/"`（godot-mcp 同理）把 token 写进**临时仓局部 `.git/config`**（不用 `git -c` 命令级注入、不写 `--global`，`.git` 在 `/tmp` 且 `git archive` 只取 tree）；**无 `--filter=` partial clone**，用 `git fetch --depth=1 origin <SHA>` 显式拉三个钉值 SHA（KOL `232a1580…`、`ae05b3e5…` 与 godot-mcp `db4270e9…`），再 `git archive` 树 1、跑 `bazel/make_kol_tree2_tar.sh` 制树 2；每步失败具名 `KOL tar fail-fast` 退出 1，无 `|| true` / `|| echo` 吞错。
 - **`Configure git auth for Bazel repository fetch`（`Bazel test` 前的 `@gut` 鉴权）**：三窄缓存之后、`Bazel test` 之前（门禁两 job 与 prewarm 一致）执行：查 `KOL_TOKEN` 非空后 `git config --global url."https://x-access-token:${KOL_TOKEN}@github.com/".insteadOf "https://github.com/"` 写 `$HOME/.gitconfig` 并 `chmod 600`。原因：`real_inputs.bzl` 的 `git_repository(name = "gut")` 由 Bazel server 子进程 fetch 私有 KOL 仓，只读 `$HOME` 全局 git 配置、读不到 `/tmp/kol` 局部 config。`$HOME/.gitconfig` 不在任何 `actions/cache` `path` 内、不进测试 `env`、runfiles 或 tar。
-- **旧门退役、原生对照与 JUnit**：`ci-pytest.yml`（旧 `Fast pytest (unit + BDD, Python 3.12)`）与 py310 兼容专扫已删除；`ci-realmachine.yml` 原生 `standalone` 每天一次（北京时间 12:00，UTC `0 4 * * *`，保留手动触发；Owner 2026-12-29 指令 `01a2c05a` 与《大计划》v1.4）全量真机（`standalone-aggregate` 带 `always()`），原生对照 `native-fast-pytest`（`Native full pytest (control)`，不经 Bazel）跑全量快车道原生 pytest（记 `build/pytest.rc` 后 `exit 0`）+ F821/Import/Complexity 三原生命令（不带 `if`），`if: always()` 上传 `bdd-migration-reports-native`（`bdd-step-resolution.json`、`pytest-run.json` 只在此 job 产出），末步 `Verify native pytest result` 不带 `if` 断言 `rc=0`；`notify-red.needs` 含它与 `standalone-aggregate`。Bazel 两 job 以 `if: always()` 从 `bazel info bazel-testlogs` 收集 `test.xml` 上传 `bazel-junit-${{ github.job }}`。`tests/real/` 17 文件 41 条 + 10 纯真机文件 33 条 = 27 目标 74 条。细节见 [testing-ci-gate.md](testing-ci-gate.md)。
+- **旧门退役、原生对照与 JUnit**：`ci-pytest.yml`（旧 `Fast pytest (unit + BDD, Python 3.12)`）与 py310 兼容专扫已删除；`ci-realmachine.yml` 原生 `standalone` 每天一次（北京时间 12:00，UTC `0 4 * * *`，保留手动触发；Owner 2026-12-29 指令 `01a2c05a` 与《大计划》v1.4）全量真机（`standalone-aggregate` 带 `always()`），原生对照 `native-fast-pytest`（`Native full pytest (control)`，不经 Bazel）跑全量快车道原生 pytest（记 `build/pytest.rc` 后 `exit 0`）+ F821/Import/Complexity 三原生命令（不带 `if`），`if: always()` 上传 `bdd-migration-reports-native`（`bdd-step-resolution.json`、`pytest-run.json` 只在此 job 产出），末步 `Verify native pytest result` 不带 `if` 断言 `rc=0`；`notify-red.needs` 含它与 `standalone-aggregate`。Bazel 两 job 以 `if: always()` 从 `bazel info bazel-testlogs` 收集 `test.xml` 上传 `bazel-junit-${{ github.job }}`。`tests/real/` 17 文件 41 条 + 其余 11 个真机文件 34 条 = 28 目标 75 条。细节见 [testing-ci-gate.md](testing-ci-gate.md)。
 
 ## 首次预热（本机 dl.google.com 不可达时）
 

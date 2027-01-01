@@ -8,6 +8,8 @@ no_sites；(4) 零执行零复用返回 no_sites。拆分后断言不变。
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 
 from pathlib import Path
 
@@ -46,7 +48,7 @@ def test_core_passes_resolved_identity_to_plan(tmp_path, monkeypatch):
         return ({}, [], {}, [], [], [])  # 零执行零复用 → no_sites
 
     monkeypatch.setattr(core, "plan_execution", fake_plan)
-    r = core._run_mutation_core(str(tmp_path / "x.gd"), str(tmp_path),
+    r = runner_plan._run_mutation_core(str(tmp_path / "x.gd"), str(tmp_path),
                                 identity=None)
     # 历史回归点：plan 收到的是 setup 解析后的 pack，而非原始 None
     assert captured["identity"] == PACK
@@ -58,13 +60,13 @@ def test_core_dry_run_early_return(tmp_path, monkeypatch):
     sentinel = {"tool": "mutation", "ok": True,
                 "summary": {"dry": True}, "failures": []}
     monkeypatch.setattr(core, "_core_dry_run", lambda *a, **k: sentinel)
-    r = core._run_mutation_core(str(tmp_path / "x.gd"), str(tmp_path),
+    r = runner_plan._run_mutation_core(str(tmp_path / "x.gd"), str(tmp_path),
                                 dry_run=True, identity=None)
     assert r is sentinel
 
 
 def test_core_zero_mutants_early_return(tmp_path, monkeypatch):
     _wire(monkeypatch, tmp_path, mutants=0)
-    r = core._run_mutation_core(str(tmp_path / "x.gd"), str(tmp_path),
+    r = runner_plan._run_mutation_core(str(tmp_path / "x.gd"), str(tmp_path),
                                 identity=None)
     assert r["ok"] is True and r["summary"]["mutants"] == 0

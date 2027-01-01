@@ -141,7 +141,11 @@ def _chunk_payloads(*, path, project_root, slices, baseline,
             "changed_events": {k: list(v) for k, v in snapshot.items()},
             "run_switches": run_switches,
         })
-    return payloads
+    # SEE-1836-s3 §SPEC-010：godot_bin 会话槽同款盖章（单源
+    # merging.stamp_godot_bin，与 executor_impl._build_chunks 共用）——
+    # 校准重试分片的 worker 装载与主线分片同一通道。
+    from godot_qa_toolkit.mutation.merging import stamp_godot_bin
+    return stamp_godot_bin(payloads)
 
 
 def _plan_ctx(disclosures, executed_list, reused, untouched, header_hash,

@@ -4,6 +4,8 @@
 `test_selection.zero_ref` 双披露），串行门与并行 settled 路径同形。
 """
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import sys
 from pathlib import Path
 
@@ -81,7 +83,7 @@ def test_non_zero_ref_run_has_no_key(tmp_path, monkeypatch):
     monkeypatch.setattr(runner_mod, "_run_gut_on_project",
                         lambda root, timeout_s=60, tests_glob=None:
                             (1, "* killed\n\t[Failed]\n"))
-    monkeypatch.setattr(runner_mod, "_run_baseline",
+    monkeypatch.setattr(runner_plan, "_run_baseline",
                         lambda root, glob, timeout_s:
                             (0, "OK. All tests passed", 1.5))
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)

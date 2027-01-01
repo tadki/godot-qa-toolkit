@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import time
 from pathlib import Path
 
@@ -49,7 +51,7 @@ def when_run(bdd_state: dict, monkeypatch: pytest.MonkeyPatch) -> None:
         return 0, ""
 
     monkeypatch.setattr(mut, "_run_gut_on_project", fake_run_gut)
-    bdd_state["result"] = mut.run_mutation(
+    bdd_state["result"] = runner_batch.run_mutation(
         bdd_state["target"],
         bdd_state["root"],
         budget=5,

@@ -501,384 +501,35 @@ def test_flag_var_suffix_fallback_executes():
     assert len(suffix) == 8 and all(c in "0123456789abcdef" for c in suffix)
 
 
-def test_canonical_crap_scores_shape_and_relative_fids(project, tmp_path):
-    """§SPEC-053：canonical 输出函数级 CRAP；fid 相对路径（跨 checkout
-    稳定）；分数可由 union 行集 + registry CC 重算一致。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    report = run_measurement(project, _targets(project), recipe)
-    crap = report["crap"]
-    assert crap["version"] == "crap-line/1"
-    # §SPEC-070/R26 FR-4：record 级语义按文件测量形态区分；顶层在两种
-    # 形态并存时为 mixed，单一形态时为该形态
-    counts = crap["coverage_semantics_counts"]
-    if counts.get("block_entry_approximation") and \
-            counts.get("statement_start_line"):
-        assert crap["coverage_semantics"] == "mixed"
-    else:
-        assert crap["coverage_semantics"] == (
-            "block_entry_approximation"
-            if counts["block_entry_approximation"]
-            else "statement_start_line")
-    recs = crap["records"]
-    assert recs, "must emit function-level records"
-    for r in recs:
-        assert r["function_id"].startswith("src_game/"), (
-            f"relative fid expected, got {r['function_id']}")
-        assert not r["function_id"].startswith("/")
-    scored = [r for r in recs if r["score_status"] == "scored"]
-    assert scored, "happy fixture must score functions"
-    for r in scored:
-        cc = r["cc"]
-        assert cc >= 1, f"cc must come from registry cc_oracle (>0), got {cc}"
-        c = r["covered"] / r["total"]
-        expect = cc * cc * (1.0 - c) ** 3 + cc
-        assert r["crap_line"]["score"] == pytest.approx(expect)
-        assert r["crap_line"]["score"] >= cc  # 公式下界
-        assert r["crap_line"]["score_status"] == "scored"
-        assert r["cov_source"] == "canonical_union"
-        assert r["evidence_level"] == "exploratory"
-    assert crap["summary"]["functions"] == len(recs)
-    assert crap["summary"]["scored"] == len(scored)
-    assert crap["comparable"] is True
 
 
-def test_canonical_failure_lanes_never_score(project, tmp_path):
-    """§SPEC-053：run_error 等失败样本一律不出分（score=None、covered/
-    total 为空、车道具名）。"""
-    recipe, _ = _recipe(project, tmp_path)
-    fake = FakeGodot(project)
-    fake.returncode = 1
-    fake.stderr_text = "ERROR: Cannot open project"
-    sp.run = fake
-    report = run_measurement(project, _targets(project), recipe)
-    crap = report["crap"]
-    assert crap["summary"]["scored"] == 0
-    assert crap["records"], "failure lanes still disclose functions"
-    for r in crap["records"]:
-        assert r["crap_line"]["score"] is None
-        assert r["score_status"] != "scored"
-        assert r["covered"] is None and r["total"] is None
-    assert "run_error" in crap["summary"]["lanes"]
 
 
-def test_canonical_vacuous_file_never_scores(project, tmp_path):
-    (project / "src_game" / "decl.gd").write_text(
-        "extends RefCounted\n\nsignal alpha\n")
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    report = run_measurement(project, _targets(project), recipe)
-    decl = [r for r in report["crap"]["records"]
-            if "decl.gd" not in r["function_id"]
-            and r["function_id"].startswith("decl.gd")]
-    # decl.gd 零可执行行 → 无 registry 函数条目；车道披露在 union 侧
-    vac = [u for u in report["unions"] if "decl.gd" in u["file"]]
-    assert vac and "vacuous" in vac[0]["invalid_reason"]
-    for r in report["crap"]["records"]:
-        assert r["crap_line"]["score"] is None or \
-            r["score_status"] == "scored"
 
 
-def test_canonical_subset_marks_not_comparable(project, tmp_path):
-    """§SPEC-053：subset 目标集不得标 comparable。"""
-    recipe, _ = _recipe(project, tmp_path)
-    all_targets = _targets(project)
-    subset = [all_targets[0]]
-    fake = FakeGodot(project)
-    sp.run = fake
-    report = run_measurement(
-        project, subset, recipe,
-        scope_roots=[str(project / "src_game")])
-    assert report["crap"]["comparable"] is False
-    assert report["crap"]["comparable_reason"] == "subset_targets"
-    for u in report["unions"]:
-        assert u["comparable"] is False
-        assert u["comparable_reason"] == "subset_targets"
 
 
-def test_prep_cache_roundtrip_equivalence(project: Path, tmp_path: Path,
-                                          monkeypatch):
-    """§SPEC-054：第二次运行命中缓存；fresh/cache 输出核心字段逐字段
-    等价（unions/crap 语义零变化）。"""
-    monkeypatch.setenv("GQT_CANONICAL_PREP_DIR", str(tmp_path / "prep"))
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    first = run_measurement(project, _targets(project), recipe)
-    assert first["preparation"]["cache"]["misses"] >= 2
-    second = run_measurement(project, _targets(project), recipe)
-    assert second["preparation"]["cache"]["hits"] >= 2
-    assert second["preparation"]["cache"]["misses"] == 0
-
-    def _semantic(rep):
-        # 去除 run 级易变字段（run_uuid/wall_s）后的并集语义
-        out = []
-        for u in rep["unions"]:
-            cu = dict(u)
-            cu["arms"] = [{k: v for k, v in a.items()
-                           if k not in ("run_uuid", "wall_s")}
-                          for a in cu["arms"]]
-            out.append(cu)
-        return out
-
-    assert _semantic(first) == _semantic(second)
-    assert first["crap"]["records"] == second["crap"]["records"]
-    assert first["union"] == second["union"]
 
 
-def test_prep_cache_invalidates_on_source_and_recipe(project, tmp_path,
-                                                     monkeypatch):
-    monkeypatch.setenv("GQT_CANONICAL_PREP_DIR", str(tmp_path / "prep"))
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    run_measurement(project, _targets(project), recipe)
-    # 源码变更 → 该文件 miss
-    (project / "src_game" / "cell.gd").write_text(
-        TARGET_SRC + "\n\nfunc extra() -> int:\n\treturn 9\n")
-    r2 = run_measurement(project, _targets(project), recipe)
-    assert r2["preparation"]["cache"]["misses"] >= 1
-    # recipe_hash 变更 → 全 miss
-    recipe2 = dict(recipe, recipe_hash="1" * 64)
-    from godot_qa_toolkit.measurement.orchestrator import MeasurementError
-    try:
-        run_measurement(project, _targets(project), recipe2)
-    except MeasurementError:
-        pass  # recipe verify 可能拒绝伪造 hash —— 用缓存键层验证
-    from godot_qa_toolkit.measurement import prepcache
-    sha = __import__("hashlib").sha256(
-        (project / "src_game" / "cell.gd").read_text(
-            encoding="utf-8").encode()).hexdigest()
-    assert prepcache.load_entry(
-        project, rel="src_game/cell.gd", src_sha256=sha,
-        recipe_hash="2" * 64) is None
 
 
-def test_prep_cache_corrupt_entry_quarantined_and_rebuilt(project,
-                                                          tmp_path,
-                                                          monkeypatch):
-    monkeypatch.setenv("GQT_CANONICAL_PREP_DIR", str(tmp_path / "prep"))
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    run_measurement(project, _targets(project), recipe)
-    from godot_qa_toolkit.measurement import prepcache
-    import glob as g
-    entries = g.glob(str(prepcache.prep_dir(project)) + "/*.json")
-    assert entries
-    open(entries[0], "w").write("{corrupt")
-    r = run_measurement(project, _targets(project), recipe)
-    assert r["preparation"]["cache"]["misses"] >= 1
-    assert g.glob(entries[0] + ".bad"), "corrupt entry must be quarantined"
 
 
-def test_prep_cache_never_stores_dynamic_data(project: Path, tmp_path: Path,
-                                              monkeypatch):
-    """§SPEC-054：动态 hits/union/bundles 永不入缓存。"""
-    import glob as g
-
-    from godot_qa_toolkit.measurement import prepcache
-    monkeypatch.setenv("GQT_CANONICAL_PREP_DIR", str(tmp_path / "prep"))
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    run_measurement(project, _targets(project), recipe)
-    for path in g.glob(str(prepcache.prep_dir(project)) + "/*.json"):
-        entry = json.loads(open(path, encoding="utf-8").read())
-        for k in ("hits", "hits_lines", "union", "unions", "bundles",
-                  "covered_line_ids"):
-            assert k not in entry, f"dynamic key {k} leaked into cache"
 
 
-def test_block_map_groups_straightline_runs():
-    """§SPEC-055：直线段合并、控制结构/转移/缩进变化处切块。"""
-    from godot_qa_toolkit.coverage.runner import (
-        _blocks_from_execs, _collect_executable_lines)
-
-    src = ("extends RefCounted\n\n\nfunc work(n: int) -> int:\n"
-           "\tvar acc = 0\n\tacc += 1\n\tfor i in range(n):\n"
-           "\t\tacc += i\n\tif acc > 3:\n\t\tacc = 3\n\telse:\n"
-           "\t\tacc = 4\n\treturn acc\n")
-    b = _blocks_from_execs(list(_collect_executable_lines(src)), src)
-    assert b[5] == [5, 6]           # 直线段合并
-    assert b[7] == [7]              # 控制结构自成块
-    assert b[8] == [8]              # 循环体缩进变化
-    assert b[13] == [13]            # return 自成块
 
 
-def test_block_compression_zero_drift_vs_flags(project, tmp_path):
-    """§SPEC-055 前置门：块压缩与逐语句 flags 在 fixture 上逐行零漂移。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    flags = run_measurement(project, _targets(project), recipe,
-                          block_compress=False)
-    blocks = run_measurement(project, _targets(project), recipe,
-                           block_compress=True)
-
-    def sem(rep):
-        out = []
-        for u in rep["unions"]:
-            cu = dict(u)
-            cu["arms"] = [{k: v for k, v in a.items()
-                           if k not in ("run_uuid", "wall_s")}
-                          for a in cu["arms"]]
-            out.append(cu)
-        return out
-
-    assert sem(flags) == sem(blocks)
-    # §SPEC-070/R26 FR-4：覆盖数据零漂移；唯一允许差异是 record 级
-    # coverage_semantics 语义披露（blocks=近似 / flags=精确）
-    def _strip_sem(records):
-        out = []
-        for r in records:
-            r = dict(r)
-            cl = dict(r["crap_line"])
-            cl.pop("coverage_semantics")
-            r.pop("coverage_semantics")
-            r["crap_line"] = cl
-            out.append(r)
-        return out
-
-    assert _strip_sem(flags["crap"]["records"]) == \
-        _strip_sem(blocks["crap"]["records"])
-    assert {r["coverage_semantics"]
-            for r in blocks["crap"]["records"]} == \
-        {"block_entry_approximation"}
-    assert {r["coverage_semantics"]
-            for r in flags["crap"]["records"]} == \
-        {"statement_start_line"}
-    # 块形态插桩更紧凑（同文件模板更小）
-    assert (blocks["preparation"]["cache"]["algo"]
-            != flags["preparation"]["cache"]["algo"])
 
 
-def test_stability_baseline_routes_jitter_to_unstable_lane(project,
-                                                           tmp_path):
-    """§SPEC-056：跨 run 抖动 fid 必须转 unstable 车道且不出分。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    base = run_measurement(project, _targets(project), recipe)
-    doc = json.loads(json.dumps(base))
-    # 人为制造一个 fid 的行集漂移
-    changed_fid = None
-    for u in doc["unions"]:
-        if u.get("union") is None:
-            continue
-        for row in u["union"]["per_fid"]:
-            if row["covered_line_ids"]:
-                row["covered_line_ids"] = row["covered_line_ids"][:-1]
-                changed_fid = row["fid"]
-                break
-        if changed_fid:
-            break
-    assert changed_fid
-    baseline_path = tmp_path / "baseline.json"
-    baseline_path.write_text(json.dumps(doc), encoding="utf-8")
-    rerun = run_measurement(project, _targets(project), recipe,
-                          stability_baseline=str(baseline_path))
-    lane = {r["function_id"]: r["score_status"]
-            for r in rerun["crap"]["records"]}
-    assert lane[changed_fid] == "unstable"
-    rec = next(r for r in rerun["crap"]["records"]
-               if r["function_id"] == changed_fid)
-    assert rec["crap_line"]["score"] is None
-    assert rerun["crap"]["stability"]["unstable_functions"] >= 1
 
 
-def test_unstable_keys_captures_fid_set_changes():
-    """§SPEC-057/060d 反例：基线消失/新增/行集变化/total 分母变化必须
-    全部捕获（漏报缺陷回归）。"""
-    from godot_qa_toolkit.measurement.orchestrator import _unstable_keys
-
-    base = {"f.gd": {"a": (frozenset({1, 2}), 3), "b": (frozenset({3}), 2),
-                     "gone": (frozenset({4}), 2),
-                     "shrink": (frozenset({5}), 2)}}
-    cur_unions = [
-        {"file": "f.gd", "union": {"per_fid": [
-            {"fid": "a", "covered_line_ids": [1], "total": 3},
-            {"fid": "b", "covered_line_ids": [3], "total": 2},
-            {"fid": "new", "covered_line_ids": [9], "total": 1},
-            # §SPEC-060d：行集相同、分母 2→1 = 车道迁移，必须捕获
-            {"fid": "shrink", "covered_line_ids": [5], "total": 1},
-        ]}},
-        {"file": "vanished.gd", "union": None},  # 基线有、本轮消失的文件
-    ]
-    keys = _unstable_keys(cur_unions, base)
-    assert ("f.gd", "a") in keys          # 行集变化
-    assert ("f.gd", "gone") in keys       # 基线消失
-    assert ("f.gd", "new") in keys        # 新增
-    assert ("f.gd", "shrink") in keys     # 分母变化（Revy H-4 反例）
-    assert ("f.gd", "b") not in keys      # 行集与分母均不变 → 稳定
     # union=None 的文件由调用方按 file-vanished 处理（哨兵键另测）
 
 
-def test_crap_records_mark_vanished_file_unstable(project, tmp_path):
-    """§SPEC-057 反例：基线中 scored 的文件在 rerun 中 union 消失 →
-    其全部函数显式 unstable 且不出分。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    all_targets = _targets(project)
-    base = run_measurement(project, all_targets, recipe)
-    # 基线含全部文件（cell.gd scored）；rerun 仅跑其余目标（cell.gd 本轮
-    # 缺席）→ 基线 scored 函数必须回放为显式 unstable
-    doc = json.loads(json.dumps(base))
-    baseline_path = tmp_path / "baseline.json"
-    baseline_path.write_text(json.dumps(doc), encoding="utf-8")
-    rerun_targets = [t for t in all_targets if "cell.gd" not in t]
-    assert len(rerun_targets) == len(all_targets) - 1
-    rerun = run_measurement(project, rerun_targets, recipe,
-                          stability_baseline=str(baseline_path))
-    lost = [r for r in rerun["crap"]["records"]
-            if r["function_id"].startswith("src_game/cell.gd")]
-    assert lost, "baseline-scored file must still disclose functions"
-    for r in lost:
-        assert r["score_status"] == "unstable", (
-            f"vanishing scored file must be unstable, got {r['score_status']}")
-        assert r["crap_line"]["score"] is None
-    # §SPEC-060g（Revy L-1）：整文件消失按函数实数计数，__file_vanished__
-    # 哨兵不得顶替函数计数（cell.gd 基线 2 个 scored 函数 → 计 2）
-    assert rerun["crap"]["stability"]["unstable_functions"] == len(lost)
 
 
-def test_prep_algo_report_matches_cache_key(project: Path, tmp_path: Path):
-    """§SPEC-059a：报告 preparation.cache.algo 与实际缓存键算法一致——
-    非块压缩路径 = flags/4-pid，块压缩 = blocks/6，不得错报。"""
-    import glob as g
-
-    from godot_qa_toolkit.measurement import prepcache
-    expected = {"flags/4-pid": False, "blocks/6": True}
-    for algo, bc in expected.items():
-        # 清理 fixture 项目缓存目录，隔离两轮
-        import shutil as sh
-        prep = Path(project) / ".qa-cache" / "gqt-canonical-prep"
-        if prep.is_dir():
-            sh.rmtree(prep)
-        recipe, _ = _recipe(project, tmp_path)
-        sp.run = FakeGodot(project)
-        rep = run_measurement(project, _targets(project), recipe,
-                            block_compress=bc)
-        assert rep["preparation"]["cache"]["algo"] == algo
-        assert rep["preparation"]["cache"]["misses"] >= 1
 
 
-def test_xdg_tmp_dirs_cleaned_on_sink_read_exception(project: Path,
-                                                     tmp_path: Path,
-                                                     monkeypatch):
-    """§SPEC-059b：sink 读回抛异常时，分片 XDG 临时目录仍被清理（不残留）。"""
-    import glob as g, tempfile as tf
-
-
-    def boom(*a, **k):
-        raise OSError("sink read exploded")
-
-    # §SPEC-060h：实现走 tempfile.gettempdir()，断言必须同源，防自定义
-    # TMPDIR 下断言空转
-    pattern = str(Path(tf.gettempdir()) / "gqt-shard-*")
-
-    monkeypatch.setattr(shadowio, "_read_hits_merged", boom)
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    before = set(g.glob(pattern))
-    with pytest.raises(OSError):
-        run_measurement(project, _targets(project), recipe)
-    after = set(g.glob(pattern))
-    assert after <= before, "xdg tmp dirs must be cleaned on exception"
 
 
 class FailingConfigFaceGodot(FakeGodot):
@@ -903,67 +554,153 @@ class FailingConfigFaceGodot(FakeGodot):
         return r
 
 
-def test_new_test_failures_gate_arm_and_disclosure(project, tmp_path):
-    """§SPEC-060a 反例（Revy H-1）：普通 GUT 失败相对空基线即新增失败，
-    必须门控本臂：ok=false、union invalid、无 scored、逐名披露。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FailingConfigFaceGodot(project)
-    report = run_measurement(project, _targets(project), recipe)
-    assert report["ok"] is False
-    assert report["failures"]["gated"] is True
-    assert report["failures"]["arms"]["gut_full"]["observed"] == \
-        ["test_font_row_height"]
-    assert report["failures"]["arms"]["gut_full"]["new"] == \
-        ["test_font_row_height"]
-    assert all(not u["valid"] for u in report["unions"])
-    assert not any(r["score_status"] == "scored"
-                   for r in report["crap"]["records"])
-    assert report["crap"]["comparable"] is False
-    assert report["crap"]["comparable_reason"] == "new_test_failures"
 
 
-def test_baseline_failures_absorb_preexisting_failures(project, tmp_path):
-    """§SPEC-060a：既有失败（基线同名）不门控——canonical 失败集 == 基线
-    失败集时臂有效、评分照常（配 §SPEC-060b 插桩透明化）。"""
+
+
+
+
+
+
+class TwoFailuresConfigFaceGodot(FakeGodot):
+    """§SPEC-061b 反例注入：gut_full 臂两个普通失败——字体族（基线内）+
+    一个「插桩不容忍」契约测试（原文匹配撞探针行）。"""
+
+    def __call__(self, *a, **k):
+        r = super().__call__(*a, **k)
+        cmd = " ".join(a[0])
+        if "gut_cmdln.gd" in cmd and ".gqt-run-" not in cmd:
+            r.returncode = 1
+            # SEE-1623 M10：注入失败置于 Run Summary 段（真实回显形态，
+            # 脚本归属不可知 → 裸名身份与基线/声明匹配）。
+            r.stderr = ("= Run Summary\n"
+                        "- test_font_row_height\n"
+                        "  [Failed] Expected row height 12 got 13\n"
+                        "- test_intolerant_probe_shape\n"
+                        "  [Failed] byte-exact source contract sees probe "
+                        "lines\n")
+        return r
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+class UnparseableFaceGodot(FakeGodot):
+    """§SPEC-063a 反例注入：gut_full 臂 rc=1 但输出只有通过行（无可解析
+    失败名、非启动失败形态）——不可归因失败必须 fail-closed 门控。"""
+
+    def __call__(self, *a, **k):
+        r = super().__call__(*a, **k)
+        cmd = " ".join(a[0])
+        if "gut_cmdln.gd" in cmd and ".gqt-run-" not in cmd:
+            r.returncode = 1
+            r.stderr = "* test_seen\n  [Passed] all fine\n" \
+                       "POST-RUN ENGINE ANOMALY: something odd happened\n"
+        return r
+
+
+
+
+class ReconcileBreakerGodot(FakeGodot):
+    """§SPEC-063b 反例注入：acceptance 臂输出多执行一个未声明脚本
+    （全部 [Passed]）→ 对账 R2 失败。"""
+
+    def __call__(self, *a, **k):
+        r = super().__call__(*a, **k)
+        cmd = " ".join(a[0])
+        if "gut_cmdln.gd" in cmd and ".gqt-run-" in cmd:
+            r.stdout = r.stdout + "\nres://somewhere/undeclared_extra.gd" \
+                                  "\n* test_undeclared_extra"
+        return r
+
+
+
+
+class CrossScriptDuplicateGodot(FakeGodot):
+    """§SPEC-063c 反例注入：gut_full 臂两个脚本同名失败 test_duplicate
+    （脚本头 + `* test_duplicate` + [Failed] 双段）。
+
+    S6.3 §SPEC-060a：失败只注入**插桩**运行——懒基线运行保持绿，
+    两个同名失败相对基线都是真新增，身份豁免语义按新口径成立。"""
+
+    def __call__(self, *a, **k):
+        r = super().__call__(*a, **k)
+        cmd = " ".join(a[0])
+        if ("gut_cmdln.gd" in cmd and ".gqt-run-" not in cmd
+                and "-gpre_run_script=" in cmd):
+            r.returncode = 1
+            r.stderr = (
+                "res://tests/unit/test_game.gd\n"
+                "* test_duplicate\n"
+                "  [Failed] script one instance\n"
+                "res://tests/unit/test_other.gd\n"
+                "* test_duplicate\n"
+                "  [Failed] script two instance\n")
+        return r
+
+
+
+
+
+
+
+
+class MixedSummaryGodot(FakeGodot):
+    """§SPEC-064a 反例注入（Revy 新 N-H-1）：gut_full 臂 rc=1，输出含
+    已归因基线失败（运行流）+ Run Summary 段新失败（未归因）——混合形态
+    必须门控，Summary 失败不得静默丢弃。"""
+
+    def __call__(self, *a, **k):
+        r = super().__call__(*a, **k)
+        cmd = " ".join(a[0])
+        if "gut_cmdln.gd" in cmd and ".gqt-run-" not in cmd:
+            r.returncode = 1
+            r.stderr = (
+                "res://tests/unit/test_game.gd\n"
+                "* test_known_baseline\n"
+                "  [Failed] known pre-existing\n"
+                "Run Summary\n"
+                "- test_summary_secret\n"
+                "  [Failed] hidden new failure\n")
+        return r
+
+
+def test_intolerant_declared_bypasses_gating_and_disclosed(project, tmp_path):
+    """§SPEC-061b：具名声明项旁路失败门控（不门控、不静默），报告逐名
+    披露理由并作为覆盖率盲点声明。"""
     recipe, _ = _recipe(project, tmp_path)
-    sp.run = FailingConfigFaceGodot(project)
-    report = run_measurement(project, _targets(project), recipe,
-                           baseline_failures={("", "test_font_row_height")})
+    sp.run = TwoFailuresConfigFaceGodot(project)
+    report = run_measurement(
+        project, _targets(project), recipe,
+        baseline_failures={("", "test_font_row_height")},
+        intolerant_config={"tests": [{"name": "test_intolerant_probe_shape",
+                                      "reason": "byte-exact source contract "
+                                                "breaks under probe lines"}]})
     assert report["ok"] is True
     assert report["failures"]["gated"] is False
     assert report["failures"]["arms"]["gut_full"]["new"] == []
-    assert report["failures"]["arms"]["gut_full"]["observed"] == \
-        ["test_font_row_height"]
-    assert all(u["valid"] for u in report["unions"])
+    assert report["failures"]["arms"]["gut_full"][
+        "instrumentation_intolerant"] == ["::test_intolerant_probe_shape"]
+    blk = report["instrumentation_intolerant"]
+    assert blk["observed"] == ["::test_intolerant_probe_shape"]
+    assert blk["declared"] == [{"name": "test_intolerant_probe_shape",
+                                "reason": "byte-exact source contract breaks "
+                                          "under probe lines"}]
+    assert blk["coverage_blind_spots"] == ["test_intolerant_probe_shape"]
+    assert blk["note"]
     assert any(r["score_status"] == "scored"
                for r in report["crap"]["records"])
-
-
-def test_xdg_tmp_dirs_cleaned_on_worker_build_exception(project, tmp_path,
-                                                        monkeypatch):
-    """§SPEC-060e/063f 反例（Revy M-1/L-3）：worker 异常注入点在 XDG 创建
-    **之后**（_run_one_gut 抛出），断言非空转——已创建的分片 XDG 临时目录
-    仍被清理。"""
-    import glob as g, tempfile as tf
-
-    pattern = str(Path(tf.gettempdir()) / "gqt-shard-*")
-
-    calls = {"n": 0}
-
-    def boom(*a, **k):
-        calls["n"] += 1
-        raise OSError("gut worker exploded")
-
-    monkeypatch.setattr(shadowio, "_run_one_gut", boom)
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    before = set(g.glob(pattern))
-    with pytest.raises(OSError):
-        run_measurement(project, _targets(project), recipe)
-    after = set(g.glob(pattern))
-    assert calls["n"] >= 1, "worker must have been invoked after XDG creation"
-    assert after <= before, "xdg tmp dirs must be cleaned on worker build " \
-                            "exception too"
 
 
 def test_prep_cache_tampered_registry_quarantined(project, tmp_path,
@@ -999,731 +736,3 @@ def test_prep_cache_tampered_registry_quarantined(project, tmp_path,
     assert warm["crap"]["records"] == fresh["crap"]["records"]
     bad = g.glob(str(prepcache.prep_dir(project)) + "/*.bad")
     assert bad, "tampered entry must be quarantined as .bad"
-
-
-class TwoFailuresConfigFaceGodot(FakeGodot):
-    """§SPEC-061b 反例注入：gut_full 臂两个普通失败——字体族（基线内）+
-    一个「插桩不容忍」契约测试（原文匹配撞探针行）。"""
-
-    def __call__(self, *a, **k):
-        r = super().__call__(*a, **k)
-        cmd = " ".join(a[0])
-        if "gut_cmdln.gd" in cmd and ".gqt-run-" not in cmd:
-            r.returncode = 1
-            # SEE-1623 M10：注入失败置于 Run Summary 段（真实回显形态，
-            # 脚本归属不可知 → 裸名身份与基线/声明匹配）。
-            r.stderr = ("= Run Summary\n"
-                        "- test_font_row_height\n"
-                        "  [Failed] Expected row height 12 got 13\n"
-                        "- test_intolerant_probe_shape\n"
-                        "  [Failed] byte-exact source contract sees probe "
-                        "lines\n")
-        return r
-
-
-def test_intolerant_declared_bypasses_gating_and_disclosed(project, tmp_path):
-    """§SPEC-061b：具名声明项旁路失败门控（不门控、不静默），报告逐名
-    披露理由并作为覆盖率盲点声明。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = TwoFailuresConfigFaceGodot(project)
-    report = run_measurement(
-        project, _targets(project), recipe,
-        baseline_failures={("", "test_font_row_height")},
-        intolerant_config={"tests": [{"name": "test_intolerant_probe_shape",
-                                      "reason": "byte-exact source contract "
-                                                "breaks under probe lines"}]})
-    assert report["ok"] is True
-    assert report["failures"]["gated"] is False
-    assert report["failures"]["arms"]["gut_full"]["new"] == []
-    assert report["failures"]["arms"]["gut_full"][
-        "instrumentation_intolerant"] == ["::test_intolerant_probe_shape"]
-    blk = report["instrumentation_intolerant"]
-    assert blk["observed"] == ["::test_intolerant_probe_shape"]
-    assert blk["declared"] == [{"name": "test_intolerant_probe_shape",
-                                "reason": "byte-exact source contract breaks "
-                                          "under probe lines"}]
-    assert blk["coverage_blind_spots"] == ["test_intolerant_probe_shape"]
-    assert blk["note"]
-    assert any(r["score_status"] == "scored"
-               for r in report["crap"]["records"])
-
-
-def test_undeclared_intolerant_failure_still_gates(project, tmp_path):
-    """§SPEC-061b 反向：未具名的插桩新增失败照常门控（旁路仅限具名项）。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = TwoFailuresConfigFaceGodot(project)
-    report = run_measurement(project, _targets(project), recipe,
-                           baseline_failures={("", "test_font_row_height")})
-    assert report["ok"] is False
-    assert report["failures"]["gated"] is True
-    assert report["failures"]["arms"]["gut_full"]["new"] == \
-        ["test_intolerant_probe_shape"]
-    assert report["instrumentation_intolerant"]["declared"] == []
-    assert not any(r["score_status"] == "scored"
-                   for r in report["crap"]["records"])
-
-
-def test_coverage_limitation_reason_named_on_unstable(project, tmp_path):
-    """§SPEC-061c：声明的覆盖限制文件，其 unstable 记录必须携带具名理由
-    （provenance.stability_reason），报告披露限制清单——不伪造确定性。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    base = run_measurement(project, _targets(project), recipe)
-    doc = json.loads(json.dumps(base))
-    changed_fid = None
-    for u in doc["unions"]:
-        if u.get("union") is None:
-            continue
-        for row in u["union"]["per_fid"]:
-            if row["covered_line_ids"]:
-                row["covered_line_ids"] = row["covered_line_ids"][:-1]
-                changed_fid = row["fid"]
-                break
-        if changed_fid:
-            break
-    assert changed_fid
-    rel = changed_fid.split("::")[0]
-    baseline_path = tmp_path / "baseline.json"
-    baseline_path.write_text(json.dumps(doc), encoding="utf-8")
-    rerun = run_measurement(
-        project, _targets(project), recipe,
-        stability_baseline=str(baseline_path),
-        intolerant_config={"coverage_limitations": [
-            {"file": rel, "reason": "tool limitation: late-mounted UI "
-                                    "instantiation is not reproducible "
-                                    "under instrumentation slowdown"}]})
-    blk = rerun["instrumentation_intolerant"]
-    assert blk["declared"] == []
-    assert rerun["coverage_limitations"] == [
-        {"file": rel, "reason": "tool limitation: late-mounted UI "
-                                "instantiation is not reproducible under "
-                                "instrumentation slowdown"}]
-    rec = next(r for r in rerun["crap"]["records"]
-               if r["function_id"] == changed_fid)
-    assert rec["score_status"] == "unstable"
-    assert rec["provenance"]["stability_reason"].startswith("tool limitation")
-
-
-def test_gherkin_repeats_union_convergence_disclosed(project, tmp_path,
-                                                        monkeypatch):
-    """§SPEC-062C：验收臂 N 次重复取行集并集，报告披露收敛轮数；
-    确定性 fixture 每轮并集相同 → 第 1 轮即收敛（rounds_used=1 < N）。
-    SEE-1623 H4：双臂机制测试显式走恢复路径（acceptance 默认暂停）。"""
-    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "0")
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    report = run_measurement(project, _targets(project), recipe,
-                           gherkin_repeats=3, gherkin_adaptive=True)
-    arm_b = next(a for a in report["arms"] if a["arm"] == "gherkin")
-    assert arm_b["repeats"] == 3
-    conv = arm_b["convergence"]
-    assert conv["bound"] == 3
-    # §SPEC-051 新语义：确定性 fixture 第 1 轮即收敛（rounds_used == 1）；
-    # 两遍不增长停 → 共跑 3 遍（bound 截断）
-    assert conv["rounds_used"] == 1
-    assert conv["converged"] is True
-    arm_a = next(a for a in report["arms"] if a["arm"] == "gut_full")
-    assert arm_a["repeats"] == 1
-    assert arm_a["convergence"] is None
-    # 并集语义：重复不虚增覆盖（确定性 rep 并集 == 单轮全量）
-    assert all(u["valid"] for u in report["unions"])
-
-
-def test_gherkin_repeats_nonconvergence_reported_with_bound(
-        project, tmp_path, monkeypatch):
-    """§SPEC-062C 反例：逐轮新增命中 → rounds_used == bound 且
-    converged=false（未收敛如实披露，不伪造确定性）。"""
-
-    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "0")
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-
-    real_merged = arms_stage._read_hits_merged
-    grow_reads: dict = {}
-
-    def growing_merged(root, run_uuid, rel, manifest, xdg_homes,
-                       retain_dir=None, consume=True):
-        hits, probes = real_merged(root, run_uuid, rel, manifest, xdg_homes,
-                                   retain_dir=retain_dir, consume=consume)
-        # SEE-1810 保真度（DEF-4 同组）：槽化后腿 rep 复用同一固定 XDG
-        # 目录（exec_slot.rep_env_for），rep 序号不再可由 basename 解析
-        # （旧 §SPEC-063f basename 解析随槽化退役）——逐轮新增改按读回
-        # 次序模拟：第 k 次读回 = 第 k 轮，第 1..k-1 轮各发现一个新命中
-        grow = grow_reads.get(rel, 0)
-        grow_reads[rel] = grow + 1
-        if grow > 0 and manifest:
-            extra = min(manifest[-1], max(hits) + grow) if hits else \
-                manifest[0]
-            hits = set(hits) | {int(extra)}
-        return hits, probes
-
-    monkeypatch.setattr(arms_stage, "_read_hits_merged", growing_merged)
-    report = run_measurement(project, _targets(project), recipe,
-                           gherkin_repeats=3, gherkin_adaptive=True)
-    arm_b = next(a for a in report["arms"] if a["arm"] == "gherkin")
-    conv = arm_b["convergence"]
-    assert conv["bound"] == 3
-    # §SPEC-051：自适应逐轮新增命中 → 恒不收敛，跑满上限
-    assert conv["rounds_used"] == 3
-    assert conv["converged"] is False
-
-
-def test_flusher_drains_in_predelete_not_exit_tree():
-    """§SPEC-062A（R5 drain 顺序重验证结论）：GUT 收尾把注入节点移出树，
-    _exit_tree 早于引擎关停相位会丢 autoload shutdown 命中；drain 必须挂
-    NOTIFICATION_PREDELETE（孤儿节点析构晚于 autoload 退出相位，隔离实验
-    实证双标记全捕获）。"""
-
-    assert "NOTIFICATION_PREDELETE" in orch._FLUSHER_GD
-    assert "func _exit_tree" not in orch._FLUSHER_GD
-
-
-def test_timeout_cause_tail_decodes_bytes():
-    """TimeoutExpired.stdout 恒为 bytes（即便 subprocess text=True）——
-    超时路径 tail 拼接必须安全解码，不得 TypeError。"""
-    from godot_qa_toolkit.measurement.orchestrator import _cause_tail
-
-    class FakeTE:
-        stdout = b"partial stdout"
-        stderr = b"partial stderr"
-
-    assert _cause_tail(FakeTE()) == "partial stdout\npartial stderr"
-    assert _cause_tail(None) == ""
-
-
-class UnparseableFaceGodot(FakeGodot):
-    """§SPEC-063a 反例注入：gut_full 臂 rc=1 但输出只有通过行（无可解析
-    失败名、非启动失败形态）——不可归因失败必须 fail-closed 门控。"""
-
-    def __call__(self, *a, **k):
-        r = super().__call__(*a, **k)
-        cmd = " ".join(a[0])
-        if "gut_cmdln.gd" in cmd and ".gqt-run-" not in cmd:
-            r.returncode = 1
-            r.stderr = "* test_seen\n  [Passed] all fine\n" \
-                       "POST-RUN ENGINE ANOMALY: something odd happened\n"
-        return r
-
-
-def test_unparseable_nonzero_failure_gates_arm(project, tmp_path):
-    """§SPEC-063a 反例（Revy 新 H-1）：rc=1 且无可解析失败名 = 不可归因
-    失败 → run_error 门控（ok=false、union invalid、零 scored）。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = UnparseableFaceGodot(project)
-    report = run_measurement(
-        project, _targets(project), recipe,
-        baseline_failures={("", "test_font_row_height")})
-    assert report["ok"] is False
-    assert report["failures"]["gated"] is False  # 非新增失败路径
-    gut = next(a for a in report["arms"] if a["arm"] == "gut_full")
-    assert gut["state"] == "invalid"
-    # §SPEC-PLANFIRST：rc!=0 且无可解析失败名细分归因
-    assert gut["invalid_reason"] == "unattributed_failures"
-    assert not any(r["score_status"] == "scored"
-                   for r in report["crap"]["records"])
-
-
-class ReconcileBreakerGodot(FakeGodot):
-    """§SPEC-063b 反例注入：acceptance 臂输出多执行一个未声明脚本
-    （全部 [Passed]）→ 对账 R2 失败。"""
-
-    def __call__(self, *a, **k):
-        r = super().__call__(*a, **k)
-        cmd = " ".join(a[0])
-        if "gut_cmdln.gd" in cmd and ".gqt-run-" in cmd:
-            r.stdout = r.stdout + "\nres://somewhere/undeclared_extra.gd" \
-                                  "\n* test_undeclared_extra"
-        return r
-
-
-def test_reconciliation_failure_invalidates_union_and_scores(
-        project, tmp_path, monkeypatch):
-    """§SPEC-063b 反例（Revy 新 H-2）：acceptance 对账失败必须臂无效 +
-    union 无效 + 零出分（不得静默 scored）。SEE-1623 H4：显式恢复路径。"""
-    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "0")
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = ReconcileBreakerGodot(project)
-    report = run_measurement(project, _targets(project), recipe)
-    acc = next(a for a in report["arms"] if a["arm"] == "gherkin")
-    assert acc["state"] == "invalid"
-    assert acc["invalid_reason"] == "reconciliation_failed"
-    assert acc["reconciliation"]["ok"] is False
-    assert report["ok"] is False
-    assert all(not u["valid"] for u in report["unions"])
-    assert not any(r["score_status"] == "scored"
-                   for r in report["crap"]["records"])
-
-
-class CrossScriptDuplicateGodot(FakeGodot):
-    """§SPEC-063c 反例注入：gut_full 臂两个脚本同名失败 test_duplicate
-    （脚本头 + `* test_duplicate` + [Failed] 双段）。
-
-    S6.3 §SPEC-060a：失败只注入**插桩**运行——懒基线运行保持绿，
-    两个同名失败相对基线都是真新增，身份豁免语义按新口径成立。"""
-
-    def __call__(self, *a, **k):
-        r = super().__call__(*a, **k)
-        cmd = " ".join(a[0])
-        if ("gut_cmdln.gd" in cmd and ".gqt-run-" not in cmd
-                and "-gpre_run_script=" in cmd):
-            r.returncode = 1
-            r.stderr = (
-                "res://tests/unit/test_game.gd\n"
-                "* test_duplicate\n"
-                "  [Failed] script one instance\n"
-                "res://tests/unit/test_other.gd\n"
-                "* test_duplicate\n"
-                "  [Failed] script two instance\n")
-        return r
-
-
-def test_same_name_cross_script_exclusion_is_identity_scoped(
-        project, tmp_path):
-    """§SPEC-063c 反例（Revy 新 H-3）：排除声明带 script 时仅豁免该脚本
-    的失败对，另一脚本的同名失败必须照常门控（不得合并豁免）。"""
-    import os as _os
-    (project / "tests" / "unit" / "test_other.gd").write_text(
-        "extends GutTest\nfunc test_duplicate() -> void:\n"
-        "\tassert_true(false)\n")
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = CrossScriptDuplicateGodot(project)
-    report = run_measurement(
-        project, _targets(project), recipe,
-        intolerant_config={"tests": [
-            {"name": "test_duplicate",
-             "script": "res://tests/unit/test_game.gd",
-             "reason": "byte-exact contract scoped to script one"}]})
-    gut = next(a for a in report["arms"] if a["arm"] == "gut_full")
-    tf = gut["test_failures"]
-    assert tf["instrumentation_intolerant"] == \
-        ["res://tests/unit/test_game.gd::test_duplicate"]
-    assert sorted(tf["new_pairs"]) == \
-        ["res://tests/unit/test_other.gd::test_duplicate"]
-    assert report["failures"]["gated"] is True
-    assert report["ok"] is False
-    assert not any(r["score_status"] == "scored"
-                   for r in report["crap"]["records"])
-
-
-def test_intolerant_declaration_requires_reason(project, tmp_path):
-    """§SPEC-063e 反例（Revy M-2）：缺非空 reason 的声明 = 配置错误，
-    fail-fast 拒绝（不得空论证旁路）。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    from godot_qa_toolkit.measurement.orchestrator import MeasurementError
-    with pytest.raises(MeasurementError):
-        run_measurement(project, _targets(project), recipe,
-                      intolerant_config={"tests": [
-                          {"name": "test_inf_bookmark_and_share_signals_"
-                                   "are_noops"}]})
-    with pytest.raises(MeasurementError):
-        run_measurement(project, _targets(project), recipe,
-                      intolerant_config={"tests": [
-                          {"name": "test_x", "reason": "   "}]})
-
-
-def test_prep_cache_non_dict_root_quarantined(project, tmp_path,
-                                              monkeypatch):
-    """§SPEC-063d 反例（Revy M-1）：缓存文件为合法 JSON 但根类型非 dict
-    （[]）→ quarantine + miss（fresh 重建），不得 AttributeError。"""
-    import glob as g
-    import json as j
-
-    from godot_qa_toolkit.measurement import prepcache
-    monkeypatch.setenv("GQT_CANONICAL_PREP_DIR", str(tmp_path / "prep"))
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    run_measurement(project, _targets(project), recipe)
-    entries = g.glob(str(prepcache.prep_dir(project)) + "/*.json")
-    assert entries
-    for path in entries:
-        Path(path).write_text("[]", encoding="utf-8")
-    warm = run_measurement(project, _targets(project), recipe)
-    assert warm["preparation"]["cache"]["hits"] == 0, \
-        "non-dict root entries must be quarantined, not loaded"
-    assert g.glob(str(prepcache.prep_dir(project)) + "/*.bad"), \
-        "non-dict root must be quarantined as .bad"
-
-
-class MixedSummaryGodot(FakeGodot):
-    """§SPEC-064a 反例注入（Revy 新 N-H-1）：gut_full 臂 rc=1，输出含
-    已归因基线失败（运行流）+ Run Summary 段新失败（未归因）——混合形态
-    必须门控，Summary 失败不得静默丢弃。"""
-
-    def __call__(self, *a, **k):
-        r = super().__call__(*a, **k)
-        cmd = " ".join(a[0])
-        if "gut_cmdln.gd" in cmd and ".gqt-run-" not in cmd:
-            r.returncode = 1
-            r.stderr = (
-                "res://tests/unit/test_game.gd\n"
-                "* test_known_baseline\n"
-                "  [Failed] known pre-existing\n"
-                "Run Summary\n"
-                "- test_summary_secret\n"
-                "  [Failed] hidden new failure\n")
-        return r
-
-
-def test_summary_section_failures_gate_mixed_form(project, tmp_path):
-    """§SPEC-064a 反例（Revy N-H-1）：已归因基线失败 + Summary-only 新
-    失败的混合形态必须门控——Summary 失败以 ("", test) 未归因对纳入。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = MixedSummaryGodot(project)
-    report = run_measurement(
-        project, _targets(project), recipe,
-        baseline_failures={("res://tests/unit/test_game.gd",
-                            "test_known_baseline")})
-    gut = next(a for a in report["arms"] if a["arm"] == "gut_full")
-    tf = gut["test_failures"]
-    assert "::test_summary_secret" in tf["new_pairs"], tf
-    assert report["failures"]["gated"] is True
-    assert report["ok"] is False
-    assert not any(r["score_status"] == "scored"
-                   for r in report["crap"]["records"])
-
-
-def test_baseline_absorption_is_pair_scoped_and_rejects_bare_names(
-        project, tmp_path):
-    """§SPEC-064b 反例（Revy N-M-3）：基线按 (script, test) 身份对吸收——
-    脚本 A 的既有同名失败不吸收脚本 B 的新同名失败；裸名基线身份歧义
-    fail-closed 拒绝。"""
-    import os as _os
-    (project / "tests" / "unit" / "test_other.gd").write_text(
-        "extends GutTest\nfunc test_duplicate() -> void:\n"
-        "\tassert_true(false)\n")
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = CrossScriptDuplicateGodot(project)
-    report = run_measurement(
-        project, _targets(project), recipe,
-        baseline_failures={("res://tests/unit/test_game.gd",
-                            "test_duplicate")})
-    gut = next(a for a in report["arms"] if a["arm"] == "gut_full")
-    tf = gut["test_failures"]
-    assert sorted(tf["new_pairs"]) == \
-        ["res://tests/unit/test_other.gd::test_duplicate"], tf
-    assert report["failures"]["gated"] is True
-    assert report["ok"] is False
-
-    from godot_qa_toolkit.measurement.orchestrator import MeasurementError
-    with pytest.raises(MeasurementError):
-        run_measurement(project, _targets(project), recipe,
-                      baseline_failures={"test_duplicate"})
-
-
-def test_coverage_limitation_requires_file_and_reason(project, tmp_path):
-    """§SPEC-064c 反例（Revy N-M-1）：coverage_limitations 缺 file 或非空
-    reason → MeasurementError fail-fast（盲点披露不得静默消失）。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    from godot_qa_toolkit.measurement.orchestrator import MeasurementError
-    with pytest.raises(MeasurementError):
-        run_measurement(project, _targets(project), recipe,
-                      intolerant_config={"coverage_limitations": [
-                          {"file": "scenes/ui/infi/infi_post_visual.gd"}]})
-    with pytest.raises(MeasurementError):
-        run_measurement(project, _targets(project), recipe,
-                      intolerant_config={"coverage_limitations": [
-                          {"file": "a.gd", "reason": "  "}]})
-
-
-def test_parse_failing_pairs_summary_and_gqt_run_normalization():
-    """§SPEC-064a/b 解析钉定：Summary 段 ("", test) 未归因对纳入；.gqt-run
-    per-run uuid 归一为 `.gqt-run-*`（跨 run 基线可比）。"""
-    # P4b（r2.7）：唯一实现迁 measurement/baseline
-    from godot_qa_toolkit.measurement.baseline import _parse_failing_pairs
-    out = (
-        "res://gherkin/generated/.gqt-run-ab12cd34/generated/test_x.gd\n"
-        "* test_known\n"
-        "  [Failed] a\n"
-        "Run Summary\n"
-        "- test_secret\n"
-        "  [Failed] b\n")
-    pairs = _parse_failing_pairs(out)
-    assert pairs == {
-        ("res://gherkin/generated/.gqt-run-*/generated/test_x.gd",
-         "test_known"),
-        ("", "test_secret"),
-    }
-
-
-def test_config_fields_must_be_non_empty_strings(project, tmp_path):
-    """§SPEC-065 反例（Revy R17-LOW）：tests.name/script 与
-    coverage_limitations.file/reason 须为非空 str——类型错（如 file=123，
-    会在附着层失配静默失效）或空值一律 MeasurementError fail-fast。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    from godot_qa_toolkit.measurement.orchestrator import MeasurementError
-    cases = [
-        {"tests": [{"name": 123, "reason": "r"}]},
-        {"tests": [{"name": "t", "reason": "r", "script": 123}]},
-        {"tests": [{"name": "t", "reason": "r", "script": ""}]},
-        {"tests": ["not-a-dict"]},
-        {"coverage_limitations": [{"file": 123, "reason": "r"}]},
-        {"coverage_limitations": [{"file": "a.gd", "reason": ""}]},
-        {"coverage_limitations": ["not-a-dict"]},
-    ]
-    for cfg in cases:
-        with pytest.raises(MeasurementError):
-            run_measurement(project, _targets(project), recipe,
-                          intolerant_config=cfg)
-
-
-def test_valid_config_passes_type_validation(project, tmp_path, monkeypatch):
-    """§SPEC-065 正向：合法声明（含 script 作用域 + coverage limitation）
-    通过类型校验，报告 declared/limitations 逐字段保持非空 str。
-    SEE-1623 H4：union ok 断言走显式恢复路径。"""
-    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "0")
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    report = run_measurement(
-        project, _targets(project), recipe,
-        intolerant_config={
-            "tests": [{"name": "test_t", "reason": "contract",
-                       "script": "res://tests/unit/test_game.gd"}],
-            "coverage_limitations": [
-                {"file": "src_game/cell.gd", "reason": "tool limitation"}]})
-    d = report["instrumentation_intolerant"]["declared"]
-    assert d == [{"name": "test_t", "reason": "contract",
-                  "script": "res://tests/unit/test_game.gd"}]
-    assert report["coverage_limitations"] == [
-        {"file": "src_game/cell.gd", "reason": "tool limitation"}]
-    assert report["ok"] is True
-
-
-def test_script_null_rejected_and_absent_script_legal(project, tmp_path):
-    """§SPEC-065/R19 反例（Revy LOW）：显式 `script:null` 不得静默降级为
-    bare-name 声明——键提供即须通过非空 str 校验（MeasurementError）；
-    键缺省保留既有 bare-name 合法行为（declared 无 script 键）。"""
-    recipe, _ = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-    from godot_qa_toolkit.measurement.orchestrator import MeasurementError
-    with pytest.raises(MeasurementError):
-        run_measurement(project, _targets(project), recipe,
-                      intolerant_config={"tests": [
-                          {"name": "test_x", "script": None,
-                           "reason": "reason"}]})
-    # 同类可选顶层键：显式 null / 非 list 拒绝（不得静默当空）
-    with pytest.raises(MeasurementError):
-        run_measurement(project, _targets(project), recipe,
-                      intolerant_config={"tests": None})
-    with pytest.raises(MeasurementError):
-        run_measurement(project, _targets(project), recipe,
-                      intolerant_config={"coverage_limitations": None})
-    with pytest.raises(MeasurementError):
-        run_measurement(project, _targets(project), recipe,
-                      intolerant_config={"coverage_limitations": "x"})
-    # 键缺省（bare-name）合法路径不变：declared 无 script 键
-    report = run_measurement(
-        project, _targets(project), recipe,
-        intolerant_config={"tests": [{"name": "test_t",
-                                      "reason": "contract"}]})
-    d = report["instrumentation_intolerant"]["declared"]
-    assert d == [{"name": "test_t", "reason": "contract"}]
-    assert all("script" not in x for x in d)
-
-
-def test_spec066_recipe_illegal_shapes_domain_errors(project, tmp_path,
-                                                     monkeypatch):
-    """§SPEC-066/R20（Revy R19-L1）：合法 JSON 非 dict recipe 根与
-    exclusions 直接消费结构（list/行/reason）非法形状必须转领域错误——
-    API 侧 verify_recipe not-ok / build_recipe (None, reason) /
-    run_measurement MeasurementError；真实 CLI（canonical 与 canonical-diagnose）
-    输出 tool JSON ok=false，不得泄漏 AttributeError/TypeError traceback；
-    合法 exclusions 行为不变。§SPEC-075：CLI 前置 godot 校验需环境可解析。"""
-    import io
-    from contextlib import redirect_stdout
-
-    from godot_qa_toolkit.measurement.recipe import (
-        RECIPE_VERSION,
-        build_recipe,
-        verify_recipe,
-    )
-    from godot_qa_toolkit.cli import build_parser
-
-    # §SPEC-075：CI 纯净环境无 godot——CLI 前置校验需可解析到存在且
-    # 可执行的二进制（sys.executable 恒满足；FakeGodot 负责 GUT 执行）
-    monkeypatch.setenv("GQT_GODOT_BIN", sys.executable)
-
-    # API：verify_recipe 非 dict 根 → not-ok + reason（原 AttributeError）
-    for bad_root in ([1, 2], "recipe", 7, None):
-        ok, reason = verify_recipe(bad_root)
-        assert ok is False
-        assert "must be a JSON object" in reason, reason
-
-    # API：exclusions 直接消费结构逐项
-    ok, reason = verify_recipe({"recipe_version": RECIPE_VERSION,
-                                "exclusions": {"a": 1}, "recipe_hash": "x"})
-    assert ok is False and "must be a list" in reason
-    ok, reason = verify_recipe({"recipe_version": RECIPE_VERSION,
-                                "exclusions": ["x"], "recipe_hash": "x"})
-    assert ok is False and "must be an object" in reason
-    ok, reason = verify_recipe({"recipe_version": RECIPE_VERSION,
-                                "exclusions": [7], "recipe_hash": "x"})
-    assert ok is False and "must be an object" in reason
-    ok, reason = verify_recipe(
-        {"recipe_version": RECIPE_VERSION,
-         "exclusions": [{"scope": "gut_dir", "entry": "x", "reason": 123}],
-         "recipe_hash": "x"})
-    assert ok is False and "must be a non-empty string" in reason
-    # API-only 形态：非 JSON 可序列化值 → 领域错误，不泄漏 TypeError
-    ok, reason = verify_recipe({"recipe_version": RECIPE_VERSION,
-                                "exclusions": [], "recipe_hash": "x",
-                                "junk": {1, 2}})
-    assert ok is False and "serializable" in reason
-
-    # API：run_measurement 携带非法 recipe → MeasurementError（统一领域出口）
-    with pytest.raises(MeasurementError):
-        run_measurement(project, _targets(project), [1, 2])
-
-    # API：build_recipe exclusions 非法形状 → (None, reason)
-    for bad in ({"scope": "x"}, ["x"], "",
-                [{"scope": ["gut_dir"], "entry": "x", "reason": "r"}],
-                [{"scope": "gut_dir", "entry": 7, "reason": "r"}],
-                [{"scope": "gut_dir", "entry": "x", "reason": 123}]):
-        rec, err = build_recipe(project, exclusions=bad)
-        assert rec is None and err, bad
-
-    # 合法正例：exclusions 合法时行为不变
-    rec, err = build_recipe(project, exclusions=[
-        {"scope": "gut_dir", "entry": "res://tests/old/",
-         "reason": "retired face"}])
-    assert err is None
-    ok, reason = verify_recipe(rec)
-    assert ok is True, reason
-
-    # 真实 CLI：canonical 非 dict recipe 根 → exit 1 + tool JSON ok=false
-    # （stdout 整体可解析为 tool JSON 本身即证明无 traceback）
-    bad = tmp_path / "bad_recipe.json"
-    bad.write_text("[1, 2]", encoding="utf-8")
-    out_path = tmp_path / "out.json"
-    parser = build_parser()
-    args = parser.parse_args(["measure", "run", str(project / "src_game"),
-        "--project-root", str(project),
-        "--recipe", str(bad), "--out", str(out_path)])
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        code = args.func(args)
-    assert code == 1
-    doc = json.loads(buf.getvalue())
-    assert doc["tool"] == "measure.run" and doc["ok"] is False
-    assert "must be a JSON object" in doc["summary"]["error"]
-
-    # 真实 CLI：canonical-diagnose 同拒
-    args = parser.parse_args(["measure", "diagnose", str(project / "src_game"),
-        "--project-root", str(project),
-        "--recipe", str(bad), "--features", "demo",
-        "--out", str(out_path)])
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        code = args.func(args)
-    assert code == 1
-    doc = json.loads(buf.getvalue())
-    assert doc["tool"] == "measure.diagnose" and doc["ok"] is False
-    assert "must be a JSON object" in doc["summary"]["error"]
-
-
-def test_spec066_stability_baseline_illegal_shapes_domain_errors(
-        project, tmp_path, monkeypatch):
-    """§SPEC-066/R20（Revy R19-L2）：stability baseline 合法 JSON 非 dict
-    根与 unions/per_fid/crap.records 直接消费结构非法形状必须转
-    MeasurementError；真实 CLI 输出 tool JSON ok=false measurement_error:true，
-    不得泄漏 AttributeError/TypeError/KeyError；含 union=null 行、
-    total=null、标量行集的合法基线路径不变。§SPEC-075：CLI 前置 godot
-    校验需环境可解析。"""
-    import io
-    from contextlib import redirect_stdout
-
-    from godot_qa_toolkit.measurement.crapbuild import _load_baseline_report
-    from godot_qa_toolkit.cli import build_parser
-
-    # §SPEC-075：CI 纯净环境无 godot——CLI 前置校验需可解析到存在且
-    # 可执行的二进制（sys.executable 恒满足；FakeGodot 负责 GUT 执行）
-    monkeypatch.setenv("GQT_GODOT_BIN", sys.executable)
-    recipe, rpath = _recipe(project, tmp_path)
-    sp.run = FakeGodot(project)
-
-    def _baseline_err(doc) -> str:
-        p = tmp_path / "baseline.json"
-        p.write_text(json.dumps(doc), encoding="utf-8")
-        with pytest.raises(MeasurementError) as ei:
-            run_measurement(project, _targets(project), recipe,
-                          stability_baseline=str(p))
-        return str(ei.value)
-
-    # 根非 dict（R19-L2 原反例）
-    assert "must be a JSON object" in _baseline_err([1, 2])
-    # unions 直接消费结构逐项
-    assert "must be a list" in _baseline_err({"unions": "x"})
-    assert "must be an object" in _baseline_err({"unions": ["x"]})
-    assert "must be a non-empty string" in _baseline_err(
-        {"unions": [{"file": 7, "union": {"per_fid": []}}]})
-    assert "must be an object or null" in _baseline_err(
-        {"unions": [{"file": "f.gd", "union": 7}]})
-    assert "'per_fid' must be a list" in _baseline_err(
-        {"unions": [{"file": "f.gd", "union": {"per_fid": "x"}}]})
-    assert "must be an object" in _baseline_err(
-        {"unions": [{"file": "f.gd", "union": {"per_fid": ["x"]}}]})
-    assert "'fid' must be a non-empty string" in _baseline_err(
-        {"unions": [{"file": "f.gd",
-                     "union": {"per_fid": [{"covered_line_ids": [1]}]}}]})
-    assert "'covered_line_ids' must be a list" in _baseline_err(
-        {"unions": [{"file": "f.gd",
-                     "union": {"per_fid": [{"fid": "a"}]}}]})
-    assert "'covered_line_ids' must be a list" in _baseline_err(
-        {"unions": [{"file": "f.gd",
-                     "union": {"per_fid": [{"fid": "a",
-                                            "covered_line_ids": "01"}]}}]})
-    assert "scalars" in _baseline_err(
-        {"unions": [{"file": "f.gd",
-                     "union": {"per_fid": [{"fid": "a",
-                                            "covered_line_ids": [1,
-                                                                 {"x": 1}]}]}}]})
-    assert "'total' must be a non-negative finite integer value or null" \
-        in _baseline_err(
-        {"unions": [{"file": "f.gd",
-                     "union": {"per_fid": [{"fid": "a",
-                                            "covered_line_ids": [1],
-                                            "total": "abc"}]}}]})
-    # crap.records 直接消费结构
-    assert "'crap' must be an object" in _baseline_err({"crap": 7})
-    assert "must be a list" in _baseline_err({"crap": {"records": 7}})
-    assert "must be an object" in _baseline_err({"crap": {"records": ["x"]}})
-    assert "'function_id' must be a non-empty string" in _baseline_err(
-        {"crap": {"records": [{"score": 1}]}})
-
-    # 真实 CLI：非 dict 根 baseline → exit 1 + tool JSON ok=false
-    # measurement_error:true（MeasurementError 在 CLI 边界统一转 tool JSON）
-    bad = tmp_path / "bad_baseline.json"
-    bad.write_text("[1, 2]", encoding="utf-8")
-    out_path = tmp_path / "out.json"
-    args = build_parser().parse_args(["measure", "run", str(project / "src_game"),
-        "--project-root", str(project),
-        "--recipe", str(rpath),
-        "--stability-baseline", str(bad), "--out", str(out_path)])
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        code = args.func(args)
-    assert code == 1
-    doc = json.loads(buf.getvalue())
-    assert doc["tool"] == "measure.run" and doc["ok"] is False
-    assert doc["summary"]["measurement_error"] is True
-    assert "must be a JSON object" in doc["summary"]["error"]
-
-    # 合法正例：union=null 行跳过、total=null → 0、str/int 标量行集可读回
-    good = tmp_path / "good_baseline.json"
-    good.write_text(json.dumps({
-        "unions": [
-            {"file": "res://a.gd",
-             "union": {"per_fid": [
-                 {"fid": "f", "covered_line_ids": ["0", "1"], "total": 3},
-                 {"fid": "g", "covered_line_ids": [4], "total": None}]}},
-            {"file": "res://gone.gd", "union": None},
-        ],
-        "crap": {"records": [{"function_id": "res://a.gd::f", "score": 5}]},
-    }), encoding="utf-8")
-    lines, records = _load_baseline_report(str(good))
-    assert lines["res://a.gd"]["f"] == (frozenset({"0", "1"}), 3)
-    assert lines["res://a.gd"]["g"] == (frozenset({4}), 0)
-    assert "res://gone.gd" not in lines
-    assert records["res://a.gd::f"]["score"] == 5

@@ -37,7 +37,7 @@ flowchart TB
 
 | 模块 | 承载 |
 |---|---|
-| `engine.py` | 二进制解析链、四个进程创建原语（`spawn_godot`、`run_godot`、`spawn_resident_worker`、`spawn_worker_engine`）、`GlobalGodotGate`、`isolated_godot_env`、临时文件登记表 |
+| `engine.py` | 四个进程创建原语（`spawn_godot`、`run_godot`、`spawn_resident_worker`、`spawn_worker_engine`）、`GlobalGodotGate`、`isolated_godot_env`；二进制定位与校验在 `gutexec/paths.py`，临时文件登记与 `make_user_dir` 在 `gutexec/isolation.py` |
 | `cold.py` | 选面到 argv 的投影、`run_once`、输出尾部组帧 |
 | `resident.py` 与 `_resident_std.py` | `WorkerSession`（spawn 一次、逐腿执行、致命即停）与标准会话形态 `ResidentSession` |
 | `workspace.py` 与 `_prewarm.py` | `create_slot`、导入缓存判据、`Workspace`、导入预热证明 |
@@ -127,7 +127,7 @@ sequenceDiagram
 - **目录与池容**：`<root>/.qa-cache/gqt-exec-slots/<group>/slot-<i>`（建图腿 `group="map-<arm>"`，增量腿 `incr-gut`/`incr-gherkin`）；池容 `pool_size = max(1, engine.slot_capacity())`（同源 `GQT_GLOBAL_GODOT_SLOTS`，可传 `pool_size_override`）。租约建立时写槽内 `SLOT_MARK`（`.gqt-exec-slot.json`：`{"real_root","group","index"}`）；`<root>/.qa-cache/gqt-exec-slots/.gitignore` 不存在时写 `*`（带换行，写失败吞 `OSError`）。
 - **租约与锁顺序**：`acquire_exec_slot` 在 `<group>/slot-<i>.lease` 上 `flock(LOCK_EX|LOCK_NB)` 每 0.05s 轮询，上限缺省 `600s`（`wait_timeout_s` 优先），超限抛 `engine.GateWaitTimeoutError`（含 `cap_s`/`source`）；`finally` 释放时 `LOCK_UN` 后 `fd.close()`。`fcntl` 缺失或全部租约文件 `open` 失败（`OSError`）降级为无租约 `slot-0`（`_fallback_slot`），仅文件被占用则继续等待。锁顺序：槽租约 → `GlobalGodotGate`（`gate_root` 经 `real_root_of`/`IsolationSlot.gate_root` 解析回真实根）；账本 `heads.json.lock` 不与槽租约嵌套。
 - **同步**：`sync_slot_tree` 按 `<group>/.manifests/slot-<i>.json` 的源 `[size, mtime_ns]` 增量实拷：未变且槽内 size 相符计 `skipped`，变更/新增经 tmp+`fsync`+`os.replace` 计 `copied`，源删删槽内 manifest 项计 `removed`（`deleted` 同值），槽内引擎自生文件不清；排除 `.git`/`.qa-cache`/`__pycache__`/`tests/reports/junit_report.xml`/`.gqt-exec-slot.json`，`.godot` 同口径覆盖。symlink 解引用实拷（`(st_dev, st_ino)` 环守卫）；悬空链接父目录可写时跳过计 `dangling_links_removed`、只读时抛 `SlotSyncError`。返回六键 `{copied, skipped, removed, deleted, symlinks_dereferenced, dangling_links_removed}`。`acquire_synced_exec_slot` 合并取租约与一次同步，yield `(slot, 披露)`。
-- **环境与接线**：`rep_env_for` 对含 `SLOT_MARK` 的槽根给槽内 `HOME`/`TMPDIR`（`.qa-exec-env/{home,tmp}`）和本轮 `XDG_DATA_HOME`（`.qa-exec-env/xdg/runs/<run_uuid>`），非槽根给 `mkdtemp` XDG（仅设 `XDG_DATA_HOME`）。建图腿 `arms.py`（模块级 import `exec_slot`）在 `_run_shard_leg` 经 `acquire_synced_exec_slot` 执行，`shadow_instrument=True`（归属建图强制）时槽内插桩，`slot_disclosure` 进臂 `shadow_disclosure`；`shadow_instrument=False` 仍在源树插桩并 `finally` 恢复。增量腿 `increment_runner.py`（延迟 import）经 `acquire_exec_slot`+`sync_slot_tree` 把插桩/备份写进槽内并 `finally` 还原清钩子/备份，env 用 `mkdtemp` 的 `XDG_DATA_HOME`/`HOME`/`TMPDIR`，`gate_root` 取 `real_root_of(slot.root)`。
+- **环境与接线**：`rep_env_for` 对含 `SLOT_MARK` 的槽根给槽内 `HOME`/`TMPDIR`（`.qa-exec-env/{home,tmp}`）和本轮 `XDG_DATA_HOME`（`.qa-exec-env/xdg/runs/<run_uuid>`），非槽根给 `mkdtemp` XDG（仅设 `XDG_DATA_HOME`）。建图腿 `arms_exec.py` 的 `_run_shard_leg` 经 `acquire_synced_exec_slot` 执行，`shadow_instrument=True`（归属建图强制）时槽内插桩，`slot_disclosure` 进臂 `shadow_disclosure`；`shadow_instrument=False` 仍在源树插桩并 `finally` 恢复。增量腿 `increment_runner.py`（延迟 import）经 `acquire_exec_slot`+`sync_slot_tree` 把插桩/备份写进槽内并 `finally` 还原清钩子/备份，env 用 `mkdtemp` 的 `XDG_DATA_HOME`/`HOME`/`TMPDIR`，`gate_root` 取 `real_root_of(slot.root)`。
 - **异常出口**：建图腿 `SlotSyncError`→`MeasurementError`、`GateWaitTimeoutError`→`gqt_status="gate_wait_timeout"`、`rc=None` 的 rep（`_classify_rep_problem` 归 `capped` 桶）；增量 GUT 腿两者均转 `MeasurementError`（超时前缀 `gate_wait_timeout: `）；增量 Gherkin 腿两者均转 `GherkinRunError`（超时前缀 `gate_wait_timeout: `），在 `refresh` 内包成 `renewal pipeline failed (GherkinRunError): ...`（`MapContractError`）。
 
 ## 3. 依赖与红线
@@ -156,21 +156,21 @@ sequenceDiagram
 
 ## 5. 消费方清单
 
-依据：AST import 扫描，2026-12-11，`9e01671`；「入口」列写该消费方实际用到的本包成员。`diagnostics_ledger` 一行按 2026-12-21 `fca2b9cb` 的扫描补入。
+依据：AST import 扫描，2027-01-01，`b1b77255`；「入口」列写该消费方实际用到的本包成员。
 
 | 消费方 | 用到的入口或原语 |
 |---|---|
 | `gutrun.py`（`gqt gut run`） | `run_legs`、`open_session`、`create_slot`、`face`、`engine` |
 | `mutation/runner.py`、`runhelp.py` | 冷腿外壳 `_run_gut_on_project` 调 `cold.run_once`，经 `RunRequest` 的接缝注入口传入补丁面；另用 `parse` 与 `types` |
 | `mutation/worker_channel.py` | 常驻通道：`engine`、`resident`；导入时向 `resident` 注册自己的接缝命名空间 |
-| `mutation/shadowpool.py`、`planning.py`、`executor.py` | `create_slot`、导入预热证明、`engine` 与 `parse` 的延迟导入 |
+| `mutation/shadowpool.py`、`planning_baseline.py`、`executor.py` | `create_slot`、导入预热证明、`engine` 与 `parse` 的延迟导入 |
 | `mutation/shadow.py`、`directdrive.py`、`killbail.py` | 再导出 `workspace` 与 `host_gd` 的成员 |
 | `mutation/identity.py`、`plancheck.py`、`reporting.py` | `engine` 或 `parse`（部分延迟） |
 | `measurement/shadowio.py` | 建图原语 `_run_one_gut`：经 `RunRequest.raw_gut_args` 走原样参数通道 |
-| `measurement/` 的 `orchestrator`、`instrument`、`recipe`、`classify`、`increment`、`increment_runner` | `engine`（二进制配置与拉起）、`face`（选面判据）、`parse`（延迟） |
+| `measurement/` 的 `orchestrator`、`instrument`、`recipe`、`classify`、`increment_verdict`、`increment_runner` | `engine`（二进制配置与拉起）、`face`（选面判据）、`parse`（延迟） |
 | `attrmap/map_contract.py` | `engine.slot_capacity`（地图分片的全局槽披露，延迟导入） |
-| `gherkin/` 的 `addon`、`run`、`suite`、`mutate_runner` | `engine`（拉起、常驻引擎、隔离环境）与 `parse` |
-| `coverage/runner.py`、`coverage/mapping.py` | `engine`（二进制配置） |
+| `gherkin/` 的 `addon`、`run`、`suite`、`mutate_runner`、`mutate_ir` | `engine`（拉起、常驻引擎、隔离环境）与 `parse` |
+| `coverage/runner.py`、`coverage/mapping.py` | `engine`、`paths` |
 | `measurement/` 的 `shadowio`、`orchestrator`，`attrmap/map_generate.py`，`mutation/` 的 `runner_support`、`run_lifecycle`、`executor_impl`、`merging`，`gherkin/mutate_runner.py`，`cli_mutation.py` 与 `cli_measure_map.py` | `diagnostics_ledger` 的显式接口（§5.1） |
 | `cli.py` 与 `cli_*` 入口域模块（SEE-1772 §SPEC-006/007） | `engine`（`cli_preflight` 模块级取 `detect_binary_kind`；`cli_gherkin`、`cli_measure_coverage`、`cli_mutation` 等延迟导入二进制配置与启动校验） |
 | `projectroot.py`、`timing.py`、`fsprobe.py` | 延迟导入 `engine`；`projectroot.py` 另经 `gutexec.require_import_cache` 取导入缓存判据 |
@@ -199,14 +199,14 @@ GUT 输出解析原语已收敛到 `gutexec.parse` 的导出面：运行流行�
 | 判定 | 位置 | 输入 | 匹配口径 |
 |---|---|---|---|
 | 剥 ANSI | `parse.py::strip_ansi`（单源函数，SGR 档） | — | 只剥 SGR 颜色码 |
-| 剥 ANSI | `gherkin/run.py::_strip_ansi`（正则 = `parse.ANSI_CSI_RE`），`gherkin/suite.py` 与 `gherkin/mutate_runner.py` 复用 | — | 剥全部 CSI 转义序列，终字节是任意字母 |
+| 剥 ANSI | `gherkin/run.py::_strip_ansi`（正则 = `parse.ANSI_CSI_RE`），`gherkin/suite.py` 与 `gherkin/mutate_ir.py` 复用 | — | 剥全部 CSI 转义序列，终字节是任意字母 |
 | 启动失败 | `gherkin/run.py::run_suite`、`gherkin/suite.py::run_suite_dir` 调单源 `_looks_like_godot_launch_failure` | 剥过 ANSI | 启动失败特征在场且没有运行证据 |
-| 启动失败 | `gherkin/mutate_runner.py` 的 `_run_gut`、`_mutant_round_error`、`_batch_exempt_baseline` 调同一原语 | 原始输出，不剥 ANSI | 同上；带色输出上证据匹配不到测试行 |
+| 启动失败 | `gherkin/mutate_runner.py` 的 `_run_gut`、`_batch_exempt_baseline` 与 `gherkin/mutate_ir.py` 的 `_mutant_round_error` 调同一原语 | 原始输出，不剥 ANSI | 同上；带色输出上证据匹配不到测试行 |
 | 运行证据 | `parse.py::has_run_evidence`（单源；行模式 = `TEST_STREAM_LINE`） | 剥过 ANSI | 大小写不敏感；测试流行或逐测试结果标记 |
 | 测试计数 | `gherkin/run.py::_count_executed_tests`（= `TEST_STREAM_LINE_RE_MI`） | 剥过 ANSI | 大小写不敏感；只认测试流行，按测试名去重 |
-| 测试计数 | `gherkin/mutate_runner.py::_test_stream_names`（= `TEST_STREAM_LINE_RE_M`） | 剥过 ANSI | 大小写敏感；只认测试流行，按测试名去重 |
+| 测试计数 | `gherkin/mutate_ir.py::_test_stream_names`（= `TEST_STREAM_LINE_RE_M`） | 剥过 ANSI | 大小写敏感；只认测试流行，按测试名去重 |
 
-保留边界（B2 于 2026-12-20 裁决保留双档、不做语义归一，特征钉 `tests/unit/test_see1770_b2_parse_surface.py`）：两档 ANSI 剥除对非 SGR CSI（清屏、光标移动）判定不同；两档测试计数对大写/混合大小写 `test_` 名判定不同（`run` 计入、`mutate` 不计）。归一属判定变更，需另行提请 Owner 批准。不并入收敛的边界：`coverage/runner.py` 的启动失败判定是与本包刻意不共享的契约冻结面。依据：模式文本与编译式唯一编译点 `grep -n 'TEST_STREAM_LINE\|ANSI_CSI_RE' src/godot_qa_toolkit/gutexec/parse.py`；三消费方按档位导入（`grep -n 'TEST_STREAM_LINE_RE\|ANSI_CSI_RE' src/godot_qa_toolkit/gherkin/`）。
+保留边界（B2 于 2026-12-20 裁决保留双档、不做语义归一，特征钉 `tests/unit/test_see1770_b2_parse_surface.py`）：两档 ANSI 剥除对非 SGR CSI（清屏、光标移动）判定不同；两档测试计数对大写/混合大小写 `test_` 名判定不同（`run` 计入、`mutate` 不计）。归一属判定变更，需另行提请 Owner 批准。不并入收敛的边界：`coverage/runner.py` 的启动失败判定是与本包刻意不共享的契约冻结面。依据：模式文本与编译式唯一编译点 `grep -n 'TEST_STREAM_LINE\|ANSI_CSI_RE' src/godot_qa_toolkit/gutexec/parse.py`；各消费方按档位导入（`grep -n 'TEST_STREAM_LINE_RE\|ANSI_CSI_RE' src/godot_qa_toolkit/gherkin/`）。
 
 ### 5.3 单腿 headless 运行的共享原语（SEE-1768 B3；SEE-1770 §SPEC-003 已提取）
 

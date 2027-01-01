@@ -9,6 +9,8 @@ contract, and removal of the legacy ``register(registry)`` glue.
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import json
 import os
 import re
@@ -196,7 +198,7 @@ def test_support_run_mutation_engine_policy_is_pinned(
         captured.update(kwargs)
         return {"ok": True, "summary": {"mutants": 1, "killed": 1}}
 
-    monkeypatch.setattr(mrunner, "run_mutation", fake_run)
+    monkeypatch.setattr(runner_batch, "run_mutation", fake_run)
     target = _support.make_gut_project(tmp_path)
     _support.run_mutation({"root": tmp_path, "target": target})
     assert captured == {

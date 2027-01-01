@@ -13,6 +13,9 @@
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import inspect
 import sys
 from pathlib import Path
@@ -168,7 +171,7 @@ class TestColdDirectDecision:
 
 class TestPlumbing:
     def test_api_default_is_none(self):
-        for fn in (mrunner.run_mutation,):
+        for fn in (runner_batch.run_mutation,):
             param = inspect.signature(fn).parameters["kill_bail"]
             assert param.default is None
 
@@ -181,13 +184,13 @@ class TestPlumbing:
                             lambda *a, **k: (COLD_SCHEME, None))
         monkeypatch.setattr(wc, "resolve_exec_scheme",
                             lambda *a, **k: (COLD_SCHEME, None))
-        monkeypatch.setattr(mrunner, "_run_baseline",
+        monkeypatch.setattr(runner_plan, "_run_baseline",
                             lambda root, tests_glob, timeout_s:
                             (0, "* test_a\n[passed]\n", 1.0))
         monkeypatch.setattr(
             mrunner, "_run_gut_on_project",
             lambda root, timeout_s=600, tests_glob=None: (0, "all passed"))
-        r = mrunner.run_mutation(str(target), str(proj), budget=1,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=1,
                                  tests_glob=glob)
         s = r["summary"]
         assert s["kill_bail"] is True
@@ -198,13 +201,13 @@ class TestPlumbing:
     def test_summary_disclosure_env_off(self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path)
         monkeypatch.setenv(killbail.ENV_KILL_BAIL, "no")
-        monkeypatch.setattr(mrunner, "_run_baseline",
+        monkeypatch.setattr(runner_plan, "_run_baseline",
                             lambda root, tests_glob, timeout_s:
                             (0, "pass", 1.0))
         monkeypatch.setattr(
             mrunner, "_run_gut_on_project",
             lambda root, timeout_s=600, tests_glob=None: (0, "all passed"))
-        r = mrunner.run_mutation(str(target), str(proj), budget=1,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=1,
                                  tests_glob="res://tests/")
         s = r["summary"]
         assert s["kill_bail"] is False
@@ -212,7 +215,7 @@ class TestPlumbing:
 
     def test_bail_marker_attaches_to_verdict(self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path)
-        monkeypatch.setattr(mrunner, "_run_baseline",
+        monkeypatch.setattr(runner_plan, "_run_baseline",
                             lambda root, tests_glob, timeout_s:
                             (0, "pass", 1.0))
         tail = ("* test_new\n[Failed]\n"
@@ -220,7 +223,7 @@ class TestPlumbing:
         monkeypatch.setattr(
             mrunner, "_run_gut_on_project",
             lambda root, timeout_s=600, tests_glob=None: (1, tail))
-        r = mrunner.run_mutation(str(target), str(proj), budget=1,
+        r = runner_batch.run_mutation(str(target), str(proj), budget=1,
                                  tests_glob="res://tests/")
         # killed 明细不进 failures[]（差分契约）——marker 披露经分类面直测。
         assert r["summary"]["killed"] >= 1

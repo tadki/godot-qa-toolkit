@@ -8,6 +8,8 @@
   缺 eta_actual 时补齐全键）；passthrough 对部分键 dict 不补造键。
 """
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 from godot_qa_toolkit.mutation import executor, merging, runner
 from godot_qa_toolkit.mutation.eta import (ETA_ACTUAL_KEYS,
                                            ETA_ACTUAL_OPTIONAL_KEYS,
@@ -48,11 +50,11 @@ def test_serial_writer_matches_schema(tmp_path):
                               "gut_full_arm": 0.0},
             "jobs": 8, "executed": 7, "baseline_reused": True}
     s_dyn = dict(base, eta_dynamic={"checkpoints": {}, "final": {"jobs": 8}})
-    runner._record_eta_actual(s_dyn, 7.97, 8, str(proj), str(target))
+    runner_batch._record_eta_actual(s_dyn, 7.97, 8, str(proj), str(target))
     assert set(s_dyn["eta_actual"]) == (set(ETA_ACTUAL_KEYS)
                                         | set(ETA_ACTUAL_OPTIONAL_KEYS))
     s_plain = dict(base)
-    runner._record_eta_actual(s_plain, 7.97, 8, str(proj), str(target))
+    runner_batch._record_eta_actual(s_plain, 7.97, 8, str(proj), str(target))
     assert set(s_plain["eta_actual"]) == set(ETA_ACTUAL_KEYS)
     assert "dynamic" not in s_plain["eta_actual"]
 

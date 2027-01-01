@@ -7,6 +7,8 @@ Covers §SPEC-L1-01 (预算公式四分支) / §SPEC-L1-02 (store 键/TTL/git_re
 
 from __future__ import annotations
 
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import json
 import time
 from pathlib import Path
@@ -223,7 +225,7 @@ def test_cache_hit_feeds_anchor_and_baseline_still_measured(project, monkeypatch
     store = TimingStore(str(project), str(target), "mutation", "res://tests/", now=time.time())
     store.record(108.0)
 
-    result = mut.run_mutation(str(target), str(project), budget=5, timeout_s=60,
+    result = runner_batch.run_mutation(str(target), str(project), budget=5, timeout_s=60,
                               tests_glob="res://tests/", timing_store=store)
     # 缓存锚生效：首轮 baseline 用协商后预算（2×108+1=217，explicit 只抬下限）
     assert calls["gut_runs"] >= 1
@@ -240,7 +242,7 @@ def test_no_history_bootstrap_and_sample_recorded(project, monkeypatch):
     mut, target, calls = _mutation_fixture(project, monkeypatch)
     monkeypatch.chdir(project)
     store = TimingStore(str(project), str(target), "mutation", "res://tests/", now=time.time())
-    result = mut.run_mutation(str(target), str(project), budget=5, timeout_s=60,
+    result = runner_batch.run_mutation(str(target), str(project), budget=5, timeout_s=60,
                               tests_glob="res://tests/", timing_store=store)
     assert result["summary"]["timing_source"] == "bootstrap"
     assert calls["last_timeout"] == 361
@@ -253,7 +255,7 @@ def test_explicit_timeout_source_and_floor(project, monkeypatch):
     monkeypatch.chdir(project)
     store = TimingStore(str(project), str(target), "mutation", "res://tests/", now=time.time())
     store.record(10.0)  # 低耗历史：derived 21 < explicit 60 → 60
-    result = mut.run_mutation(str(target), str(project), budget=5, timeout_s=60,
+    result = runner_batch.run_mutation(str(target), str(project), budget=5, timeout_s=60,
                               tests_glob="res://tests/", timing_store=store)
     assert result["summary"]["timing_source"] == "explicit"
     assert calls["last_timeout"] == 60
@@ -264,7 +266,7 @@ def test_dry_run_skips_store_io(project, monkeypatch):
     monkeypatch.chdir(project)
     store = TimingStore(str(project), str(target), "mutation", "res://tests/", now=time.time())
     store.record(108.0)
-    result = mut.run_mutation(str(target), str(project), budget=5, timeout_s=60,
+    result = runner_batch.run_mutation(str(target), str(project), budget=5, timeout_s=60,
                               dry_run=True, tests_glob="res://tests/",
                               timing_store=store)
     assert result["summary"]["dry_run"] is True
@@ -281,7 +283,7 @@ def test_baseline_timeout_run_error_carries_suggested_action(project, monkeypatc
         raise subprocess.TimeoutExpired(cmd="godot", timeout=timeout_s)
 
     monkeypatch.setattr(mut, "_run_gut_on_project", fake_timeout)
-    result = mut.run_mutation(str(target), str(project), budget=5, timeout_s=60,
+    result = runner_batch.run_mutation(str(target), str(project), budget=5, timeout_s=60,
                               tests_glob="res://tests/")
     assert result["summary"]["run_error"] is True
     assert result["summary"]["suggested_action"] == "rerun with --timeout 600"

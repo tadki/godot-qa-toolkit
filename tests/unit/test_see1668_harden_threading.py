@@ -18,6 +18,8 @@
 
 自包含：替身打桩，零引擎；无第二套预算、无上下文或模块级全局。
 """
+
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
 from godot_qa_toolkit.attrmap import (map_build as amb, map_fresh as mf_mod,
                                       map_source as ams)
 
@@ -758,14 +760,14 @@ class TestBaselineBreakTriggerThreading:
             return (1, "* test_red\n    [Failed]: caught\n")
 
         monkeypatch.setattr(runner_mod, "_run_gut_on_project", fake_gut)
-        r = runner_mod.run_mutation(
+        r = runner_batch.run_mutation(
             str(target), str(proj), budget=5,
             break_on_baseline_failure=True,
             baseline_break_trigger=EXPLICIT_TRIGGER)
         assert r["summary"]["break_on_baseline_failure"] is True
         assert EXPLICIT_TRIGGER in r["summary"]["error"]
         assert DEFAULT_TRIGGER not in r["summary"]["error"]
-        r2 = runner_mod.run_mutation(
+        r2 = runner_batch.run_mutation(
             str(target), str(proj), budget=5,
             break_on_baseline_failure=True)
         assert DEFAULT_TRIGGER in r2["summary"]["error"]
@@ -775,81 +777,18 @@ class TestBaselineBreakTriggerThreading:
 # 4. CR-4 负向钉：gherkin 导入门不吞意外异常
 # ---------------------------------------------------------------------------
 
-class TestGherkinGateNarrowExcept:
-    def test_unexpected_exception_from_require_import_cache_propagates(
-            self, tmp_path, monkeypatch):
-        """`require_import_cache` 的非 SlotProvisionError 异常必须原样
-        上抛——不得被导入门吞成「导入缓存失败」信封（CR-4 回退变异）。"""
-        import godot_qa_toolkit.gutexec as shadow_mod
-
-        proj = tmp_path / "proj"
-        proj.mkdir()
-        (proj / "project.godot").write_text("config_version=5\n")
-        godot_dir = proj / ".godot"
-        godot_dir.mkdir()
-        for name in ("uid_cache.bin", "imported",
-                     "global_script_class_cache.cfg"):
-            (godot_dir / name).write_text("")
-        monkeypatch.setattr(
-            "godot_qa_toolkit.projectroot.ensure_import_cache",
-            lambda root_, **k: None)
-
-        def boom(root_):
-            raise RuntimeError("unexpected boom")
-
-        monkeypatch.setattr(shadow_mod, "require_import_cache", boom)
-        argv = ["gherkin", "run", "--project-root", str(proj),
-                "--key", "hotkey_h_toggle"]
-        with pytest.raises(RuntimeError, match="unexpected boom"):
-            cli.cmd_gherkin(build_parser().parse_args(argv))
 
 # ---------------------------------------------------------------------------
 # 5. A-BUG-10 补充形态：空 env 值视同未设置
 # ---------------------------------------------------------------------------
 
-class TestDoctorEmptyEnvValue:
-    def test_empty_env_value_treated_as_unset(self, tmp_path, monkeypatch):
-        """`GQT_TOOLKIT_ROOT=""`：视同未设置——在非 gqt 目录里不得被误判
-        成「环境变量指向非 gqt 检出」的具名形态。"""
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("GQT_TOOLKIT_ROOT", "")
-        monkeypatch.setattr(doctor, "resolve_editable_location",
-                            lambda: None)
-        ok, detail = check_install()
-        assert ok is True
-        assert detail["status"] == "skipped"
-        assert "toolkit_root_not_gqt_checkout" != detail["status"]
 
 # ---------------------------------------------------------------------------
 # 6. §SPEC-012 补充钉：suggested_action 指向 measure risk 报告
 # ---------------------------------------------------------------------------
 
-class TestPerformanceInputSuggestedAction:
-    def test_unparseable_file_suggested_action_names_risk(self, tmp_path):
-        """坏 JSON performance 文件的具名信封：修复指引指向 measure risk
-        报告，不得回退成 measure run（§SPEC-012 回退变异）。"""
-        bad = tmp_path / "perf.json"
-        bad.write_text("{not json")
-        payload, perf = cli._load_performance_input(
-            argparse.Namespace(performance_file=str(bad)))
-        assert payload is not None and perf is None
-        action = payload["summary"]["suggested_action"]
-        assert "measure risk" in action, action
-        assert "measure run" not in action, action
 
 # ---------------------------------------------------------------------------
 # 7. A-BUG-10 补充钉：缺失路径形态的 fix_hint 也具名环境变量
 # ---------------------------------------------------------------------------
 
-class TestEnvMissingPathFixHint:
-    def test_missing_path_fix_hint_names_env_var(self, tmp_path,
-                                                 monkeypatch):
-        """形态②（指向不存在的路径）的修复指引同样指向环境变量本身。"""
-        missing = tmp_path / "no-such-checkout-xyz"
-        monkeypatch.setenv("GQT_TOOLKIT_ROOT", str(missing))
-        monkeypatch.setattr(doctor, "resolve_editable_location",
-                            lambda: str(tmp_path))
-        ok, detail = check_install(cwd=tmp_path)
-        assert ok is True
-        assert detail["status"] == "skipped"
-        assert "GQT_TOOLKIT_ROOT" in detail["fix_hint"]

@@ -6,55 +6,107 @@
 
 import ast
 
+from tests.unit import lint_parse_cache as _CACHE
 from tests.unit.lint_rules_see1773 import (
-    _CLI_MODULE,
-    _DEFENSIVE_RESTORE_KEYS,
     env_switch_registry_offenders,
     env_write_points,
     mutable_state_offenders,
-    restore_enum_keys,
     src_files,
 )
 
 
-def test_e1_real_tree_registry_consistent():
-    """真实树正门：src 全树 GQT_* 写点与恢复枚举双向一致。"""
+def test_e1_real_tree_zero_write_points():
+    """真实树正门（SEE-1836-s3 §SPEC-011 零容忍）：src 全树 os.environ
+    写点（赋值/删除/update/pop/setdefault/clear，任意键名）为零。
+    扫描域自检：关键文件（cli.py / gutexec/paths.py / gutexec/
+    godot_bin_slot.py）必须在扫描集合内——门失效（扫描域缩水）时本测
+    自检变红而非假绿。"""
     files = src_files()
-    enum = restore_enum_keys(files)
-    assert enum is not None and len(enum) >= 1, "扫描域失效：枚举缺席"
-    assert any(rel == _CLI_MODULE for rel, _t in files), "扫描域失效：cli 缺席"
+    rels = {rel for rel, _t in files}
+    for must in ("src/godot_qa_toolkit/cli.py",
+                 "src/godot_qa_toolkit/gutexec/paths.py",
+                 "src/godot_qa_toolkit/gutexec/godot_bin_slot.py"):
+        assert must in rels, f"扫描域失效：{must} 不在扫描集合"
     assert env_switch_registry_offenders(files) == []
 
 
-def test_e1_real_tree_godot_bin_write_registered():
-    """在场断言：GQT_GODOT_BIN 写点（engine 解析链写回）在树上且已登记。"""
+def test_e1_real_tree_godot_bin_write_absent():
+    """在场断言（退役态）：GQT_GODOT_BIN 在 src 全树无任何写点——覆盖
+    改经 godot_bin_slot 会话槽（paths.py 写回与 cli 保存恢复均已退役）。"""
     files = src_files()
     all_keys = {key for _rel, tree in files
                 for _n, key in env_write_points(tree)}
-    assert "GQT_GODOT_BIN" in all_keys
-    assert "GQT_GODOT_BIN" in restore_enum_keys(files)
+    assert "GQT_GODOT_BIN" not in all_keys
+    assert all_keys == set(), all_keys
 
 
-def _engine_file():
-    """最小 engine 写点（使枚举对齐，隔离目标违规）。"""
-    code = ("import os\n\nENV_GODOT_BIN = \"GQT_GODOT_BIN\"\n\n\n"
-            "def r():\n    os.environ[ENV_GODOT_BIN] = \"/x\"\n")
-    return ("src/godot_qa_toolkit/gutexec/engine.py", ast.parse(code))
+def test_e1_shared_cache_path_matches_direct_parse(tmp_path):
+    """负例组（SEE-1831 复核②留痕）：经共享缓存解析
+    （lint_parse_cache.parse_file，真实树门禁同路）与直接 ast.parse 的
+    E1 写点判定逐项相等——覆盖 ``os.environ`` 与 ``[`` 之间的空格/
+    括号/换行续行三种语法树可判而标点相邻判据会漏的写法，连同别名、
+    常量间接取键与 ``setdefault`` 各写临时文件断言写点被找到。预筛
+    只允许标识符级必要条件（``environ``）。"""
+    cases = {
+        "adjacent": 'import os\n\n\ndef w():\n'
+                    '    os.environ["GQT_X"] = "1"\n',
+        "space": 'import os\n\n\ndef w():\n'
+                 '    os.environ ["GQT_S"] = "1"\n',
+        "paren": 'import os\n\n\ndef w():\n'
+                 '    (os.environ)["GQT_P"] = "1"\n',
+        "continuation": 'import os\n\n\ndef w():\n'
+                        '    os.environ \\\n        ["GQT_C"] = "1"\n',
+        "alias": 'import os as _o\n\n\ndef w():\n'
+                 '    _o.environ["GQT_A"] = "1"\n',
+        "const": 'import os\n\nENV_K = "GQT_K"\n\n\ndef w():\n'
+                 '    os.environ[ENV_K] = "1"\n',
+        "setdefault": 'import os\n\n\ndef w():\n'
+                      '    os.environ.setdefault("GQT_D", "1")\n',
+        "del-form": 'import os\n\n\ndef w():\n'
+                    '    del os.environ["GQT_DEL"]\n',
+        "pop": 'import os\n\n\ndef w():\n'
+               '    os.environ.pop("GQT_POP", None)\n',
+        "update": 'import os\n\n\ndef w():\n'
+                  '    os.environ.update({"GQT_U": "1"})\n',
+        "clear": 'import os\n\n\ndef w():\n    os.environ.clear()\n',
+        "non-gqt": 'import os\n\n\ndef w():\n'
+                   '    os.environ["MY_TOOL_PATH"] = "x"\n',
+    }
+    paths = {}
+    for stem, code in cases.items():
+        p = tmp_path / f"tmp_e1_{stem}.py"
+        p.write_text(code, encoding="utf-8")
+        paths[stem] = (p, code)
+    expect = {"GQT_X", "GQT_S", "GQT_P", "GQT_C", "GQT_A", "GQT_K",
+              "GQT_D", "GQT_DEL", "GQT_POP", "<environ>",
+              "MY_TOOL_PATH"}
+    found: set = set()
+    for stem, (p, code) in paths.items():
+        rel = f"tests/unit/tmp_e1_{stem}.py"
+        via_cache = env_write_points(_CACHE.parse_file(p, rel))
+        direct = env_write_points(ast.parse(code))
+        assert via_cache == direct, (stem, via_cache, direct)
+        found.update(key for _n, key in via_cache)
+    assert found == expect, found
 
 
-def test_e1_new_switch_missing_from_registry_is_red():
-    """负例：新增 os.environ 写点未登记枚举即红，文案点名键与位置。"""
+def _clean_bg_file():
+    """干净背景文件（零容忍隔离：违规文件单独传入即可判定）。"""
+    return ("src/godot_qa_toolkit/gutexec/engine.py", ast.parse("import os\n"))
+
+
+def test_e1_new_env_write_is_red():
+    """负例（SEE-1836-s3 §SPEC-011 零容忍）：src 任何 os.environ 写点
+    即红，文案点名键与位置并写明零容忍口径。"""
     rel = "src/godot_qa_toolkit/mutation/newmod.py"
     code = ("import os\n\n\ndef probe():\n"
             "    os.environ[\"GQT_NEW_SWITCH\"] = \"1\"\n")
     hits = env_switch_registry_offenders(
-        [_engine_file(), (_CLI_MODULE, ast.parse(
-            "_CLI_PROC_ENV_KEYS = ('GQT_GODOT_BIN',)")),
-         (rel, ast.parse(code))])
+        [_clean_bg_file(), (rel, ast.parse(code))])
     assert len(hits) == 1, hits
     assert rel in hits[0]
     assert "GQT_NEW_SWITCH" in hits[0]
-    assert "_CLI_PROC_ENV_KEYS" in hits[0]
+    assert "零容忍" in hits[0]
 
 
 def test_e1_const_indirection_write_is_red():
@@ -63,68 +115,55 @@ def test_e1_const_indirection_write_is_red():
     code = ("import os\n\n_ENV_NEW = \"GQT_NEW_SWITCH\"\n\n\n"
             "def probe():\n    os.environ[_ENV_NEW] = \"1\"\n")
     hits = env_switch_registry_offenders(
-        [_engine_file(), (_CLI_MODULE, ast.parse(
-            "_CLI_PROC_ENV_KEYS = ('GQT_GODOT_BIN',)")),
-         (rel, ast.parse(code))])
+        [_clean_bg_file(), (rel, ast.parse(code))])
     assert len(hits) == 1 and "GQT_NEW_SWITCH" in hits[0], hits
 
 
-def test_e1_setdefault_form_is_red_and_pop_is_not():
-    """负例+正例：setdefault 是写点；pop/del 是恢复语义不判。"""
+def test_e1_del_pop_update_clear_all_red():
+    """负例（零容忍全形态）：del / pop / update / clear 删除与合并形态
+    与赋值、setdefault 同判——§SPEC-010 grep 口径全覆盖。"""
     rel = "src/godot_qa_toolkit/mutation/newmod.py"
-    code = ("import os\n\n\ndef probe():\n"
-            "    os.environ.setdefault(\"GQT_NEW_SWITCH\", \"1\")\n"
-            "    os.environ.pop(\"GQT_OTHER\", None)\n")
-    hits = env_switch_registry_offenders(
-        [_engine_file(), (_CLI_MODULE, ast.parse(
-            "_CLI_PROC_ENV_KEYS = ('GQT_GODOT_BIN',)")),
-         (rel, ast.parse(code))])
-    assert len(hits) == 1 and "GQT_NEW_SWITCH" in hits[0], hits
-    clean = ("import os\n\n\ndef probe():\n"
-             "    os.environ.pop(\"GQT_NEW_SWITCH\", None)\n"
-             "    del os.environ[\"GQT_OTHER\"]\n")
-    hits2 = env_switch_registry_offenders(
-        [_engine_file(), (_CLI_MODULE, ast.parse(
-            "_CLI_PROC_ENV_KEYS = ('GQT_GODOT_BIN',)")),
-         (rel, ast.parse(clean))])
-    assert hits2 == []
+    forms = (
+        "import os\n\n\ndef probe():\n"
+        "    del os.environ[\"GQT_NEW_SWITCH\"]\n",
+        "import os\n\n\ndef probe():\n"
+        "    os.environ.pop(\"GQT_NEW_SWITCH\", None)\n",
+        "import os\n\n\ndef probe():\n"
+        "    os.environ.update({\"GQT_NEW_SWITCH\": \"1\"})\n",
+        "import os\n\n\ndef probe():\n    os.environ.clear()\n",
+        "import os\n\n\ndef probe():\n"
+        "    os.environ.setdefault(\"GQT_NEW_SWITCH\", \"1\")\n",
+    )
+    for code in forms:
+        hits = env_switch_registry_offenders(
+            [(rel, ast.parse(code))])
+        assert len(hits) == 1, (code, hits)
+        assert "零容忍" in hits[0]
 
 
-def test_e1_stale_enum_entry_without_write_is_red():
-    """负例：枚举条目无写点且不在防御登记即红（陈旧条目）。"""
-    enum_code = ("_CLI_PROC_ENV_KEYS = ('GQT_GODOT_BIN',\n"
-                 "                 'GQT_RETIRED_SWITCH')\n")
-    hits = env_switch_registry_offenders(
-        [_engine_file(), (_CLI_MODULE, ast.parse(enum_code))])
-    assert len(hits) == 1 and "GQT_RETIRED_SWITCH" in hits[0], hits
+def test_e1_reads_and_subprocess_env_are_clean():
+    """正例（合法用法零命中）：读外部传入配置、构造子进程 env 字典均
+    不在写点判定面（§SPEC-011 正例白名单）。"""
+    rel = "src/godot_qa_toolkit/mutation/newmod.py"
+    code = ("import os\n\n\ndef read():\n"
+            "    return os.environ.get(\"GQT_GODOT_BIN\", \"\")\n\n\n"
+            "def child_env():\n"
+            "    env = dict(os.environ)\n"
+            "    env[\"XDG_DATA_HOME\"] = \"/tmp/x\"\n"
+            "    return env\n")
+    assert env_switch_registry_offenders(
+        [(rel, ast.parse(code))]) == []
 
 
-def test_e1_defensive_key_without_write_is_clean():
-    """正例：防御性恢复登记键（无写点）不红。"""
-    keys = ", ".join(f"'{k}'" for k in sorted(_DEFENSIVE_RESTORE_KEYS))
-    enum_code = (f"_CLI_PROC_ENV_KEYS = ('GQT_GODOT_BIN',\n{keys})\n")
-    hits = env_switch_registry_offenders(
-        [_engine_file(), (_CLI_MODULE, ast.parse(enum_code))])
-    assert hits == []
-
-
-def test_e1_non_gqt_keys_out_of_scope():
-    """正例：非 GQT_ 前缀写点不在扫描域（os.environ["PATH"] 等不判）。"""
+def test_e1_non_gqt_keys_in_scope_after_zero_tolerance():
+    """负例（零容忍扩键）：非 GQT_ 前缀写点同样判红——任意键名均属
+    进程级环境写点（SEE-1836-s3 §SPEC-011）。"""
     rel = "src/godot_qa_toolkit/mutation/newmod.py"
     code = ("import os\n\n\ndef probe():\n"
             "    os.environ[\"MY_TOOL_PATH\"] = \"x\"\n")
     hits = env_switch_registry_offenders(
-        [_engine_file(), (_CLI_MODULE, ast.parse(
-            "_CLI_PROC_ENV_KEYS = ('GQT_GODOT_BIN',)")),
-         (rel, ast.parse(code))])
-    assert hits == []
-
-
-def test_e1_missing_enum_entirely_is_red():
-    """负例：_CLI_PROC_ENV_KEYS 缺席 = 门失效自检。"""
-    hits = env_switch_registry_offenders(
-        [("src/godot_qa_toolkit/other.py", ast.parse("x = 1\n"))])
-    assert len(hits) == 1 and "_CLI_PROC_ENV_KEYS" in hits[0], hits
+        [_clean_bg_file(), (rel, ast.parse(code))])
+    assert len(hits) == 1 and "MY_TOOL_PATH" in hits[0], hits
 
 
 def test_e2_real_tree_registry_consistent():
@@ -173,6 +212,26 @@ def test_e2_cross_module_attr_store_is_red_on_target():
     hits = mutable_state_offenders(src_files() + [target, writer])
     assert len(hits) == 1, hits
     assert "fake_runner_x.py" in hits[0] and "_FACE_MAP" in hits[0]
+
+
+def test_e2_alias_attr_write_not_attributed_to_same_named_module():
+    """负例（SEE-1831 复核「规则语义收紧」，正例对照见上一条测试）：
+    别名指向 M1 的属性写只记 M1，不记到恰好同模块级名的 M2 头上——
+    原逐目标枚举会把 M2 一并误记；收紧判据与真实树零差异留痕见
+    《测试改钉/适配台账》。"""
+    target = ("src/godot_qa_toolkit/mutation/fake_m1.py",
+              ast.parse("_ATTR: dict = {}\n\n\ndef read():\n"
+                        "    return _ATTR\n"))
+    same_name = ("src/godot_qa_toolkit/measurement/fake_m2.py",
+                 ast.parse("_ATTR: dict = {}\n"))
+    writer = ("src/godot_qa_toolkit/mutation/fake_writer_y.py",
+              ast.parse("def bind():\n"
+                        "    from . import fake_m1 as _a\n"
+                        "    from ..measurement import fake_m2 as _b\n"
+                        "    _a._ATTR = {}\n"))
+    hits = mutable_state_offenders(src_files() + [target, same_name, writer])
+    assert len(hits) == 1, hits
+    assert "fake_m1.py" in hits[0] and "_ATTR" in hits[0]
 
 
 def test_e2_constant_containers_are_clean():

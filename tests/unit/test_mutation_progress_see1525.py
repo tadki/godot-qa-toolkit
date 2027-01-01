@@ -8,6 +8,8 @@
    供任意会话轮询——per-worker 分片 + 读取端聚合，无并行写竞争。
 """
 
+from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
+
 import json
 import re
 import sys
@@ -144,7 +146,7 @@ class TestBaselineFallbackWarning:
             return (0, "pass", 1.0)
 
         monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
-        monkeypatch.setattr(runner_mod, "_run_baseline", boom)
+        monkeypatch.setattr(runner_plan, "_run_baseline", boom)
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
         monkeypatch.setattr(
             runner_mod, "_run_gut_on_project",
@@ -158,7 +160,7 @@ class TestBaselineFallbackWarning:
     def test_reason_carries_nonzero_rc(self, tmp_path, monkeypatch, capsys):
         proj, target = _write_project(tmp_path)
         monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
-        monkeypatch.setattr(runner_mod, "_run_baseline",
+        monkeypatch.setattr(runner_plan, "_run_baseline",
                             lambda root, tests_glob=None, timeout_s=60:
                                 (1, "dirty", 1.0))
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)

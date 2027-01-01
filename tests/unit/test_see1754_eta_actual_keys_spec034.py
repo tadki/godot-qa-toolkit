@@ -2,13 +2,15 @@
 
 并行编排 envelope 与卡尺的 ``summary.eta_actual`` 至少含
 ``scope/wall_s/channel/jobs/executed/baseline_source/calibration_recorded``
-（串行由 ``runner._record_eta_actual`` 同源产出）；字段来自真实 run；
+（串行由 ``runner_batch._record_eta_actual`` 同源产出）；字段来自真实 run；
 ``calibration_recorded`` 取 ``record_file_leg`` 真实返回（成功/失败两向）；
 ``merging._PASSTHROUGH_KEYS`` 含 ``eta_actual``（合并不丢键）。
 """
 
 
 from __future__ import annotations
+
+from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
 
 import json
 
@@ -87,7 +89,7 @@ def test_parallel_envelope_calibration_failure_false(tmp_path, monkeypatch):
 
 
 def test_serial_eta_actual_full_keys(tmp_path):
-    """串行（runner._record_eta_actual，卡尺经同函数）：键集与并行一致。"""
+    """串行（runner_batch._record_eta_actual，卡尺经同函数）：键集与并行一致。"""
     from godot_qa_toolkit.timing import project_relative
     proj = tmp_path
     target = proj / "src" / "target.gd"
@@ -101,7 +103,7 @@ def test_serial_eta_actual_full_keys(tmp_path):
          "jobs": 8, "executed": 7, "baseline_reused": True,
          "eta_dynamic": {"checkpoints": {"n12": {"total_estimate_s": 8.0}},
                          "final": {"jobs": 8}}}
-    runner._record_eta_actual(s, 7.97, 8, str(proj), str(target),
+    runner_batch._record_eta_actual(s, 7.97, 8, str(proj), str(target),
                               pre_impl_s=3.44)
     ea = s["eta_actual"]
     assert FULL_KEYS <= set(ea)

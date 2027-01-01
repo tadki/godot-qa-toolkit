@@ -634,10 +634,6 @@ def patch_gate_events(files_t=None, files_s=None,
                         r.sym_import_fn[(None, bind)] = True
                     elif base.startswith(_SRC_PREFIX):
                         r_sym_src[(None, bind)] = full
-                    elif base == "tests" or base.startswith("tests."):
-                        # tests 包内符号导入：不进模块名绑定（W25 由模块
-                        # 名绑定承接），记 tests 侧符号面供 W26/W31 工厂判别。
-                        r_sym_tests[(None, bind)] = full
                     else:
                         r_sym_std[(None, bind)] = True
             if r.deferred:

@@ -6621,7 +6621,14 @@ py_library(
     deps = [
         ":lint_parse_cache",
         ":lint_rules_see1773_seam",
+        ":lint_rules_see1831_modmap",
     ],
+)
+
+py_library(
+    name = "lint_rules_see1831_modmap",
+    srcs = ["lint_rules_see1831_modmap.py"],
+    visibility = ["//:__subpackages__"],
 )
 
 py_library(

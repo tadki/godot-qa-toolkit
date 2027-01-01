@@ -102,6 +102,7 @@ def _worker(copy: str, facts_path: str, expect_digest: str, out_path: str) -> in
     import os as _os
     from godot_qa_toolkit.attrmap import ledger_store as ls
     from godot_qa_toolkit.attrmap import ledger_writeback as lwb
+    from godot_qa_toolkit.attrmap import ledger_key as lk
 
     raw = json.loads(Path(facts_path).read_text(encoding="utf-8"))
     facts = {k: v for k, v in raw.items() if k != "_expect_digest"}
@@ -112,10 +113,18 @@ def _worker(copy: str, facts_path: str, expect_digest: str, out_path: str) -> in
                          ensure_ascii=False))
         return 1
     counters = {"make_new_record": 0, "store_calls": 0, "tmp_write_bytes": 0,
-                "fsync_calls": 0, "merge_heads": 0}
+                "fsync_calls": 0, "merge_heads": 0,
+                "collect_record_inputs_s": 0.0, "compute_key_s": 0.0,
+                "merge_lines_s": 0.0}
     orig = {"mnr": lwb._make_new_record, "mh": ls.merge_heads, "fs": _os.fsync}
     if hasattr(ls, "_write_tmp"):
         orig["wt"] = ls._write_tmp
+    if hasattr(lk, "collect_record_inputs"):
+        orig["cri"] = lk.collect_record_inputs
+    if hasattr(lk, "compute_record_key"):
+        orig["crk"] = lk.compute_record_key
+    if hasattr(lwb, "merge_lines_for_record"):
+        orig["ml"] = lwb.merge_lines_for_record
 
     def mnr(*a, **k):
         counters["make_new_record"] += 1
@@ -137,6 +146,27 @@ def _worker(copy: str, facts_path: str, expect_digest: str, out_path: str) -> in
             counters["store_calls"] += 1
             return orig["wt"](dst, payload, durable)
         ls._write_tmp = wt
+    if "cri" in orig:
+        def cri(*a, **k):
+            t = time.perf_counter()
+            r = orig["cri"](*a, **k)
+            counters["collect_record_inputs_s"] += time.perf_counter() - t
+            return r
+        lk.collect_record_inputs = cri
+    if "crk" in orig:
+        def crk(*a, **k):
+            t = time.perf_counter()
+            r = orig["crk"](*a, **k)
+            counters["compute_key_s"] += time.perf_counter() - t
+            return r
+        lk.compute_record_key = crk
+    if "ml" in orig:
+        def ml(*a, **k):
+            t = time.perf_counter()
+            r = orig["ml"](*a, **k)
+            counters["merge_lines_s"] += time.perf_counter() - t
+            return r
+        lwb.merge_lines_for_record = ml
     out = {}
     try:
         heads = ls.read_heads(copy)
@@ -153,6 +183,12 @@ def _worker(copy: str, facts_path: str, expect_digest: str, out_path: str) -> in
         lwb._make_new_record = orig["mnr"]
         if "wt" in orig:
             ls._write_tmp = orig["wt"]
+        if "cri" in orig:
+            lk.collect_record_inputs = orig["cri"]
+        if "crk" in orig:
+            lk.compute_record_key = orig["crk"]
+        if "ml" in orig:
+            lwb.merge_lines_for_record = orig["ml"]
     out.update({"counters": counters, "facts_digest": digest, "ok": True})
     Path(out_path).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({"script": SCRIPT, "mode": "worker", "ok": True}, ensure_ascii=False))
@@ -167,14 +203,15 @@ def _templates_face(copy: str, out_path: str, serial: bool) -> int:
     targets = sorted(str(p) for p in Path(copy).rglob("*.gd"))
     targets = [t for t in targets if "/addons/" not in t][:40]
     out = {"n_targets": len(targets), "serial": serial}
-    if serial:
-        os.environ["GQT_TEMPLATE_PARALLEL_WORKERS"] = "0"
-        ir.set_template_executor_factory(None)
-    else:
-        from godot_qa_toolkit.gutexec import _perf_run
-        os.environ["GQT_TEMPLATE_PARALLEL_WORKERS"] = "4"
-        ir.set_template_executor_factory(
-            _perf_run.budgeted_pool_factory(_perf_run.attr_template_process_pool))
+    if hasattr(ir, "set_template_executor_factory"):
+        if serial:
+            os.environ["GQT_TEMPLATE_PARALLEL_WORKERS"] = "0"
+            ir.set_template_executor_factory(None)
+        else:
+            from godot_qa_toolkit.gutexec import _perf_run
+            os.environ["GQT_TEMPLATE_PARALLEL_WORKERS"] = "4"
+            ir.set_template_executor_factory(
+                _perf_run.budgeted_pool_factory(_perf_run.attr_template_process_pool))
     t0 = time.perf_counter()
     tpl = ir.prepare_attr_templates(Path(copy), targets, {"recipe_hash": "probe"}, False)
     out["templates_wall_s"] = round(time.perf_counter() - t0, 3)

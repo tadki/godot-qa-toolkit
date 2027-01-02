@@ -555,6 +555,12 @@ def run_case_replay(case: str, manifest: dict, proj: Path,
 
     saved_kind = _engine._BINARY_KIND_CACHE
     _engine._BINARY_KIND_CACHE = manifest["provenance"]["binary_kind"]
+    # B08-2 (a) 缝桥接：录制样本按旧续新阶梯生成，回放窗口内将原生
+    # refresh_ledger 桥回 map_contract.refresh，窗口结束即还原（不碰生产）。
+    from godot_qa_toolkit.attrmap import ledger_entry as _le
+    from godot_qa_toolkit.attrmap import map_contract as _mc
+    saved_refresh = _le.refresh_ledger
+    _le.refresh_ledger = _mc.refresh
     try:
         with rs.replay_seams(manifest, str(proj), str(home_root)) as h, \
                 CaseEnv(home_root, godot_bin or stub), \
@@ -572,6 +578,7 @@ def run_case_replay(case: str, manifest: dict, proj: Path,
         finalize_replay_disclosure(manifest, h)
         return data
     finally:
+        _le.refresh_ledger = saved_refresh
         _engine._BINARY_KIND_CACHE = saved_kind
 
 

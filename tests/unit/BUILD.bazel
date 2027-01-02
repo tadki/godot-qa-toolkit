@@ -7735,3 +7735,18 @@ pytest_test(
         "@pypi//pytest",
     ],
 )
+
+py_library(
+    name = "lint_rules_runplan_convergence",
+    srcs = ["lint_rules_runplan_convergence.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+pytest_test(
+    name = "test_runplan_convergence",
+    srcs = ["test_runplan_convergence.py"],
+    deps = [
+        ":lint_rules_runplan_convergence",
+        "//tests:conftest",
+    ],
+)

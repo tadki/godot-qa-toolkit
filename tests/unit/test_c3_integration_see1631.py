@@ -71,20 +71,18 @@ def test_refresh_lock_recheck_merges(monkeypatch, tmp_path):
     经 refresh 锁内复检仍 stale → 走续新阶梯（唯一执行链），选面侧零
     续新入口。"""
     from godot_qa_toolkit.attrmap import map_contract as mc
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+
     calls = {"renewal": 0}
-    monkeypatch.setattr(mc, "_renewal_ladder",
-                        lambda *a, **k: calls.__setitem__(
-                            "renewal", calls["renewal"] + 1))
-    import godot_qa_toolkit.map_errors as _me
-    MapContractError = _me.MapContractError
-    def stub_build_missing(*a, **k):
+    def _boom_refresh(*a, **k):
         calls["renewal"] += 1
-        raise MapContractError("build-missing stub stop")
-    # _prepare_build_missing 由 _refresh_locked 函数级导入自 verdict_source——
-    # 源模块打桩即可拦截
-    monkeypatch.setattr("godot_qa_toolkit.attrmap.verdict_source."
-                        "_prepare_build_missing", stub_build_missing)
-    with pytest.raises(MapContractError, match="build-missing stub stop"):
+        raise mc.MapContractError("native refresh stub stop")
+    # B08-3a (b)：唯一执行链入口现为 `le.refresh_ledger`；「无图 → 唯一续新
+    # 链恰一入口」断言逐字保留。
+    monkeypatch.setattr(le, "freshness_state",
+                        lambda r, *a, **k: {"present": False, "fresh": False})
+    monkeypatch.setattr(le, "refresh_ledger", _boom_refresh)
+    with pytest.raises(mc.MapContractError, match="native refresh stub stop"):
         mc.refresh(str(tmp_path), [])
     assert calls["renewal"] == 1, "无图 → 唯一续新链恰一入口"
 
@@ -265,6 +263,7 @@ def test_f4_default_map_unreadable_named_json(tmp_path, monkeypatch, capsys):
          "prefix": "test_"}), encoding="utf-8")
     monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    monkeypatch.setenv("GQT_PERF_SCHEDULER", "legacy_cpu_only")
     args_raw = cli_mod.build_parser().parse_args([
         "mutation", str(raw / "calc.gd"),
         "--project-root", str(raw),

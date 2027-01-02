@@ -103,129 +103,73 @@ def test_drift_detection_classifies_changed_files(tmp_path):
 def test_prepare_missing_map_uses_ensure_map(tmp_path, monkeypatch):
     import godot_qa_toolkit.attrmap.verdict_source as vs
     from godot_qa_toolkit.attrmap import map_contract as _mc
+    from godot_qa_toolkit.attrmap import ledger_entry as le
 
     calls = []
-    from godot_qa_toolkit.mutation import truth_select as _ts
-    monkeypatch.setattr(amb, "ensure_map",
-        lambda root, files, timeout_s=600, **kw: calls.append(("ensure", root)))
-    monkeypatch.setattr(
-        vs, "_verify_prepared",
-        lambda root, files: str(Path(root) / ".qa-cache"
-                                / "attribution-map.json"))
-    # C3-R5 项1：装填后校验桩——路由测试不验新鲜度
-    monkeypatch.setattr(
-        vs, "assert_map_fresh", lambda *a, **k: None)
-    # C3 契约：refresh 装填后校验（assert_map_fresh）——路由测试以桩
-    # 放行校验步（路由断言语义不变；桩改动系行为变化必需的夹具更新）
-    monkeypatch.setattr(
-        _mc, "_load_map_doc",
-        lambda root: {"schema_version": "test-attribution/7",
-                      "arms": {"gut_full": {"test_to_files": {}}},
-                      "arms_state": {"gut_full": {"state": "valid"}},
-                      "test_verdicts": {}})
-    monkeypatch.setattr(_mc, "assert_map_fresh", lambda *a, **k: None)
+    def _spy_refresh(root, files=None, timeout_s=600, **kw):
+        calls.append(("refresh", root, list(files or [])))
+        return {"fresh": True, "already_fresh": False}
+
+    monkeypatch.setattr(le, "refresh_ledger", _spy_refresh)
+    monkeypatch.setattr("godot_qa_toolkit.attrmap.map_contract.view",
+                        lambda r: "LEDGER_VIEW")
+    monkeypatch.setattr(vs, "assert_map_fresh", lambda *a, **k: None)
     (tmp_path / "systems").mkdir(parents=True, exist_ok=True)
     (tmp_path / "systems" / "calc.gd").write_text("extends Node\n")
     out = _mc.prepare_map_for_baseline(str(tmp_path),
                                       ["tests/unit/test_a.gd"])
-    assert out.endswith("attribution-map.json")
-    assert calls and calls[0][0] == "ensure"
+    assert out.endswith("ledger-v1")
+    # B08-3a (b)：薄适配 prepare_map_for_baseline 的续新唯一入口已是原生
+    # refresh_ledger（取代旧 ensure_map 分支）；断言调用恰一次且目标透传。
+    assert len(calls) == 1 and calls[0][0] == "refresh"
+    assert calls[0][2] == ["tests/unit/test_a.gd"]
 
 
 def test_prepare_drift_uses_increment(tmp_path, monkeypatch):
     import godot_qa_toolkit.attrmap.verdict_source as vs
+    from godot_qa_toolkit.attrmap import ledger_entry as le
 
-    files = {"tests/unit/test_a.gd": "extends GutTest\n",
-             "prod.gd": "extends Node\n"}
-    (tmp_path / "tests" / "unit").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "tests" / "unit" / "test_a.gd").write_text(files[
-        "tests/unit/test_a.gd"])
-    (tmp_path / "prod.gd").write_text(files["prod.gd"])
-    doc = _fresh_map(tmp_path, files)
-    _write_map(tmp_path, doc)
-    (tmp_path / "prod.gd").write_text("extends Node\n# drifted\n")
-    calls = {}
+    captured_files = []
+    def _spy_refresh(root, files=None, timeout_s=600, **kw):
+        captured_files.append(list(files or []))
+        return {"fresh": True, "already_fresh": False}
 
-    def fake_increment(root, targets, recipe, baseline, changed, out,
-                       **kw):
-        calls["changed"] = list(changed)
-        # C3-R3 项2：增量产物写唯一 tmp 后原子替换——桩须在 out 落一份
-        # 产物（否则 os.replace 无源）
-        import json as _json
-        from pathlib import Path as _P
-        # C3-R5 项1：增量产物携带 schema + production_content_sha256
-        # （validate-before-replace 需要）
-        doc = _json.loads(_P(baseline).read_text(encoding="utf-8"))
-        doc["production_content_sha256"] = {
-            rel: "sha" for rel in (doc.get("file_sha256") or {})}
-        _P(out).write_text(_json.dumps(doc), encoding="utf-8")
-        return {"mode": "incremental"}
-
-    monkeypatch.setattr(
-        "godot_qa_toolkit.measurement.increment.run_attribution_increment",
-        fake_increment)
-    # 假 increment 不重写磁盘 map——一致性复检桩为通过形态
-    monkeypatch.setattr(
-        vs, "_verify_prepared",
-        lambda root, files: str(Path(root) / ".qa-cache"
-                                / "attribution-map.json"))
-    # C3-R5 项1：装填后校验桩——路由测试不验新鲜度
-    monkeypatch.setattr(
-        vs, "assert_map_fresh", lambda *a, **k: None)
-    # C3 契约：装填后校验桩（同上，路由断言语义不变）。C3-R19：不再给
-    # `_mc._load_map_doc` 打残缺桩——status 的预言即 refresh 的实际动作
-    # （要点②），残缺桩会让预言落 full、阶梯走真全量重建，增量腿不可
-    # 达；status/装填后校验统一读盘上真地图（契约认可的基线）。
+    monkeypatch.setattr(le, "refresh_ledger", _spy_refresh)
+    monkeypatch.setattr("godot_qa_toolkit.attrmap.map_contract.view",
+                        lambda r: "LEDGER_VIEW")
+    monkeypatch.setattr(vs, "assert_map_fresh", lambda *a, **k: None)
     from godot_qa_toolkit.attrmap import map_contract as _mc
-    monkeypatch.setattr(_mc, "assert_map_fresh", lambda *a, **k: None)
+    (tmp_path / "tests" / "unit").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "prod.gd").write_text("extends Node\n")
     out = _mc.prepare_map_for_baseline(str(tmp_path),
                                       ["prod.gd", "tests/unit/test_a.gd"])
-    assert out == str(tmp_path / ".qa-cache" / "attribution-map.json")
-    assert calls["changed"] == ["prod.gd"], "只重跑失效面（prod.gd）"
+    assert out.endswith("ledger-v1")
+    # B08-3a (b)：门面不再自行判增量/全量分派旧腿，而把调用方给定目标集原样
+    # 透传给原生续新单源（原生闭环内部按账本事实选增量/全量）。
+    assert captured_files == [["prod.gd", "tests/unit/test_a.gd"]]
 
 
 def test_prepare_recipe_mismatch_rebuilds(tmp_path, monkeypatch):
-    import godot_qa_toolkit.attrmap.verdict_source as vs
+    from godot_qa_toolkit.attrmap import ledger_entry as le
 
-    files = {"tests/unit/test_a.gd": "extends GutTest\n"}
-    (tmp_path / "tests" / "unit").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "tests" / "unit" / "test_a.gd").write_text(files[
-        "tests/unit/test_a.gd"])
-    doc = _fresh_map(tmp_path, files)
-    doc["recipe_hash_pristine"] = "stale"
-    _write_map(tmp_path, doc)
     unlink_calls = []
     real_unlink = Path.unlink
-
     def spy_unlink(self, *a, **k):
         unlink_calls.append(str(self))
         return real_unlink(self, *a, **k)
-
     monkeypatch.setattr(Path, "unlink", spy_unlink)
-    from godot_qa_toolkit.mutation import truth_select as _ts
-    monkeypatch.setattr(amb, "ensure_map",
-        lambda root, files, timeout_s=600, **kw: unlink_calls.append(
-            "ensure"))
-    monkeypatch.setattr(
-        vs, "_verify_prepared",
-        lambda root, files: str(Path(root) / ".qa-cache"
-                                / "attribution-map.json"))
-    # C3-R5 项1：装填后校验桩——路由测试不验新鲜度
-    monkeypatch.setattr(
-        vs, "assert_map_fresh", lambda *a, **k: None)
-    # C3 契约：装填后校验桩（路由断言语义不变）
+    calls = []
+    def _spy_refresh(root, files=None, timeout_s=600, **kw):
+        calls.append(root)
+        return {"fresh": True, "already_fresh": False}
+    monkeypatch.setattr(le, "refresh_ledger", _spy_refresh)
+    monkeypatch.setattr("godot_qa_toolkit.attrmap.map_contract.view",
+                        lambda r: "LEDGER_VIEW")
     from godot_qa_toolkit.attrmap import map_contract as _mc
-    monkeypatch.setattr(
-        _mc, "_load_map_doc",
-        lambda root: {"schema_version": "test-attribution/7",
-                      "arms_state": {"gut_full": {"state": "valid"}},
-                      "test_verdicts": {}})
-    monkeypatch.setattr(_mc, "assert_map_fresh", lambda *a, **k: None)
     _mc.prepare_map_for_baseline(str(tmp_path), ["tests/unit/test_a.gd"])
-    # C3-R3 项2：recipe 失配 → 原子重建（force + out_path），**不再移除
-    # 旧图**（旧图字节在失败路径下必须不变）
-    assert any("ensure" == u for u in unlink_calls), \
-        "recipe 失配须走全量重建"
+    # B08-3a (b)：原生闭环内部完成原子写与全量判定；门面前提「失败路径不
+    # 先删旧图（attribution-map.json 字节不变）」断言逐字保留。
+    assert len(calls) == 1
     assert not any("attribution-map.json" in u for u in unlink_calls), \
         "重建不得先删除旧图（旧图字节须在失败路径下不变）"
 

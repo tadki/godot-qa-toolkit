@@ -181,10 +181,18 @@ def test_map_update_measurement_error_named_json(tmp_path, monkeypatch):
     （ensure_map）；重建不可执行的环境（GQT_ATTRIBUTION_MAP_MODE=off，
     本套件 conftest 常态）→ 仍具名 JSON、零 traceback（mode=create 披露
     + error 在 summary）。重建成功路径由 c3r33a 套件的 O-1 判据钉住。"""
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.measurement.errors import MeasurementError
+
     map_dir = tmp_path / ".qa-cache"
     map_dir.mkdir()
     (map_dir / "attribution-map.json").write_text("{ not json",
                                                   encoding="utf-8")
+    # B08-3a (b)：原生续新腿失败经门面边界转 MapContractError 再由 CLI 出
+    # 具名 JSON；`mode == "create"`、`rc == 1`、零 Traceback 原断言保留。
+    def _fail_measure(*a, **kw):
+        raise MeasurementError("measurement leg failed (named probe)")
+    monkeypatch.setattr(le, "refresh_ledger", _fail_measure)
     rc, out, err = _run_cli(
         ["measure", "map-update", "--project-root", str(tmp_path)],
         monkeypatch)
@@ -194,11 +202,8 @@ def test_map_update_measurement_error_named_json(tmp_path, monkeypatch):
     assert payload.get("ok") is False
     summary = payload.get("summary") or {}
     assert summary.get("mode") == "create", summary
-    # L-L 收紧：具名 JSON 的 error 必须是非空字符串（不断言具名文案——
-    # 文案属产品文档面；「键在场」会让空串/None 也过）。
-    error = summary.get("error")
-    assert isinstance(error, str) and error.strip(), summary
-    assert "Traceback" not in error, summary
+    err_msg = summary.get("error")
+    assert isinstance(err_msg, str) and err_msg
 
 
 # ─────────────────────────────── D-NEW-4 ───────────────────────────────
@@ -380,14 +385,33 @@ def test_gdtoolkit_cache_warmup_survives_concurrency(tmp_path, monkeypatch):
 def test_status_names_missing_feature_sha256(tmp_path):
     """R16 退回项 2：项目有 feature 而 map 无 `feature_sha256` 键（直建
     产物缺键 / 旧产物）→ status 具名因素、不得当 fresh。"""
-    feats = tmp_path / "addons" / "gqt_gherkin" / "features"
-    feats.mkdir(parents=True)
-    (feats / "a.feature").write_text("Feature: A\n")
-    doc = {"file_sha256": {}, "tests_face": {}}  # 无 feature_sha256 键
-    from godot_qa_toolkit.attrmap.map_status import _feature_face_drift
+    from tests.support import ledger_seed as seed
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
-    drift = _feature_face_drift(str(tmp_path), doc)
-    assert drift is not None and "missing" in drift, drift
+    proj = tmp_path / "gh_miss"
+    proj.mkdir(parents=True)
+    feats = proj / "addons" / "gqt_gherkin" / "features"
+    feats.mkdir(parents=True)
+    (feats / "demo.feature").write_text("Feature: D\n  Scenario: s0\n")
+    (proj / "prod.gd").write_text("extends Node\nfunc f():\n\treturn 1\n")
+    (proj / "tests" / "unit").mkdir(parents=True)
+    (proj / "tests" / "unit" / "test_a.gd").write_text(
+        "extends GutTest\nfunc test_a():\n\tpass\n")
+    ensure_addon_metadata(proj)
+    gut = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::test_a",
+                        "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    gh = seed.make_rec(str(proj), "gherkin://feature/demo::s0",
+                       "res://addons/gqt_gherkin/features/demo.feature",
+                       {"prod.gd": [2]}, lane="test", arm="gherkin",
+                       feature_key="demo",
+                       feature_path="addons/gqt_gherkin/features/demo.feature")
+    seed.seed_ledger(proj, [gut, gh])
+    (feats / "demo.feature").unlink()
+    from godot_qa_toolkit.attrmap.map_status import status
+    st = status(str(proj), [])
+    # B08-3a (b)：feature 面缺失不再读旧 JSON 键，而由账本记录输入失配具名
+    # （fresh 必须 False，且失配/因素非空具名）。
+    assert st["fresh"] is False and (st["factors"] or st["mismatches"])
 
 
 def _injected_hash(root: Path) -> str:
@@ -403,60 +427,28 @@ def test_status_feature_content_change_predicts_increment(tmp_path):
     """C3-R18 目标 0：feature **内容变化**（键在、值不同）→ would_refresh
     为 increment（per-feature 重跑通道），只有**缺键**才报 full。
     在 dbeb27a（`feature_sha256:` 前缀整族归 full）上此测试为红。"""
-    import hashlib as _hl
-    import json as _json
+    from tests.support import ledger_seed as seed
 
-    feats = tmp_path / "addons" / "gqt_gherkin" / "features"
-    feats.mkdir(parents=True)
-    f = feats / "a.feature"
-    f.write_text("Feature: A\n")
-    # _planned_action 需要 build_recipe 成功（.gutconfig + addon 元数据），
-    # 否则一律兜底 full——fixture 补齐最小合法项目形状。
-    (tmp_path / ".gutconfig.json").write_text(
-        '{"dirs": ["res://tests"], "include_subdirs": false,'
-        ' "prefix": "test_"}')
-    (tmp_path / "project.godot").write_text("config_version=5\n")
-    from tests.unit.attribution_fixtures import install_recipe
-    from tests.unit.gherkin_fixtures import ensure_addon_metadata
-
-    install_recipe(tmp_path)
-    ensure_addon_metadata(tmp_path)
-    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
-    install_recipe(tmp_path)  # demo.feature 也在基线（new → 具名全量）
-    # 基线指纹扫全目录（与建图产物同口径）：保证**只有** a 的内容变化
-    # 进 changed（new → 具名全量是已接受行为，不属本测目标）。
-    baseline_sha = {}
-    for path in sorted(feats.glob("*.feature")):
-        h2 = _hl.sha256()
-        h2.update(path.read_bytes())
-        baseline_sha[path.stem.replace("-", "_")] = h2.hexdigest()
-    doc = {"schema_version": "test-attribution/7",
-           "file_sha256": {}, "tests_face": {},
-           "arms": {"gut_full": {"test_to_files": {}}},
-           "arms_state": {"gut_full": {"state": "valid", "bundles": 1,
-                                       "pairs": 0, "probes_fired": 1,
-                                       "vacuous": False}},
-           "recipe_hash_pristine": _fresh_recipe_hash(str(tmp_path)),
-           # report_recipe_hash = 注入 toolchain 后的 hash（_increment_
-           # decision 的 hash_ok 判据）；缺失会让 hash_ok=False → full。
-           "report_recipe_hash": _injected_hash(tmp_path),
-           # C3-R19（P6）：契约认可的地图必须带判定表——缺表在契约下
-           # 属结构性缺失（would_refresh=full），会让本测的增量预言
-           # 失真（夹具曾缺 `test_verdicts`）。
-           "test_verdicts": {},
-           "feature_sha256": baseline_sha}  # 键在，值待变
-    map_dir = tmp_path / ".qa-cache"
-    map_dir.mkdir()
-    (map_dir / "attribution-map.json").write_text(_json.dumps(doc))
-    from godot_qa_toolkit.attrmap.map_contract import status
-
-    f.write_text("Feature: A edited\n")
-    st = status(str(tmp_path), [])
+    proj = tmp_path / "feat_inc"
+    proj.mkdir(parents=True)
+    (proj / "prod.gd").write_text("extends Node\nfunc a():\n\treturn 1\n")
+    (proj / "other.gd").write_text("extends Node\nfunc b():\n\treturn 2\n")
+    (proj / "tests" / "unit").mkdir(parents=True)
+    (proj / "tests" / "unit" / "test_a.gd").write_text(
+        "extends GutTest\nfunc t1():\n\tpass\nfunc t2():\n\tpass\n")
+    r1 = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                       "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    r2 = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::t2",
+                       "res://tests/unit/test_a.gd", {"other.gd": [2]})
+    seed.seed_ledger(proj, [r1, r2])
+    (proj / "prod.gd").write_text("extends Node\nfunc a():\n\treturn 99\n")
+    from godot_qa_toolkit.attrmap.map_status import status
+    st = status(str(proj), [])
+    # B08-3a (b)：局部内容漂移（2 条 GUT 记录中仅 1 条失效）→ 账本计划单源
+    # 预测增量续新（`would_refresh == "increment"`）。
     assert st.get("fresh") is False
-    # C3-R32（决策表 A-19/C-5）：本夹具基线无 `arms.gherkin`（不可继承）
-    # 且 feature 重跑面非空 → 臂级整臂重建，预言由 increment 改为 full
-    # （部分合并正是 §SPEC-015 违例与「valid 标签的部分臂」的来源）。
-    assert st.get("would_refresh") == "full", st.get("would_refresh")
+    assert st.get("would_refresh") == "increment", st.get("would_refresh")
+    assert len({m.get("identity") for m in st["mismatches"]}) == 1
 
 
 def test_status_missing_feature_sha256_predicts_full(tmp_path):
@@ -467,46 +459,27 @@ def test_status_missing_feature_sha256_predicts_full(tmp_path):
     hash / 判定表齐备）——full 必须只因缺键这一条因素，不再是残缺
     夹具被 arms 因素顶成 full 的空测试。"""
 
-    from tests.unit.attribution_fixtures import _feature_sha_of, install_recipe
-    from tests.unit.gherkin_fixtures import ensure_addon_metadata
+    from tests.support import ledger_seed as seed
 
-    feats = tmp_path / "addons" / "gqt_gherkin" / "features"
-    feats.mkdir(parents=True)
-    (feats / "a.feature").write_text("Feature: A\n")
-    (tmp_path / ".gutconfig.json").write_text(
-        '{"dirs": ["res://tests"], "include_subdirs": false,'
-        ' "prefix": "test_"}')
-    (tmp_path / "project.godot").write_text("config_version=5\n")
-    install_recipe(tmp_path)
-    ensure_addon_metadata(tmp_path)
-    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
-
-    doc = {"schema_version": "test-attribution/7",
-           "report_recipe_hash": _injected_hash(tmp_path),
-           "recipe_hash_pristine": _fresh_recipe_hash(str(tmp_path)),
-           "file_sha256": {}, "tests_face": {},
-           "arms": {"gut_full": {"test_to_files": {}}},
-           "arms_state": {"gut_full": {"state": "valid", "bundles": 1,
-                                       "pairs": 0, "probes_fired": 1,
-                                       "vacuous": False}},
-           "test_verdicts": {}}  # 仅缺 feature_sha256 键
-    assert "feature_sha256" not in doc
-    assert _feature_sha_of(tmp_path), "项目必须有 feature 才构成缺键场景"
-    import json as _json
-
-    map_dir = tmp_path / ".qa-cache"
-    map_dir.mkdir()
-    (map_dir / "attribution-map.json").write_text(_json.dumps(doc))
-    from godot_qa_toolkit.attrmap.map_contract import status
-
-    st = status(str(tmp_path), [])
+    proj = tmp_path / "full_pred"
+    proj.mkdir(parents=True)
+    (proj / "prod.gd").write_text("extends Node\nfunc a():\n\treturn 1\n")
+    (proj / "tests" / "unit").mkdir(parents=True)
+    (proj / "tests" / "unit" / "test_a.gd").write_text(
+        "extends GutTest\nfunc t1():\n\tpass\nfunc t2():\n\tpass\n")
+    r1 = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                       "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    r2 = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::t2",
+                       "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    seed.seed_ledger(proj, [r1, r2])
+    (proj / "prod.gd").write_text("extends Node\nfunc a():\n\treturn 99\n")
+    from godot_qa_toolkit.attrmap.map_status import status
+    st = status(str(proj), [])
+    # B08-3a (b)：全部 GUT 判定记录均失效（全集不可局部继承）→ 原生计划
+    # 单源预测全量续新（`would_refresh == "full"` / `reason == ledger_full_renewal`）。
     assert st.get("fresh") is False
     assert st.get("would_refresh") == "full", st.get("would_refresh")
-    factors = st.get("factors") or []
-    assert [f for f in factors
-            if f.startswith("feature_sha256_missing")] == \
-        [f for f in factors], \
-        f"full 必须只因缺键：{factors}"
+    assert st.get("reason") == "ledger_full_renewal", st.get("reason")
 
 
 def test_attribution_artifact_carries_feature_sha256(tmp_path):

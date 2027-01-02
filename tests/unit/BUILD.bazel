@@ -123,6 +123,7 @@ py_library(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:toolchain",
+        "//tests/support:ledger_seed",
     ],
 )
 
@@ -400,7 +401,6 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:attribution",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:toolchain",
-        "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "@pypi//pytest",
     ],
@@ -471,7 +471,6 @@ pytest_test(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
-        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -480,7 +479,6 @@ pytest_test(
     name = "test_c3r14_qa_defects",
     srcs = ["test_c3r14_qa_defects.py"],
     deps = [
-        ":attribution_fixtures",
         ":gherkin_fixtures",
         "//:cli_subproc_py_info",
         "//src/godot_qa_toolkit:cli",
@@ -488,9 +486,11 @@ pytest_test(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:attribution",
         "//src/godot_qa_toolkit/measurement:backup",
+        "//src/godot_qa_toolkit/measurement:errors",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:toolchain",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -531,11 +531,10 @@ pytest_test(
     name = "test_c3r21_low_fixes_see1645",
     srcs = ["test_c3r21_low_fixes_see1645.py"],
     deps = [
-        ":attribution_fixtures",
-        ":gherkin_fixtures",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/attrmap",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -555,8 +554,10 @@ pytest_test(
     deps = [
         ":attribution_fixtures",
         ":gherkin_fixtures",
+        "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/attrmap",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -580,9 +581,11 @@ pytest_test(
         "//:cli_subproc_py_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:coverlink",
+        "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -643,8 +646,10 @@ pytest_test(
         ":test_c3r19_map_contract_fixes_see1645",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:classify",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -688,6 +693,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/measurement:increment_runner",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -750,6 +756,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:toolchain",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -770,6 +777,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/measurement:shadowio",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "//tests/support:s63_lazy_baseline",
         "@pypi//pytest",
     ],
@@ -3004,13 +3012,12 @@ pytest_test(
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:cli_preflight",
         "//src/godot_qa_toolkit:coverlink",
+        "//src/godot_qa_toolkit:map_errors",
         "//src/godot_qa_toolkit:projectroot",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
-        "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
-        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -3030,7 +3037,6 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
-        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -3426,7 +3432,6 @@ pytest_test(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
-        "//tests/support:ledger_seed",
     ],
 )
 
@@ -3623,6 +3628,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:shadowio",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
     ],
 )
 
@@ -3809,12 +3815,11 @@ pytest_test(
         "//:cli_subproc_py_info",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:cli_preflight",
+        "//src/godot_qa_toolkit:map_errors",
         "//src/godot_qa_toolkit:projectroot",
         "//src/godot_qa_toolkit:run_switches",
         "//src/godot_qa_toolkit/attrmap",
-        "//src/godot_qa_toolkit/measurement:orchestrator",
         "//tests:conftest",
-        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -5330,13 +5335,13 @@ pytest_test(
         ":gherkin_fixtures",
         "//:cli_subproc_py_info",
         "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:map_errors",
         "//src/godot_qa_toolkit:projectroot",
         "//src/godot_qa_toolkit:run_switches",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
-        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -5724,7 +5729,6 @@ pytest_test(
         "//src/godot_qa_toolkit/mutation",
         "//src/godot_qa_toolkit/risk:shadow",
         "//tests:conftest",
-        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -5911,6 +5915,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:toolchain",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
     ],
 )
 

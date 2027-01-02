@@ -147,11 +147,48 @@ def seed_ledger(proj, records=(), *, target_files=None,
     return root
 
 
-def bridge_warm_to_legacy_refresh(monkeypatch) -> None:
-    """B08-2 (a) 缝桥接：warm 改走原生 refresh_ledger 后，旧阶梯契约测试
-    经公开入口桥回 map_contract.refresh，保住原断言与判别力；B08-3 退役
-    旧续新路径时随门面同批改钉。"""
-    from godot_qa_toolkit.attrmap import ledger_entry as le
-    from godot_qa_toolkit.attrmap import map_contract as mc
+def seed_gut_ledger(tmp_path, name="p", shared=False):
+    """B08-3a 测试账本种子：t1/t2 两条测试基线新鲜；shared=True 同绑 prod.gd
+    （全集触发全量），否则 t1→prod.gd / t2→other.gd（局部触发增量）。"""
+    gut = gut_src(["t1", "t2"])
+    files = {
+        "prod.gd": "extends Node\nfunc f():\n\treturn 1\n",
+        "other.gd": "extends Node\nfunc g():\n\treturn 2\n",
+        "tests/unit/test_a.gd": gut,
+        ".gutconfig.json": '{"dirs": ["res://tests/"]}',
+        "project.godot": "config_version=5\n",
+    }
+    proj = make_project(Path(tmp_path), name, files=files, features=())
+    l1 = {"prod.gd": [2]}
+    l2 = {"prod.gd": [2]} if shared else {"other.gd": [2]}
+    r1 = make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                  "res://tests/unit/test_a.gd", l1)
+    r2 = make_rec(str(proj), "res://tests/unit/test_a.gd::t2",
+                  "res://tests/unit/test_a.gd", l2)
+    seed_ledger(proj, [r1, r2])
+    return proj
 
-    monkeypatch.setattr(le, "refresh_ledger", mc.refresh)
+
+def seed_from_doc(proj, doc: dict) -> Path:
+    """B08-3a (a) 夹具供面：把既有测试构造的 doc 行/红判事实种进账本（只供测试）。
+
+    读取 `arms.gut_full.test_to_lines` 与 `test_verdicts` 合成记录并用
+    `seed_ledger` 落账本；基线即账本新鲜，后续改盘由账本失配驱动。"""
+    arms = (doc.get("arms") or {}).get("gut_full") or {}
+    t2l = arms.get("test_to_lines") or {}
+    verdicts = doc.get("test_verdicts") or {}
+    records = []
+    for ident, by_file in t2l.items():
+        v = verdicts.get(ident) or {}
+        if str(ident).startswith("gherkin://"):
+            continue
+        lines = {rel: list(lns) for rel, lns in (by_file or {}).items() if lns}
+        s_res = str(ident).split("::")[0]
+        rec = make_rec(str(proj), ident, s_res, lines,
+                       verdict=v.get("verdict", "green"),
+                       classification=v.get("classification"))
+        records.append(rec)
+    inst = {rel: list(lns) for rel, lns in
+            (doc.get("instrumentable_lines") or {}).items()}
+    seed_ledger(proj, records, instrumentable_lines=inst or None)
+    return Path(proj)

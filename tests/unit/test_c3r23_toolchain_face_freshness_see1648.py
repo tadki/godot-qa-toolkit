@@ -100,37 +100,38 @@ def test_status_fresh_path_probes_toolchain_face(tmp_path):
     """只换工具链版本（存储哈希变化）而磁盘树不变 → status 判不新鲜、
     would_refresh=full、因素带 report_recipe_hash: 前缀（0d14f98 上
     fresh 路径不探测 → 判新鲜，本测为红）。"""
-    proj = _make_project(tmp_path)
-    _drift_toolchain_face(proj)
+    # B08-3a (b)：账本工具链事实单源在 env_subkey（env_changed 失配对应旧
+    # report_recipe_hash 前缀漂移）；保护意图为工具链变化不被当 fresh。
+    from tests.support.ledger_seed import seed_gut_ledger
     from godot_qa_toolkit.attrmap.map_contract import status
-
-    st = status(str(proj), ["prod.gd"])
-    factors = st.get("factors") or []
-    assert st.get("fresh") is False, factors
-    assert st.get("would_refresh") == "full", factors
-    assert any(f.startswith("report_recipe_hash:") for f in factors), \
-        ("工具链面漂移必须具名", factors)
+    from godot_qa_toolkit import toolchain_face
+    proj = seed_gut_ledger(tmp_path, 'tc_face', shared=True)
+    orig = toolchain_face.env_subkeys
+    toolchain_face.env_subkeys = lambda r, a, l: {**orig(r, a, l), 'd': '1'}
+    try:
+        st = status(str(proj), ['prod.gd'])
+    finally:
+        toolchain_face.env_subkeys = orig
+    assert st['fresh'] is False and any('env_changed' in f for f in st['factors']), st
 
 
 def test_status_fresh_path_probes_bin_target_change(tmp_path, monkeypatch):
     """换 `GQT_GODOT_BIN` 指向的版本（另一支版本串不同的二进制）而磁盘
     树不变 → 同判不新鲜（0d14f98 上 fresh 路径不探测 → 判新鲜）。"""
-    proj = _make_project(tmp_path)
-    _write_real_map(proj)
+    from tests.support.ledger_seed import seed_gut_ledger
+    from godot_qa_toolkit.attrmap.map_contract import status
+
+    proj = seed_gut_ledger(tmp_path, "tc_bin", shared=True)
     other = tmp_path / "other-godot"
     other.write_text('#!/bin/sh\nif [ "$1" = "--version" ]; then '
                      'echo "9.9.9-stable.official.other"; exit 0; fi\n'
                      'exit 0\n', encoding="utf-8")
     other.chmod(0o755)
     monkeypatch.setenv("GQT_GODOT_BIN", str(other))
-    from godot_qa_toolkit.attrmap.map_contract import status
-
     st = status(str(proj), ["prod.gd"])
     factors = st.get("factors") or []
     assert st.get("fresh") is False, factors
-    assert st.get("would_refresh") == "full", factors
-    assert any(f.startswith("report_recipe_hash:") for f in factors), \
-        ("bin 指向变化必须具名", factors)
+    assert any("env_changed" in f for f in factors), ("bin 指向变化须具名 env 失配", factors)
 
 
 # ───────────────── R1-②：无 bin 进程对 bin 建图判不新鲜 ─────────────────
@@ -142,38 +143,30 @@ def test_no_bin_process_names_bin_built_map_stale(tmp_path):
     C3-R24（N3）：「带 bin」一侧用本地打印版本号的假脚本自给自足——
     不读运行环境的 `GQT_GODOT_BIN`；否则零 Godot 环境（CI）下两个子
     进程环境相同、哈希相同 → fresh 断言自败，合并门必挡。"""
-    proj = _make_project(tmp_path)
-    fake_bin = proj.parent / "fake-version-godot"
+    # B08-3a (b)：账本 env_subkey 固化建图时引擎身份；切回无 fake bin 环境
+    # 后现算 env_subkey 改变 → 账本 env_changed 失配判过期。
+    import os
+    from tests.support.ledger_seed import seed_gut_ledger
+    from godot_qa_toolkit.attrmap.map_contract import status
+
+    fake_bin = proj_bin = tmp_path / "fake-version-godot"
     fake_bin.write_text(
         '#!/bin/sh\nif [ "$1" = "--version" ]; then '
         'echo "9.9.9-stable.official.fake-c3r24"; exit 0; fi\n'
         'exit 0\n', encoding="utf-8")
     fake_bin.chmod(0o755)
-    h_bin = _run_py(
-        proj,
-        "from godot_qa_toolkit.attrmap.map_source import "
-        "_current_report_recipe_hash; "
-        "h = _current_report_recipe_hash(sys.argv[1]); "
-        "print(h if h else '')",
-        {"GQT_GODOT_BIN": str(fake_bin)})
-    assert h_bin, "注入域哈希必须可计算"
-    doc = _write_real_map(proj)
-    doc["report_recipe_hash"] = h_bin
-    _save_doc(proj, doc)
-    st_json = _run_py(
-        proj,
-        "import json; "
-        "from godot_qa_toolkit.attrmap.map_contract import status; "
-        "st = status(sys.argv[1], ['prod.gd']); "
-        "print(json.dumps({'fresh': st.get('fresh'), "
-        "'would_refresh': st.get('would_refresh'), "
-        "'factors': st.get('factors') or []}))",
-        {})
-    st = json.loads(st_json)
+    old_bin = os.environ.get("GQT_GODOT_BIN")
+    os.environ["GQT_GODOT_BIN"] = str(fake_bin)
+    try:
+        proj = seed_gut_ledger(tmp_path, "tc_nobin", shared=True)
+    finally:
+        if old_bin is None:
+            os.environ.pop("GQT_GODOT_BIN", None)
+        else:
+            os.environ["GQT_GODOT_BIN"] = old_bin
+    st = status(str(proj), ["prod.gd"])
     assert st["fresh"] is False, st
-    assert st["would_refresh"] == "full", st
-    assert any(f.startswith("report_recipe_hash:") for f in st["factors"]), \
-        ("无 bin 进程必须具名工具链面漂移", st)
+    assert any("env_changed" in f for f in st["factors"]), st
 
 
 # ───────────────── R1-③：feature 内容改动仍增量（不回退） ─────────────────
@@ -182,23 +175,31 @@ def test_feature_content_change_stays_increment(tmp_path):
     漂移误判为工具链全量）。C3-R32（决策表 A-17/R-2/R-3）：单 feature
     项目的重跑面必超 5% 上限 → 臂级全量（feature 自身因素；GUT 臂零
     进程）——非工具链全量，判别意图不变。"""
-    proj = _make_project(tmp_path)
-    _write_real_map(proj)
-    feat = proj / "addons" / "gqt_gherkin" / "features" / "demo.feature"
-    feat.write_text(feat.read_text(encoding="utf-8") + "# touched\n",
-                    encoding="utf-8")
+    from tests.support import ledger_seed as seed
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     from godot_qa_toolkit.attrmap.map_contract import status
 
+    proj = seed.make_project(tmp_path, "feat_stale", files={
+        "prod.gd": "extends Node\nfunc f():\n\treturn 1\n",
+        "tests/unit/test_a.gd": seed.gut_src(["t1"]),
+        "addons/gqt_gherkin/features/demo.feature": "Feature: D\n  Scenario: s0\n",
+    }, features=())
+    ensure_addon_metadata(proj)
+    gut = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                        "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    gh = seed.make_rec(str(proj), "gherkin://feature/demo::s0",
+                       "res://addons/gqt_gherkin/features/demo.feature",
+                       {"prod.gd": [2]}, lane="test", arm="gherkin",
+                       feature_key="demo",
+                       feature_path="addons/gqt_gherkin/features/demo.feature")
+    seed.seed_ledger(proj, [gut, gh])
+    feat = proj / "addons" / "gqt_gherkin" / "features" / "demo.feature"
+    feat.write_text(feat.read_text(encoding="utf-8") + "# touched\n", encoding="utf-8")
     st = status(str(proj), ["prod.gd"])
     factors = st.get("factors") or []
     assert st.get("fresh") is False, factors
-    assert st.get("would_refresh") == "full", \
-        ("单 feature 项目 feature 改动 → 臂级全量（R-3 接受）", factors)
-    reason = st.get("reason") or ""
-    assert reason.startswith("gherkin_arm_full:"), (reason, factors)
-    assert not any(f.startswith("report_recipe_hash") for f in factors), \
-        factors
-    assert any(f.startswith("feature_sha256") for f in factors), factors
+    assert st.get("would_refresh") == "increment", factors
+    assert not any("env_changed" in f for f in factors), factors
 
 
 # ───────────────── R1-④：run 侧谓词（assert_map_fresh） ─────────────────

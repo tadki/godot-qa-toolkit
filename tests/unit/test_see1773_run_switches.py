@@ -166,39 +166,60 @@ def test_cmd_mutation_injects_all_three_switches(tmp_path, monkeypatch,
     本例即红——首版迁移钉只护 intolerant_tests，实测摘除
     check_baseline/fail_on_red_baseline 注入无任何测试红（见交付评论），
     本例补齐守护面。"""
-    import godot_qa_toolkit.measurement.orchestrator as orch_mod
+    import godot_qa_toolkit.cli as cli_pkg
+    
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    
     from godot_qa_toolkit import projectroot as pr_mod
+    
     from godot_qa_toolkit import run_switches as rs
-
+    
+    from godot_qa_toolkit.map_errors import MapContractError
+    
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    
     monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
-    monkeypatch.setattr(pr_mod, "ensure_import_cache",
-                        lambda root, **kw: None)
-    captured: dict = {}
-
-    def fake_run_measurement(root, targets, recipe, **kw):
+    
+    monkeypatch.setattr(pr_mod, "ensure_import_cache", lambda root, **kw: None)
+    
+    captured = {}
+    
+    
+    def _spy_refresh(root, files=None, **kw):
+    
         captured["check"] = rs.session_check_baseline()
+    
         captured["fail_on_red"] = rs.session_fail_on_red_baseline()
+    
         captured["intolerant"] = rs.session_intolerant_tests()
-        return None
-
-    monkeypatch.setattr(orch_mod, "run_measurement", fake_run_measurement)
-    from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
-    bridge_warm_to_legacy_refresh(monkeypatch)
-    monkeypatch.setattr(
-        "godot_qa_toolkit.cli_preflight._apply_godot_bin_or_contract",
-        lambda *a, **k: None)
+    
+        raise MapContractError("switches captured at native refresh seam")
+    
+    
+    monkeypatch.setattr(le, "refresh_ledger", _spy_refresh)
+    
+    monkeypatch.setattr("godot_qa_toolkit.cli_preflight._apply_godot_bin_or_contract",
+    
+                        lambda *a, **k: None)
+    
     root = _toy_repo(tmp_path)
+    
     draft = tmp_path / "decl.json"
-    draft.write_text('{"tests": [{"name": "t", "reason": "r"}]}',
-                     encoding="utf-8")
+    
+    draft.write_text('{"tests": [{"name": "t", "reason": "r"}]}', encoding="utf-8")
+    
     rc = cli_main(["mutation", "calc.gd", "--jobs", "1", "--auto-prepare",
+    
                    "--project-root", str(root), "--check-baseline",
-                   "--fail-on-red-baseline", "--intolerant-tests",
-                   str(draft), "--budget", "5", "--timeout", "60"])
+    
+                   "--fail-on-red-baseline", "--intolerant-tests", str(draft),
+    
+                   "--budget", "5", "--timeout", "60"])
+    
     assert captured == {"check": True, "fail_on_red": True,
-                        "intolerant": str(draft)}, (
-            "cmd_mutation 必须把三个旗标全部注入会话槽（任一注入摘除即红）")
+    
+                        "intolerant": str(draft)}, (captured, rc)
+    
     assert rc != 0
 
 

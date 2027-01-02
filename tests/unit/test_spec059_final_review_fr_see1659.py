@@ -191,8 +191,6 @@ def test_fr4_select_full_map_source_no_cold_baseline(tmp_path, monkeypatch):
     proj = _map_project_with_sites(tmp_path)
     monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
-    bridge_warm_to_legacy_refresh(monkeypatch)
     cold_calls: list = []
 
     def spy_cold(root, g, t):

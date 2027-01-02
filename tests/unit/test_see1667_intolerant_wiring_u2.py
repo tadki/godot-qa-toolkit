@@ -69,26 +69,30 @@ def _draft(tmp_path):
 def _drive_build_leg(tmp_path, monkeypatch, capsys, extra):
     """驱动 cli.main 到自动建图腿：map 缺失 → auto build → 捕获
     run_measurement 收到的 intolerant_config。返回 (captured, doc, rc)。"""
-    import godot_qa_toolkit.measurement.orchestrator as orch_mod
+    import json
+    from pathlib import Path
+    from godot_qa_toolkit.attrmap import ledger_entry as le
     from godot_qa_toolkit import projectroot as pr_mod
-
-    # conftest autouse 把 map mode 钉成 off（单元面缺省）；本钉要驱动到
-    # 建图腿，改回 auto。
+    from godot_qa_toolkit import run_switches as rs
+    from godot_qa_toolkit.map_errors import MapContractError
+    
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
-    monkeypatch.setattr(pr_mod, "ensure_import_cache",
-                        lambda root, **kw: None)
-    captured: dict = {}
-
-    def fake_run_measurement(root, targets, recipe, **kw):
-        captured["intolerant_config"] = kw.get("intolerant_config")
-        return None  # 应出产物未落盘 → 具名失败（消费点断言已成立）
-
-    monkeypatch.setattr(orch_mod, "run_measurement", fake_run_measurement)
-    from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
-    bridge_warm_to_legacy_refresh(monkeypatch)
-    monkeypatch.setattr("godot_qa_toolkit.cli_preflight._apply_godot_bin_or_contract",
-                        lambda *a, **k: None)
+    monkeypatch.setattr(pr_mod, "ensure_import_cache", lambda root, **kw: None)
+    captured = {}
+    
+    def _fake_refresh(root, files=None, **kw):
+        sw = rs.get_active_switches()
+        draft_path = sw.intolerant_tests if sw is not None else None
+        if draft_path:
+            captured["intolerant_config"] = json.loads(
+                Path(draft_path).read_text(encoding="utf-8"))
+        raise MapContractError("declaration captured at native refresh seam")
+    
+    monkeypatch.setattr(le, "refresh_ledger", _fake_refresh)
+    monkeypatch.setattr(
+        "godot_qa_toolkit.cli_preflight._apply_godot_bin_or_contract",
+        lambda *a, **k: None)
     root = _toy_repo(tmp_path)
     draft = _draft(tmp_path)
     argv = ["mutation", "calc.gd", "--project-root", str(root),
@@ -121,36 +125,38 @@ def test_wiring_breaks_without_entry_switch(tmp_path, monkeypatch, capsys):
     写 os.environ）；本例断言 `_intolerant_tests_config` 读到入口注入的
     会话槽（删 cmd_mutation 的槽注入即红），且进程环境全程零接触。"""
     import os
-
-    import godot_qa_toolkit.measurement.orchestrator as orch_mod
+    import json
+    from pathlib import Path
+    from godot_qa_toolkit.attrmap import ledger_entry as le
     from godot_qa_toolkit import projectroot as pr_mod
     from godot_qa_toolkit import run_switches as rs
-
+    from godot_qa_toolkit.map_errors import MapContractError
+    
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
-    monkeypatch.setattr(pr_mod, "ensure_import_cache",
-                        lambda root, **kw: None)
-    seen: dict = {}
-
-    def fake_run_measurement(root, targets, recipe, **kw):
+    monkeypatch.setattr(pr_mod, "ensure_import_cache", lambda root, **kw: None)
+    seen = {}
+    
+    def _fake_refresh(root, files=None, **kw):
         seen["switches_at_consumption"] = rs.get_active_switches()
-        seen["intolerant_config"] = kw.get("intolerant_config")
-        return None
-
-    monkeypatch.setattr(orch_mod, "run_measurement", fake_run_measurement)
-    from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
-    bridge_warm_to_legacy_refresh(monkeypatch)
-    monkeypatch.setattr("godot_qa_toolkit.cli_preflight._apply_godot_bin_or_contract",
-                        lambda *a, **k: None)
+        sw = rs.get_active_switches()
+        if sw is not None and sw.intolerant_tests:
+            seen["intolerant_config"] = json.loads(
+                Path(sw.intolerant_tests).read_text(encoding="utf-8"))
+        raise MapContractError("wiring probe captured at native refresh seam")
+    
+    monkeypatch.setattr(le, "refresh_ledger", _fake_refresh)
+    monkeypatch.setattr(
+        "godot_qa_toolkit.cli_preflight._apply_godot_bin_or_contract",
+        lambda *a, **k: None)
     root = _toy_repo(tmp_path)
     draft = _draft(tmp_path)
     cli_main(["mutation", "calc.gd", "--jobs", "1", "--auto-prepare",
               "--project-root", str(root),
               "--intolerant-tests", str(draft), "--budget", "5",
               "--timeout", "60"])
-    switches = seen["switches_at_consumption"]
+    switches = seen.get("switches_at_consumption")
     assert switches is not None and switches.intolerant_tests == str(draft)
-    assert seen["intolerant_config"] is not None
-    # 命令全程零 env 写：消费点与命令出口后该键都不在进程环境。
+    assert seen.get("intolerant_config") is not None
     assert "GQT_MEASUREMENT_INTOLERANT_TESTS" not in os.environ
     assert rs.get_active_switches() is None

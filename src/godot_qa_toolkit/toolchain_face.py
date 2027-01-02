@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path as _Path
 from godot_qa_toolkit.gutexec.env_config import env_get
+import os as _os
 
 
 def build_recipe(project_root: str):

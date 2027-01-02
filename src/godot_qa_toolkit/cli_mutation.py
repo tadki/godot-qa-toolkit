@@ -15,6 +15,7 @@ from pathlib import Path
 
 from godot_qa_toolkit import cli_preflight, cli_mutation_run, cli_mutation_targets, cli_envelope
 from godot_qa_toolkit.gutexec.perf import BudgetUnavailableError, BudgetWaitTimeoutError
+import os
 
 # SEE-1753 §SPEC-008：当次 mutation 的 prepare 续新 outcome 累积——
 # prepare 段填充、cli_mutation.cmd_mutation 尾投影进 success summary（env 设串行时

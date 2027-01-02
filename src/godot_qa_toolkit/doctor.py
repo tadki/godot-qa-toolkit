@@ -28,6 +28,7 @@ import subprocess
 import sys
 from pathlib import Path
 from godot_qa_toolkit.gutexec.env_config import env_get
+import os
 
 _TOOLKIT_ROOT_ENV = "GQT_TOOLKIT_ROOT"
 

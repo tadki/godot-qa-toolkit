@@ -121,6 +121,7 @@ def map_baseline_snapshots(files: list[str], project_root: str,
 from godot_qa_toolkit.map_facts import (ATTRIBUTION_SCHEMA,  # noqa: F401 — 命名接口钉
                          features_disk_sha256)  # noqa: F401 — 同上
 from godot_qa_toolkit.gutexec.env_config import env_get
+import os
 
 
 def _prepare_build_missing(project_root: str, files: list[str],

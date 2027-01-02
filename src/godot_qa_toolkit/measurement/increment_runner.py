@@ -28,6 +28,7 @@ from godot_qa_toolkit.measurement.probe_templates import (
     _PRE_HOOK_RELPATH,
 )
 from godot_qa_toolkit.gutexec.env_config import env_snapshot
+import os
 
 
 def _algo_for(causal: bool) -> str:

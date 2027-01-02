@@ -88,6 +88,7 @@ from godot_qa_toolkit.cli_measure_run import (  # noqa: F401 — 再导出
     _run_measurement_or_emit, _write_measurement_report, cmd_measure_diagnose,
     cmd_measure_run, cmd_measure_suite, union_certified,
 )
+import os
 
 
 def _add_godot_bin_arg(parser: argparse.ArgumentParser) -> None:

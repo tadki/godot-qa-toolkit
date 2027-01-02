@@ -79,6 +79,7 @@ from godot_qa_toolkit.mutation.runhelp import (  # noqa: F401
 from godot_qa_toolkit.mutation import caliperchunks, killbail
 from godot_qa_toolkit.attrmap import face_events
 from godot_qa_toolkit.gutexec.env_config import env_get
+import os
 
 
 def _godot_project_path(project_root: str) -> str:

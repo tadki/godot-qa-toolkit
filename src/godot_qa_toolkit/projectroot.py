@@ -18,6 +18,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 from godot_qa_toolkit.gutexec.env_config import env_get, env_snapshot
+import os
 
 
 class ProjectRootError(ValueError):

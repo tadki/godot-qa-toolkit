@@ -62,6 +62,7 @@ from godot_qa_toolkit.measurement.shadowio import (
 from godot_qa_toolkit.measurement.attribution import _collect_attribution
 from godot_qa_toolkit.gutexec import exec_slot
 from godot_qa_toolkit.gutexec.env_config import env_snapshot
+import os
 
 
 """SEE-1594 BTIDY（零行为拆分）：批式臂执行——单臂（§SPEC-052 并行分片、

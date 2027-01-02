@@ -18,6 +18,7 @@ GDScript 源码常量逐字节不动（测试对模板文本有钉子断言）�
 from __future__ import annotations
 
 from .env_config import env_get
+import os
 
 # ---- 宿主↔Python marker 协议（原 mutation/killbail.py 逐字节搬移）----
 

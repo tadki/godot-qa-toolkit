@@ -41,6 +41,7 @@ from godot_qa_toolkit.gutexec.host_gd import (  # noqa: E402,F401 — 协议单�
     resolve_host_wait_ms,
 )
 from godot_qa_toolkit.gutexec.env_config import env_get
+import os
 
 def parse_scripts_progress(tail: str) -> "tuple[int, int] | None":
     """§SPEC-019（K-R2）：直驱宿主的本组进度 marker（已跑/总数）。

@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 import sys
 from .env_config import env_get
+import os
 
 
 # gqt-perf-plan/1 顶层键与内部键（validate_plan 消费；perf.__all__ 面不变）

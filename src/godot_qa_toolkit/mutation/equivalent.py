@@ -50,6 +50,7 @@ from godot_qa_toolkit.mutation.equivalent_ledger import (  # noqa: F401 — SEE-
     load_project_ledger,
 )
 from godot_qa_toolkit.gutexec.env_config import env_get
+import os
 
 ENV_EQUIVALENCE = "GQT_MUTATION_EQUIVALENCE"
 

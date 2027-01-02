@@ -23,6 +23,7 @@ from pathlib import Path
 from godot_qa_toolkit.digest import canonical_sha256, sha256_file, sha256_text
 from godot_qa_toolkit.gherkin.addon import normalize_feature_key
 from godot_qa_toolkit.gutexec.env_config import env_get
+import os
 
 RECIPE_VERSION = "measurement-suite/3"
 _GUTCONFIG = ".gutconfig.json"

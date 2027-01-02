@@ -558,6 +558,115 @@ def main() -> int:
             else:
                 os.environ["GQT_ATTRIBUTION_MAP_MODE"] = old_mode2
         print("PROBE B08-2 map_disclosure warm_map OK: stale_native_cycle_and_fresh_noop")
+
+        # 18) B08-3a 门面与 MapView 原生账本入口（全部在旧图 IO 拦截开启下运行）
+        from godot_qa_toolkit.attrmap import map_read as _mr, map_status as _ms
+        from godot_qa_toolkit.attrmap import map_contract as _mc
+        from godot_qa_toolkit.attrmap.map_view import MapView as _MV
+        from godot_qa_toolkit import cli_measure_map as _cmm
+        real_env_sub3 = _tf.env_subkeys
+        real_rl3 = _le.refresh_ledger
+        try:
+            # 18a) map_read.view 与 MapView 公开方法（主夹具账本已 fresh）
+            v = _mr.view(str(root))
+            assert isinstance(v, _MV) and "doc" not in vars(v), vars(v)
+            assert set(vars(v).keys()) == {"project_root", "map_path"}
+            scripts, ambig = v.tests_for("systems/calc.gd")
+            ltf = v.line_to_features("systems/calc.gd", 2)
+            pinp = v.projection_inputs("systems/calc.gd")
+            gg = v.gherkin_gate("systems/calc.gd")
+            reds = v.executable_reds()
+            assert isinstance(scripts, list) and isinstance(ambig, list), (scripts, ambig)
+            assert isinstance(ltf, dict) and isinstance(pinp, list), (ltf, pinp)
+            assert (gg is None or isinstance(gg, dict)) and isinstance(reds, dict)
+            print("PROBE B08-3a map_read.view & MapView methods OK:",
+                  "scripts=", scripts, "lines=", pinp)
+
+            # 18b) map_status.status / map_preview_state
+            st_b = _ms.status(str(root))
+            assert st_b["present"] is True and st_b["fresh"] is True, st_b
+            assert isinstance(st_b.get("view"), _MV) and "doc" not in vars(st_b["view"])
+            mpv = _ms.map_preview_state(str(root), "systems/calc.gd")
+            assert mpv == {"present": True, "fresh": True, "reason": "map_fresh"}, mpv
+            print("PROBE B08-3a map_status.status & map_preview_state OK:",
+                  st_b["fresh"], mpv["reason"])
+
+            # 18c) map_contract.status / view / refresh fresh noop（原生短路零腿）
+            mc_st = _mc.status(str(root))
+            mc_v = _mc.view(str(root))
+            assert mc_st["fresh"] is True and "doc" not in vars(mc_v)
+            noop = _mc.refresh(str(root), None, timeout_s=120, shard_width=1, gherkin_shards=1)
+            assert noop["fresh"] is True and noop["already_fresh"] is True, noop
+            assert "doc" not in vars(noop["view"])
+            print("PROBE B08-3a map_contract status/view/refresh fresh noop OK:",
+                  noop["mode"] if "mode" in noop else noop["already_fresh"])
+
+            # 18d) map_contract.refresh /tmp 非硬链 stale 原生续新（假 runner 走原生 refresh_cycle）
+            _tf.env_subkeys = _seed_h.fake_env_subkeys
+            s_proj = _seed_h.make_project(tmp, "b083_stale_src", files={
+                "prod.gd": _seed_h.node_src(),
+                "tests/unit/test_a.gd": _seed_h.gut_src(["test_a"]),
+            }, features=())
+            _seed_h.seed_ledger(s_proj, [
+                _seed_h.make_rec(str(s_proj), "res://tests/unit/test_a.gd::test_a",
+                                 "res://tests/unit/test_a.gd", {"prod.gd": [2]}),
+            ])
+            s_copy = str(tmp / "b083_stale_copy")
+            shutil.copytree(str(s_proj), s_copy, copy_function=shutil.copy2)
+            (Path(s_copy) / "prod.gd").write_text(
+                _seed_h.node_src() + "# b083 stale drift\n", encoding="utf-8")
+            assert _le.freshness_state(s_copy)["fresh"] is False
+
+            def _wrap_rl3(project_root, files=None, timeout_s=None, renew_budget_s=None, **kw):
+                return _lcyc.refresh_cycle(
+                    project_root, files, timeout_s, renew_budget_s=renew_budget_s,
+                    runner=_FakeWarmRunner(lines={"prod.gd": [2]}), **kw)
+
+            _le.refresh_ledger = _wrap_rl3
+            out_stale = _mc.refresh(s_copy, None, timeout_s=120, shard_width=1, gherkin_shards=1)
+            assert out_stale["fresh"] is True and out_stale["already_fresh"] is False, out_stale
+            assert "doc" not in vars(out_stale["view"])
+            assert _mc.status(s_copy)["fresh"] is True
+            print("PROBE B08-3a map_contract.refresh stale native cycle OK:",
+                  "already_fresh=", out_stale["already_fresh"], "fresh=", out_stale["fresh"])
+
+            # 18e) cli_measure_map map-update 代表分支（fresh already_fresh 零新键 + stale 真跑腿）
+            args_f = _cmm.argparse.Namespace(
+                project_root=s_copy, timeout=120, renew_budget=None,
+                shard_width=None, gherkin_shards=None)
+            _le.refresh_ledger = real_rl3
+            os.environ["GQT_GODOT_BIN"] = "/bin/sh"
+            buf_f = io.StringIO()
+            with _ctx.redirect_stdout(buf_f):
+                rc_f = _cmm.cmd_measure_map_update(args_f)
+            out_f = json.loads(buf_f.getvalue())
+            assert rc_f == 0 and out_f["ok"] is True, out_f
+            assert out_f["summary"]["already_fresh"] is True and "reason" not in out_f["summary"], out_f
+            print("PROBE B08-3a cli_measure_map map-update fresh noop OK: rc=", rc_f)
+
+            s_copy2 = str(tmp / "b083_stale_copy2")
+            shutil.copytree(str(s_proj), s_copy2, copy_function=shutil.copy2)
+            (Path(s_copy2) / "prod.gd").write_text(
+                _seed_h.node_src() + "# b083 stale drift 2\n", encoding="utf-8")
+            _le.refresh_ledger = _wrap_rl3
+            args_s = _cmm.argparse.Namespace(
+                project_root=s_copy2, timeout=120, renew_budget=None,
+                shard_width=None, gherkin_shards=None)
+            buf_s = io.StringIO()
+            with _ctx.redirect_stdout(buf_s):
+                rc_s = _cmm.cmd_measure_map_update(args_s)
+            out_s = json.loads(buf_s.getvalue())
+            assert rc_s == 0 and out_s["ok"] is True, out_s
+            assert out_s["summary"]["already_fresh"] is False and out_s["summary"]["map_path"].endswith("ledger-v1"), out_s
+            print("PROBE B08-3a cli_measure_map map-update stale native OK: rc=", rc_s,
+                  "mode=", out_s["summary"]["mode"])
+        finally:
+            _le.refresh_ledger = real_rl3
+            _tf.env_subkeys = real_env_sub3
+            if old_gbin is None:
+                os.environ.pop("GQT_GODOT_BIN", None)
+            else:
+                os.environ["GQT_GODOT_BIN"] = old_gbin
     finally:
         guard.uninstall()
 

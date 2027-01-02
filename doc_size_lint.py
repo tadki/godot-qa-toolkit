@@ -67,10 +67,9 @@ import json
 import tokenize
 from pathlib import Path
 
-# 比例系数（待文档篇之后定稿）：暂取当前头实测 ceil(T/P)=5401 上浮 5% 到
-# 整数万分位（向上取整），给文档篇正常增长留余量；定稿时改回最终头的
-# ceil(T/P)（不加余量），由文档篇后最后一个提交完成。
-RATIO_WAN = 5672
+# 比例系数（已定稿）：取 Doc 最终头实测 ceil(T/P) 向上取整到万分位（整数
+# 式 (T*10000 + P - 1) // P，不加余量）；合入后只由 Owner 决定是否调整。
+RATIO_WAN = 5440
 
 _SRC_SUBDIR = ("src", "godot_qa_toolkit")
 _GROWTH_PREFIXES = (
@@ -190,7 +189,7 @@ def evaluate(root: Path, ratio_wan: "int | None" = None) -> dict:
            "ratio_wan": rw, "limit": limit, "excess": excess,
            "unclassified": uncl, "py_files": py_files,
            "current_files": cur_files, "pass": ok,
-           "provisional": ratio_wan is None,
+           "provisional": False,
            "exit_code": 0 if ok else 1}
     return rep
 
@@ -200,7 +199,7 @@ def report_lines(rep: dict) -> "list[str]":
     verdict = "PASS" if rep["pass"] else "FAIL"
     lines = [
         f"P（纯代码字节）= {rep['P']}（{rep['py_files']} 个 .py 文件）",
-        f"r（比例系数）= {rep['ratio']}" + ("（待文档篇之后定稿）" if rep.get("provisional") else ""),
+        f"r（比例系数）= {rep['ratio']}",
         f"上限 r×P（下取整）= {rep['limit']}",
         f"T（现状类文档字节）= {rep['T']}（{rep['current_files']} 个文件）",
         f"超出量 = {rep['excess']} 字节",

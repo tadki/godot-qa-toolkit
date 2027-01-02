@@ -116,7 +116,7 @@ def _tests_face_items(root: str, heads: dict, sha_cache: dict) -> list:
 
 def _gherkin_active() -> bool:
     """Gherkin 臂是否要求记录：只看当前运行时开关（判定单源在
-    ``run_switches``，与 orchestrator.gherkin_arm_disabled 同实现）；
+    ``env_config``，与 orchestrator.gherkin_arm_disabled 同实现）；
     上次写回留下的 valid/invalid/disabled/无状态一律不豁免。退役旧变量
     在场按领域异常具名拒绝（不裸 ValueError 给 status）。"""
     from godot_qa_toolkit import run_switches

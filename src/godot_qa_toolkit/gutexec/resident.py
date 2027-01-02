@@ -39,6 +39,7 @@ from .host_gd import (  # marker/宿主 GD/顺序执行旋钮的唯一定义点
     WORKER_HOST_GD,
 )
 from .workspace import sha1_file
+from .env_config import env_snapshot
 
 
 # 接缝命名空间（业务侧注册；叶包不 import 任何业务包）
@@ -791,4 +792,3 @@ class WorkerSession:
 # ======================================================================
 
 from ._resident_std import ResidentSession  # noqa: E402,F401
-from .env_config import env_snapshot

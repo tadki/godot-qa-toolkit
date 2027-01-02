@@ -99,6 +99,7 @@ from godot_qa_toolkit.measurement.attribution import (
     _attribution_section,
     _tests_face_map,
 )
+from godot_qa_toolkit.gutexec.env_config import env_get
 
 
 def _prepare_targets(root: Path, target_files: list[str], *, recipe_hash: str,
@@ -340,7 +341,6 @@ def resolve_arm_timeout(requested_timeout_s: int) -> "tuple[int, str]":
     SEE-1631 §SPEC-019：映射构建入口不再前置未插桩基线——预检 wall_s
     校准源退役。优先级：显式 env GQT_MEASUREMENT_ARM_TIMEOUT_S > 传入
     默认。返回 (effective_timeout_s, source)。"""
-    import os as _os
     raw = env_get(_ENV_ARM_TIMEOUT_S, "").strip()
     if raw:
         try:
@@ -364,7 +364,7 @@ def gherkin_arm_disabled() -> bool:
 
     旧 env 名（GQT_MEASUREMENT_ACCEPTANCE_DISABLED）已退役：若仍被设置
     → 具名 fail-loud（MeasurementError），不静默忽略也不继续按新名判定。
-    判定实现单源在 ``run_switches``（SEE-1806 开关单源）。"""
+    判定实现单源在 ``env_config``（集中环境读取模块），``run_switches`` 只留文案提示。"""
     from godot_qa_toolkit import run_switches as _rs
     from godot_qa_toolkit.gutexec.env_config import (
         gherkin_arm_disabled_fact, retired_acceptance_disabled_set)
@@ -387,7 +387,6 @@ def fail_on_red_baseline() -> bool:
     explicit = session_fail_on_red_baseline()
     if explicit is not None:
         return explicit
-    import os as _os
     return env_get(ENV_FAIL_ON_RED_BASELINE, "").strip() \
         not in ("", "0", "false")
 
@@ -679,4 +678,3 @@ from godot_qa_toolkit.measurement.orchestrator_report import (  # noqa: F401 —
     _report_intolerant_block,
     _report_union_block,
 )
-from godot_qa_toolkit.gutexec.env_config import env_get

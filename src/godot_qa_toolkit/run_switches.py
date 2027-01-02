@@ -1,6 +1,6 @@
 """SEE-1773 A3（§SPEC-001）：CLI 旗标 → 域开关的显式会话上下文。
 
-历史通道是入口层把旗标写进 ``环境表``、域消费点直接读环境变量——
+历史通道是入口层把旗标写进进程环境、域消费点直接读环境变量——
 参数流不经 argparse 不可静态审计，进程级恢复靠 ``main()`` 手工枚举
 （SEE-1768 A3）。本模块把该黑板收口为单一持有者：入口层构造
 :class:`RunSwitches` 并经 :func:`set_active_switches` 注入，域消费点经
@@ -102,7 +102,7 @@ def session_fail_on_red_baseline() -> "bool | None":
     return None if s is None else s.fail_on_red_baseline
 
 
-# SEE-1806：Gherkin 臂运行时开关单源（orchestrator 与账面读门共用）。
+# SEE-1806：Gherkin 臂运行时开关环境变量名（读取判定函数集中在 env_config）。
 ENV_GHERKIN_DISABLED = "GQT_MEASUREMENT_GHERKIN_DISABLED"
 ENV_ACCEPTANCE_DISABLED_RETIRED = "GQT_MEASUREMENT_ACCEPTANCE_DISABLED"
 

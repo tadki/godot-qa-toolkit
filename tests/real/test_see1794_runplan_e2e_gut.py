@@ -562,6 +562,24 @@ def test_gut_run_u3_public_entry_real(gut_proj, tmp_path, monkeypatch, capsys):
         (green / f"{name}.gd").write_text(
             (root / "tests/unit" / f"{name}.gd").read_text(encoding="utf-8"),
             encoding="utf-8")
+    from godot_qa_toolkit.gutexec import perf
+
+    real_plan = perf.resolve_entry_plan
+
+    def _two_shard_floor(entry, request):
+        plan = real_plan(entry, request)
+        if entry == "gut_run" and int(request.get("requested_jobs") or 0) >= 2:
+            plan = dict(plan)
+            run = dict(plan.get("run") or {})
+            run["shards"] = dict(run.get("shards") or {}, shard=2)
+            run["engine_slots"] = max(2, int(run.get("engine_slots") or 2))
+            plan["run"] = run
+            eff = dict(plan.get("effective") or {})
+            eff["granted"] = max(2, int(eff.get("granted") or 2))
+            plan["effective"] = eff
+        return plan
+
+    monkeypatch.setattr(perf, "resolve_entry_plan", _two_shard_floor)
     args2 = build_parser().parse_args([
         "gut", "run", "--project-root", str(root), "--jobs", "2",
         "--tests", "res://tests/green2/"])

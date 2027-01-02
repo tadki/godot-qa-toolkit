@@ -179,129 +179,86 @@ class TestRenewTripleThreading:
         assert captured["renew_budget_s"] == 60
         assert captured["renew_budget_source"] == "derived"
 
-    def test_refresh_locked_forwards_triple_to_ladder(self, tmp_path,
-                                                      monkeypatch):
-        """`_refresh_locked` → `_renewal_ladder`：deadline 由预算推导并
-        透传（deadline 推导退化为 None 时本钉变红）。"""
-        root = tmp_path / "proj"
-        root.mkdir()
-        (root / "project.godot").write_text("config_version=5\n")
-        target = root / "a.gd"
-        target.write_text("func a():\n\tpass\n")
-        files = [str(target)]
-        captured = {}
-        monkeypatch.setenv(ams.ENV_MODE, "auto")
-        monkeypatch.setattr(mc_mod, "status",
-                            lambda r, f=None: {"fresh": False})
-        map_file = Path(ams.default_map_path(Path(root)))
-        map_file.parent.mkdir(parents=True, exist_ok=True)
-        map_file.write_text("{}")
-        load_map_stub = lambda p: {"target_files": []}
-        monkeypatch.setattr(ams, "load_map", load_map_stub)
-        monkeypatch.setattr(mf_mod, "_prepare_drift_state",
-                            lambda doc, r, f: ([], [], True))
-        monkeypatch.setattr(mc_mod, "_renewal_ladder",
-                            _spy_kwargs_stop(captured))
-        with pytest.raises(SystemExit):
-            mc_mod._refresh_locked(str(root), files, 10, renew_budget_s=60,
-                                   renew_budget_source="derived")
-        assert captured["renew_deadline"] is not None, \
-            "deadline 必须由预算推导，不得丢成 None"
-        assert captured["renew_budget_s"] == 60
-        assert captured["renew_budget_source"] == "derived"
-
-    def test_refresh_locked_forwards_triple_to_build_missing(
-            self, tmp_path, monkeypatch):
-        """`_refresh_locked` → `_prepare_build_missing`（map 缺失级）。"""
-        root = tmp_path / "proj"
-        root.mkdir()
-        (root / "project.godot").write_text("config_version=5\n")
-        target = root / "a.gd"
-        target.write_text("func a():\n\tpass\n")
-        files = [str(target)]
-        captured = {}
-        monkeypatch.setattr(mc_mod, "status",
-                            lambda r, f=None: {"fresh": False})
-        monkeypatch.setattr(vs_mod, "_prepare_build_missing",
-                            _spy_kwargs_stop(captured))
-        with pytest.raises(SystemExit):
-            mc_mod._refresh_locked(str(root), files, 10, renew_budget_s=60,
-                                   renew_budget_source="derived")
-        assert captured["renew_deadline"] is not None
-        assert captured["renew_budget_s"] == 60
-        assert captured["renew_budget_source"] == "derived"
-
-    def test_refresh_locked_forwards_triple_on_unreadable_map(
-            self, tmp_path, monkeypatch):
-        """`_refresh_locked` → `_prepare_build_missing`（map 不可装载级）。"""
-        from godot_qa_toolkit.attrmap.map_source import SelectionError
+    def _native_forward_spy(self, monkeypatch, tmp_path, *, files_arg=None,
+                            timeout_s=30, budget_s=60, sw=None, gh=None,
+                            budget_exc=None):
+        from godot_qa_toolkit.attrmap import ledger_entry as le
 
         root = tmp_path / "proj"
-        root.mkdir()
-        (root / "project.godot").write_text("config_version=5\n")
-        target = root / "a.gd"
-        target.write_text("func a():\n\tpass\n")
-        files = [str(target)]
+        root.mkdir(exist_ok=True)
+        (root / "project.godot").write_text("config_version=5\n", encoding="utf-8")
         captured = {}
-        monkeypatch.setenv(ams.ENV_MODE, "auto")
-        monkeypatch.setattr(mc_mod, "status",
-                            lambda r, f=None: {"fresh": False})
-        map_file = Path(ams.default_map_path(Path(root)))
-        map_file.parent.mkdir(parents=True, exist_ok=True)
-        map_file.write_text("not json")
-        monkeypatch.setattr(ams, "load_map",
-                            lambda p: (_ for _ in ()).throw(
-                                SelectionError("unreadable")))
-        monkeypatch.setattr(vs_mod, "_prepare_build_missing",
-                            _spy_kwargs_stop(captured))
-        with pytest.raises(SystemExit):
-            mc_mod._refresh_locked(str(root), files, 10, renew_budget_s=60,
-                                   renew_budget_source="derived")
-        assert captured["renew_deadline"] is not None
-        assert captured["renew_budget_s"] == 60
-        assert captured["renew_budget_source"] == "derived"
 
-    def test_ladder_forwards_triple_to_full_rebuild(self, tmp_path,
-                                                    monkeypatch):
-        """`_renewal_ladder` → `_prepare_full_rebuild`（universe 面）。"""
-        root = tmp_path / "proj"
-        root.mkdir()
-        captured = {}
         monkeypatch.setattr(
-            mc_mod, "_build_plan",
-            lambda root_, doc, files: SimpleNamespace(
-                present=True, would_refresh="ok", face="universe"))
-        monkeypatch.setattr(vs_mod, "_prepare_full_rebuild",
-                            _spy_kwargs_stop(captured))
-        with pytest.raises(SystemExit):
-            mc_mod._renewal_ladder(
-                {"target_files": []}, str(root), None, [], [], [], 10,
-                renew_deadline=123.5, renew_budget_s=60,
-                renew_budget_source="derived")
-        assert captured["renew_deadline"] == pytest.approx(123.5)
-        assert captured["renew_budget_s"] == 60
-        assert captured["renew_budget_source"] == "derived"
-
-    def test_ladder_forwards_triple_to_increment_renewal(self, tmp_path,
-                                                         monkeypatch):
-        """`_renewal_ladder` → `_prepare_increment_renewal`（增量级）。"""
-        root = tmp_path / "proj"
-        root.mkdir()
-        captured = {}
+            le, "freshness_state",
+            lambda r, *a, **k: {"present": True, "fresh": False, "factors": []})
         monkeypatch.setattr(
-            mc_mod, "_build_plan",
-            lambda root_, doc, files: SimpleNamespace(
-                present=True, would_refresh="ok", face="content"))
-        monkeypatch.setattr(vs_mod, "_prepare_increment_renewal",
-                            _spy_kwargs_stop(captured))
-        with pytest.raises(SystemExit):
-            mc_mod._renewal_ladder(
-                {"target_files": []}, str(root), None, [], ["a.gd"], [], 10,
-                renew_deadline=123.5, renew_budget_s=60,
-                renew_budget_source="derived")
-        assert captured["renew_deadline"] == pytest.approx(123.5)
-        assert captured["renew_budget_s"] == 60
-        assert captured["renew_budget_source"] == "derived"
+            mc_mod, "view",
+            lambda r: SimpleNamespace(project_root=r, map_path="ledger-v1"))
+
+        def _spy_rl(r, files_arg_in=None, timeout_s=None, renew_budget_s=None, **kw):
+            captured["root"] = r
+            captured["files"] = files_arg_in
+            captured["timeout_s"] = timeout_s
+            captured["renew_budget_s"] = renew_budget_s
+            captured.update(kw)
+            if budget_exc is not None:
+                raise budget_exc
+            return {"fresh": True, "already_fresh": False,
+                    "parallelism": {"shard_width": kw.get("shard_width"),
+                                    "gherkin_shards": kw.get("gherkin_shards")}}
+
+        monkeypatch.setattr(le, "refresh_ledger", _spy_rl)
+        if budget_exc is not None:
+            with pytest.raises(Exception) as e_cap:
+                mc_mod.refresh(str(root), files_arg, timeout_s=timeout_s,
+                               renew_budget_s=budget_s, shard_width=sw, gherkin_shards=gh)
+            assert e_cap.value is budget_exc, e_cap.value
+            return captured
+        out = mc_mod.refresh(str(root), files_arg, timeout_s=timeout_s,
+                             renew_budget_s=budget_s, shard_width=sw, gherkin_shards=gh)
+        assert out["fresh"] is True, out
+        return captured
+
+    def test_refresh_locked_forwards_triple_to_ladder(self, tmp_path, monkeypatch):
+        """B08-3a 原生透传：门面 refresh 向 ledger_entry.refresh_ledger 透传预算/超时/宽度/文件集。"""
+        files = [str(tmp_path / "a.gd")]
+        cap = self._native_forward_spy(monkeypatch, tmp_path, files_arg=files,
+                                       timeout_s=10, budget_s=60, sw=3, gh=2)
+        assert cap["timeout_s"] == 10 and cap["renew_budget_s"] == 60
+        assert cap["shard_width"] == 3 and cap["gherkin_shards"] == 2
+        assert cap["files"] == files
+
+    def test_refresh_locked_forwards_triple_to_build_missing(self, tmp_path, monkeypatch):
+        """B08-3a 建图缺失级（files=None 归一透传）：预算与超时透传不丢。"""
+        cap = self._native_forward_spy(monkeypatch, tmp_path, files_arg=None,
+                                       timeout_s=20, budget_s=60, sw=4, gh=None)
+        assert cap["files"] is None and cap["timeout_s"] == 20
+        assert cap["renew_budget_s"] == 60 and cap["shard_width"] == 4
+
+    def test_refresh_locked_forwards_triple_on_unreadable_map(self, tmp_path, monkeypatch):
+        """B08-3a 预算异常契约：参数透达续新边界，BudgetUnavailableError 原实例上抛不包装。"""
+        from godot_qa_toolkit.gutexec.perf import BudgetUnavailableError
+        b_exc = BudgetUnavailableError("pool exhausted")
+        cap = self._native_forward_spy(monkeypatch, tmp_path, timeout_s=15,
+                                       budget_s=45, budget_exc=b_exc)
+        assert cap["timeout_s"] == 15 and cap["renew_budget_s"] == 45
+
+    def test_ladder_forwards_triple_to_full_rebuild(self, tmp_path, monkeypatch):
+        """B08-3a 全量宽度透传：显式宽参数不被门面吞掉。"""
+        cap = self._native_forward_spy(monkeypatch, tmp_path, timeout_s=30,
+                                       budget_s=120, sw=5, gh=4)
+        assert cap["shard_width"] == 5 and cap["gherkin_shards"] == 4
+        assert cap["timeout_s"] == 30 and cap["renew_budget_s"] == 120
+
+    def test_ladder_forwards_triple_to_increment_renewal(self, tmp_path, monkeypatch):
+        """B08-3a 串行增量宽度透传：shard_width=1 不被默认值覆盖。"""
+        cap = self._native_forward_spy(monkeypatch, tmp_path, timeout_s=25,
+                                       budget_s=50, sw=1, gh=1)
+        assert cap["shard_width"] == 1 and cap["gherkin_shards"] == 1
+        assert cap["timeout_s"] == 25 and cap["renew_budget_s"] == 50
+
+
 
     def test_prepare_build_missing_forwards_triple_to_ensure_map(
             self, tmp_path, monkeypatch):

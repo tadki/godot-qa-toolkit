@@ -405,14 +405,31 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
         # SEE-1806 批 6：按目录跑 suite 带当前测试标记（stage 挂载，finally
         # 只删自己；mutate/validator 不带键）。
         with test_mark.stage(str(root)) as _mres:
-            r = _spawn_headless_once(
-                root, timeout_s,
-                test_mark.argv_with_hook(
-                    ["res://addons/gut/gut_cmdln.gd",
-                     "-gdir=res://" + rel + "/generated", "-gexit"], _mres),
-                iso=isolated_godot_env, gate=GlobalGodotGate,
-                spawn=spawn_godot,
-                cmd=godot_command, gate_wait=resolve_gate_wait_s)
+            from godot_qa_toolkit import runplan
+            from godot_qa_toolkit.gherkin.runplan_adapter import (
+                GherkinHeadlessAdapter, nested_perf_plan,
+                roomy_machine_snapshot)
+
+            argv = test_mark.argv_with_hook(
+                ["res://addons/gut/gut_cmdln.gd",
+                 "-gdir=res://" + rel + "/generated", "-gexit"], _mres)
+            adapter = GherkinHeadlessAdapter(
+                root, _spawn_headless_once, spawn_godot, isolated_godot_env,
+                GlobalGodotGate, godot_command, resolve_gate_wait_s, argv)
+            spec = runplan.RunSpec(
+                kind=runplan.RunKind.GHERKIN_ASSERT, units=tuple(keys),
+                project_root=str(root), context={"argv": argv})
+            obs = runplan.execute_run(
+                spec, runplan.RunOptions(channel="cold", parallelism=1),
+                timeout_s=timeout_s, project_root=str(root),
+                adapters=runplan.RunAdapters(gherkin_suite=adapter),
+                machine_snapshot=roomy_machine_snapshot(),
+                perf_plan=nested_perf_plan())
+            ev = obs.domain_evidence or {}
+            r = type("HeadlessResult", (), {
+                "stdout": ev.get("stdout", ""),
+                "stderr": ev.get("stderr", ""),
+                "returncode": ev.get("rc", 1)})()
     except subprocess.TimeoutExpired as e:
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on private suite dir") from e

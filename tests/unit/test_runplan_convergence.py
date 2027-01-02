@@ -13,8 +13,6 @@ G = Path(__file__).resolve().parents[2]
 ALLOWANCES: dict[tuple[str, str], int] = {
     ("src/godot_qa_toolkit/gherkin/addon.py", "G1:godot_qa_toolkit.gherkin.run._spawn_headless_once"): 1,
     ("src/godot_qa_toolkit/gherkin/mutate_runner.py", "G1:godot_qa_toolkit.gherkin.run._spawn_headless_once"): 1,
-    ("src/godot_qa_toolkit/gherkin/run.py", "G1:_spawn_headless_once"): 1,
-    ("src/godot_qa_toolkit/gherkin/suite.py", "G1:godot_qa_toolkit.gherkin.run._spawn_headless_once"): 1,
     ("src/godot_qa_toolkit/gutrun.py", "G1:godot_qa_toolkit.gutexec.open_session"): 1,
     ("src/godot_qa_toolkit/gutrun.py", "G1:godot_qa_toolkit.gutexec.run_legs"): 2,
     ("src/godot_qa_toolkit/measurement/arms.py", "G1:godot_qa_toolkit.measurement.shadowio._run_one_gut"): 1,
@@ -107,7 +105,7 @@ def test_rp_g_positive_runplan_call_not_flagged():
 
 def test_rp_g_allowlist_only_shrinks():
     baseline = {
-        "G1": 13, "G2": 3, "G3": 16,
+        "G1": 11, "G2": 3, "G3": 16,
     }
     for rule, expected in baseline.items():
         assert sum(1 for (_r, k) in ALLOWANCES if k.startswith(rule + ":")) <= expected

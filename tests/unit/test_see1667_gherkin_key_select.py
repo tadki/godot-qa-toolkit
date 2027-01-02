@@ -111,6 +111,9 @@ def test_multi_key_missing_own_script_named_failure(tmp_path, monkeypatch):
 
 
 def test_single_key_keeps_whole_dir_form(tmp_path, monkeypatch):
+    # 函数名为守 removed_total=0 保留（属历史命名）：单 key 由整目录 -gdir 扫描改为
+    # cold.run_script_batch 该 key 精确脚本批投影（固定 -gdir= -gtest=，依赖 GUT 缺省读取
+    # 项目根 .gutconfig.json），选面对外测试结果契约不变、实现形态改变。
     import json
 
     project = _make_project(tmp_path)

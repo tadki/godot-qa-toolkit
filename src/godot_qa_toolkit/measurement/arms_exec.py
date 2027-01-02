@@ -403,7 +403,8 @@ def _arm_fanout(name: str, *, root: Path, run_uuid: str, plans: list,
     §SPEC-060e：worker 生命周期异常终止（如 shadow 构建失败）→ 已创建的
     XDG 立即清理；全部在飞分片结束后闭包注册表完整。"""
     from godot_qa_toolkit import runplan
-    from godot_qa_toolkit.measurement.runplan_arms import ArmShardMap
+    from godot_qa_toolkit.measurement.runplan_arms import (
+        ArmShardMap, arm_fanout_run_options)
 
     if not plans:
         return []
@@ -419,7 +420,7 @@ def _arm_fanout(name: str, *, root: Path, run_uuid: str, plans: list,
         return _run_shard_leg(
             (idx, plans[idx]), name=name, plans=plans,
             root=root, run_uuid=run_uuid,
-            reps=reps, timeout_s=int(t_eff),
+            reps=reps, timeout_s=max(int(timeout_s), 1),
             adaptive_reps=adaptive_reps, prev_union=None,
             sink_by_rel=sink_by_rel,
             manifest_by_rel=manifest_by_rel,
@@ -434,10 +435,7 @@ def _arm_fanout(name: str, *, root: Path, run_uuid: str, plans: list,
         kind=runplan.RunKind.GUT_ASSERT, units=units,
         data_needs=runplan.DataNeeds(probe_mode="none"),
         project_root=str(root))
-    opts = runplan.RunOptions(
-        channel="cold", parallelism=eff_width, bail=False,
-        perf_entry="measure_run",
-        explicit_batch_sizes=tuple(1 for _ in units))
+    opts = arm_fanout_run_options(eff_width, len(units), timeout_s, reps)
     try:
         runplan.execute_run(
             spec, opts, timeout_s=timeout_s, project_root=str(root),

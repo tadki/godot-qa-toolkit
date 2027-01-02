@@ -437,3 +437,210 @@ def test_u3_outer_hold_survives_all_shards(tmp_path, monkeypatch):
     assert events.index("outer_enter") < events.index("shard")
     last_shard = len(events) - 1 - events[::-1].index("shard")
     assert events.index("outer_exit") > last_shard
+
+
+def _u3_two_script_proj(tmp_path: Path) -> Path:
+    root = tmp_path / "proj"
+    (root / "addons/gut").mkdir(parents=True)
+    (root / "addons/gut/gut_cmdln.gd").write_text("extends SceneTree\n",
+                                                  encoding="utf-8")
+    (root / ".gutconfig.json").write_text(
+        '{"dirs": ["res://tests/"], "include_subdirs": true}',
+        encoding="utf-8")
+    (root / "tests/unit").mkdir(parents=True)
+    for name in ("test_a", "test_b"):
+        (root / f"tests/unit/{name}.gd").write_text(
+            "extends GutTest\nfunc test_ok() -> void:\n\tassert_true(true)\n",
+            encoding="utf-8")
+    return root
+
+
+def _u3_snap() -> dict:
+    return {"sampled_at": 0.0, "mem_total_mib": 131072,
+            "mem_available_mib": 120000, "cgroup_mem_max_mib": None,
+            "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+            "cores": 64}
+
+
+def _u3_json_envelope(out: str) -> dict:
+    idx = out.find("{")
+    assert idx >= 0, f"no JSON object in stdout: {out!r}"
+    obj, _end = json.JSONDecoder().raw_decode(out[idx:])
+    assert isinstance(obj, dict) and "summary" in obj, obj
+    return obj
+
+
+def test_u3_gut_run_multiscript_timeout_no_retry(tmp_path, monkeypatch, capsys):
+    from godot_qa_toolkit import gutrun, runplan
+    from godot_qa_toolkit.cli import build_parser
+    from godot_qa_toolkit.gutexec import RunResult
+
+    root = _u3_two_script_proj(tmp_path)
+    calls = []
+
+    def fake_legs(*a, **kw):
+        calls.append(1)
+        return type("Led", (), {"legs": [RunResult(
+            status="timeout", rc=None, tail="", transport="cold",
+            source="text", stdout="", stderr="", tests_ran=None,
+            pass_count=None, fail_count=0, elapsed_s=0.01)]})()
+
+    monkeypatch.setattr(gutrun, "run_legs", fake_legs)
+    real_exec = runplan.execute_run
+
+    def wrap_exec(request, options=None, **kw):
+        kw["machine_snapshot"] = _u3_snap()
+        return real_exec(request, options, **kw)
+
+    monkeypatch.setattr(runplan, "execute_run", wrap_exec)
+    args = build_parser().parse_args([
+        "gut", "run", "--project-root", str(root), "--jobs", "1",
+        "--tests", "res://tests/unit/"])
+    rc = gutrun.cmd_gut_run(args)
+    captured = capsys.readouterr()
+    env = _u3_json_envelope(captured.out)
+    assert rc == 1
+    assert "Traceback" not in captured.out and "Traceback" not in captured.err
+    assert len(calls) == 1
+    assert env["ok"] is False
+    assert len(env["summary"]["shards"]) == 1
+    shard = env["summary"]["shards"][0]
+    assert len(shard["scripts"]) == 2
+    assert shard["status"] == "timeout" and shard["reason"] == "timeout"
+    assert any(f.get("reason") == "timeout" for f in env["failures"])
+
+
+def test_u3_gut_run_gate_wait_timeout_no_retry(tmp_path, monkeypatch, capsys):
+    from godot_qa_toolkit import gutrun, runplan
+    from godot_qa_toolkit.cli import build_parser
+    from godot_qa_toolkit.gutexec import RunResult
+
+    root = _u3_two_script_proj(tmp_path)
+    calls = []
+
+    def fake_legs(*a, **kw):
+        calls.append(1)
+        return type("Led", (), {"legs": [RunResult(
+            status="gate_wait_timeout", rc=None, tail="", transport="cold",
+            source="text", stdout="", stderr="gate wait exceeded",
+            tests_ran=None, pass_count=None, fail_count=0, elapsed_s=0.01,
+            evidence={"gate_wait_timeout_s": 30,
+                      "gate_wait_source": "test"})]})()
+
+    monkeypatch.setattr(gutrun, "run_legs", fake_legs)
+    real_exec = runplan.execute_run
+
+    def wrap_exec(request, options=None, **kw):
+        kw["machine_snapshot"] = _u3_snap()
+        return real_exec(request, options, **kw)
+
+    monkeypatch.setattr(runplan, "execute_run", wrap_exec)
+    args = build_parser().parse_args([
+        "gut", "run", "--project-root", str(root), "--jobs", "1",
+        "--tests", "res://tests/unit/"])
+    rc = gutrun.cmd_gut_run(args)
+    captured = capsys.readouterr()
+    env = _u3_json_envelope(captured.out)
+    assert rc == 1
+    assert "Traceback" not in captured.out and "Traceback" not in captured.err
+    assert len(calls) == 1
+    assert env["ok"] is False
+    assert len(env["summary"]["shards"]) == 1
+    shard = env["summary"]["shards"][0]
+    assert shard["status"] == "gate_wait_timeout"
+    assert shard["reason"] == "gate_wait_timeout"
+    assert any(f.get("reason") == "gate_wait_timeout" for f in env["failures"])
+
+
+def test_u3_arms_parallel_width_not_clamped_by_gut_shard():
+    from godot_qa_toolkit.gutexec import RunResult
+    from godot_qa_toolkit.measurement.runplan_arms import (
+        arms_parallel_run_options)
+
+    class ProbeAdapter:
+        def prepare_wave(self, request, plan):
+            return {}
+
+        def run_leg(self, request, leg, wave, timeout_s):
+            return RunResult(status="passed", rc=0, tail="")
+
+        def collect_wave(self, request, wave, results):
+            return {}
+
+    opts = arms_parallel_run_options()
+    window_plan = {
+        "decision": "run",
+        "run": {"engine_slots": 2,
+                "shards": {"gut_shard": 1, "gherkin_shard": 1},
+                "arms_parallel": True},
+        "effective": {"now": 2, "granted": 2},
+        "telemetry": {"mem_total_mib": 8192, "mem_available_mib": 6000,
+                      "cores": 4},
+    }
+    spec = RunSpec(RunKind.GUT_ASSERT, units=("gut_full_arm", "gherkin_arm"),
+                   data_needs=DataNeeds(probe_mode="flags"),
+                   project_root="/tmp/u3-proj")
+    plan = runplan.plan_run(
+        spec, opts, machine_snapshot=_u3_snap(), perf_plan=window_plan,
+        adapters=runplan.RunAdapters(probe_sink=ProbeAdapter()), env={})
+    assert plan.effective["parallelism"] == 2
+
+
+def test_u3_arm_fanout_width_and_budget_not_clamped():
+    from godot_qa_toolkit.measurement.runplan_arms import (
+        arm_fanout_run_options)
+
+    eff_width, n_units, timeout_s, reps = 3, 9, 180, 3
+    opts = arm_fanout_run_options(eff_width, n_units, timeout_s, reps)
+    window_plan = {
+        "decision": "run",
+        "run": {"engine_slots": 4,
+                "shards": {"gut_shard": 1, "gherkin_shard": 3},
+                "arms_parallel": True},
+        "effective": {"now": 4, "granted": 4},
+        "telemetry": {"mem_total_mib": 8192, "mem_available_mib": 6000,
+                      "cores": 4},
+    }
+    spec = RunSpec(RunKind.GUT_ASSERT,
+                   units=tuple(f"arm_shard_{i}" for i in range(n_units)),
+                   data_needs=DataNeeds(probe_mode="none"),
+                   project_root="/tmp/u3-proj")
+    plan = runplan.plan_run(spec, opts, timeout_s=timeout_s,
+                            machine_snapshot=_u3_snap(),
+                            perf_plan=window_plan, env={})
+    assert plan.effective["parallelism"] == eff_width
+    waves = -(-n_units // eff_width)
+    assert plan.effective["renew_budget_s"] >= waves * reps * timeout_s
+
+
+def test_u3_run_gut_via_runplan_single_call_named_status(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from godot_qa_toolkit.measurement import runplan_gut
+
+    real_exec = runplan.execute_run
+    seen_units = []
+
+    def wrap_exec(request, options=None, **kw):
+        seen_units.append(list(request.units))
+        kw["machine_snapshot"] = _u3_snap()
+        return real_exec(request, options, **kw)
+
+    monkeypatch.setattr(runplan, "execute_run", wrap_exec)
+    for st in ("gate_wait_timeout", "engine_slot_denied"):
+        calls = []
+
+        def fake_runner(project_root, args, timeout_s, **kw):
+            calls.append(timeout_s)
+            return (SimpleNamespace(stdout="", stderr=st, returncode=1,
+                                    gqt_status=st), {})
+
+        completed, _w = runplan_gut.run_gut_via_runplan(
+            str(tmp_path), ["-gdir=res://tests/"], 30, fake_runner,
+            gut_dirs=("res://tests/",))
+        assert len(calls) == 1
+        assert calls[0] == 30
+        assert completed.returncode == 1
+        assert completed.gqt_status == st
+    assert seen_units and all(
+        len(u) == 1 and not u[0].startswith("-g") for u in seen_units)

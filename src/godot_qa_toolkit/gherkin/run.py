@@ -365,7 +365,7 @@ def run_suite(project_root: str | Path, feature_key: str,
         run_validator_preflight(root)
     except AddonError as e:
         raise GherkinRunError(f"gherkin preflight failed: {e}") from e
-    sel_args, precise, selection_disc = plan_key_selection(root, feature_key)
+    _, precise, selection_disc = plan_key_selection(root, feature_key)
     if precise:
         print_key_selection_notice(selection_disc)
     try:
@@ -374,7 +374,7 @@ def run_suite(project_root: str | Path, feature_key: str,
         # 文件 stage 挂载，finally 只删自己；mutate/validator 不带键）。
         from godot_qa_toolkit import runplan
         from godot_qa_toolkit.gherkin.runplan_adapter import (
-            GherkinHeadlessAdapter)
+            GherkinHeadlessAdapter, leg_infos_from_obs)
 
         key = normalize_feature_key(feature_key)
         key_scripts = {
@@ -391,12 +391,25 @@ def run_suite(project_root: str | Path, feature_key: str,
                                          perf_entry="gherkin_run"),
                 timeout_s=timeout_s, project_root=str(root),
                 adapters=runplan.RunAdapters(gherkin_suite=adapter))
-        reports = obs.leg_reports or []
-        if any(rep.get("status") == "timeout" for rep in reports):
+        infos = leg_infos_from_obs(obs)
+        gw = next((i for i in infos
+                   if i.get("status") == "gate_wait_timeout"), None)
+        if gw is not None:
+            ev = gw.get("evidence") or {}
+            cap = ev.get("gate_wait_timeout_s")
+            src = ev.get("gate_wait_source")
+            raise GateWaitTimeoutError(
+                f"godot gate wait exceeded ({cap}s, {src})",
+                cap_s=cap, source=src)
+        if any(i.get("status") == "engine_slot_denied" for i in infos):
+            raise GateWaitTimeoutError(
+                "perf engine gate denied (engine slot denied)", cap_s=None,
+                source="perf engine gate: credit/slot")
+        if any(i.get("status") == "timeout" for i in infos):
             raise subprocess.TimeoutExpired("gherkin suite", timeout_s)
-        stdout = "\n".join((rep.get("stdout") or "") for rep in reports)
-        stderr = "\n".join((rep.get("stderr") or "") for rep in reports)
-        rcs = [rep.get("rc") for rep in reports if rep.get("rc") is not None]
+        stdout = "\n".join((i.get("stdout") or "") for i in infos)
+        stderr = "\n".join((i.get("stderr") or "") for i in infos)
+        rcs = [i.get("rc") for i in infos if i.get("rc") is not None]
         rc = next((x for x in rcs if x != 0), (rcs[0] if rcs else 1))
         r = type("HeadlessResult", (), {
             "stdout": stdout, "stderr": stderr, "returncode": rc})()

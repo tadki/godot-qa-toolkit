@@ -628,14 +628,15 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
     records: list[dict | None] = [None] * len(shards)
     spawns: list[dict | None] = [None] * len(shards)
     failures: list[dict] = []
-    by_scripts = {tuple(s["scripts"]): s["shard"] for s in shards}
+    units = tuple(f"gut_shard_unit_{i}" for i in range(len(shards)))
+    unit_to_idx = {u: i for i, u in enumerate(units)}
     projected: dict[int, tuple] = {}
     lock = threading.Lock()
 
     def _cold_runner(request, scripts, pre_run_hook_res=None, **kw):
-        idx = by_scripts.get(tuple(scripts))
+        idx = unit_to_idx.get(str(scripts[0])) if scripts else None
         if idx is None:
-            raise RuntimeError(f"unknown shard scripts: {scripts}")
+            raise RuntimeError(f"unknown shard unit token: {scripts}")
         shard = shards[idx]
         rec, spawn, shard_failures = _run_shard(
             shard["shard"], shard, root=root, kind=kind,
@@ -643,20 +644,28 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
             entry_res=entry_res, cold=cold)
         with lock:
             projected[idx] = (rec, spawn, shard_failures)
+        # runplan 只对 timeout 切半、对 gate_wait_timeout/engine_slot_denied 软重试；
+        # 对外「每片一次、原具名原因投影」契约要求回传非重试状态、原始 rec 走 projected。
+        st = rec.get("status")
+        rp_status = ("passed" if st == "passed"
+                     else ("failed" if st == "failed" else "run_error"))
+        rc_raw = rec.get("rc")
         return RunResult(
-            status=rec.get("status", "run_error"),
-            rc=(0 if rec.get("status") == "passed" else 1),
+            status=rp_status,
+            rc=(0 if st == "passed"
+                else (1 if rc_raw is None else int(rc_raw))),
             stdout="", stderr="", tail="",
             tests_ran=rec.get("tests_ran"),
             pass_count=rec.get("pass_count"),
             fail_count=rec.get("fail_count"),
             elapsed_s=rec.get("elapsed_s", 0.0))
 
-    units = tuple(u for s in shards for u in s["scripts"])
     granted = int(((perf_plan or {}).get("effective") or {}).get("granted")
                   or ((perf_plan or {}).get("run", {}).get("shards", {})
                       .get("shard") or len(shards)))
     eff_parallel = max(1, min(len(shards), granted))
+    waves = -(-len(shards) // max(1, eff_parallel))
+    renew_budget = max(60, int(timeout) * waves + 60 * max(1, len(shards)))
     spec = runplan.RunSpec(
         kind=runplan.RunKind.GUT_ASSERT, units=units,
         data_needs=runplan.DataNeeds(probe_mode="none"),
@@ -664,14 +673,15 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
         context={"shards": len(shards), "cold": cold, "face": face})
     opts = runplan.RunOptions(
         channel="cold", parallelism=eff_parallel, bail=False,
-        explicit_batch_sizes=tuple(len(s["scripts"]) for s in shards))
+        explicit_batch_sizes=tuple(1 for _ in units))
     scope = _perf.hold(perf_plan) if perf_plan is not None \
         else contextlib.nullcontext()
     previous_handlers = _install_interrupt_handlers()
     try:
         with scope as h:
             runplan.execute_run(
-                spec, opts, timeout_s=timeout, project_root=str(root),
+                spec, opts, timeout_s=timeout, renew_budget_s=renew_budget,
+                project_root=str(root),
                 adapters=runplan.RunAdapters(
                     cold_batch_runner=_cold_runner))
             if perf_plan is not None:

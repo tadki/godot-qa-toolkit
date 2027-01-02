@@ -40,7 +40,7 @@ from godot_qa_toolkit.gherkin.addon import (SUITE_OWNER_MARKER, AddonError, comp
                     resolve_feature, run_validator_preflight)
 from godot_qa_toolkit.gutexec.engine import isolated_godot_env
 from godot_qa_toolkit.gherkin.compile import compile_feature, out_dir_error
-from godot_qa_toolkit.gherkin.run import (GherkinRunError, _spawn_headless_once, _strip_ansi,
+from godot_qa_toolkit.gherkin.run import (GherkinRunError, _strip_ansi,
                   gherkin_perf_entry, attach_perf_block,
                   replay_check)
 from godot_qa_toolkit.gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
@@ -402,7 +402,7 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
     try:
         from godot_qa_toolkit import runplan
         from godot_qa_toolkit.gherkin.runplan_adapter import (
-            GherkinHeadlessAdapter)
+            GherkinHeadlessAdapter, leg_infos_from_obs)
 
         rel = suite_dir.relative_to(root).as_posix()
         key_scripts = {
@@ -419,13 +419,25 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
                                          perf_entry="gherkin_run"),
                 timeout_s=timeout_s, project_root=str(root),
                 adapters=runplan.RunAdapters(gherkin_suite=adapter))
-        reports = obs.leg_reports or []
-        timed_out = any(rep.get("status") == "timeout" for rep in reports)
-        if timed_out:
+        infos = leg_infos_from_obs(obs)
+        gw = next((i for i in infos
+                   if i.get("status") == "gate_wait_timeout"), None)
+        if gw is not None:
+            ev = gw.get("evidence") or {}
+            cap = ev.get("gate_wait_timeout_s")
+            src = ev.get("gate_wait_source")
+            raise GateWaitTimeoutError(
+                f"godot gate wait exceeded ({cap}s, {src})",
+                cap_s=cap, source=src)
+        if any(i.get("status") == "engine_slot_denied" for i in infos):
+            raise GateWaitTimeoutError(
+                "perf engine gate denied (engine slot denied)", cap_s=None,
+                source="perf engine gate: credit/slot")
+        if any(i.get("status") == "timeout" for i in infos):
             raise subprocess.TimeoutExpired("gherkin suite", timeout_s)
-        stdout = "\n".join((rep.get("stdout") or "") for rep in reports)
-        stderr = "\n".join((rep.get("stderr") or "") for rep in reports)
-        rcs = [rep.get("rc") for rep in reports if rep.get("rc") is not None]
+        stdout = "\n".join((i.get("stdout") or "") for i in infos)
+        stderr = "\n".join((i.get("stderr") or "") for i in infos)
+        rcs = [i.get("rc") for i in infos if i.get("rc") is not None]
         rc = next((x for x in rcs if x != 0), (rcs[0] if rcs else 1))
         r = type("HeadlessResult", (), {
             "stdout": stdout, "stderr": stderr, "returncode": rc})()

@@ -553,7 +553,7 @@ def execute_arms(*, root: Path, recipe: dict, arms_parallel: bool,
     if arms_parallel:
         from godot_qa_toolkit import runplan
         from godot_qa_toolkit.measurement.runplan_arms import (
-            ArmsParallelAdapter)
+            ArmsParallelAdapter, arms_parallel_run_options)
 
         adapter = ArmsParallelAdapter(
             run_arm, run_gherkin_flow, root=root, recipe=recipe,
@@ -566,10 +566,7 @@ def execute_arms(*, root: Path, recipe: dict, arms_parallel: bool,
             units=("gut_full_arm", "gherkin_arm"),
             data_needs=runplan.DataNeeds(probe_mode="flags"),
             project_root=str(root))
-        opts = runplan.RunOptions(
-            channel="cold", parallelism=2, num_batches=2,
-            explicit_batch_sizes=(1, 1), bail=False,
-            perf_entry="measure_run")
+        opts = arms_parallel_run_options()
         obs = runplan.execute_run(
             spec, opts, project_root=str(root),
             adapters=runplan.RunAdapters(probe_sink=adapter))

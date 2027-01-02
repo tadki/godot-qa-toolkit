@@ -60,4 +60,29 @@ class ArmShardMap:
         return RunResult(status="passed", rc=0, stdout="", stderr="", tail="")
 
 
-__all__ = ["ArmShardMap", "ArmsParallelAdapter"]
+def arms_parallel_run_options():
+    """`execute_arms` 双臂并发 `RunOptions` 单源（供执行与 `plan_run` 断言共用）。"""
+    from godot_qa_toolkit import runplan
+    # measured_perf_cap 固定 2，避免 measure_run 首计价单位 gut_shard 把双臂钳成串行。
+    return runplan.RunOptions(
+        channel="cold", parallelism=2, num_batches=2,
+        explicit_batch_sizes=(1, 1), bail=False,
+        perf_entry="measure_run", measured_perf_cap=2)
+
+
+def arm_fanout_run_options(eff_width: int, n_units: int,
+                           timeout_s: int, reps: int):
+    """`_arm_fanout` 分片扇出 `RunOptions` 单源（供执行与 `plan_run` 断言共用）。"""
+    from godot_qa_toolkit import runplan
+    # 显式总预算覆盖「波数 × reps × 单 rep 超时 + 余量」，并发按目标 eff_width 不被 gut_shard 错钳。
+    waves = -(-int(n_units) // max(1, int(eff_width)))
+    budget = max(60, int(timeout_s) * max(1, int(reps)) * max(1, waves) + 60)
+    return runplan.RunOptions(
+        channel="cold", parallelism=int(eff_width), bail=False,
+        perf_entry="measure_run", measured_perf_cap=int(eff_width),
+        explicit_batch_sizes=tuple(1 for _ in range(int(n_units))),
+        renew_budget_s=budget)
+
+
+__all__ = ["ArmShardMap", "ArmsParallelAdapter",
+           "arm_fanout_run_options", "arms_parallel_run_options"]

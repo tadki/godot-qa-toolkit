@@ -146,7 +146,7 @@ def test_run_suite_timeout_label_verbatim(tmp_path, monkeypatch):
 
 
 def test_run_suite_gate_wait_label_verbatim(tmp_path, monkeypatch):
-    """等槽超限转译（run 代表钉）：文案含上限、来源与 named 提示。"""
+    """等槽超限转译（run 代表钉）：真实 runplan+adapter+cold 链路，文案逐字不变且只等闸 1 次。"""
     (tmp_path / "addons" / "gut").mkdir(parents=True)
     (tmp_path / "addons" / "gut" / "gut_cmdln.gd").write_text("#")
     monkeypatch.setattr(run, "replay_check", lambda *a, **k: {})
@@ -154,20 +154,24 @@ def test_run_suite_gate_wait_label_verbatim(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "plan_key_selection",
                         lambda *a, **k: ([], False, None))
 
-    from godot_qa_toolkit import runplan
-    from godot_qa_toolkit.gutexec.engine import GateWaitTimeoutError
+    import godot_qa_toolkit.gutexec.engine as _engine
+    gate_calls = []
 
-    def _raise_gate_wait(*a, **k):
+    @contextmanager
+    def fake_gate(root, wait_timeout_s=None):
+        gate_calls.append(root)
         raise GateWaitTimeoutError(
             "godot gate wait exceeded (9.0s, test-slot-wait)",
             cap_s=9.0, source="test-slot-wait")
+        yield
 
-    monkeypatch.setattr(runplan, "execute_run", _raise_gate_wait)
+    monkeypatch.setattr(_engine, "GlobalGodotGate", fake_gate)
     with pytest.raises(run.GherkinRunError) as ei:
         run.run_suite(str(tmp_path), "demo", timeout_s=7)
     assert str(ei.value) == (
         "gate_wait_timeout: godot gate wait exceeded (9.0s, test-slot-wait) "
         "on generated suite — engine never started (named, not a pass)")
+    assert len(gate_calls) == 1
 
 
 def test_run_suite_dir_timeout_label_verbatim(tmp_path, monkeypatch):
@@ -193,6 +197,71 @@ def test_run_suite_dir_timeout_label_verbatim(tmp_path, monkeypatch):
     with pytest.raises(suite.GherkinRunError) as ei:
         suite.run_suite_dir(str(tmp_path), suite_dir, timeout_s=7)
     assert str(ei.value) == "GUT timed out after 7s on private suite dir"
+
+
+def test_run_suite_dir_gate_wait_label_verbatim(tmp_path, monkeypatch):
+    """等槽超限转译（suite_dir 钉）：真实 runplan+adapter+cold 链路，文案逐字不变且只等闸 1 次。"""
+    (tmp_path / "addons" / "gut").mkdir(parents=True)
+    (tmp_path / "addons" / "gut" / "gut_cmdln.gd").write_text("#")
+    suite_dir = tmp_path / "gherkin" / "generated" / ".gqt-run-x"
+    (suite_dir / "generated").mkdir(parents=True)
+    (suite_dir / "generated" / "k.manifest.json").write_text("{}")
+    monkeypatch.setattr(suite, "snapshot_main", lambda *a, **k: {})
+    monkeypatch.setattr(suite, "replay_check", lambda *a, **k: {})
+    monkeypatch.setattr(suite, "run_validator_preflight",
+                        lambda *a, **k: None)
+
+    import godot_qa_toolkit.gutexec.engine as _engine
+    gate_calls = []
+
+    @contextmanager
+    def fake_gate(root, wait_timeout_s=None):
+        gate_calls.append(root)
+        raise GateWaitTimeoutError(
+            "godot gate wait exceeded (9.0s, test-slot-wait)",
+            cap_s=9.0, source="test-slot-wait")
+        yield
+
+    monkeypatch.setattr(_engine, "GlobalGodotGate", fake_gate)
+    with pytest.raises(suite.GherkinRunError) as ei:
+        suite.run_suite_dir(str(tmp_path), suite_dir, timeout_s=7)
+    assert str(ei.value) == (
+        "gate_wait_timeout: godot gate wait exceeded (9.0s, test-slot-wait) "
+        "on private suite dir — engine never started (named, not a pass)")
+    assert len(gate_calls) == 1
+
+
+def test_run_suite_engine_slot_denied_label(tmp_path, monkeypatch):
+    """perf 引擎门 EngineSlotDenied 拒绝：按旧原语转换规则给具名等槽文案且只跑 1 次。"""
+    (tmp_path / "addons" / "gut").mkdir(parents=True)
+    (tmp_path / "addons" / "gut" / "gut_cmdln.gd").write_text("#")
+    monkeypatch.setattr(run, "replay_check", lambda *a, **k: {})
+    monkeypatch.setattr(run, "run_validator_preflight", lambda *a, **k: None)
+    monkeypatch.setattr(run, "plan_key_selection",
+                        lambda *a, **k: ([], False, None))
+
+    import godot_qa_toolkit.gutexec.engine as _engine
+    from godot_qa_toolkit.gutexec import perf as _perf
+
+    @contextmanager
+    def ok_gate(root, wait_timeout_s=None):
+        yield
+
+    spawn_calls = []
+
+    def denied_spawn(*a, **k):
+        spawn_calls.append(a)
+        raise _perf.EngineSlotDenied("engine credit/slot short-wait denied")
+
+    monkeypatch.setattr(_engine, "GlobalGodotGate", ok_gate)
+    monkeypatch.setattr(_engine, "spawn_godot", denied_spawn)
+    with pytest.raises(run.GherkinRunError) as ei:
+        run.run_suite(str(tmp_path), "demo", timeout_s=7)
+    assert str(ei.value) == (
+        "gate_wait_timeout: godot gate wait exceeded (Nones, "
+        "perf engine gate: credit/slot) on generated suite — "
+        "engine never started (named, not a pass)")
+    assert len(spawn_calls) == 1
 
 
 def test_run_gut_timeout_label_verbatim(tmp_path, monkeypatch):

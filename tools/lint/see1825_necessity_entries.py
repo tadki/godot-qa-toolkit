@@ -680,6 +680,14 @@ ENTRIES = {
         'disposal': '保留',
         'decl': '声明 bazel_all+src_all+tests_all+tools_all（机器 required bazel_all+src_all，tests_all/tools_all 对应 spec 加载与台账生成模块依赖）',
     },
+    '//tests/unit:test_runplan_convergence': {
+        'reads': 'src/godot_qa_toolkit/**/*.py 全树（经 tests/unit/lint_rules_runplan_convergence.py 的 AST 规则做 RP-G1～G3 收敛核对）',
+        'purpose': 'U3 RP-G1～G3 跑法收敛门禁：防业务文件回潮旧冷进程原语、裸线程池与 -gdir/-gtest 字面量，精确过渡豁免只减不增',
+        'necessity': '必要：判据本体即真树 AST 扫描与精确豁免计数，无进程内合成树等价替代',
+        'equivalence': '无：须对真 src 树核验 U3 迁移已消项与 U4 待清零豁免',
+        'disposal': '保留（§SPEC-079 随批新增，过渡豁免移交 U4 清零）',
+        'decl': 'src_all（机器 required 一致；cat_src_all_info 经 gazelle include_dep 声明）',
+    },
     '//tests/unit:test_see1825_tree_sentinel_guard': {
         'reads': '合成项为主；一条真树哨兵 is_file 读（tools/lint/see1819_cap_rule.py）',
         'purpose': '哨兵自守工具语义回退 + 真树哨兵在场',

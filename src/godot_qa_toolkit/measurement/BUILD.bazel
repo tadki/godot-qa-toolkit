@@ -132,6 +132,7 @@ py_library(
         ":errors",
         ":probe_templates",
         ":recipe",
+        ":runplan_gut",
         ":shadowio",
         "//src/godot_qa_toolkit/coverage:evidence",
         "//src/godot_qa_toolkit/coverage:runner",

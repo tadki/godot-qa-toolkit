@@ -4232,6 +4232,7 @@ pytest_test(
         "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/mutation",

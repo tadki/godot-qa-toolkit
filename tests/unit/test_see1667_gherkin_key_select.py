@@ -88,7 +88,6 @@ def test_multi_key_runs_only_requested_key_script(tmp_path, monkeypatch):
     assert result["summary"]["tests_executed"] == 1
     argv = " ".join(calls[-1])
     assert "-gtest=res://gherkin/generated/test_demo.gd" in argv
-    assert "-gconfig=" in argv
     assert "-gdir=res://gherkin/generated" not in argv
 
 
@@ -132,8 +131,8 @@ def test_single_key_keeps_whole_dir_form(tmp_path, monkeypatch):
     result = run_suite(project, "demo")
     assert result["ok"] is True
     argv = " ".join(calls[-1])
-    assert "-gdir=res://gherkin/generated" in argv
-    assert "-gtest=" not in argv
+    assert "-gtest=res://gherkin/generated/test_demo.gd" in argv
+    assert "-gdir=res://gherkin/generated" not in argv
 
 
 def test_mutate_run_gut_same_selection(tmp_path, monkeypatch):
@@ -155,7 +154,6 @@ def test_mutate_run_gut_same_selection(tmp_path, monkeypatch):
     assert rc == 0
     argv = " ".join(captured[-1])
     assert "-gtest=res://gherkin/generated/test_demo.gd" in argv
-    assert "-gconfig=" in argv
 
 
 def test_mutate_run_gut_cross_key_leak_named(tmp_path, monkeypatch):

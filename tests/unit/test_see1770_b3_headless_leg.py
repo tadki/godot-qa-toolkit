@@ -134,7 +134,11 @@ def test_run_suite_timeout_label_verbatim(tmp_path, monkeypatch):
     def fake_gate(root, wait_timeout_s):
         yield
 
+    import godot_qa_toolkit.gutexec.engine as _engine
+    monkeypatch.setattr(_engine, "spawn_godot", _timeout_raiser)
     monkeypatch.setattr(run, "spawn_godot", _timeout_raiser)
+    import godot_qa_toolkit.gutexec.engine as _engine
+    monkeypatch.setattr(_engine, "GlobalGodotGate", fake_gate)
     monkeypatch.setattr(run, "GlobalGodotGate", fake_gate)
     with pytest.raises(run.GherkinRunError) as ei:
         run.run_suite(str(tmp_path), "demo", timeout_s=7)
@@ -150,12 +154,15 @@ def test_run_suite_gate_wait_label_verbatim(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "plan_key_selection",
                         lambda *a, **k: ([], False, None))
 
-    @contextmanager
-    def fake_gate(root, wait_timeout_s):
-        raise _FakeGateWaitTimeout()
-        yield
+    from godot_qa_toolkit import runplan
+    from godot_qa_toolkit.gutexec.engine import GateWaitTimeoutError
 
-    monkeypatch.setattr(run, "GlobalGodotGate", fake_gate)
+    def _raise_gate_wait(*a, **k):
+        raise GateWaitTimeoutError(
+            "godot gate wait exceeded (9.0s, test-slot-wait)",
+            cap_s=9.0, source="test-slot-wait")
+
+    monkeypatch.setattr(runplan, "execute_run", _raise_gate_wait)
     with pytest.raises(run.GherkinRunError) as ei:
         run.run_suite(str(tmp_path), "demo", timeout_s=7)
     assert str(ei.value) == (
@@ -179,6 +186,8 @@ def test_run_suite_dir_timeout_label_verbatim(tmp_path, monkeypatch):
     def fake_gate(root, wait_timeout_s):
         yield
 
+    import godot_qa_toolkit.gutexec.engine as _engine
+    monkeypatch.setattr(_engine, "spawn_godot", _timeout_raiser)
     monkeypatch.setattr(suite, "spawn_godot", _timeout_raiser)
     monkeypatch.setattr(suite, "GlobalGodotGate", fake_gate)
     with pytest.raises(suite.GherkinRunError) as ei:
@@ -190,6 +199,8 @@ def test_run_gut_timeout_label_verbatim(tmp_path, monkeypatch):
     """文案钉：_run_gut 超时 → 「mutant round」主体逐字不变；spawn 假体
     经 mutate_runner 模块命名空间传入共享原语（seam 保持）。"""
     (tmp_path / "gherkin" / "generated").mkdir(parents=True)
+    import godot_qa_toolkit.gutexec.engine as _engine
+    monkeypatch.setattr(_engine, "spawn_godot", _timeout_raiser)
     monkeypatch.setattr(mutate_runner, "spawn_godot", _timeout_raiser)
 
     @contextmanager
@@ -218,6 +229,9 @@ def test_run_suite_spawns_mark_hook_argv(tmp_path, monkeypatch):
         yield
 
     seen: list = []
+    import godot_qa_toolkit.gutexec.engine as _engine
+    monkeypatch.setattr(_engine, "spawn_godot", _capture_argv(seen))
+    monkeypatch.setattr(_engine, "GlobalGodotGate", fake_gate)
     monkeypatch.setattr(run, "spawn_godot", _capture_argv(seen))
     monkeypatch.setattr(run, "GlobalGodotGate", fake_gate)
     with pytest.raises(_Captured):
@@ -236,7 +250,8 @@ def test_run_suite_dir_spawns_mark_hook_argv(tmp_path, monkeypatch):
     (tmp_path / "addons" / "gut" / "gut_cmdln.gd").write_text("#")
     suite_dir = tmp_path / "gherkin" / "generated" / ".gqt-run-x"
     (suite_dir / "generated").mkdir(parents=True)
-    (suite_dir / "generated" / "k.manifest.json").write_text("{}")
+    (suite_dir / "generated" / "k.manifest.json").write_text(
+        '{"attribution": []}')
     monkeypatch.setattr(suite, "snapshot_main", lambda *a, **k: {})
     monkeypatch.setattr(suite, "replay_check", lambda *a, **k: {})
     monkeypatch.setattr(suite, "run_validator_preflight",
@@ -247,6 +262,9 @@ def test_run_suite_dir_spawns_mark_hook_argv(tmp_path, monkeypatch):
         yield
 
     seen: list = []
+    import godot_qa_toolkit.gutexec.engine as _engine
+    monkeypatch.setattr(_engine, "spawn_godot", _capture_argv(seen))
+    monkeypatch.setattr(_engine, "GlobalGodotGate", fake_gate)
     monkeypatch.setattr(suite, "spawn_godot", _capture_argv(seen))
     monkeypatch.setattr(suite, "GlobalGodotGate", fake_gate)
     with pytest.raises(_Captured):

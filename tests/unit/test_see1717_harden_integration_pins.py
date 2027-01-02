@@ -530,9 +530,11 @@ def test_gherkin_run_suite_merges_engine_stderr(tmp_path, monkeypatch):
         def __exit__(self, *a):
             return False
 
+    import godot_qa_toolkit.gutexec.engine as _engine
+
     monkeypatch.setattr(ghrun, "GlobalGodotGate", _Gate)
     monkeypatch.setattr(
-        ghrun, "spawn_godot",
+        _engine, "spawn_godot",
         lambda *a, **k: types.SimpleNamespace(returncode=1, stdout=body,
                                               stderr=stderr))
     out = ghrun.run_suite(str(proj), "calc")

@@ -112,6 +112,15 @@ def test_gut_face_fully_excluded_guard_raises_measurement_error():
          "exclusions": [{"scope": "gut_dir",
                          "entry": "res://tests/performance", "reason": "r"}]})
 
+    from godot_qa_toolkit.measurement.arms import guard_gut_face_not_fully_excluded as _g_guard
+    from godot_qa_toolkit.measurement.backup import MeasurementError as _MError
+    import pytest as _pytest_g
+    _r_g = {'gut_face': {'dirs': ['res://tests/a']}, 'exclusions': [{'scope': 'gut_dir', 'entry': 'res://tests/a', 'reason': 'r'}, {'scope': 'gut_test', 'entry': 'res://tests/b::test_x', 'reason': 'r2'}]}
+    with _pytest_g.raises(_MError) as _ei_g:
+        _g_guard(_r_g)
+    assert "exclusions=['res://tests/a']" in str(_ei_g.value), str(_ei_g.value)
+    assert 'res://tests/b::test_x' not in str(_ei_g.value), str(_ei_g.value)
+
 
 def test_execute_arms_guard_fires_before_any_arm(monkeypatch):
     """复核返工目标7：serial 与 --arms-parallel 两种形态下，全排除的

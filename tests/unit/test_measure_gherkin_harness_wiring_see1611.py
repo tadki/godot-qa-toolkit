@@ -121,6 +121,30 @@ def test_flow_keeps_contract_intact_across_compile_and_run(
     assert seen["during_run"] is True
     assert dest.read_bytes() == before, "contract must survive the flow"
 
+    import tempfile as _tf, shutil as _sh
+    from pathlib import Path as _P
+    from godot_qa_toolkit.measurement import arms as _arms_f
+    from godot_qa_toolkit.measurement.prepcache import SINK_UUID_PLACEHOLDER as _SPH
+    from tests.support.gut_leg_fake import make_leg_result as _mlr_f
+    _root_parent = tmp_path / 'h_shadow_flow'
+    _root_parent.mkdir(parents=True, exist_ok=True)
+    _root = _proj(_root_parent)
+    _src_rel = 'prod_src.gd'
+    _src_orig = 'extends Node\nfunc f() -> int:\n\treturn 1\n'
+    (_root / _src_rel).write_text(_src_orig, encoding='utf-8')
+    _item_src = _src_orig
+    _prep_f = {_src_rel: {'abs': str(_root / _src_rel), 'src': _item_src, 'template': f'PLAIN {_SPH}\n', 'template_attr': f'ATTR {_SPH}\n', 'probe_lines': [3], 'block_map': {3: [3]}, 'registry': {'entries': []}, 'probe_manifest': {'per_function': [], 'probe_plan': [], 'census_gaps': []}}}
+    _root_states = []
+
+    def _leg_f(req):
+        _root_states.append((_root / _src_rel).read_text(encoding='utf-8') != _src_orig)
+        _t = 'res://tests/test_a.gd\n* test_a\n\t[Passed]\nRun Summary\n'
+        return _mlr_f(0, _t, stdout=_t, status='passed', tests_ran=1)
+    monkeypatch.setattr('godot_qa_toolkit.gutexec.cold.run_once', _leg_f)
+    _out_f = _arms_f.run_gherkin_flow(root=_root, recipe={'gherkin_face': {'features': [{'key': 'k1'}]}, 'gut_face': {'dirs': ['res://tests']}}, gherkin_keys=['k1'], gherkin_shards=1, arms_parallel=True, shadow_instrument=None, gherkin_adaptive=False, arm_kwargs={'prepared': _prep_f, 'timeout_s': 10})
+    assert len(_root_states) > 0, _root_states
+    assert any(_root_states) is False, _root_states
+
 
 def test_flow_contract_missing_is_invalid_named(tmp_path, monkeypatch):
     root = _proj(tmp_path, with_contract=False)

@@ -1457,6 +1457,8 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:prepcache",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -1938,8 +1940,10 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit/measurement:arms",
         "//src/godot_qa_toolkit/measurement:backup",
+        "//src/godot_qa_toolkit/measurement:prepcache",
         "//tests:conftest",
         "//tests/support:arm_leg_driver",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2605,6 +2609,9 @@ pytest_test(
         "//src/godot_qa_toolkit:timing",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
+        "//tests/support:gut_leg_fake",
+        "@pypi//pytest",
     ],
 )
 
@@ -5870,6 +5877,7 @@ pytest_test(
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "//tests/support:gut_leg_fake",
+        "@pypi//pytest",
     ],
 )
 
@@ -5920,9 +5928,12 @@ pytest_test(
     name = "test_timeout_factor_see1420",
     srcs = ["test_timeout_factor_see1420.py"],
     deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:baseline",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
         "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],

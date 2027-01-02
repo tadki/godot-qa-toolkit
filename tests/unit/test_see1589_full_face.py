@@ -53,6 +53,35 @@ def test_at_cap_never_echoes_same_timeout():
     assert "line" in text or "fn" in text
     assert suggested_action_kind(BUDGET_CAP_S) == "narrow_face"
 
+    import time as _time
+    import json as _json
+    from pathlib import Path as _P
+    import pytest as _pytest
+    from godot_qa_toolkit.mutation.runner import run_mutation as _run_mut
+    from tests.support.arm_leg_driver import make_mini_mutation_project as _mkmp
+    from tests.support.gut_leg_fake import make_leg_result as _mlr, in_baseline_context as _ibc
+    _CALC_FAIL = 'res://tests/test_calc.gd\n* test_add\n[Failed] test_add\nRun Summary\n'
+    _CALC_PASS = 'res://tests/test_calc.gd\n* test_add\n\t[Passed]\nRun Summary\n'
+    _hwork = _P(__import__('tempfile').mkdtemp(prefix='h_rm_'))
+    try:
+        proj, target = _mkmp(_hwork / 'p')
+
+        def _leg(req):
+            if _ibc():
+                return _mlr(0, _CALC_PASS, status='passed')
+            return _mlr(1, _CALC_FAIL, status='failed')
+        try:
+            mp = _pytest.MonkeyPatch()
+            mp.setenv('GQT_MUTATION_BASELINE_SOURCE', 'cold')
+            mp.setattr('godot_qa_toolkit.gutexec.cold.run_once', _leg)
+            res = _run_mut(target, proj, budget=6, timeout_s=30, select_mode='full', jobs=1, worker_channel=False, dry_run=False, command_started_monotonic=_time.monotonic() - 100.0)
+        finally:
+            mp.undo()
+        el = float(((res['summary'].get('eta_dynamic') or {}).get('final') or {}).get('elapsed_s') or 0.0)
+        assert el > 50.0, el
+    finally:
+        __import__('shutil').rmtree(_hwork, ignore_errors=True)
+
 
 def test_above_cap_also_narrows():
     assert suggested_action_kind(BUDGET_CAP_S + 600) == "narrow_face"
@@ -77,6 +106,36 @@ def test_full_face_timeout_run_error_is_actionable(tmp_path, monkeypatch):
     assert f"rerun with --timeout {BUDGET_CAP_S}" != action
     assert summary.get("suggested_action_kind") == "narrow_face"
 
+    import time as _time
+    import json as _json
+    from pathlib import Path as _P
+    import pytest as _pytest
+    from godot_qa_toolkit.mutation.runner import run_mutation as _run_mut
+    from tests.support.arm_leg_driver import make_mini_mutation_project as _mkmp
+    from tests.support.gut_leg_fake import make_leg_result as _mlr, in_baseline_context as _ibc
+    _CALC_FAIL = 'res://tests/test_calc.gd\n* test_add\n[Failed] test_add\nRun Summary\n'
+    _CALC_PASS = 'res://tests/test_calc.gd\n* test_add\n\t[Passed]\nRun Summary\n'
+    _hwork = _P(__import__('tempfile').mkdtemp(prefix='h_rm_'))
+    try:
+        proj, target = _mkmp(_hwork / 'p')
+        flags = []
+
+        def _leg(req):
+            flags.append(req.raise_on_timeout)
+            return _mlr(0, _CALC_PASS, status='passed')
+        try:
+            mp = _pytest.MonkeyPatch()
+            mp.setenv('GQT_MUTATION_BASELINE_SOURCE', 'cold')
+            mp.setenv('GQT_ATTRIBUTION_MAP_MODE', 'off')
+            mp.setattr('godot_qa_toolkit.gutexec.cold.run_once', _leg)
+            _run_mut(target, proj, budget=2, timeout_s=30, select_mode='full', jobs=1, worker_channel=False)
+        finally:
+            mp.undo()
+        assert len(flags) > 0, flags
+        assert all((f is True for f in flags)) is True, flags
+    finally:
+        __import__('shutil').rmtree(_hwork, ignore_errors=True)
+
 
 def test_full_face_timeout_below_cap_keeps_raise_action(tmp_path, monkeypatch):
     proj, target = _write_project(tmp_path)
@@ -86,3 +145,61 @@ def test_full_face_timeout_below_cap_keeps_raise_action(tmp_path, monkeypatch):
     summary = result["summary"]
     assert summary.get("suggested_action_kind") == "raise_timeout"
     assert f"--timeout {BUDGET_CAP_S}" in summary.get("suggested_action", "")
+
+    import time as _time
+    import json as _json
+    from pathlib import Path as _P
+    import pytest as _pytest
+    from godot_qa_toolkit.mutation.runner import run_mutation as _run_mut
+    from tests.support.arm_leg_driver import make_mini_mutation_project as _mkmp
+    from tests.support.gut_leg_fake import make_leg_result as _mlr, in_baseline_context as _ibc
+    _CALC_FAIL = 'res://tests/test_calc.gd\n* test_add\n[Failed] test_add\nRun Summary\n'
+    _CALC_PASS = 'res://tests/test_calc.gd\n* test_add\n\t[Passed]\nRun Summary\n'
+    _hwork = _P(__import__('tempfile').mkdtemp(prefix='h_rm_'))
+    try:
+        proj, target = _mkmp(_hwork / 'p')
+
+        def _leg(req):
+            if _ibc():
+                return _mlr(0, _CALC_PASS, status='passed')
+            return _mlr(1, _CALC_FAIL, stdout=_CALC_FAIL, status='failed')
+        try:
+            mp = _pytest.MonkeyPatch()
+            mp.setenv('GQT_MUTATION_BASELINE_SOURCE', 'cold')
+            mp.setattr('godot_qa_toolkit.gutexec.cold.run_once', _leg)
+            res = _run_mut(target, proj, budget=6, timeout_s=30, select_mode='full', jobs=1, worker_channel=False, dry_run=False)
+        finally:
+            mp.undo()
+        s = res['summary']
+        assert s.get('total_sites') is None, s.get('total_sites')
+        assert s.get('executed') is None, s.get('executed')
+    finally:
+        __import__('shutil').rmtree(_hwork, ignore_errors=True)
+    import time as _time
+    import json as _json
+    from pathlib import Path as _P
+    import pytest as _pytest
+    from godot_qa_toolkit.mutation.runner import run_mutation as _run_mut
+    from tests.support.arm_leg_driver import make_mini_mutation_project as _mkmp
+    from tests.support.gut_leg_fake import make_leg_result as _mlr, in_baseline_context as _ibc
+    _CALC_FAIL = 'res://tests/test_calc.gd\n* test_add\n[Failed] test_add\nRun Summary\n'
+    _CALC_PASS = 'res://tests/test_calc.gd\n* test_add\n\t[Passed]\nRun Summary\n'
+    _hwork = _P(__import__('tempfile').mkdtemp(prefix='h_rm_'))
+    try:
+        proj, target = _mkmp(_hwork / 'p')
+
+        def _leg(req):
+            if _ibc():
+                return _mlr(0, _CALC_PASS, status='passed')
+            return _mlr(1, _CALC_FAIL, status='failed')
+        try:
+            mp = _pytest.MonkeyPatch()
+            mp.setenv('GQT_MUTATION_BASELINE_SOURCE', 'cold')
+            mp.setattr('godot_qa_toolkit.gutexec.cold.run_once', _leg)
+            res = _run_mut(target, proj, budget=6, timeout_s=30, select_mode='full', jobs=1, worker_channel=False, dry_run=True)
+        finally:
+            mp.undo()
+        s = res['summary']
+        assert s.get('scoped') is False, s.get('scoped')
+    finally:
+        __import__('shutil').rmtree(_hwork, ignore_errors=True)

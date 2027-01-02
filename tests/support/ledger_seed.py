@@ -273,12 +273,13 @@ class FakeLegRunner:
 
 
 def install_no_map_perf_wrap(monkeypatch) -> None:
-    """perf 包装直通（仍跑真实 mc.refresh 原生闭环，零机器租约等待）。"""
-    from godot_qa_toolkit.attrmap import map_contract, map_disclosure
+    """经公开 perf 窗口计划免去机器租约等待（仍跑真实 mc.refresh 闭环）。"""
+    from godot_qa_toolkit.gutexec import perf
 
-    def _wrap(run, project_root, *, shard_width=None, gherkin_shards=None):
-        sw = map_contract.resolve_map_shard_width(shard_width)[0]
-        gs = map_contract.resolve_map_gherkin_shards(gherkin_shards)[0]
-        return dict(run(sw, gs)), None
-
-    monkeypatch.setattr(map_disclosure, "_run_refresh_with_map_perf", _wrap)
+    monkeypatch.setattr(perf, "thread_window_plan", lambda: {
+        "decision": "run",
+        "run": {"engine_slots": 2,
+                "shards": {"gut_shard": 6, "gherkin_shard": 4}},
+        "effective": {"now": 2, "granted": 2},
+        "_perf_lease": {"id": "seed-no-perf"},
+    })

@@ -198,6 +198,7 @@ py_library(
         "//src/godot_qa_toolkit:map_facts",
         "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
     ],
 )
 

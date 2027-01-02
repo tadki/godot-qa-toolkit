@@ -288,9 +288,16 @@ def gherkin_error_envelope(error_msg: str, flag: str) -> dict:
 def gherkin_result_envelope(record: dict,
                             ok_field: str = "ok") -> dict:
     summary = {k: v for k, v in record.items() if k != "gut_diagnostics"}
+    failures = list(record.get("failures") or [])
+    if not failures and ok_field == "ok" and not record.get("reconcile_ok", True):
+        for rule, passed in (record.get("rules") or {}).items():
+            if not passed:
+                failures.append({
+                    "test": None, "scenario": None, "line": 0,
+                    "reason": f"suite reconciliation rule failed: {rule}"})
     return with_gut_diagnostics(
         {"tool": "gherkin", "ok": record[ok_field],
-         "summary": summary, "failures": []},
+         "summary": summary, "failures": failures},
         record.get("gut_diagnostics"))
 
 

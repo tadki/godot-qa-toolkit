@@ -75,7 +75,9 @@
 | R4 | `unselected_absent` | 主 `gherkin/ir|generated` 字节级快照前后一致；私有目录的生成 test 集合等式归 R1，执行脚本集合等式归 R2 |
 | R5 | `replay_checked` | 私有目录内每份 manifest 三件哈希绑定重放通过 |
 
-**成功后的清理所有权**：只有目录名符合 `.gqt-run-<token>`、`.gqt-owner` 为非 symlink 普通文件且 strip 后 UTF-8 内容等于本目录名、并且物理父目录恰好是当前项目 `gherkin/generated` 时，才递归删除该工具私有套件；父目录仅在已空时一并移除。显式 caller 目录、复制/改名/错位置 marker、symlink 或不可读/非 UTF-8 marker 均按 caller-owned 保留；对账失败时即使工具自有目录也保留现场。项目外目录永不触碰。
+**D-007 严格 `ok`（Owner 已批 `strict_ok`）**：五项结构对账布尔保留为 `record["reconcile_ok"]`；`record["ok"] = reconcile_ok and tests_green`，其中 `tests_green = (GUT rc == 0 且无解析失败对)`（从完整 GUT stdout 解析，禁止截断 tail；`rc != 0` 但无失败对亦判 `tests_green=False`）。CLI `ok` 取 `record["ok"]`、`exit 0/1` 与之同步；测试红时 `failures` 非空，按 `(脚本路径, test_name)` 回译 manifest 归因含 `scenario`/`line` 与来源 `feature_key`（跨 feature 不只靠裸 `test_name`），对账失败时对失败规则给具名 `reason`。`run_gherkin_probe` 的 `suite_ok` 改读 `reconcile_ok`，避免成本探针被套件中预期红样本翻转。
+
+**成功后的清理所有权**：只有目录名符合 `.gqt-run-<token>`、`.gqt-owner` 为非 symlink 普通文件且 strip 后 UTF-8 内容等于本目录名、并且物理父目录恰好是当前项目 `gherkin/generated` 时，才递归删除该工具私有套件；父目录仅在已空时一并移除。显式 caller 目录、复制/改名/错位置 marker、symlink 或不可读/非 UTF-8 marker 均按 caller-owned 保留；对账失败或测试红时即使工具自有目录也保留现场（`cleanup="kept-on-failure"`）。项目外目录永不触碰。
 
 ## 6. `gqt gherkin run --project-root R --gherkin-probe-keys [k1,k2]`
 

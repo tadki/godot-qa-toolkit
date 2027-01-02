@@ -24,7 +24,7 @@ SEE-1624：features 只从 `addons/gqt_gherkin/features` 单根解析（缺根/
 
 from __future__ import annotations
 from godot_qa_toolkit.digest import sha256_file
-from godot_qa_toolkit.gutexec import test_mark
+from godot_qa_toolkit.gutexec import parse as _gparse, test_mark
 
 import hashlib
 import json
@@ -275,6 +275,7 @@ def reconcile(project_root: str | Path, suite_dir: str | Path,
             "unselected_absent": r4,
             "replay_checked": bool(replay_ok),
         },
+        "reconcile_ok": r1 and r2 and r3 and r4 and bool(replay_ok),
         "ok": r1 and r2 and r3 and r4 and bool(replay_ok),
         "generated_files": sorted(actual_files),
         "executed_scripts": executed_scripts,
@@ -326,6 +327,44 @@ def cleanup_suite_dir(suite_dir: Path, project_root: str | Path) -> str:
     except OSError:
         pass
     return "removed"
+
+
+def _suite_test_failures(suite_dir: Path, keys: list[str],
+                         gut_output: str, returncode: int) -> tuple[bool, list[dict]]:
+    """D-007：从完整 GUT 输出解析失败对并按 (脚本, 测试名) 回译 manifest 归因。"""
+    evidence = _gparse.script_evidence(gut_output)
+    failing = evidence["failing"]
+    pairs = {(s, n) for s, n in evidence["pairs"]}
+    by_pair: dict[tuple[str, str], dict] = {}
+    for k in keys:
+        man_p = suite_dir / "generated" / f"{k}.manifest.json"
+        if not man_p.is_file():
+            continue
+        man = json.loads(man_p.read_text(encoding="utf-8"))
+        script = next((s for s in evidence["executed"]
+                       if Path(s).name == f"test_{k}.gd"),
+                      f"res://gherkin/generated/test_{k}.gd")
+        for a in man.get("attribution") or []:
+            by_pair[(script, a["test_name"])] = {
+                "test": a["test_name"], "scenario": a["scenario"],
+                "line": a["scenario_line"], "feature_key": k,
+                "reason": "generated gherkin test failed"}
+    failures: list[dict] = []
+    for t in failing:
+        key = next((pair for pair in sorted(pairs) if pair[1] == t
+                    and pair in by_pair), None)
+        if key is None and (f"res://gherkin/generated/test_{keys[0]}.gd", t) in by_pair:
+            key = (f"res://gherkin/generated/test_{keys[0]}.gd", t)
+        if key is not None and key in by_pair:
+            failures.append(dict(by_pair[key]))
+        else:
+            failures.append({"test": t, "scenario": None, "line": 0,
+                             "reason": "failing test not attributable via manifest"})
+    if returncode != 0 and not failing:
+        failures.append({
+            "test": None, "scenario": None, "line": 0,
+            "reason": f"GUT exited {returncode} with no parseable failing tests"})
+    return (returncode == 0 and not failing), failures
 
 
 @gherkin_perf_entry("gherkin_run")
@@ -389,6 +428,11 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
             f"godot launch failed on private suite dir: {tail}")
     record = reconcile(root, suite_dir, keys, output,
                        replay_ok=True, main_snapshot=snapshot)
+    tests_green, failures = _suite_test_failures(
+        suite_dir, keys, output, r.returncode)
+    record["tests_green"] = tests_green
+    record["failures"] = failures
+    record["ok"] = record["reconcile_ok"] and tests_green
     if record["ok"]:
         record["cleanup"] = cleanup_suite_dir(suite_dir, root)
     else:
@@ -469,7 +513,7 @@ def _gherkin_probe_body(root: Path, selected: list[str],
         "compile_s": round(compile_s, 3),
         "run_s": round(run_s, 3),
         "extrapolation_assumption": EXTRAPOLATION_ASSUMPTION,
-        "suite_ok": record["ok"],
+        "suite_ok": record.get("reconcile_ok", record["ok"]),
         "reconciliation": record,
     }
     # §SPEC-009（工作项 G / QA DEF-3）：`--gherkin-probe-keys` 形态经

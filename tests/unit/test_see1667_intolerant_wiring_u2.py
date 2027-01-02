@@ -85,6 +85,8 @@ def _drive_build_leg(tmp_path, monkeypatch, capsys, extra):
         return None  # 应出产物未落盘 → 具名失败（消费点断言已成立）
 
     monkeypatch.setattr(orch_mod, "run_measurement", fake_run_measurement)
+    from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
+    bridge_warm_to_legacy_refresh(monkeypatch)
     monkeypatch.setattr("godot_qa_toolkit.cli_preflight._apply_godot_bin_or_contract",
                         lambda *a, **k: None)
     root = _toy_repo(tmp_path)
@@ -136,6 +138,8 @@ def test_wiring_breaks_without_entry_switch(tmp_path, monkeypatch, capsys):
         return None
 
     monkeypatch.setattr(orch_mod, "run_measurement", fake_run_measurement)
+    from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
+    bridge_warm_to_legacy_refresh(monkeypatch)
     monkeypatch.setattr("godot_qa_toolkit.cli_preflight._apply_godot_bin_or_contract",
                         lambda *a, **k: None)
     root = _toy_repo(tmp_path)

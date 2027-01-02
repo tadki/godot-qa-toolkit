@@ -32,7 +32,6 @@
     "tests/support/r6_replay_flow.py|godot_qa_toolkit.gutexec.engine|_BINARY_KIND_CACHE": 3,
     "tests/support/replay_seam.py|godot_qa_toolkit.attrmap.map_source|_current_report_recipe_hash_cached": 1,
     "tests/unit/attribution_fixtures.py|godot_qa_toolkit.attrmap.map_source|_current_report_recipe_hash": 1,
-    "tests/unit/attribution_fixtures.py|godot_qa_toolkit.attrmap.map_source|_fresh_recipe_hash": 1,
     "tests/unit/c3_fixtures.py|godot_qa_toolkit.attrmap.map_source|_fresh_recipe_hash": 1,
     "tests/unit/eta_fixtures.py|godot_qa_toolkit.attrmap.map_source|_fresh_recipe_hash": 1,
     "tests/unit/final_review_fixtures.py|godot_qa_toolkit.measurement.backup|_backup_base": 1,

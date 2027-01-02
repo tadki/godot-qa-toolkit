@@ -22,8 +22,6 @@ from pathlib import Path
 import pytest
 
 
-
-
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.complexity import parity
@@ -34,12 +32,7 @@ import godot_qa_toolkit.gutexec.cold as _gqt_cold
 from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 GD_TARGET = "func add(a, b):\n\treturn a + b\n"
-GD_PARALLEL_TARGET = (
-    "func f(a, b):\n"
-    "\tif a > 0:\n"
-    "\t\treturn a + b\n"
-    "\treturn a - b and a * b\n"
-)
+GD_PARALLEL_TARGET = 'func f(a, b):\n\tif a > 0:\n\t\treturn a + b\n\treturn a - b and a * b\n'
 
 
 def _write_project(tmp_path: Path, source: str = GD_TARGET,
@@ -327,7 +320,6 @@ class TestSerialEntry:
         doc = json.loads(out.out)
         assert doc["ok"] is False
         assert doc["failures"][0]["reason"] == "budget_wait_timeout"
-
 
 
 class TestJobsCapSingleSource:
@@ -639,6 +631,14 @@ class TestStaticEntryGate:
         (["measure", "registry-diff", "/p/old.json", "/p/new.json"],
          "measure.registry-diff"),
     ]
+
+    @pytest.fixture(autouse=True)
+    def _release_stale_entry_plans(self):
+        """测试前经公开接口配对释放前序遗留的入口窗口（满载绕行只对无窗口入口成立）。"""
+        for _ in range(64):
+            if perf.entry_plan() is None:
+                break
+            perf.release_entry_plan()
 
     @pytest.mark.parametrize("argv,tool", CASES)
     def test_static_registered_weight1(self, argv, tool):

@@ -74,6 +74,7 @@ def test_fr3_tests_entry_keeps_early_renewal(tmp_path, monkeypatch, capsys):
 
     import godot_qa_toolkit.cli as cli_mod
     import godot_qa_toolkit.attrmap.map_contract as mc
+    from godot_qa_toolkit.attrmap import ledger_entry as le
 
     proj = _make_project(tmp_path)
     _write_map(proj, _fresh_doc(proj))
@@ -86,7 +87,7 @@ def test_fr3_tests_entry_keeps_early_renewal(tmp_path, monkeypatch, capsys):
         raise mc.MapContractError("early renewal probe: gate ran before "
                                   "target check")
 
-    monkeypatch.setattr(mc, "refresh", spy_refresh)
+    monkeypatch.setattr(le, "refresh_ledger", spy_refresh)
     monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     args = SimpleNamespace(

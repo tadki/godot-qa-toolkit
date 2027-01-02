@@ -350,7 +350,7 @@ def test_prepare_map_fresh_appends_refresh_outcome_to_sink(
     sink 时默认行为不变。"""
     import godot_qa_toolkit.cli as cli
     from godot_qa_toolkit.mutation import executor as mx
-    from godot_qa_toolkit.attrmap import map_contract as mc
+    from godot_qa_toolkit.attrmap import ledger_entry as le
     from godot_qa_toolkit.mutation import truth_select as ts
 
     monkeypatch.setattr(ams, "mode", lambda: "auto")
@@ -362,7 +362,7 @@ def test_prepare_map_fresh_appends_refresh_outcome_to_sink(
         calls.append((root, files, timeout_s))
         return sentinel
 
-    monkeypatch.setattr(mc, "refresh", _fake_refresh)
+    monkeypatch.setattr(le, "refresh_ledger", _fake_refresh)
     root = str(tmp_path / "proj")
     sink = []
     cli._prepare_map_fresh(root, [], 17, outcome_sink=sink)
@@ -434,7 +434,7 @@ def _run_cmd_mutation(monkeypatch, capsys, root, extra, *, outcome=None,
     import godot_qa_toolkit.cli as cli
     from godot_qa_toolkit.gutexec import engine
     from godot_qa_toolkit.mutation import executor as mx
-    from godot_qa_toolkit.attrmap import map_contract as mc
+    from godot_qa_toolkit.attrmap import ledger_entry as le
     from godot_qa_toolkit.mutation import truth_select as ts
 
     monkeypatch.setattr(ams, "mode", lambda: "auto")
@@ -450,7 +450,7 @@ def _run_cmd_mutation(monkeypatch, capsys, root, extra, *, outcome=None,
             calls.append(1)
         return outcome if outcome is not None else {"fresh": True}
 
-    monkeypatch.setattr(mc, "refresh", _fake_refresh)
+    monkeypatch.setattr(le, "refresh_ledger", _fake_refresh)
     monkeypatch.setattr(
         cli_mutation_run, "_dispatch_mutation",
         lambda *a, **k: {"tool": "mutation", "ok": True,

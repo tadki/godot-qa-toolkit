@@ -18,8 +18,9 @@ def warm_map_if_enabled(project_root: str, files: list[str],
                         do_prewarm: bool = False,
                         prewarm_fn=None,
                         swallow_prewarm_errors: bool = False) -> None:
-    """off 模式跳过（既有语义不变）。既有差异用参数显式表达。"""
+    """off 模式跳过（既有语义不变）。刷新走账本原生闭环 `ledger_entry.refresh_ledger`。"""
     from godot_qa_toolkit.attrmap.map_source import mode as _map_mode
+    from godot_qa_toolkit.attrmap.ledger_entry import refresh_ledger
 
     if _map_mode() == "off":
         return
@@ -36,9 +37,9 @@ def warm_map_if_enabled(project_root: str, files: list[str],
             else:
                 prewarm_fn(project_root)
     outcome_refresh = (
-        _mc.refresh(project_root, files)
+        refresh_ledger(project_root, files)
         if timeout_s is None
-        else _mc.refresh(project_root, files, timeout_s=timeout_s))
+        else refresh_ledger(project_root, files, timeout_s=timeout_s))
     if outcome_sink is not None:
         if isinstance(outcome_sink, list):
             outcome_sink.append(outcome_refresh)

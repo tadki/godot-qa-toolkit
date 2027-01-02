@@ -148,7 +148,6 @@
     "tests/unit/test_c3_integration_see1631.py|godot_qa_toolkit.attrmap.map_build|_ensure_generate": 1,
     "tests/unit/test_c3_integration_see1631.py|godot_qa_toolkit.attrmap.map_build|_ensure_targets_exact": 1,
     "tests/unit/test_c3_integration_see1631.py|godot_qa_toolkit.attrmap.map_contract|_renewal_ladder": 1,
-    "tests/unit/test_c3_integration_see1631.py|godot_qa_toolkit.attrmap.verdict_source|_prepare_build_missing": 1,
     "tests/unit/test_c3_integration_see1631.py|godot_qa_toolkit.measurement.backup|_backup_base": 1,
     "tests/unit/test_c3_integration_see1631.py|godot_qa_toolkit.measurement.increment|_merged_test_verdicts": 1,
     "tests/unit/test_c3_integration_see1631.py|godot_qa_toolkit.mutation.plancheck|_map_problem": 1,

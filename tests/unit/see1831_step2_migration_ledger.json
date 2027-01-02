@@ -1541,6 +1541,30 @@
    "e4a_total_after": 2176,
    "e4a_keys_before": 1320,
    "e4a_keys_after": 1320
+  },
+  {
+   "batch": "s2_bb_baseline_funcs",
+   "files": [
+    "tests/unit/test_c3_integration_r2_r4.py",
+    "tests/unit/test_see1589_full_face.py",
+    "tests/unit/test_see1726_caliper_parallel_harden.py"
+   ],
+   "removed_keys_in_step": [
+    "private|tests/unit/test_c3_integration_r2_r4.py|godot_qa_toolkit.mutation.runner_plan|_synthesized_map_baseline",
+    "private|tests/unit/test_see1589_full_face.py|godot_qa_toolkit.mutation.runner_plan|_run_baseline",
+    "private|tests/unit/test_see1726_caliper_parallel_harden.py|godot_qa_toolkit.mutation.runner_plan|_run_baseline",
+    "private|tests/unit/test_see1726_caliper_parallel_harden.py|godot_qa_toolkit.mutation.runner_plan|_synthesized_map_baseline"
+   ],
+   "removed_events": 13,
+   "patch_baseline_total_before": 1826,
+   "patch_baseline_total_after": 1813,
+   "patch_baseline_keys_before": 1135,
+   "patch_baseline_keys_after": 1131,
+   "baseline_total_now": 1813,
+   "e4a_total_before": 2176,
+   "e4a_total_after": 2163,
+   "e4a_keys_before": 1320,
+   "e4a_keys_after": 1316
   }
  ],
  "baseline_after": {
@@ -2004,7 +2028,6 @@
   "private|tests/unit/test_c2r4_qa_d7_d11_see1631.py|godot_qa_toolkit.mutation.runner|_FACE_SCRIPT_BY_BASENAME": 1,
   "private|tests/unit/test_c3_integration_r2_r4.py|godot_qa_toolkit.attrmap.map_build|_ensure_generate": 2,
   "private|tests/unit/test_c3_integration_r2_r4.py|godot_qa_toolkit.attrmap.map_source|_default_map_reuse": 1,
-  "private|tests/unit/test_c3_integration_r2_r4.py|godot_qa_toolkit.mutation.runner_plan|_synthesized_map_baseline": 1,
   "private|tests/unit/test_c3_integration_see1631.py|godot_qa_toolkit.attrmap.map_build|_ensure_generate": 1,
   "private|tests/unit/test_c3_integration_see1631.py|godot_qa_toolkit.attrmap.map_contract|_renewal_ladder": 1,
   "private|tests/unit/test_c3_integration_see1631.py|godot_qa_toolkit.attrmap.verdict_source|_prepare_build_missing": 2,
@@ -2143,7 +2166,6 @@
   "private|tests/unit/test_see1581_hardener_strengthen.py|godot_qa_toolkit.measurement.increment_runner|_run_one_gut": 4,
   "private|tests/unit/test_see1581_hardener_strengthen.py|godot_qa_toolkit.measurement.increment|_run_increment_arm": 1,
   "private|tests/unit/test_see1589_dirty_slot.py|godot_qa_toolkit.mutation.shadowpool|_missing_required": 1,
-  "private|tests/unit/test_see1589_full_face.py|godot_qa_toolkit.mutation.runner_plan|_run_baseline": 2,
   "private|tests/unit/test_see1589_hardener_strengthen.py|godot_qa_toolkit.gutexec._prewarm|_run_import": 1,
   "private|tests/unit/test_see1589_hardener_strengthen.py|godot_qa_toolkit.mutation.executor|_auto_scan_tests_glob_meta": 1,
   "private|tests/unit/test_see1589_l3l4_eval.py|godot_qa_toolkit.doctor|_gitlink_head": 2,
@@ -2320,8 +2342,6 @@
   "private|tests/unit/test_see1726_caliper_parallel_harden.py|godot_qa_toolkit.mutation.caliper_parallel|_pool_factory": 1,
   "private|tests/unit/test_see1726_caliper_parallel_harden.py|godot_qa_toolkit.mutation.caliper_parallel|_shared_baseline": 3,
   "private|tests/unit/test_see1726_caliper_parallel_harden.py|godot_qa_toolkit.mutation.executor|_valid_mutants": 1,
-  "private|tests/unit/test_see1726_caliper_parallel_harden.py|godot_qa_toolkit.mutation.runner_plan|_run_baseline": 5,
-  "private|tests/unit/test_see1726_caliper_parallel_harden.py|godot_qa_toolkit.mutation.runner_plan|_synthesized_map_baseline": 5,
   "private|tests/unit/test_see1726_replay_toolchain_align.py|godot_qa_toolkit.gutexec.engine|_BINARY_KIND_CACHE": 1,
   "private|tests/unit/test_see1726_test_order.py|godot_qa_toolkit.mutation.executor|_plan_file_chunks": 2,
   "private|tests/unit/test_see1726_test_order.py|godot_qa_toolkit.mutation.executor|_precompute_baselines": 2,

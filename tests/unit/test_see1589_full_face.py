@@ -58,13 +58,16 @@ def test_above_cap_also_narrows():
     assert suggested_action_kind(BUDGET_CAP_S + 600) == "narrow_face"
 
 
-def _raise_timeout(*a, **k):
-    raise subprocess.TimeoutExpired(cmd="gut", timeout=BUDGET_CAP_S)
+def _leg_timeout(timeout_s):
+    def _leg(req):
+        raise subprocess.TimeoutExpired(cmd="gut", timeout=timeout_s)
+    return _leg
 
 
 def test_full_face_timeout_run_error_is_actionable(tmp_path, monkeypatch):
     proj, target = _write_project(tmp_path)
-    monkeypatch.setattr(runner_plan, "_run_baseline", _raise_timeout)
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once",
+                        _leg_timeout(BUDGET_CAP_S))
     result = run_mutation(target, proj, budget=2, timeout_s=BUDGET_CAP_S,
                           select_mode="full")
     summary = result["summary"]
@@ -77,11 +80,7 @@ def test_full_face_timeout_run_error_is_actionable(tmp_path, monkeypatch):
 
 def test_full_face_timeout_below_cap_keeps_raise_action(tmp_path, monkeypatch):
     proj, target = _write_project(tmp_path)
-
-    def _raise_60(*a, **k):
-        raise subprocess.TimeoutExpired(cmd="gut", timeout=60)
-
-    monkeypatch.setattr(runner_plan, "_run_baseline", _raise_60)
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once", _leg_timeout(60))
     result = run_mutation(target, proj, budget=2, timeout_s=60,
                           select_mode="full")
     summary = result["summary"]

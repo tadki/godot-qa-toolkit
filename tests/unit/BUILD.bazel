@@ -7706,3 +7706,15 @@ pytest_test(
         "@pypi//pytest",
     ],
 )
+
+pytest_test(
+    name = "test_see1807_b083_replay",
+    srcs = ["test_see1807_b083_replay.py"],
+    deps = [
+        "//src/godot_qa_toolkit/measurement:ledger_legs",
+        "//tests:conftest",
+        "//tests/support:r6_replay_flow",
+        "//tests/support:replay_seam",
+        "@pypi//pytest",
+    ],
+)

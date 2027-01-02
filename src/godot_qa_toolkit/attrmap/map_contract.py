@@ -162,22 +162,17 @@ def resolve_renew_budget_s(timeout_s: "int | float",
 
 def prepare_map_for_baseline(project_root: str, files: list[str],
                              timeout_s: int = 600) -> str:
-    """§SPEC-021/032：map 源判定基线的 prepare（薄适配器）——阶梯本体
-    已收口 `map_contract.refresh`（D1：create/increment/full 决策、锁内
-    复检、装填后校验单源）；本适配器只返回可用 map 路径。P3d（r2.6）
-    自 verdict_source 迁入本门面——verdict_source 不再回指 refresh
-    （其 `_verify_prepared` 经延迟 import 消费，patch 缝不变）。"""
-    from godot_qa_toolkit.attrmap.verdict_source import _verify_prepared
+    """§SPEC-021/032：map 源判定基线的 prepare（薄适配器，P18/s7）——
+    薄委托本门面 `refresh`（原生闭环）；返回可用账本标识路径（B08-3a 起
+    账本为事实源，不再调 `verdict_source._verify_prepared` 读旧 JSON 路径）。"""
     from godot_qa_toolkit.attrmap.map_source import SelectionError as _SelErr
+    from godot_qa_toolkit.attrmap.ledger_store import LEDGER_DIR_REL
 
     try:
         refresh(project_root, files, timeout_s=timeout_s)
     except _SelErr as e:
-        # F4：装/检阶段的 SelectionError（坏 JSON 等）→ 具名
-        # BaselineSourceError（CLI 零 traceback）
         raise BaselineSourceError(str(e)) from e
-    # 旧防线保留（与契约装填后校验同向——verify 具名口径沿用）
-    return _verify_prepared(project_root, files)
+    return f"{str(Path(project_root).resolve())}/{LEDGER_DIR_REL}"
 
 
 def _capture_face_events(root: str, files: list, doc: "dict | None") -> None:
@@ -213,56 +208,36 @@ def refresh(project_root: str, files: "list[str] | None" = None,
       后端 MapView；`renewal` 兼容块由原生 `executor.limits` 投影。
     `prepare_map_for_baseline` 薄适配器与纯解析函数原位保留。"""
     root = str(Path(project_root).resolve())
-    resolved_shard_width, shard_width_source = resolve_map_shard_width(
-        shard_width)
-    resolved_gherkin_shards, gherkin_shards_source = resolve_map_gherkin_shards(
-        gherkin_shards)
+    sw, sw_s = resolve_map_shard_width(shard_width)
+    gs, gs_s = resolve_map_gherkin_shards(gherkin_shards)
     from godot_qa_toolkit.attrmap.ledger_entry import (
-        refresh_ledger, tests_face_snapshot)
+        freshness_state, refresh_ledger)
     from godot_qa_toolkit.attrmap.map_source import (
         MutationSelectionError, SelectionError)
     from godot_qa_toolkit.gutexec.perf import (
-        BudgetUnavailableError, BudgetWaitTimeoutError)
-    from godot_qa_toolkit.gutexec import perf as _perf
+        BudgetUnavailableError, BudgetWaitTimeoutError, note_command_perf_block)
+    from godot_qa_toolkit.attrmap.map_disclosure import _run_refresh_with_map_perf
 
-    from godot_qa_toolkit.attrmap.ledger_entry import freshness_state
     st_pre = freshness_state(root)
     if st_pre.get("present") and st_pre.get("fresh"):
         return {"fresh": True, "already_fresh": True,
-                "parallelism": {"shard_width": resolved_shard_width,
-                "shard_width_source": shard_width_source,
-                "gherkin_shards": resolved_gherkin_shards,
-                "gherkin_shards_source": gherkin_shards_source},
+                "parallelism": {"shard_width": sw,
+                                "shard_width_source": sw_s,
+                                "gherkin_shards": gs,
+                                "gherkin_shards_source": gs_s},
                 "view": view(root)}
-    _capture_face_events(root, files,
-                         {"tests_face": tests_face_snapshot(root)})
-    perf_request = {}
-    perf_request["entry"] = "map_update"
-    perf_request["units"] = {"gut_shard": max(1, int(resolved_shard_width)),
-                             "gherkin_shard": max(1, int(resolved_gherkin_shards))}
-    perf_request["requested_jobs"] = max(1, int(resolved_shard_width),
-                                         int(resolved_gherkin_shards))
-    perf_request["timeout_s"] = int(timeout_s)
-    perf_request["project_root"] = root
-    _outer_window = _perf.thread_window_plan()
-    perf_plan = _outer_window or _perf.resolve_entry_plan(
-        "map_update", perf_request)
+    from godot_qa_toolkit.attrmap.ledger_facts import tests_face_snapshot
+    _capture_face_events(root, files, {"tests_face": tests_face_snapshot(root)})
     try:
-        with _perf.hold(perf_plan) as h:
-            eff_shard = _perf.clamp_shards(perf_plan, "gut_shard",
-                                           int(resolved_shard_width),
-                                           entry="map_update")
-            eff_gherkin = _perf.clamp_shards(perf_plan, "gherkin_shard",
-                                             int(resolved_gherkin_shards),
-                                             entry="map_update")
-            outcome = refresh_ledger(
+        out, perf_block = _run_refresh_with_map_perf(
+            lambda es, eg: refresh_ledger(
                 root, files if files else None,
                 timeout_s=timeout_s, renew_budget_s=renew_budget_s,
-                shard_width=eff_shard, gherkin_shards=eff_gherkin)
-            out = dict(outcome)
-            out["perf"] = h.disclosure()
-            if _outer_window is None:
-                _perf.note_command_perf_block(out["perf"])
+                shard_width=(shard_width if es == sw else es),
+                gherkin_shards=(gherkin_shards if eg == gs else eg)),
+            root, shard_width=sw, gherkin_shards=gs)
+        if perf_block is not None:
+            note_command_perf_block(perf_block)
     except (BudgetUnavailableError, BudgetWaitTimeoutError):
         raise
     except (MapContractError, BaselineSourceError, SelectionError,
@@ -271,13 +246,10 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     except Exception as e:  # noqa: BLE001 — C3-R19 契约错误统一出口
         raise MapContractError(
             f"renewal pipeline failed ({type(e).__name__}): {e}") from e
-    out.setdefault("parallelism", {
-        "shard_width": resolved_shard_width,
-        "shard_width_source": shard_width_source,
-        "gherkin_shards": resolved_gherkin_shards,
-        "gherkin_shards_source": gherkin_shards_source})
+    if perf_block is not None and not out.get("already_fresh", False):
+        out["perf"] = perf_block
     limits = ((out.get("executor") or {}).get("limits") or {})
-    if limits:
+    if limits and not out.get("already_fresh", False):
         out["renewal"] = {"budget_s": limits.get("renew_budget_s"),
                           "source": limits.get("budget_source"),
                           "effective_timeout_s": limits.get("timeout_s")}

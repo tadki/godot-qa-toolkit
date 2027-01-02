@@ -134,7 +134,7 @@ class MapView:
     # 同一中介语义）
     def tests_for(self, rel: str) -> "tuple[list[str], list[str]]":
         """目标 → (test scripts, ambiguous)（gut_full 臂）。"""
-        from godot_qa_toolkit.attrmap.ledger_entry import tests_for_target
+        from godot_qa_toolkit.attrmap.ledger_facts import tests_for_target
 
         return tests_for_target(self.project_root, rel)
 

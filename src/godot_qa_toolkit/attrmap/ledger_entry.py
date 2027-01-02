@@ -27,9 +27,7 @@ __all__ = [
     "select_face_covered_lines_from_pack",
     "select_tests",
     "target_selection_facts",
-    "tests_face_snapshot",
     "target_universe",
-    "tests_for_target",
     "verdict_baseline_snapshots",
     "verdict_facts",
 ]
@@ -114,24 +112,6 @@ def target_selection_facts(project_root, rel) -> dict:
     from godot_qa_toolkit.attrmap import ledger_facts
 
     return ledger_facts.target_selection_facts(project_root, rel)
-
-
-def tests_for_target(project_root, rel) -> "tuple[list[str], list[str]]":
-    """目标 → (test scripts, ambiguous)（B08-3a 新增；薄委托
-    `ledger_facts.tests_for_target`）：行事实候选 basename 经盘上注册表
-    展开，缺失跳过、多路径歧义。"""
-    from godot_qa_toolkit.attrmap import ledger_facts
-
-    return ledger_facts.tests_for_target(project_root, rel)
-
-
-def tests_face_snapshot(project_root) -> dict:
-    """续新前 tests_face 足迹（B08-3a 新增；薄委托
-    `ledger_facts.tests_face_snapshot`）：face-events 对账单源，无账本
-    `{}`。只读零写盘。"""
-    from godot_qa_toolkit.attrmap import ledger_facts
-
-    return ledger_facts.tests_face_snapshot(project_root)
 
 
 def ledger_fingerprint(project_root) -> str:

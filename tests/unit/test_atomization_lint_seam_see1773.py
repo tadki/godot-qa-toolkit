@@ -660,7 +660,7 @@ def test_see1831_conservation_and_clearance_scripts(_see1831_src_cache):
                f"|run_mutation": 1}
     assert len(clearance_scope(host_ev, names, bearers)) == 1
     rep = clr.clearance_report()
-    assert rep["remaining_keys"] > 0, "门首交付时起点范围应真实非零"
+    assert rep["remaining_keys"] == 0, "第④批清零完成后起点范围必须为空"
     for k in rep["remaining"]:
         assert k.split("|", 3)[3] in names, k
 

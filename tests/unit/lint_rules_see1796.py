@@ -52,10 +52,7 @@ _PROBE_BASELINE = {
     ("src/godot_qa_toolkit/stagetiming.py", "/proc/self/status"): 1,
 }
 
-_POOL_BASELINE = {
-    ("src/godot_qa_toolkit/measurement/arms.py", "ThreadPoolExecutor"): 1,
-    ("src/godot_qa_toolkit/measurement/arms_exec.py", "ThreadPoolExecutor"): 1,
-}
+_POOL_BASELINE = {}
 
 
 def iter_src_py():

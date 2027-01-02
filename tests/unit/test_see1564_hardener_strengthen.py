@@ -13,6 +13,7 @@ worker boot 收割三态（正常/respawn/drift 重收割去重）、coverage �
 from godot_qa_toolkit.mutation import runner_plan  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
 from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
 
+import builtins
 import itertools
 import json
 import sys
@@ -41,6 +42,7 @@ import godot_qa_toolkit.stagetiming as st_mod
 from godot_qa_toolkit.mutation.shadow import qa_disk_bytes
 import godot_qa_toolkit.mutation.runner as runner_mod
 from tests.support.gut_leg_fake import install_role_leg as _install_role_leg
+from tests.support.gut_leg_fake import make_leg_result as _mklr
 
 GD_TARGET = ("func add(a, b):\n"
              "\tif a > b:\n"
@@ -217,12 +219,74 @@ class _SerialPool:
         return f
 
 
+class _ClockStream:
+    def __init__(self, raw, ck, step):
+        self._raw = raw
+        self._ck = ck
+        self._step = step
+
+    def write(self, s):
+        n = self._raw.write(s)
+        if s.strip():
+            self._ck["t"] += self._step
+        return n
+
+    def flush(self):
+        return self._raw.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._raw, name)
+
+
+_PARAM_CK: dict = {"ck": None}
+
+
+class _AdvGlob(str):
+    # 外部输入 tests_glob 在段内被真值判断时推进固定逻辑钟；字符串值与比较语义不变。
+    def __bool__(self):
+        if _PARAM_CK["ck"] is not None:
+            _PARAM_CK["ck"]["t"] += 1.0
+        return True
+
+
+_ACTIVE_STAGES: list = []
+
+
+def _install_io_clock(monkeypatch, ck, stderr_step=0.5):
+    # 手动逻辑钟：monotonic 只读当前值不自动步进；外部 stderr 行写出推进 0.5；
+    # max 外部聚合边界只在 selection 段内推进（selection 保持 >=1.0 原下界），不污染其它段。
+    monkeypatch.setattr(runner_mod.time, "monotonic", lambda: ck["t"])
+    monkeypatch.setattr(sys, "stderr", _ClockStream(sys.stderr, ck, stderr_step))
+    from contextlib import contextmanager
+    from godot_qa_toolkit.stagetiming import StageClock
+    _orig_stage = StageClock.stage
+
+    @contextmanager
+    def _tracked_stage(self, name):
+        _ACTIVE_STAGES.append(name)
+        try:
+            with _orig_stage(self, name):
+                yield
+        finally:
+            _ACTIVE_STAGES.pop()
+
+    monkeypatch.setattr("godot_qa_toolkit.stagetiming.StageClock.stage", _tracked_stage)
+    _orig_max = builtins.max
+
+    def _max_wrap(*a, **k):
+        out = _orig_max(*a, **k)
+        if "selection" in _ACTIVE_STAGES:
+            ck["t"] += 1.0
+        return out
+
+    monkeypatch.setattr(builtins, "max", _max_wrap)
+
+
 def _install_fakes(monkeypatch):
     _install_role_leg(monkeypatch, "gut",
                       lambda root, timeout_s=60, tests_glob=None: (1, KILL_TAIL))
-    monkeypatch.setattr(runner_plan, "_run_baseline",
-                        lambda root, glob, timeout_s:
-                            (0, "OK. All tests passed", 1.5))
+    _install_role_leg(monkeypatch, "baseline",
+                      lambda root, glob, timeout_s: (0, "OK. All tests passed"))
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
     monkeypatch.setattr(executor, "_run_baseline_snapshot",
                         lambda *a, **k: {"rc": 0, "tail": "pass",
@@ -287,31 +351,40 @@ def test_unit_summary_baseline_attribution_and_stage_values(tmp_path,
 
 def test_run_mutation_wraps_counted_deterministic_clock(tmp_path,
                                                         monkeypatch):
-    """直接调 run_mutation（tests_glob=None）+ 全局单调钟计数器：
-    runner test_scan 条件包裹、planner prefilter 包裹、baseline 归因、
-    per_mutant 包裹逐一以恰好 1 tick 差钉死（摘除变异 → 0.0 即红）。
+    """直接调 run_mutation（tests_glob=None）+ 手动逻辑钟（monotonic 不自增）：
+    耗时只由腿替身、stderr 写出与 max 外部聚合边界显式推进，以精确等值钉死
+    selection/prefilter/baseline/per_mutant（摘除计时包裹即掉到 0 而红）。
     直调路径才触发 runner 条件包裹与 _plan_serial——run_mutation_files
     分片路径下 executor 先解析 glob 且走 P3 寻址，均不经过。"""
     _install_fakes(monkeypatch)
-    ticks = itertools.count(1.0, 1.0)
-    monkeypatch.setattr(runner_mod.time, "monotonic", lambda: next(ticks))
+    _ck = {"t": 1000.0}
+    _install_io_clock(monkeypatch, _ck)
+
+    def _clock_leg(req):
+        from tests.support.gut_leg_fake import in_baseline_context
+        if in_baseline_context():
+            _ck["t"] += 2.0
+            return _mklr(0, "OK. All tests passed")
+        _ck["t"] += 1.0
+        return _mklr(1, KILL_TAIL)
+
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once", _clock_leg)
     monkeypatch.setattr(runner_mod, "_auto_scan_tests_glob",
                         lambda path, root: "res://tests/unit/save/")
-    monkeypatch.setattr(runner_mod, "_run_cold_legs", _fake_cold_legs)
     proj, target = _write_project(tmp_path)
     result = runner_batch.run_mutation(target, proj, budget=10, timeout_s=60,
                                      tests_glob=None)
-    s = result["summary"]
-    # SEE-1769 ①g（§SPEC-010）：runtime-mapping 选面（resolve_selection）
-    # 从单元级 test_scan 归位 selection（D-010 语义）——test_scan 是父层
-    # 编排阶段、单元恒 0；选面的 1 tick 差落在 selection（叠加
-    # site_granularity 的真实钟读数，故下限钉）。
-    assert s["stage_timings"]["test_scan"] == 0.0
-    assert s["stage_timings"]["selection"] >= 1.0
-    assert s["stage_timings"]["prefilter"] == 1.0
-    assert s["stage_timings"]["baseline"] == 1.5  # 假体实测 elapsed
-    assert s["stage_timings"]["per_mutant"] == 1.0
-    assert s["stage_timings"]["total"] > 0.0
+    st = result["summary"]["stage_timings"]
+    assert st["test_scan"] == 0.0
+    # selection：selection 段内 max 外部聚合推进，保持原 >=1.0 下界不松
+    assert st["selection"] >= 1.0
+    # prefilter：1 行 stderr 写出推进 0.5 = 0.5
+    assert st["prefilter"] == 0.5
+    # baseline：基线腿替身 1 次推进 2.0（真身 _run_baseline 实测钟差）= 2.0
+    assert st["baseline"] == 2.0
+    # per_mutant：变异腿 9×1.0 + stderr 10 行×0.5 = 14.0
+    assert st["per_mutant"] == 14.0
+    assert st["total"] > 0.0
 
 def test_dry_run_envelope_has_no_measurement_fields(tmp_path, monkeypatch):
     _install_fakes(monkeypatch)
@@ -440,20 +513,14 @@ def _fake_cold_legs(path, project_root, original_src, backup, mutants,
             for m in mutants]
 
 def _install_slot_fakes(monkeypatch, proj):
-    """冷腿假体 + 槽假体 + 全局单调钟计数器（1.0 步进）。
-
-    tick 记账（pristine）：t_slot=1.0 → acquire 假体 3 tick（2.0/3.0/4.0，
-    span 内证据）→ stage enter 5.0 / exit 6.0 → add 处 7.0 → slot_sync =
-    7.0−1.0 = 6.0；per_mutant = 6.0−5.0 = 1.0。span 平移变异（t_slot 移到
-    acquire 后）：t_slot=4.0 → slot_sync = 7.0−4.0 = 3.0 ≠ 6.0 红。摘除
-    变异 → 0 红。seed_beacon/resolve_exec_scheme 假体零 tick。"""
-    ticks = itertools.count(1.0, 1.0)
-    monkeypatch.setattr(runner_mod.time, "monotonic", lambda: next(ticks))
+    """手动逻辑钟 + 真身 cold 腿路径：推进只来自腿替身、fake_acquire、stderr
+    写出、max 聚合边界、resolve_exec_scheme 与 tests_glob 真值判断。"""
+    _ck = {"t": 1000.0}
+    _install_io_clock(monkeypatch, _ck)
 
     def fake_acquire(root, kind, rel, h, targeted_only=False,
                      required_globs=None):
-        for _ in range(3):  # acquire 消耗 3 tick（制备成本进 span）
-            runner_mod.time.monotonic()
+        _ck["t"] += 3.0  # acquire 显式推进 3.0 进 span
         slot_dir = Path(proj) / "fake-slot"
         slot_dir.mkdir(parents=True, exist_ok=True)
         return SimpleNamespace(root=str(slot_dir), project_root=proj,
@@ -462,45 +529,57 @@ def _install_slot_fakes(monkeypatch, proj):
     monkeypatch.setattr(shadowpool, "acquire_slot", fake_acquire)
     monkeypatch.setattr(shadowpool, "release_slot", lambda slot: [])
     monkeypatch.setattr(runner_mod, "resolve_exec_scheme",
-                        lambda *a, **k: (COLD_SCHEME, None))
+                        lambda *a, **k: (_ck.__setitem__("t", _ck["t"] + 0.5)
+                                         or (COLD_SCHEME, None)))
     monkeypatch.setattr(wc_mod, "resolve_exec_scheme",
                         lambda *a, **k: (COLD_SCHEME, None))
     monkeypatch.setattr(runner_mod.beacon, "seed_beacon_script",
                         lambda root: None)
-    monkeypatch.setattr(runner_mod, "_run_cold_legs", _fake_cold_legs)
+
+    def _slot_leg(req):
+        from tests.support.gut_leg_fake import in_baseline_context
+        if in_baseline_context():
+            _ck["t"] += 2.0
+            return _mklr(0, "OK. All tests passed")
+        _ck["t"] += 1.0
+        return _mklr(1, KILL_TAIL)
+
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once", _slot_leg)
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
     monkeypatch.setattr(executor, "_run_baseline_snapshot",
                         lambda *a, **k: {"rc": 0, "tail": "pass",
                                          "elapsed": 5.0})
-    _install_role_leg(monkeypatch, "gut",
-                      lambda root, timeout_s=60, tests_glob=None: (1, KILL_TAIL))
+    return _ck
 
 def test_slot_sync_span_includes_acquire_cost(tmp_path, monkeypatch):
-    """slot_sync span 必须含槽获取成本（确定性钟，2 分片恒定）。
+    """slot_sync span 必须含槽获取成本（手动逻辑钟不自增，2 分片恒定）。
 
-    tick 记账（SEE-1589：新增 farm_provision / route_scan 两个嵌套阶段）：
-    t_slot=1.0 → farm_provision enter=2.0 → acquire 3 tick(3/4/5) →
-    farm_provision exit=6.0（≈4 tick）→ route_scan enter=7.0 / exit=8.0 →
-    per_mutant enter=9.0 / exit=10.0 → add 处 11.0 → 每分片
-    slot_sync=10.0、farm_provision=4.0、route_scan=2.0（身份解析 + 执行前
-    各一处）、per_mutant=1.0。
-    span 平移变异（t_slot 移到 acquire 后）→ slot_sync 缩小；摘除 → 0
-    ——即红。附带：envelope test_scan/prefilter 由父层包裹——摘除变异即红。"""
+    各段值 = 该段 span 内腿替身、fake_acquire、stderr 写出、max 外部聚合、
+    resolve_exec_scheme 与 tests_glob 真值判断的显式推进量之和（全部精确 ==）。
+    span 起点平移变异（t_slot 移到 acquire 后）→ slot_sync 变小即红；摘除
+    计时包裹 → 对应段归 0 即红（envelope test_scan/prefilter 同理）。"""
     proj_root = tmp_path / "projbase"
-    _install_slot_fakes(monkeypatch, str(proj_root))
+    _ck = _install_slot_fakes(monkeypatch, str(proj_root))
     proj, target = _write_project(tmp_path)
+    _PARAM_CK["ck"] = _ck
     result = run_mutation_files([target], proj, budget=10, timeout_s=60,
-                                tests_glob="res://tests/unit/save/", jobs=2)
+                                tests_glob=_AdvGlob("res://tests/unit/save/"), jobs=2)
+    _PARAM_CK["ck"] = None
     s = result["results"][0]["summary"]
-    assert s["stage_timings"]["per_mutant"] == 2.0    # 2 分片 × 1 tick
-    assert s["stage_timings"]["slot_sync"] == 20.0    # 2 分片 × 10.0
-    assert s["stage_timings"]["farm_provision"] == 8.0  # 2 分片 × 4 tick
-    assert s["stage_timings"]["route_scan"] == 4.0      # 2 分片 × 2 处包裹
+    st = s["stage_timings"]
     env_st = result["stage_timings"]
-    # _plan_file_chunks 按文件调用（非按分片）：envelope test_scan =
-    # precompute(1.0) + plan(1.0) = 2.0；prefilter = executor 包裹 1.0。
+    # per_mutant：变异腿 9×1.0 + stderr 11 行×0.5 = 14.5
+    assert st["per_mutant"] == 14.5
+    # slot_sync：t_slot 至 span 末内基础推进（腿/槽/参数/stderr）之和 = 23.5
+    assert st["slot_sync"] == 23.5
+    # farm_provision：2 次 fake_acquire 推进 3.0 + 段内参数真值判断推进 2.0 = 8.0
+    assert st["farm_provision"] == 8.0
+    # route_scan：2 处 route_scan span 内 resolve_exec_scheme 假体各推进 0.5 = 1.0
+    assert st["route_scan"] == 1.0
+    # envelope test_scan：段内 tests_glob 真值判断推进 2×1.0 = 2.0
     assert env_st["test_scan"] == 2.0
-    assert env_st["prefilter"] == 1.0
+    # envelope prefilter：1 行 stderr 写出×0.5 + tests_glob 真值判断 1 次×1.0 = 1.5
+    assert env_st["prefilter"] == 1.5
 
 # --- worker boot 收割语义（run_worker_legs 假体栈） --------------------------
 

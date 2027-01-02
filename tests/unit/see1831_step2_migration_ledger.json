@@ -1499,6 +1499,25 @@
    "e4a_total_before": null,
    "e4a_total_after": 2179,
    "note": "修复阶段一对照丢失的 2 个位点：1756 用例改走越过 clock 的真实 BaselineRedUnskipped 中止，并在同用例补 tail[:200] 切片契约行为断言（干净树绿、双变异注入均 exit 1 实测）"
+  },
+  {
+   "batch": "b6_strengthen_manual_clock",
+   "files": [
+    "tests/unit/test_see1564_hardener_strengthen.py"
+   ],
+   "removed_keys_in_step": [
+    "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.runner_plan|_run_baseline",
+    "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.runner|_run_cold_legs"
+   ],
+   "removed_events": 3,
+   "patch_baseline_total_before": 1836,
+   "patch_baseline_total_after": 1833,
+   "patch_baseline_keys_before": 1140,
+   "patch_baseline_keys_after": 1138,
+   "baseline_total_now": 1833,
+   "e4a_total_before": 2179,
+   "e4a_total_after": 2176,
+   "note": "方案 C 收净时钟 2 键 3 处：自管逻辑钟不自动步进，删 _run_baseline/_run_cold_legs 私有补丁改真身经 cold.run_once 腿驱动，精确 == 与 9 个负控全部验证"
   }
  ],
  "baseline_after": {

@@ -26,8 +26,18 @@ def test_replay_tampered_case_manifest_rejected():
     """判红规则①（用例件篡改）：录制件内容被改而摘要未同步 → 自检必须
     具名拒绝（不进入回放）。注入：改动一条 entry 的输出字节。"""
     tampered = copy.deepcopy(flow.load_recording_checked("case_b"))
-    tampered["entries"][0]["out"] = \
-        tampered["entries"][0]["out"] + "\n-- injected line --"
+    entry0 = next(e for e in tampered["entries"]
+                  if e.get("site", "").startswith("ledger_gut") and "payload" in e)
+    payload = entry0["payload"]
+    vds = dict(payload.get("verdicts") or {})
+    assert vds, "原生腿条目 verdicts 非空"
+    key0 = sorted(vds.keys())[0]
+    cur_v = vds[key0]
+    cur_name = cur_v.get("verdict") if isinstance(cur_v, dict) else cur_v
+    new_name = "green" if cur_name == "red" else "red"
+    vds[key0] = ({**cur_v, "verdict": new_name} if isinstance(cur_v, dict)
+                 else new_name)
+    entry0["payload"] = {**payload, "verdicts": vds}
     with pytest.raises(RuntimeError, match="semantic_digest mismatch"):
         rs.verify_manifest(tampered, "case_tampered")
 

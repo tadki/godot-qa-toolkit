@@ -88,12 +88,29 @@ def test_toolchain_injection_single_definition():
     assert not bad, f"toolchain 注入面不得 import coverage（只依赖 recipe 层）: {bad}"
     # 消费方命名空间直取（P3c r2.5：status 家族迁 map_status，注入
     # 消费随迁——map_contract 门面不再直接消费 inject_toolchain）
+    # B08-3a 起 map_status 薄委托 ledger_entry.freshness_state，不再直接消费
+    # 工具链注入；现存消费方的 inject_toolchain 导入仍唯一指向
+    # measurement/toolchain 且对象身份同一（不另起第二实现/包装副本）。
     import godot_qa_toolkit.attrmap.map_status as ms
+    import godot_qa_toolkit.attrmap.map_contract as mc
+    import godot_qa_toolkit.measurement.orchestrator as orch_mod
+    import godot_qa_toolkit.measurement.increment as inc_mod
+    import godot_qa_toolkit.toolchain_face as tf_mod
+
     _ms_src = inspect.getsource(ms)
-    # master SEE-1818 后 map_status 以函数内绝对 import 消费单源
-    # inject_toolchain（D3 白名单已登记该跨域边）；断言钉死该单一精确形态。
-    assert ("from godot_qa_toolkit.measurement.toolchain import "
-            "inject_toolchain") in _ms_src
+    assert "inject_toolchain" not in _ms_src
+    consumers = (mc, orch_mod, inc_mod, tf_mod)
+    seen_origins = set()
+    for mod_obj in consumers:
+        src = inspect.getsource(mod_obj)
+        for node in ast.walk(ast.parse(src)):
+            if isinstance(node, ast.ImportFrom):
+                for a in node.names:
+                    if a.name == "inject_toolchain":
+                        seen_origins.add(node.module)
+                        assert node.module == "godot_qa_toolkit.measurement.toolchain"
+            assert mod_obj is not instrument_mod
+    assert seen_origins == {"godot_qa_toolkit.measurement.toolchain"}, seen_origins
 
 
 def _assert_decision_import_boundaries(ttree, _ast=None):

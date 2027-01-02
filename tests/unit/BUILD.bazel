@@ -435,7 +435,6 @@ pytest_test(
     name = "test_c2r4_qa_d7_d11_see1631",
     srcs = ["test_c2r4_qa_d7_d11_see1631.py"],
     deps = [
-        ":attribution_fixtures",
         ":gherkin_fixtures",
         ":gherkin_verdict_fixtures",
         "//src/godot_qa_toolkit:toolchain_face",
@@ -447,6 +446,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -5260,6 +5260,7 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit:map_decision",
         "//src/godot_qa_toolkit:map_facts",
+        "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:backup",
         "//src/godot_qa_toolkit/measurement:baseline",
@@ -5482,7 +5483,7 @@ pytest_test(
         "//src/godot_qa_toolkit:map_errors",
         "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/attrmap",
-        "//src/godot_qa_toolkit/measurement:increment",
+        "//src/godot_qa_toolkit/measurement:ledger_legs",
         "//tests:conftest",
         "@pypi//pytest",
     ],
@@ -5960,10 +5961,9 @@ pytest_test(
     srcs = ["test_spec058_map_write_gitignore_see1659.py"],
     deps = [
         ":map_contract_fixtures",
-        "//src/godot_qa_toolkit/attrmap",
-        "//src/godot_qa_toolkit/measurement:increment",
-        "//src/godot_qa_toolkit/mutation",
+        "//src/godot_qa_toolkit/gutexec",
         "//tests:conftest",
+        "@pypi//pytest",
     ],
 )
 

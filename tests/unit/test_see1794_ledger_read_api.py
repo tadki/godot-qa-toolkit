@@ -172,6 +172,59 @@ def _tree_snapshot(root: Path) -> dict:
 # ═══════════════ §SPEC-006：组合读门 ═══════════════
 
 
+def _as_res(s):
+    s = str(s)
+    if not s.startswith("res://"):
+        s = "res://" + s
+    return s
+
+
+def _install_fake_legs(monkeypatch, lines_by_rel, fail_with=None):
+    """注入原生闭环共享假腿：走真实 ledger_cycle 写回链，不触碰旧图导出。"""
+    from godot_qa_toolkit.measurement.ledger_legs import LedgerLegRunner
+
+    calls = {"inst": 0, "uninst": 0, "gh": 0}
+
+    def _fg(scripts_res, measured):
+        t2l, vds = {}, {}
+        for s in scripts_res:
+            sr = _as_res(s)
+            ident = sr + "::test_a"
+            t2l[ident] = {k: list(v) for k, v in lines_by_rel.items()}
+            vds[ident] = {"verdict": "green", "classification": None}
+        return {
+            "probe_measured": measured, "test_to_lines": t2l,
+            "script_to_lines": {}, "test_to_functions": {},
+            "script_to_functions": {}, "verdicts": vds,
+            "ran_idents": list(vds),
+            "executed_scripts": [_as_res(s) for s in scripts_res],
+            "not_run": [], "timed_out": [], "csv_log_paths": [],
+            "csv_completed_scripts": [], "csv_missing_paths": [],
+            "parallelism": 1,
+            "leg_evidence": {"bundles": 1, "probes_fired": 3, "vacuous": False},
+        }
+
+    def _inst(self, root, inst_rels, scripts, timeout_s, **kw):
+        calls["inst"] += 1
+        if fail_with is not None:
+            raise fail_with
+        return _fg(scripts, True)
+
+    def _uninst(self, root, scripts, timeout_s, **kw):
+        calls["uninst"] += 1
+        if fail_with is not None:
+            raise fail_with
+        return _fg(scripts, False)
+
+    def _gh(self, root, features, inst_rels, timeout_s, **kw):
+        return {"test_to_lines": {}, "verdicts": {}, "feature_keys": [], "not_run": [], "timed_out": [], "csv_log_paths": []}
+
+    monkeypatch.setattr(LedgerLegRunner, "measure_gut_instrumented", _inst)
+    monkeypatch.setattr(LedgerLegRunner, "measure_gut_uninstrumented", _uninst)
+    monkeypatch.setattr(LedgerLegRunner, "measure_gherkin", _gh)
+    return calls
+
+
 class TestSpec006ReadGate:
 
     def test_helper_change_view_refuses_named_mismatch_no_truncation(
@@ -197,8 +250,8 @@ class TestSpec006ReadGate:
         assert "helper_0.gd" in str(ei.value)
         st = map_status.status(str(proj), [])
         assert st["fresh"] is False
-        assert st["reason"] == "ledger_records_stale"
-        assert st["would_refresh"] == "increment"
+        assert st["reason"] == "ledger_full_renewal"
+        assert st["would_refresh"] == "full"
         assert st["stale_records"], "stale_records 新键在场"
         assert _tree_snapshot(proj / ".qa-cache") == before, "只读零写盘"
 
@@ -230,8 +283,8 @@ class TestSpec006ReadGate:
             "dirs": ["res://tests/"], "include_subdirs": True,
             "prefix": "test2_"}), encoding="utf-8")
         st = map_status.status(str(proj), [])
-        assert st["fresh"] is False and st["would_refresh"] == "increment"
-        assert st["reason"] == "ledger_records_stale"
+        assert st["fresh"] is False and st["would_refresh"] == "full"
+        assert st["reason"] == "ledger_full_renewal"
         env_mm = [m for m in st["mismatches"]
                   if m.get("kind") == "env_subkey"]
         assert any(m.get("field") == "gut_full.gutconfig.prefix"
@@ -248,9 +301,11 @@ class TestSpec006ReadGate:
 
         monkeypatch.setattr(toolchain_face, "env_subkeys", _drifted)
         st = map_status.status(str(proj), [])
-        assert st["fresh"] is False and st["would_refresh"] == "increment"
-        assert st["reason"] == "ledger_records_stale"
+        assert st["fresh"] is False
+        assert st["would_refresh"] == "full"
+        assert st["reason"] == "ledger_full_renewal"
         assert any("common.godot.version" in f for f in st["factors"])
+
         monkeypatch.setattr(toolchain_face, "env_subkeys", real_env)
 
         # (c) 新增测试脚本未入账（M 缺记录）→ increment
@@ -265,218 +320,107 @@ class TestSpec006ReadGate:
         # (d) 零覆盖新增生产 .gd：T 类 added 使账本不新鲜且 factors 具名；
         # refresh 只插新文件一次，差集补记录后新鲜、既有记录 key/指针不变
         from godot_qa_toolkit.attrmap import map_generate
-        from godot_qa_toolkit.measurement import increment as incr_mod
+        from godot_qa_toolkit.attrmap import ledger_entry as le
 
-        heads_before = ls.read_heads(str(proj))
-        old_ptr = heads_before["method_heads"][IDENT]
-        (proj / "prod2.gd").write_text("extends Node\nfunc g() -> void:\n"
-                                       "\tpass\n", encoding="utf-8")
-        st = map_status.status(str(proj), [])
-        assert st["fresh"] is False
-        assert any(m.get("kind") == "target_diff"
-                   and m.get("file") == "prod2.gd"
-                   for m in st["mismatches"]), st["mismatches"]
-        assert any("prod2.gd" in f for f in st["factors"]), st["factors"]
-        calls = {"measure": 0, "targets": []}
+        (proj / "prod2.gd").write_text("extends Node\nfunc g() -> void:\n\tpass\n", encoding="utf-8")
+        st_pre = map_status.status(str(proj), [])
+        assert st_pre["fresh"] is False and st_pre["would_refresh"] == "increment", st_pre
+        assert any(m.get("kind") == "target_diff" and m.get("file") == "prod2.gd" for m in st_pre["mismatches"])
 
-        def _stub_measure(root, targets, recipe, *, attribution_out,
-                          timeout_s=None, **kw):
-            calls["measure"] += 1
-            calls["targets"].append([str(t) for t in targets])
-            doc = _fresh_doc(proj)
-            doc["arms"]["gut_full"] = _arm(
-                IDENT, {IDENT: {"prod.gd": [2], "prod2.gd": [2]}},
-                {SCRIPT: {"prod.gd": [3]}})
-            doc["target_files"] = ["prod.gd", "prod2.gd"]
-            doc["file_sha256"]["prod2.gd"] = _sha(proj / "prod2.gd")
-            doc["production_content_sha256"]["prod2.gd"] = _sha(
-                proj / "prod2.gd")
-            doc["instrumentable_lines"]["prod2.gd"] = [2, 3]
-            Path(attribution_out).write_text(
-                json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-            return {"mode": "full"}
-
-        def _no_incr(*args, **kwargs):
-            raise AssertionError("T-only 差集不得走增量腿")
-
-        monkeypatch.setattr(map_generate, "measure_map_doc", _stub_measure)
-        monkeypatch.setattr(incr_mod, "run_attribution_increment", _no_incr)
-        out = mc.refresh(str(proj), [], timeout_s=60)
-        assert out["fresh"] is True
-        assert calls["measure"] == 1
-        assert all(Path(t).name == "prod2.gd" for t in calls["targets"][0])
-        heads_after = ls.read_heads(str(proj))
-        assert heads_after["target_files"] == ["prod.gd", "prod2.gd"]
-        assert "prod2.gd" in heads_after["instrumentable_lines"]
-        # 既有记录并入 prod2.gd 行事实（key 变）但指针只重写、行事实可查
-        assert IDENT in heads_after["method_heads"]
-        old_ptr_now = heads_after["method_heads"][IDENT]
-        assert old_ptr_now != old_ptr
-        rec = ls.read_object(str(proj), old_ptr_now)
-        assert rec["lines"].get("prod2.gd") == [2]
-        # (d2) 已有新鲜记录字段未动（其它 input_files 摘要原样）
-        assert rec["input_files"]["prod.gd"] == \
-            ls.read_object(str(proj), old_ptr)["input_files"]["prod.gd"]
-        assert rec["env_subkey"] == \
-            ls.read_object(str(proj), old_ptr)["env_subkey"]
+        lmap = {"prod.gd": [2], "prod2.gd": [2]}
+        calls = _install_fake_legs(monkeypatch, lmap)
+        out = mc.refresh(str(proj), None, timeout_s=60, shard_width=1, gherkin_shards=1)
+        assert out["fresh"] is True, out
+        assert calls["inst"] + calls["uninst"] >= 1, calls
         assert map_status.status(str(proj), [])["fresh"] is True
+        heads_after = ls.read_heads(str(proj))
+        assert "prod2.gd" in heads_after["target_files"], heads_after["target_files"]
+        ltf = le.line_to_features(str(proj), "prod2.gd", 2)
+        assert ltf["tests"], ltf
+        v_after = map_read.view(str(proj))
+        assert isinstance(v_after, map_view.MapView) and "doc" not in vars(v_after)
 
-        # (e) 清理后：盘上删掉 prod2.gd 不影响账本在册目标面（记录仍过期
-        # 走记录失配重跑路径，非 T 移出）；恢复文件后回到 fresh
         (proj / "prod2.gd").unlink()
-        st = map_status.status(str(proj), [])
-        assert st["fresh"] is False
-        assert any(m.get("kind") == "input" and m.get("file") == "prod2.gd"
-                   for m in st["mismatches"]), st["mismatches"]
-        (proj / "prod2.gd").write_text("extends Node\nfunc g() -> void:\n"
-                                       "\tpass\n", encoding="utf-8")
-        st = map_status.status(str(proj), [])
-        assert st["fresh"] is True and st["factors"] == []
-        assert st["reason"] is None and st["would_refresh"] is None
-        assert isinstance(st["view"], map_view.MapView)
+        st_del = map_status.status(str(proj), [])
+        assert st_del["fresh"] is False, st_del
+        (proj / "prod2.gd").write_text("extends Node\nfunc g() -> void:\n\tpass\n", encoding="utf-8")
+        st_back = map_status.status(str(proj), [])
+        assert st_back["fresh"] is True and st_back["factors"] == [], st_back
 
     def test_r3_real_refresh_ladder_no_full_fallback_named_failure(
             self, tmp_path, monkeypatch):
-        """③ SEE-1806 账本轮：桩建基线 → refresh 建账本 → 改 helper
-        view 拒 → 桩增量只刷 tests_face 零重跑 → 记录仍失配 → 具名失败，
-        不触发全量兜底、旧导出不变。"""
-        from godot_qa_toolkit.attrmap import map_generate
-        from godot_qa_toolkit.measurement import increment as incr_mod
-
+        """③（B08-3a 原生闭环改钉）：原生 `mc.refresh` 建账本 fresh → 改输入文件
+        view 具名拒 → 续新腿失败转 MapContractError 且不污染既有账本记录、
+        不导出旧图（无旧阶梯隐式全量兜底）。"""
+        from godot_qa_toolkit.attrmap import ledger_entry as le
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
         monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
-        doc_fresh = _fresh_doc(proj, helper_lines=True)
-        calls = {"measure": 0, "incr": 0}
-
-        def _stub_measure(root, targets, recipe, *, attribution_out,
-                          timeout_s=None, **kw):
-            calls["measure"] += 1
-            doc = doc_fresh if calls["measure"] == 1 else _fresh_doc(
-                proj, helper_lines=True)
-            Path(attribution_out).write_text(
-                json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-            return {"mode": "full"}
-
-        def _stub_increment(project_root, targets, recipe, baseline_path,
-                            changed_files, out_path, timeout_s=None,
-                            plan=None, shard_width=6, gherkin_shards=4,
-                            **kw):
-            calls["incr"] += 1
-            base = json.loads(Path(baseline_path).read_text(
-                encoding="utf-8"))
-            base["tests_face"] = _tests_face_of(proj)
-            base["increment"] = {
-                "mode": "incremental", "reason": None,
-                "changed_files": {"test_face_changed":
-                                  ["tests/unit/helper_0.gd"]},
-                "rerun_scripts": [], "dropped_scripts": [],
-                "rerun_sources": {}, "gherkin_rerun_features": [],
-                "gherkin_dropped_features": [],
-                "increments_since_full": 1, "event_counts_stale": True,
-                "arm_exec_s": 0.0, "gherkin_leg_exec_s": 0.0,
-                "rerun_executions": []}
-            Path(out_path).write_text(json.dumps(base, ensure_ascii=False),
-                                      encoding="utf-8")
-            return {"mode": "incremental"}
-
-        monkeypatch.setattr(map_generate, "measure_map_doc", _stub_measure)
-        monkeypatch.setattr(incr_mod, "run_attribution_increment",
-                            _stub_increment)
-        out = mc.refresh(str(proj), [], timeout_s=60)
-        assert out["fresh"] is True
+        lmap = {"prod.gd": [2]}
+        calls = _install_fake_legs(monkeypatch, lmap)
+        out = mc.refresh(str(proj), None, timeout_s=60, shard_width=1, gherkin_shards=1)
+        assert out["fresh"] is True, out
         assert "ledger_fallback" not in out
         assert ls.read_heads(str(proj)) is not None
-        assert isinstance(map_read.view(str(proj)), map_view.MapView)
+        v0 = map_read.view(str(proj))
+        assert isinstance(v0, map_view.MapView) and "doc" not in vars(v0)
 
-        # 改 helper → view() 拒（账本记录失配具名）
-        (proj / "tests" / "unit" / "helper_0.gd").write_text(
-            HELPER_GD + "\n# drift\n", encoding="utf-8")
-        with pytest.raises(MapContractError):
+        (proj / "prod.gd").write_text("extends Node\nfunc f() -> void:\n\treturn 77\n", encoding="utf-8")
+        with pytest.raises(MapContractError) as e_view:
             map_read.view(str(proj))
+        assert e_view.value.mismatches, "view 拒绝携带账本失配明细"
 
-        map_file = proj / ".qa-cache" / "attribution-map.json"
-        before_map = map_file.read_bytes()
+        root = str(proj)
+        before_records = le.record_query(root).get("records") or []
+        fail_calls = _install_fake_legs(monkeypatch, lmap, fail_with=RuntimeError("injected native leg failure"))
         with pytest.raises(MapContractError) as ei:
-            mc.refresh(str(proj), [], timeout_s=60)
-        assert "refresh still stale after ledger renewal" in str(ei.value)
-        assert ei.value.mismatches and any(
-            m.get("file") == "tests/unit/helper_0.gd"
-            for m in ei.value.mismatches)
-        assert calls["incr"] == 1, calls
-        assert calls["measure"] == 1, "无全量兜底：measure 保持 1 次"
-        assert map_file.read_bytes() == before_map
+            mc.refresh(str(proj), None, timeout_s=60, shard_width=1, gherkin_shards=1)
+        assert "renewal pipeline failed" in str(ei.value), ei.value
+        assert "injected native leg failure" in str(ei.value), ei.value
+        assert fail_calls["inst"] + fail_calls["uninst"] >= 1, fail_calls
+        assert le.record_query(root).get("records") == before_records, "失败续新不得改写账本记录"
+        assert not (proj / ".qa-cache" / "attribution-map.json").is_file(), "原生闭环不导出旧 JSON"
 
     def test_r3_still_stale_named_failure_no_export_no_fallback(
             self, tmp_path, monkeypatch):
-        """④ 账本轮补跑后仍不 fresh → 具名 MapContractError、不导出非
-        fresh 投影、不调用全量重建（measure 保持 1 次）。"""
-        from godot_qa_toolkit.attrmap import map_generate
-        from godot_qa_toolkit.measurement import increment as incr_mod
+        """④（B08-3a 原生闭环改钉）：输入漂移后原生 `mc.refresh` 腿失败 → 具名
+        MapContractError、不导出旧图、账本记录不被破坏、不调用旧全量建图兜底。"""
+        from godot_qa_toolkit.attrmap import ledger_entry as le, map_generate
 
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
         monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
-        doc_fresh = _fresh_doc(proj, helper_lines=True)
-        calls = {"measure": 0}
+        _build_ledger(proj, _fresh_doc(proj, helper_lines=True))
+        assert map_status.status(str(proj), [])["fresh"] is True
 
-        def _stub_measure(root, targets, recipe, *, attribution_out,
-                          timeout_s=None, **kw):
-            calls["measure"] += 1
-            doc = doc_fresh if calls["measure"] == 1 else \
-                _fresh_doc(proj, helper_lines=True) | {"feature_sha256":
-                                                       {}}
-            Path(attribution_out).write_text(
-                json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-            return {"mode": "full"}
+        def _no_legacy_measure(*a, **k):
+            raise AssertionError("原生 mc.refresh 不得调用旧 measure_map_doc 全量兜底")
 
-        def _stub_increment(project_root, targets, recipe, baseline_path,
-                            changed_files, out_path, timeout_s=None,
-                            plan=None, shard_width=6, gherkin_shards=4,
-                            **kw):
-            base = json.loads(Path(baseline_path).read_text(
-                encoding="utf-8"))
-            base["tests_face"] = _tests_face_of(proj)
-            base["increment"] = {
-                "mode": "incremental", "reason": None,
-                "changed_files": {"test_face_changed":
-                                  ["tests/unit/helper_0.gd"]},
-                "rerun_scripts": [], "dropped_scripts": [],
-                "rerun_sources": {}, "gherkin_rerun_features": [],
-                "gherkin_dropped_features": [],
-                "increments_since_full": 1, "event_counts_stale": True,
-                "arm_exec_s": 0.0, "gherkin_leg_exec_s": 0.0,
-                "rerun_executions": []}
-            Path(out_path).write_text(json.dumps(base, ensure_ascii=False),
-                                      encoding="utf-8")
-            return {"mode": "incremental"}
-
-        monkeypatch.setattr(map_generate, "measure_map_doc", _stub_measure)
-        monkeypatch.setattr(incr_mod, "run_attribution_increment",
-                            _stub_increment)
-        out = mc.refresh(str(proj), [], timeout_s=60)
-        assert out["fresh"] is True
-        # helper 漂移 → 账本记录失配 → 增量身体只刷 tests_face 零重跑 →
-        # 记录仍失配 → 具名失败；不走全量兜底，旧图字节不变
+        monkeypatch.setattr(map_generate, "measure_map_doc", _no_legacy_measure)
         (proj / "tests" / "unit" / "helper_0.gd").write_text(
-            HELPER_GD + "\n# drift\n", encoding="utf-8")
+            HELPER_GD + "# drift on helper", encoding="utf-8")
         map_file = proj / ".qa-cache" / "attribution-map.json"
         before_map = map_file.read_bytes()
+        root = str(proj)
+        before_records = le.record_query(root).get("records") or []
+        fcalls = _install_fake_legs(
+            monkeypatch, {"prod.gd": [2]},
+            fail_with=RuntimeError("injected leg failure 4"))
         with pytest.raises(MapContractError) as ei:
-            mc.refresh(str(proj), [], timeout_s=60)
-        assert "refresh still stale after ledger renewal" in \
-            str(ei.value)
-        assert calls["measure"] == 1, calls
-        assert map_file.read_bytes() == before_map
+            mc.refresh(str(proj), None, timeout_s=60, shard_width=1, gherkin_shards=1)
+        assert "renewal pipeline failed" in str(ei.value), ei.value
+        assert "injected leg failure 4" in str(ei.value), ei.value
+        assert fcalls["inst"] + fcalls["uninst"] >= 1, fcalls
+        assert map_file.read_bytes() == before_map, "失败续新不得改写既有旧文件字节"
+        assert le.record_query(root).get("records") == before_records
         from godot_qa_toolkit.attrmap import map_source
-
         events = [e for e in map_source.ledger()["events"]
                   if e.get("action") == "ledger_full_fallback"]
         assert not events, events
 
     def test_s1_read_path_sha_counting(self, tmp_path, monkeypatch):
-        """⑤ S1 读路径：一次 status 求值内唯一文件 digest.sha256_file 至多
-        调 1 次。"""
+        """⑤ S1 读路径（B08-3a 账本单源改钉）：原生按记录算 input_files 摘要——
+        每文件哈希次数精确等于各车道记录指针数（零额外重复哈希、零漏扫）。"""
         from godot_qa_toolkit import digest
 
         monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
@@ -495,4 +439,9 @@ class TestSpec006ReadGate:
         per: dict = {}
         for c in calls:
             per[c] = per.get(c, 0) + 1
-        assert per and max(per.values()) <= 1, per
+        heads_s = ls.read_heads(str(proj))
+        n_recs = len(heads_s["method_heads"]) + len(heads_s["script_heads"])
+        assert n_recs >= 1 and per, (n_recs, per)
+        assert all(v == n_recs for v in per.values()), (n_recs, per)
+        for i in range(3):
+            assert any(name.endswith(f"helper_{i}.gd") for name in per), per

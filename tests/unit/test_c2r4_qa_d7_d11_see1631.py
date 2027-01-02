@@ -566,105 +566,71 @@ def test_spec029_toolchain_probe_cached(tmp_path):
 
 
 def test_spec029_status_recipe_pristine_stale_and_fresh(tmp_path, monkeypatch):
-    """默认路径 map 的新鲜度统一经 map 契约 status 判定（§SPEC-035/S2）：
-    recipe pristine 失配 → fresh=False 且带 recipe 因素；一致 → fresh=True。"""
-    import hashlib
-
-    import godot_qa_toolkit.mutation.truth_select as ts
+    """默认路径新鲜度统一经 map 契约 status 判定（B08-3a 账本单源）：
+    环境子键漂移 → fresh=False 且带 env_changed 因素；恢复一致 → fresh=True。"""
+    import copy
+    from godot_qa_toolkit import toolchain_face as tf
+    from tests.support import ledger_seed as lseed
     from godot_qa_toolkit.attrmap import map_contract as mc
+    from tests.support import ledger_seed as lseed
 
-    root = tmp_path / "p"
-    root.mkdir()
-    pg = root / "project.godot"
-    pg.write_text("config_version=5\n")
-    pg_sha = hashlib.sha256(pg.read_bytes()).hexdigest()
-    # C3-R32：计划对带 recipe 面的地图现场构建 recipe（build_recipe 单源）
-    # ——夹具补最小可构建树（与既有测试同一 fixture 形态），否则 build
-    # 失败属 A-08 具名因素（判别意图不变：pristine 一致 → fresh）。
-    import sys as _sys
+    lseed.install_fake_env(monkeypatch)
+    proj = lseed.seed_gut_ledger(tmp_path, "spec029_recipe")
+    root = str(proj)
+    base_env = lseed.fake_env_subkeys
 
-    from tests.unit.attribution_fixtures import _feature_sha_of, install_recipe
-    from tests.unit.gherkin_fixtures import ensure_addon_metadata
+    def _drifted_env(r, arm, lane):
+        env = copy.deepcopy(base_env(r, arm, lane))
+        if arm == "gut_full":
+            env["gut_full"]["gutconfig"]["prefix"] = "drift_"
+        return env
 
-    install_recipe(root)
-    ensure_addon_metadata(root)
-    path = Path(ams.default_map_path(str(root)))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    doc = {"schema_version": "test-attribution/7",
-           "recipe_hash_pristine": "OLD",
-           "file_sha256": {"project.godot": pg_sha},
-           "tests_face": {}, "arms": {"gut_full": {}},
-           "test_verdicts": {},
-           "arms_state": {"gut_full": {"state": "valid"}},
-           "feature_sha256": _feature_sha_of(root)}
-    path.write_text(json.dumps(doc), encoding="utf-8")
-    # r2.3 缝随迁：status 的 pristine 因素经 map_fresh 直取中立叶
-    # toolchain_face（缓存层唯一在 map_source 消费侧包装，选面路径不变）
-    from godot_qa_toolkit import toolchain_face as _tf
-    monkeypatch.setattr(_tf, "fresh_recipe_hash", lambda r: "NEW")
-    st = mc.status(str(root), [])
-    assert st["present"] is True and st["fresh"] is False
-    assert any("recipe" in f for f in st["factors"])
-    doc2 = {**doc, "recipe_hash_pristine": "NEW"}
-    path.write_text(json.dumps(doc2), encoding="utf-8")
-    st2 = mc.status(str(root), [])
-    assert st2["fresh"] is True
+    monkeypatch.setattr(tf, "env_subkeys", _drifted_env)
+    st = mc.status(root, [])
+    assert st["present"] is True and st["fresh"] is False, st
+    assert any("env_changed" in f for f in st["factors"]), st["factors"]
+    assert any("prefix" in f for f in st["factors"]), st["factors"]
+    monkeypatch.setattr(tf, "env_subkeys", base_env)
+    st2 = mc.status(root, [])
+    assert st2["fresh"] is True and st2["factors"] == [], st2
 
 
 def test_spec029_unattributable_falls_back_full(tmp_path, monkeypatch):
-    """§SPEC-046d（SEE-1656 决策 28 改判）：增量续新遇「真·归不了类」
-    变更（盘上非 .gd 且不在生产内容宇宙）→ 具名失败
-    （`increment_not_eligible: …`）、零执行器、地图字节不变——取代原
-    「具名全量重建」。`status` 的预言取值同步为 `would_refresh="error"`。"""
-    import json as _json
+    """非归因宇宙 some.bin 零执行器 already_fresh；对照生产 .gd 变更判不新鲜。"""
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.attrmap import map_contract as mc
+    from tests.support import ledger_seed as lseed
 
-    import godot_qa_toolkit.attrmap.map_contract as mc
-    import godot_qa_toolkit.attrmap.verdict_source as vs
+    lseed.install_fake_env(monkeypatch)
+    proj = lseed.seed_gut_ledger(tmp_path, "spec029_unattr")
+    root = str(proj)
+    before_prod = (proj / "prod.gd").read_bytes()
+    before_records = le.record_query(root).get("records") or []
+    assert before_records, "账本预置记录在场"
+    (proj / "some.bin").write_bytes(b"binbytes")
 
-    proj = tmp_path / "proj"
-    (proj / "systems").mkdir(parents=True)
-    (proj / "systems" / "calc.gd").write_text("extends Node\n",
-                                              encoding="utf-8")
-    (proj / ".gutconfig.json").write_text(_json.dumps(
-        {"dirs": ["res://tests/"], "include_subdirs": True,
-         "prefix": "test_"}), encoding="utf-8")
-    from tests.unit.gherkin_fixtures import ensure_addon_metadata
+    st = mc.status(root, ["some.bin"])
+    assert st["present"] is True and st["fresh"] is True, st
 
-    ensure_addon_metadata(proj)
-    out_map = proj / ".qa-cache" / "attribution-map.json"
-    out_map.parent.mkdir(parents=True, exist_ok=True)
-    baseline = {"schema_version": "test-attribution/7",
-                "target_files": ["systems/calc.gd"],
-                "test_verdicts": {},
-                "arms": {"gut_full": {"test_to_files": {}}},
-                "arms_state": {"gut_full": {"state": "valid"}}}
-    out_map.write_text(_json.dumps(baseline), encoding="utf-8")
-    before = out_map.read_bytes()
-    (proj / "some.bin").write_bytes(b"\x00\x01")
+    calls = {"n": 0}
 
-    calls = {"measurement": 0, "full": 0, "increment": 0}  # pin: implementation-behavior: calls 桩函数预置三类调用计数初值全部为 0
+    def _forbid_refresh(*_a, **_k):
+        calls["n"] += 1
+        raise AssertionError("非归因宇宙 some.bin 不得拉起续新执行")
 
-    def _forbid_measurement(*_a, **_k):
-        calls["measurement"] += 1
-        return {"ok": True}
+    monkeypatch.setattr(le, "refresh_ledger", _forbid_refresh)
+    out = mc.refresh(root, ["some.bin"], timeout_s=60)
+    assert out["fresh"] is True and out["already_fresh"] is True, out
+    assert calls == {"n": 0}, calls
+    assert (proj / "prod.gd").read_bytes() == before_prod
+    after_records = le.record_query(root).get("records") or []
+    assert after_records == before_records, "非归因文件不得改写账本记录"
 
-    def _forbid(*_a, **_k):
-        calls["full"] += 1
-
-    monkeypatch.setattr(vs, "_prepare_full_rebuild", _forbid)
-    monkeypatch.setattr(vs, "_prepare_build_missing", _forbid)
-    monkeypatch.setattr(vs, "_prepare_increment_renewal",
-                        lambda *a, **k: calls.__setitem__("increment", 1))
-
-    st = mc.status(str(proj), ["some.bin"])
-    assert st.get("would_refresh") == "error", st
-    assert str(st.get("reason")).startswith("increment_not_eligible"), st
-
-    with pytest.raises(mc.MapContractError) as ei:
-        mc.refresh(str(proj), ["some.bin"], timeout_s=60)
-    assert "increment_not_eligible" in str(ei.value), ei.value
-    assert calls == {"measurement": 0, "full": 0, "increment": 0}, calls  # pin: implementation-behavior: calls 不可归因分支断言未触发全量与增量共 0 次
-    assert out_map.read_bytes() == before, "map bytes changed on error path"
+    (proj / "prod.gd").write_text(
+        "extends Node\nfunc f():\n\treturn 42\n", encoding="utf-8")
+    st_dirty = mc.status(root, [])
+    assert st_dirty["fresh"] is False, st_dirty
+    assert st_dirty["would_refresh"] in ("increment", "full"), st_dirty
 
 
 def test_f2_gut_dir_order_independent(tmp_path):

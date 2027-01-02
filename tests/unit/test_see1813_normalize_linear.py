@@ -67,7 +67,8 @@ _MANDATORY_LITERALS = ("slot-", "gqt-shadow-", "gqt-incr-", "gqt-shard-",
 _REFERENCE_MAX_LEN = 400  # pin: implementation-behavior: _REFERENCE_MAX_LEN 参考实现差分输入超长阈值 400 字
 # 语料指纹（§SPEC-050：取代 137/2888/15/2500 数字钉）：对全部语料字符串
 # 排序后 sha256。语料有意变更 = 显式更新本值（冻结输入许可模式）。
-_CORPUS_SHA256 = "54c1e9d93d35c0abd0adb15a5746f275a217339baf3a6d893065f5761ae5f8ae"
+# 原生重录提交 4a23b8db 有意变更 c3r6 语料，按许可模式显式更新指纹。
+_CORPUS_SHA256 = "95c26ca4d90ce0923c737aa966621ee853bfcd2ea2bbc3cc91514832b488502d"
 
 
 def _literals_absent(t: str) -> bool:

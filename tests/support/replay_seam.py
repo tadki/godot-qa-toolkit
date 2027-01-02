@@ -226,17 +226,16 @@ def _norm_opt_str_seq(seq, root: str, home: str):
 
 def _sig_ledger_gut_inst(args, kwargs, root: str, home: str) -> dict:
     # measure_gut_instrumented(self, project_root, instrument_rels, script_names, timeout_s, ...)
-    # run_uuid/csv 输出路径/执行器句柄是本次运行临时句柄，不进语义身份；
-    # 目标集合排序保多重集归一（不同目标集绝不折叠成相同 sig）。
+    # 并发宽度 workers/分片数与派生插桩模板字典属执行调度/可从目标文件重算信息；
+    # run_uuid/csv 输出路径/执行器句柄是本次运行临时句柄——均不进语义签名。
+    # 目标脚本/插桩文件集排序保多重集归一（不同目标集绝不折叠成相同 sig）。
     return {
         "m": "inst",
         "root": _norm_exec_root(_leg_arg(args, kwargs, 1, "project_root"), root, home),
         "inst": _norm_str_seq(_leg_arg(args, kwargs, 2, "instrument_rels"), root, home),
         "scripts": _norm_str_seq(_leg_arg(args, kwargs, 3, "script_names"), root, home),
         "timeout_s": _leg_arg(args, kwargs, 4, "timeout_s"),
-        "workers": kwargs.get("workers"),
         "gut_dirs": _norm_opt_str_seq(kwargs.get("gut_dirs"), root, home),
-        "templates": _norm_opt_str_seq(kwargs.get("templates"), root, home),
     }
 
 
@@ -247,7 +246,6 @@ def _sig_ledger_gut_uninst(args, kwargs, root: str, home: str) -> dict:
         "root": _norm_exec_root(_leg_arg(args, kwargs, 1, "project_root"), root, home),
         "scripts": _norm_str_seq(_leg_arg(args, kwargs, 2, "script_rels"), root, home),
         "timeout_s": _leg_arg(args, kwargs, 3, "timeout_s"),
-        "workers": kwargs.get("workers"),
         "mark_current_test": kwargs.get("mark_current_test", True),
         "gut_dirs": _norm_opt_str_seq(kwargs.get("gut_dirs"), root, home),
     }
@@ -261,9 +259,20 @@ def _sig_ledger_gh(args, kwargs, root: str, home: str) -> dict:
         "feature_keys": _norm_str_seq(_leg_arg(args, kwargs, 2, "feature_keys"), root, home),
         "inst": _norm_str_seq(_leg_arg(args, kwargs, 3, "instrument_rels"), root, home),
         "timeout_s": _leg_arg(args, kwargs, 4, "timeout_s"),
-        "shards": kwargs.get("shards"),
-        "templates": _norm_opt_str_seq(kwargs.get("templates"), root, home),
     }
+
+
+_MATCH_PROJECTION_DROP = ("workers", "shards", "templates")
+
+
+def _sig_for_match(site: str, sig):
+    """回放匹配键归一投影：对录制条目 sig 与运行时 sig 对称应用，剔除纯并发
+    宽度与可从目标集重算的插桩模板文本字段（与 `mutation_cold_gut` 签名不含
+    `--jobs` 同理）；目标脚本/feature/插桩文件集、root、timeout_s、gut_dirs
+    等语义输入全部保留，绝不把不同目标集折叠成相同签名。"""
+    if not isinstance(sig, dict) or site not in LEDGER_LEG_SITE_NAMES:
+        return sig
+    return {k: v for k, v in sig.items() if k not in _MATCH_PROJECTION_DROP}
 
 
 def _map_strings(v, fn):
@@ -529,7 +538,7 @@ class _SeamPlayer:
         self.runtime_entries: list = []
         self._index: dict = {}
         for i, e in enumerate(self.entries):
-            key = (e.get("site"), _canonical_key(e.get("sig")))
+            key = (e.get("site"), _canonical_key(_sig_for_match(e.get("site"), e.get("sig"))))
             self._index.setdefault(key, []).append(i)
 
     @property
@@ -542,7 +551,7 @@ class _SeamPlayer:
 
         def wrapper(*args, **kwargs):
             expected = sig_fn(args, kwargs, self.root, self.home)
-            key = (site, _canonical_key(expected))
+            key = (site, _canonical_key(_sig_for_match(site, expected)))
             bucket = self._index.get(key) or []
             idx = next((i for i in bucket if i not in self.consumed), None)
             if idx is None:

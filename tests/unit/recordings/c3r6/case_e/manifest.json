@@ -2,10 +2,11 @@
  "schema": "gqt-replay/1",
  "role": "case",
  "case": "case_e",
+ "replay_contract": "replay-fingerprint/2",
  "provenance": {
   "godot_version": "4.6.2.stable.official.71f334935",
   "gut_version": "9.6.0",
-  "gqt_commit": "06ec82ee",
+  "gqt_commit": "6f2db304",
   "binary_kind": "linux",
   "generated_by": "python3 tests/integration/record_c3r6_replay.py --case all"
  },
@@ -21,7 +22,6 @@
   ".gqt-scope.json": "684d03aff114aa20ee08f9795e3e458aa208ed7bb88e9b5f18b00469beb78bfd",
   ".gutconfig.json": "bec765d4d95d406260a1c8b3bbd678b3d735b1c09d81af28520f1d56c8c60abc",
   ".qa-cache/.gitignore": "cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b",
-  ".qa-cache/attribution-map.json": "ad083687a45287f6e44b455816f54907e97396b8d74e638811f763f455b471c9",
   "addons/gqt_gherkin/features/demo.feature": "63142f358deb7daf06a820b69fedeecab6497d8376eccd62f97d1155df48e77a",
   "addons/gqt_gherkin/harness.gd": "ce8dbf92b6480a96592d11c0cc9ebe9104fa82c4f4a2803adb963452895c49bc",
   "addons/gqt_gherkin/harness.gd.uid": "0a8b760a08d04ca10824ed5b55c68750c201ea000983d79eb2daa1adb275c936",
@@ -49,6 +49,145 @@
   "tests/test_red_always.gd.uid": "7e579de27c913555796d12d9d5b1def9267b70b6820c714635739c3f057d8b4e"
  },
  "entries": [
+  {
+   "site": "ledger_gut_inst",
+   "sig": {
+    "m": "inst",
+    "root": "{ROOT}",
+    "inst": [
+     "src/calc_sign.gd"
+    ],
+    "scripts": [
+     "res://tests/test_green.gd",
+     "res://tests/test_red_always.gd"
+    ],
+    "timeout_s": 120,
+    "workers": 2,
+    "gut_dirs": [
+     "res://tests"
+    ],
+    "templates": "{'src/calc_sign.gd': {'abs': '{ROOT}/src/calc_sign.gd', 'src': 'extends RefCounted\\nfunc sign(x: int) -> int:\\n\\tif x > 0:\\n\\t\\treturn 1\\n\\tif x < 0:\\n\\t\\treturn -1\\n\\treturn 0\\n\\nfunc gate(v: int) -> bool:\\n\\tif v >= 10:\\n\\t\\treturn true\\n\\treturn false\\n', 'template': 'extends RefCounted\\nfunc sign(x: int) -> int:\\n\\t__qa_cov_probe_m_d13568cd[0] = 1\\n\\tvar __qa_cov_probe_t0 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t0 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t0 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t0 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t0 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k0 = __qa_cov_probe_a_d13568cd[2].get_or_add(0, {})\\n\\t\\t__qa_cov_probe_k0[__qa_cov_probe_t0 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][0] = __qa_cov_probe_a_d13568cd[3].get(0, 0) + 1\\n\\t\\tvar __qa_cov_probe_p0 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p0 >= 0 and __qa_cov_probe_p0 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p0] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p0] + 1\\n\\tif x > 0:\\n\\t\\t__qa_cov_probe_m_d13568cd[1] = 1\\n\\t\\tvar __qa_cov_probe_t1 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\t\\tif __qa_cov_probe_t1 > 0:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t1 - 1] = 1\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t1 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t1 - 1] + 1\\n\\t\\t\\tvar __qa_cov_probe_k1 = __qa_cov_probe_a_d13568cd[2].get_or_add(1, {})\\n\\t\\t\\t__qa_cov_probe_k1[__qa_cov_probe_t1 - 1] = 1\\n\\t\\telse:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[3][1] = __qa_cov_probe_a_d13568cd[3].get(1, 0) + 1\\n\\t\\t\\tvar __qa_cov_probe_p1 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\t\\tif __qa_cov_probe_p1 >= 0 and __qa_cov_probe_p1 <= 3:\\n\\t\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p1] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p1] + 1\\n\\t\\treturn 1\\n\\t__qa_cov_probe_m_d13568cd[2] = 1\\n\\tvar __qa_cov_probe_t2 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t2 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t2 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t2 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t2 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k2 = __qa_cov_probe_a_d13568cd[2].get_or_add(2, {})\\n\\t\\t__qa_cov_probe_k2[__qa_cov_probe_t2 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][2] = __qa_cov_probe_a_d13568cd[3].get(2, 0) + 1\\n\\t\\tvar __qa_cov_probe_p2 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p2 >= 0 and __qa_cov_probe_p2 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p2] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p2] + 1\\n\\tif x < 0:\\n\\t\\t__qa_cov_probe_m_d13568cd[3] = 1\\n\\t\\tvar __qa_cov_probe_t3 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\t\\tif __qa_cov_probe_t3 > 0:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t3 - 1] = 1\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t3 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t3 - 1] + 1\\n\\t\\t\\tvar __qa_cov_probe_k3 = __qa_cov_probe_a_d13568cd[2].get_or_add(3, {})\\n\\t\\t\\t__qa_cov_probe_k3[__qa_cov_probe_t3 - 1] = 1\\n\\t\\telse:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[3][3] = __qa_cov_probe_a_d13568cd[3].get(3, 0) + 1\\n\\t\\t\\tvar __qa_cov_probe_p3 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\t\\tif __qa_cov_probe_p3 >= 0 and __qa_cov_probe_p3 <= 3:\\n\\t\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p3] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p3] + 1\\n\\t\\treturn -1\\n\\t__qa_cov_probe_m_d13568cd[4] = 1\\n\\tvar __qa_cov_probe_t4 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t4 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t4 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t4 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t4 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k4 = __qa_cov_probe_a_d13568cd[2].get_or_add(4, {})\\n\\t\\t__qa_cov_probe_k4[__qa_cov_probe_t4 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][4] = __qa_cov_probe_a_d13568cd[3].get(4, 0) + 1\\n\\t\\tvar __qa_cov_probe_p4 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p4 >= 0 and __qa_cov_probe_p4 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p4] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p4] + 1\\n\\treturn 0\\n\\nfunc gate(v: int) -> bool:\\n\\t__qa_cov_probe_m_d13568cd[5] = 1\\n\\tvar __qa_cov_probe_t5 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t5 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t5 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t5 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t5 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k5 = __qa_cov_probe_a_d13568cd[2].get_or_add(5, {})\\n\\t\\t__qa_cov_probe_k5[__qa_cov_probe_t5 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][5] = __qa_cov_probe_a_d13568cd[3].get(5, 0) + 1\\n\\t\\tvar __qa_cov_probe_p5 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p5 >= 0 and __qa_cov_probe_p5 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p5] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p5] + 1\\n\\tif v >= 10:\\n\\t\\t__qa_cov_probe_m_d13568cd[6] = 1\\n\\t\\tvar __qa_cov_probe_t6 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\t\\tif __qa_cov_probe_t6 > 0:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t6 - 1] = 1\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t6 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t6 - 1] + 1\\n\\t\\t\\tvar __qa_cov_probe_k6 = __qa_cov_probe_a_d13568cd[2].get_or_add(6, {})\\n\\t\\t\\t__qa_cov_probe_k6[__qa_cov_probe_t6 - 1] = 1\\n\\t\\telse:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[3][6] = __qa_cov_probe_a_d13568cd[3].get(6, 0) + 1\\n\\t\\t\\tvar __qa_cov_probe_p6 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\t\\tif __qa_cov_probe_p6 >= 0 and __qa_cov_probe_p6 <= 3:\\n\\t\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p6] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p6] + 1\\n\\t\\treturn true\\n\\t__qa_cov_probe_m_d13568cd[7] = 1\\n\\tvar __qa_cov_probe_t7 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t7 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t7 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t7 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t7 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k7 = __qa_cov_probe_a_d13568cd[2].get_or_add(7, {})\\n\\t\\t__qa_cov_probe_k7[__qa_cov_probe_t7 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][7] = __qa_cov_probe_a_d13568cd[3].get(7, 0) + 1\\n\\t\\tvar __qa_cov_probe_p7 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p7 >= 0 and __qa_cov_probe_p7 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p7] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p7] + 1\\n\\treturn false\\n\\n\\n# qa-toolkit coverage probe (auto-instrumented, never in production)\\nstatic var __qa_cov_probe_sink_d13568cd: String = \"qa-coverage-hits-GQTUUIDSENTINEL-\" + str(OS.get_process_id()) + \"-d13568cd.txt\"\\nstatic var __qa_cov_probe_m_d13568cd: Array = __qa_cov_probe_reg_d13568cd()\\nstatic var __qa_cov_probe_a_d13568cd: Array = __qa_cov_probe_areg_d13568cd()\\n\\nstatic func __qa_cov_probe_areg_d13568cd() -> Array:\\n\\tvar d: Dictionary = Engine.get_meta(\"gqt_cov_attr\") if Engine.has_meta(\"gqt_cov_attr\") else {}\\n\\tvar h: Array = d.get(\"qa-coverage-attr-GQTUUIDSENTINEL-\" + str(OS.get_process_id()) + \"-d13568cd.txt\", [])\\n\\tif h.is_empty():\\n\\t\\th = [[], [], {}, {}, [0, 0, 0, 0]]\\n\\t\\td[\"qa-coverage-attr-GQTUUIDSENTINEL-\" + str(OS.get_process_id()) + \"-d13568cd.txt\"] = h\\n\\t\\tEngine.set_meta(\"gqt_cov_attr\", d)\\n\\tvar n: int = Engine.get_meta(\"gqt_cov_slot_max\", 0)\\n\\th[0].resize(n)\\n\\th[1].resize(n)\\n\\tvar i: int = 0\\n\\twhile i < n:\\n\\t\\th[0][i] = 0\\n\\t\\th[1][i] = 0\\n\\t\\ti += 1\\n\\treturn h\\n\\nstatic func __qa_cov_probe_reg_d13568cd() -> Array:\\n\\tvar d: Dictionary = Engine.get_meta(\"gqt_cov_marks\") if Engine.has_meta(\"gqt_cov_marks\") else {}\\n\\tvar arr: Array = d.get(__qa_cov_probe_sink_d13568cd, [])\\n\\tarr.resize(8)\\n\\td[__qa_cov_probe_sink_d13568cd] = arr\\n\\tEngine.set_meta(\"gqt_cov_marks\", d)\\n\\treturn arr\\n', 'probe_lines': [3, 4, 5, 6, 7, 10, 11, 12], 'block_map': {3: [3], 4: [4], 5: [5], 6: [6], 7: [7], 10: [10], 11: [11], 12: [12]}, 'key8': 'd13568cd', 'registry': {'registry_version': 'func-registry/1', 'file': 'src/calc_sign.gd', 'sha256': 'd99350e7d6f9f4e94629b3c280a699e98bc5ae54829a81d2135f1a14a41f9947', 'parse': 'ok', 'entries': [{'fid': 'src/calc_sign.gd::sign', 'name': 'sign', 'kind': 'func_def', 'lex_scope': [], 'occurrence': 1, 'host_fid': None, 'static': False, 'instrumentable': True, 'start_line': 2, 'end_line': 8, 'body_hash': 'f09570189e2d', 'cc_oracle': 3, 'lambda_gap': 0}, {'fid': 'src/calc_sign.gd::gate', 'name': 'gate', 'kind': 'func_def', 'lex_scope': [], 'occurrence': 1, 'host_fid': None, 'static': False, 'instrumentable': True, 'start_line': 9, 'end_line': 12, 'body_hash': '787ff4e27212', 'cc_oracle': 2, 'lambda_gap': 0}], 'inner_classes': []}}}"
+   },
+   "payload": {
+    "probe_measured": true,
+    "test_to_lines": {
+     "res://tests/test_green.gd::test_neg": {
+      "src/calc_sign.gd": [
+       3,
+       5,
+       6
+      ]
+     },
+     "res://tests/test_green.gd::test_pos": {
+      "src/calc_sign.gd": [
+       3,
+       4
+      ]
+     },
+     "res://tests/test_green.gd::test_zero": {
+      "src/calc_sign.gd": [
+       3,
+       5,
+       7
+      ]
+     },
+     "res://tests/test_red_always.gd::test_red_always": {
+      "src/calc_sign.gd": [
+       3,
+       4
+      ]
+     }
+    },
+    "script_to_lines": {},
+    "test_to_functions": {
+     "res://tests/test_green.gd::test_neg": [
+      "src/calc_sign.gd::sign"
+     ],
+     "res://tests/test_green.gd::test_pos": [
+      "src/calc_sign.gd::sign"
+     ],
+     "res://tests/test_green.gd::test_zero": [
+      "src/calc_sign.gd::sign"
+     ],
+     "res://tests/test_red_always.gd::test_red_always": [
+      "src/calc_sign.gd::sign"
+     ]
+    },
+    "script_to_functions": {},
+    "verdicts": {
+     "res://tests/test_green.gd::test_neg": {
+      "verdict": "green",
+      "classification": null,
+      "script": "res://tests/test_green.gd"
+     },
+     "res://tests/test_green.gd::test_pos": {
+      "verdict": "green",
+      "classification": null,
+      "script": "res://tests/test_green.gd"
+     },
+     "res://tests/test_green.gd::test_zero": {
+      "verdict": "green",
+      "classification": null,
+      "script": "res://tests/test_green.gd"
+     },
+     "res://tests/test_red_always.gd::test_red_always": {
+      "verdict": "red",
+      "classification": "new",
+      "script": "res://tests/test_red_always.gd"
+     }
+    },
+    "ran_idents": [
+     "res://tests/test_green.gd::test_neg",
+     "res://tests/test_green.gd::test_pos",
+     "res://tests/test_green.gd::test_zero",
+     "res://tests/test_red_always.gd::test_red_always"
+    ],
+    "executed_scripts": [
+     "res://tests/test_green.gd",
+     "res://tests/test_red_always.gd"
+    ],
+    "skipped_scripts": [],
+    "not_run": [],
+    "timed_out": [],
+    "leg_evidence": {
+     "bundles": 1,
+     "probes_fired": 7,
+     "vacuous": false
+    },
+    "csv_log_paths": [
+     "{ROOT}/.qa-cache/runplan-harvest/ac900de487dd/leg-0000.csv_reads.jsonl",
+     "{ROOT}/.qa-cache/runplan-harvest/ac900de487dd/leg-0001.csv_reads.jsonl"
+    ],
+    "csv_completed_scripts": [
+     "res://tests/test_green.gd",
+     "res://tests/test_red_always.gd"
+    ],
+    "csv_missing_paths": [],
+    "durations": {
+     "res://tests/test_green.gd": 0.001461,
+     "res://tests/test_green.gd::test_neg": 0.000148,
+     "res://tests/test_green.gd::test_pos": 0.00021,
+     "res://tests/test_green.gd::test_zero": 0.000101,
+     "res://tests/test_red_always.gd": 0.001111,
+     "res://tests/test_red_always.gd::test_red_always": 0.000455
+    },
+    "parallelism": 2,
+    "arm_exec_s": 2.344,
+    "prep_s": 0.206,
+    "leg_walls": {
+     "leg-0000": 2.0815,
+     "leg-0001": 2.1138
+    },
+    "leg_sizes": {
+     "leg-0000": 1,
+     "leg-0001": 1
+    }
+   },
+   "files": {
+    "{ROOT}/.qa-cache/runplan-harvest/ac900de487dd/leg-0000.csv_reads.jsonl": "{\"heartbeat\":\"ck18f6dd594cdbe51f\",\"pid\":1910562}\n",
+    "{ROOT}/.qa-cache/runplan-harvest/ac900de487dd/leg-0001.csv_reads.jsonl": "{\"heartbeat\":\"ck18f6dd594cdbe51f\",\"pid\":1910576}\n"
+   }
+  },
   {
    "site": "worker_leg",
    "sig": {
@@ -123,8 +262,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 549,
-     "reload_ms": 169
+     "gut_ms": 587,
+     "reload_ms": 211
     },
     "bail_info": {
      "bail": false,
@@ -243,8 +382,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 2
+     "gut_ms": 502,
+     "reload_ms": 3
     },
     "bail_info": {
      "bail": true,
@@ -363,8 +502,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 2
+     "gut_ms": 497,
+     "reload_ms": 3
     },
     "bail_info": {
      "bail": true,
@@ -492,7 +631,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
+     "gut_ms": 501,
      "reload_ms": 3
     },
     "bail_info": {
@@ -594,8 +733,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 2
+     "gut_ms": 501,
+     "reload_ms": 3
     },
     "bail_info": {
      "bail": false,
@@ -705,8 +844,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 2
+     "gut_ms": 497,
+     "reload_ms": 3
     },
     "bail_info": {
      "bail": true,
@@ -816,7 +955,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
+     "gut_ms": 500,
      "reload_ms": 2
     },
     "bail_info": {
@@ -927,7 +1066,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
+     "gut_ms": 501,
      "reload_ms": 3
     },
     "bail_info": {
@@ -1039,7 +1178,7 @@
     ],
     "timings": {
      "gut_ms": 499,
-     "reload_ms": 3
+     "reload_ms": 4
     },
     "bail_info": {
      "bail": true,
@@ -1158,8 +1297,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 2
+     "gut_ms": 485,
+     "reload_ms": 4
     },
     "bail_info": {
      "bail": true,
@@ -1278,8 +1417,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
-     "reload_ms": 3
+     "gut_ms": 501,
+     "reload_ms": 4
     },
     "bail_info": {
      "bail": true,
@@ -1389,8 +1528,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 503,
-     "reload_ms": 2
+     "gut_ms": 496,
+     "reload_ms": 3
     },
     "bail_info": {
      "bail": true,
@@ -1491,8 +1630,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 2
+     "gut_ms": 495,
+     "reload_ms": 6
     },
     "bail_info": {
      "bail": false,
@@ -1602,8 +1741,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 503,
-     "reload_ms": 3
+     "gut_ms": 493,
+     "reload_ms": 5
     },
     "bail_info": {
      "bail": true,
@@ -1713,8 +1852,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 2
+     "gut_ms": 492,
+     "reload_ms": 5
     },
     "bail_info": {
      "bail": true,
@@ -1739,6 +1878,145 @@
     "scripts_dropped": [],
     "wait_s": null,
     "gut_diagnostics": []
+   }
+  },
+  {
+   "site": "ledger_gut_inst",
+   "sig": {
+    "m": "inst",
+    "root": "{ROOT}",
+    "inst": [
+     "src/calc_sign.gd"
+    ],
+    "scripts": [
+     "res://tests/test_green.gd",
+     "res://tests/test_red_always.gd"
+    ],
+    "timeout_s": 120,
+    "workers": 2,
+    "gut_dirs": [
+     "res://tests"
+    ],
+    "templates": "{'src/calc_sign.gd': {'abs': '{ROOT}/src/calc_sign.gd', 'src': 'extends RefCounted\\nfunc sign(x: int) -> int:\\n\\tif x > 0:\\n\\t\\treturn 1\\n\\tif x < 0:\\n\\t\\treturn -1\\n\\treturn 0\\n\\nfunc gate(v: int) -> bool:\\n\\tif v >= 10:\\n\\t\\treturn true\\n\\treturn false\\n', 'template': 'extends RefCounted\\nfunc sign(x: int) -> int:\\n\\t__qa_cov_probe_m_d13568cd[0] = 1\\n\\tvar __qa_cov_probe_t0 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t0 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t0 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t0 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t0 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k0 = __qa_cov_probe_a_d13568cd[2].get_or_add(0, {})\\n\\t\\t__qa_cov_probe_k0[__qa_cov_probe_t0 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][0] = __qa_cov_probe_a_d13568cd[3].get(0, 0) + 1\\n\\t\\tvar __qa_cov_probe_p0 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p0 >= 0 and __qa_cov_probe_p0 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p0] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p0] + 1\\n\\tif x > 0:\\n\\t\\t__qa_cov_probe_m_d13568cd[1] = 1\\n\\t\\tvar __qa_cov_probe_t1 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\t\\tif __qa_cov_probe_t1 > 0:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t1 - 1] = 1\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t1 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t1 - 1] + 1\\n\\t\\t\\tvar __qa_cov_probe_k1 = __qa_cov_probe_a_d13568cd[2].get_or_add(1, {})\\n\\t\\t\\t__qa_cov_probe_k1[__qa_cov_probe_t1 - 1] = 1\\n\\t\\telse:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[3][1] = __qa_cov_probe_a_d13568cd[3].get(1, 0) + 1\\n\\t\\t\\tvar __qa_cov_probe_p1 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\t\\tif __qa_cov_probe_p1 >= 0 and __qa_cov_probe_p1 <= 3:\\n\\t\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p1] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p1] + 1\\n\\t\\treturn 1\\n\\t__qa_cov_probe_m_d13568cd[2] = 1\\n\\tvar __qa_cov_probe_t2 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t2 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t2 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t2 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t2 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k2 = __qa_cov_probe_a_d13568cd[2].get_or_add(2, {})\\n\\t\\t__qa_cov_probe_k2[__qa_cov_probe_t2 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][2] = __qa_cov_probe_a_d13568cd[3].get(2, 0) + 1\\n\\t\\tvar __qa_cov_probe_p2 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p2 >= 0 and __qa_cov_probe_p2 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p2] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p2] + 1\\n\\tif x < 0:\\n\\t\\t__qa_cov_probe_m_d13568cd[3] = 1\\n\\t\\tvar __qa_cov_probe_t3 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\t\\tif __qa_cov_probe_t3 > 0:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t3 - 1] = 1\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t3 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t3 - 1] + 1\\n\\t\\t\\tvar __qa_cov_probe_k3 = __qa_cov_probe_a_d13568cd[2].get_or_add(3, {})\\n\\t\\t\\t__qa_cov_probe_k3[__qa_cov_probe_t3 - 1] = 1\\n\\t\\telse:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[3][3] = __qa_cov_probe_a_d13568cd[3].get(3, 0) + 1\\n\\t\\t\\tvar __qa_cov_probe_p3 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\t\\tif __qa_cov_probe_p3 >= 0 and __qa_cov_probe_p3 <= 3:\\n\\t\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p3] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p3] + 1\\n\\t\\treturn -1\\n\\t__qa_cov_probe_m_d13568cd[4] = 1\\n\\tvar __qa_cov_probe_t4 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t4 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t4 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t4 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t4 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k4 = __qa_cov_probe_a_d13568cd[2].get_or_add(4, {})\\n\\t\\t__qa_cov_probe_k4[__qa_cov_probe_t4 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][4] = __qa_cov_probe_a_d13568cd[3].get(4, 0) + 1\\n\\t\\tvar __qa_cov_probe_p4 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p4 >= 0 and __qa_cov_probe_p4 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p4] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p4] + 1\\n\\treturn 0\\n\\nfunc gate(v: int) -> bool:\\n\\t__qa_cov_probe_m_d13568cd[5] = 1\\n\\tvar __qa_cov_probe_t5 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t5 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t5 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t5 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t5 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k5 = __qa_cov_probe_a_d13568cd[2].get_or_add(5, {})\\n\\t\\t__qa_cov_probe_k5[__qa_cov_probe_t5 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][5] = __qa_cov_probe_a_d13568cd[3].get(5, 0) + 1\\n\\t\\tvar __qa_cov_probe_p5 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p5 >= 0 and __qa_cov_probe_p5 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p5] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p5] + 1\\n\\tif v >= 10:\\n\\t\\t__qa_cov_probe_m_d13568cd[6] = 1\\n\\t\\tvar __qa_cov_probe_t6 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\t\\tif __qa_cov_probe_t6 > 0:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t6 - 1] = 1\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t6 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t6 - 1] + 1\\n\\t\\t\\tvar __qa_cov_probe_k6 = __qa_cov_probe_a_d13568cd[2].get_or_add(6, {})\\n\\t\\t\\t__qa_cov_probe_k6[__qa_cov_probe_t6 - 1] = 1\\n\\t\\telse:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[3][6] = __qa_cov_probe_a_d13568cd[3].get(6, 0) + 1\\n\\t\\t\\tvar __qa_cov_probe_p6 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\t\\tif __qa_cov_probe_p6 >= 0 and __qa_cov_probe_p6 <= 3:\\n\\t\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p6] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p6] + 1\\n\\t\\treturn true\\n\\t__qa_cov_probe_m_d13568cd[7] = 1\\n\\tvar __qa_cov_probe_t7 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t7 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t7 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t7 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t7 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k7 = __qa_cov_probe_a_d13568cd[2].get_or_add(7, {})\\n\\t\\t__qa_cov_probe_k7[__qa_cov_probe_t7 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][7] = __qa_cov_probe_a_d13568cd[3].get(7, 0) + 1\\n\\t\\tvar __qa_cov_probe_p7 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p7 >= 0 and __qa_cov_probe_p7 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p7] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p7] + 1\\n\\treturn false\\n\\n\\n# qa-toolkit coverage probe (auto-instrumented, never in production)\\nstatic var __qa_cov_probe_sink_d13568cd: String = \"qa-coverage-hits-GQTUUIDSENTINEL-\" + str(OS.get_process_id()) + \"-d13568cd.txt\"\\nstatic var __qa_cov_probe_m_d13568cd: Array = __qa_cov_probe_reg_d13568cd()\\nstatic var __qa_cov_probe_a_d13568cd: Array = __qa_cov_probe_areg_d13568cd()\\n\\nstatic func __qa_cov_probe_areg_d13568cd() -> Array:\\n\\tvar d: Dictionary = Engine.get_meta(\"gqt_cov_attr\") if Engine.has_meta(\"gqt_cov_attr\") else {}\\n\\tvar h: Array = d.get(\"qa-coverage-attr-GQTUUIDSENTINEL-\" + str(OS.get_process_id()) + \"-d13568cd.txt\", [])\\n\\tif h.is_empty():\\n\\t\\th = [[], [], {}, {}, [0, 0, 0, 0]]\\n\\t\\td[\"qa-coverage-attr-GQTUUIDSENTINEL-\" + str(OS.get_process_id()) + \"-d13568cd.txt\"] = h\\n\\t\\tEngine.set_meta(\"gqt_cov_attr\", d)\\n\\tvar n: int = Engine.get_meta(\"gqt_cov_slot_max\", 0)\\n\\th[0].resize(n)\\n\\th[1].resize(n)\\n\\tvar i: int = 0\\n\\twhile i < n:\\n\\t\\th[0][i] = 0\\n\\t\\th[1][i] = 0\\n\\t\\ti += 1\\n\\treturn h\\n\\nstatic func __qa_cov_probe_reg_d13568cd() -> Array:\\n\\tvar d: Dictionary = Engine.get_meta(\"gqt_cov_marks\") if Engine.has_meta(\"gqt_cov_marks\") else {}\\n\\tvar arr: Array = d.get(__qa_cov_probe_sink_d13568cd, [])\\n\\tarr.resize(8)\\n\\td[__qa_cov_probe_sink_d13568cd] = arr\\n\\tEngine.set_meta(\"gqt_cov_marks\", d)\\n\\treturn arr\\n', 'probe_lines': [3, 4, 5, 6, 7, 10, 11, 12], 'block_map': {3: [3], 4: [4], 5: [5], 6: [6], 7: [7], 10: [10], 11: [11], 12: [12]}, 'key8': 'd13568cd', 'registry': {'registry_version': 'func-registry/1', 'file': 'src/calc_sign.gd', 'sha256': 'd99350e7d6f9f4e94629b3c280a699e98bc5ae54829a81d2135f1a14a41f9947', 'parse': 'ok', 'entries': [{'fid': 'src/calc_sign.gd::sign', 'name': 'sign', 'kind': 'func_def', 'lex_scope': [], 'occurrence': 1, 'host_fid': None, 'static': False, 'instrumentable': True, 'start_line': 2, 'end_line': 8, 'body_hash': 'f09570189e2d', 'cc_oracle': 3, 'lambda_gap': 0}, {'fid': 'src/calc_sign.gd::gate', 'name': 'gate', 'kind': 'func_def', 'lex_scope': [], 'occurrence': 1, 'host_fid': None, 'static': False, 'instrumentable': True, 'start_line': 9, 'end_line': 12, 'body_hash': '787ff4e27212', 'cc_oracle': 2, 'lambda_gap': 0}], 'inner_classes': []}}}"
+   },
+   "payload": {
+    "probe_measured": true,
+    "test_to_lines": {
+     "res://tests/test_green.gd::test_neg": {
+      "src/calc_sign.gd": [
+       3,
+       5,
+       6
+      ]
+     },
+     "res://tests/test_green.gd::test_pos": {
+      "src/calc_sign.gd": [
+       3,
+       4
+      ]
+     },
+     "res://tests/test_green.gd::test_zero": {
+      "src/calc_sign.gd": [
+       3,
+       5,
+       7
+      ]
+     },
+     "res://tests/test_red_always.gd::test_red_always": {
+      "src/calc_sign.gd": [
+       3,
+       4
+      ]
+     }
+    },
+    "script_to_lines": {},
+    "test_to_functions": {
+     "res://tests/test_green.gd::test_neg": [
+      "src/calc_sign.gd::sign"
+     ],
+     "res://tests/test_green.gd::test_pos": [
+      "src/calc_sign.gd::sign"
+     ],
+     "res://tests/test_green.gd::test_zero": [
+      "src/calc_sign.gd::sign"
+     ],
+     "res://tests/test_red_always.gd::test_red_always": [
+      "src/calc_sign.gd::sign"
+     ]
+    },
+    "script_to_functions": {},
+    "verdicts": {
+     "res://tests/test_green.gd::test_neg": {
+      "verdict": "green",
+      "classification": null,
+      "script": "res://tests/test_green.gd"
+     },
+     "res://tests/test_green.gd::test_pos": {
+      "verdict": "green",
+      "classification": null,
+      "script": "res://tests/test_green.gd"
+     },
+     "res://tests/test_green.gd::test_zero": {
+      "verdict": "green",
+      "classification": null,
+      "script": "res://tests/test_green.gd"
+     },
+     "res://tests/test_red_always.gd::test_red_always": {
+      "verdict": "red",
+      "classification": "new",
+      "script": "res://tests/test_red_always.gd"
+     }
+    },
+    "ran_idents": [
+     "res://tests/test_green.gd::test_neg",
+     "res://tests/test_green.gd::test_pos",
+     "res://tests/test_green.gd::test_zero",
+     "res://tests/test_red_always.gd::test_red_always"
+    ],
+    "executed_scripts": [
+     "res://tests/test_green.gd",
+     "res://tests/test_red_always.gd"
+    ],
+    "skipped_scripts": [],
+    "not_run": [],
+    "timed_out": [],
+    "leg_evidence": {
+     "bundles": 1,
+     "probes_fired": 7,
+     "vacuous": false
+    },
+    "csv_log_paths": [
+     "{ROOT}/.qa-cache/runplan-harvest/fcf7a3799b2e/leg-0000.csv_reads.jsonl",
+     "{ROOT}/.qa-cache/runplan-harvest/fcf7a3799b2e/leg-0001.csv_reads.jsonl"
+    ],
+    "csv_completed_scripts": [
+     "res://tests/test_green.gd",
+     "res://tests/test_red_always.gd"
+    ],
+    "csv_missing_paths": [],
+    "durations": {
+     "res://tests/test_green.gd": 0.001372,
+     "res://tests/test_green.gd::test_neg": 0.000142,
+     "res://tests/test_green.gd::test_pos": 0.00023,
+     "res://tests/test_green.gd::test_zero": 0.000124,
+     "res://tests/test_red_always.gd": 0.001165,
+     "res://tests/test_red_always.gd::test_red_always": 0.000479
+    },
+    "parallelism": 2,
+    "arm_exec_s": 2.007,
+    "prep_s": 0.147,
+    "leg_walls": {
+     "leg-0001": 1.7179,
+     "leg-0000": 1.8345
+    },
+    "leg_sizes": {
+     "leg-0001": 1,
+     "leg-0000": 1
+    }
+   },
+   "files": {
+    "{ROOT}/.qa-cache/runplan-harvest/fcf7a3799b2e/leg-0000.csv_reads.jsonl": "{\"heartbeat\":\"ck18f6dd5dca3e0837\",\"pid\":1912558}\n",
+    "{ROOT}/.qa-cache/runplan-harvest/fcf7a3799b2e/leg-0001.csv_reads.jsonl": "{\"heartbeat\":\"ck18f6dd5dca3e0837\",\"pid\":1912555}\n"
    }
   },
   {
@@ -1815,8 +2093,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 588,
-     "reload_ms": 161
+     "gut_ms": 660,
+     "reload_ms": 193
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1920,8 +2198,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 492,
-     "reload_ms": 3
+     "gut_ms": 495,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2027,7 +2305,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 502,
+     "gut_ms": 498,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -2143,7 +2421,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
+     "gut_ms": 499,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -2230,8 +2508,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 502,
-     "reload_ms": 3
+     "gut_ms": 493,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2329,7 +2607,7 @@
     ],
     "timings": {
      "gut_ms": 499,
-     "reload_ms": 3
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2426,8 +2704,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 2
+     "gut_ms": 501,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2524,8 +2802,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 502,
-     "reload_ms": 2
+     "gut_ms": 496,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2622,8 +2900,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 3
+     "gut_ms": 495,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2729,7 +3007,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
+     "gut_ms": 499,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -2836,8 +3114,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 3
+     "gut_ms": 493,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3021,8 +3299,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 2
+     "gut_ms": 493,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3119,8 +3397,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 491,
-     "reload_ms": 3
+     "gut_ms": 499,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3217,8 +3495,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 3
+     "gut_ms": 493,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3304,8 +3582,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 3
+     "gut_ms": 504,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3391,8 +3669,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 503,
-     "reload_ms": 2
+     "gut_ms": 492,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3478,7 +3756,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
+     "gut_ms": 488,
      "reload_ms": 4
     },
     "bail_info": null,
@@ -3565,8 +3843,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 3
+     "gut_ms": 499,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3652,8 +3930,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 2
+     "gut_ms": 490,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3693,6 +3971,5 @@
   "line_err_mismatch": false,
   "full_err_mismatch": false
  },
- "semantic_digest": "c14e1837980c0863113d8d6b063a9a7295ce29c22d1cc9bed4ffe352e77e4d29",
- "replay_contract": "replay-fingerprint/2"
+ "semantic_digest": "589ef377ac7d860e4f7aebe3f980da1f119c76a52213eb971c25e6ca8432c5e9"
 }

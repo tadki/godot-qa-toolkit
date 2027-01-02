@@ -2,10 +2,11 @@
  "schema": "gqt-replay/1",
  "role": "case",
  "case": "case_b",
+ "replay_contract": "replay-fingerprint/2",
  "provenance": {
   "godot_version": "4.6.2.stable.official.71f334935",
   "gut_version": "9.6.0",
-  "gqt_commit": "06ec82ee",
+  "gqt_commit": "6f2db304",
   "binary_kind": "linux",
   "generated_by": "python3 tests/integration/record_c3r6_replay.py --case all"
  },
@@ -21,7 +22,6 @@
   ".gqt-scope.json": "684d03aff114aa20ee08f9795e3e458aa208ed7bb88e9b5f18b00469beb78bfd",
   ".gutconfig.json": "bec765d4d95d406260a1c8b3bbd678b3d735b1c09d81af28520f1d56c8c60abc",
   ".qa-cache/.gitignore": "cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b",
-  ".qa-cache/attribution-map.json": "ad083687a45287f6e44b455816f54907e97396b8d74e638811f763f455b471c9",
   "addons/gqt_gherkin/features/demo.feature": "63142f358deb7daf06a820b69fedeecab6497d8376eccd62f97d1155df48e77a",
   "addons/gqt_gherkin/harness.gd": "ce8dbf92b6480a96592d11c0cc9ebe9104fa82c4f4a2803adb963452895c49bc",
   "addons/gqt_gherkin/harness.gd.uid": "0a8b760a08d04ca10824ed5b55c68750c201ea000983d79eb2daa1adb275c936",
@@ -50,181 +50,229 @@
  },
  "entries": [
   {
-   "site": "measurement_gut",
+   "site": "ledger_gut_uninst",
    "sig": {
+    "m": "uninst",
     "root": "{ROOT}",
-    "gut_args": [
-     "-gdir=res://tests",
-     "-ginclude_subdirs",
-     "-gselect=test_new_red_cov.gd",
-     "-gpre_run_script=res://addons/gqt_cov_pre_hook.gd"
+    "scripts": [
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_new_red_nocov.gd"
+    ],
+    "timeout_s": 600,
+    "workers": 1,
+    "mark_current_test": true,
+    "gut_dirs": [
+     "res://tests"
     ]
-   },
-   "rc": 1,
-   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_new_red_cov.gd\n\u001b[0m* test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n      at line 5\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_new_red_cov.gd\n\u001b[0m- test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n          at line 5\n\nTotals\n------\nScripts               1\nTests                 1\nPassing Tests      none\nFailing Tests         1\nAsserts             1/2\nTime {T}s\n\n\nRan Scripts matching \"test_new_red_cov.gd\"\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\n",
-   "err": ""
-  },
-  {
-   "site": "measurement_gut",
-   "sig": {
-    "root": "{ROOT}",
-    "gut_args": [
-     "-gdir=res://tests",
-     "-ginclude_subdirs",
-     "-gselect=test_new_red_nocov.gd",
-     "-gpre_run_script=res://addons/gqt_cov_pre_hook.gd"
-    ]
-   },
-   "rc": 1,
-   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_new_red_nocov.gd\n\u001b[0m* test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n      at line 3\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_new_red_nocov.gd\n\u001b[0m- test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n          at line 3\n\nTotals\n------\nScripts               1\nTests                 1\nPassing Tests      none\nFailing Tests         1\nAsserts             0/1\nTime {T}s\n\n\nRan Scripts matching \"test_new_red_nocov.gd\"\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\n",
-   "err": ""
-  },
-  {
-   "site": "attr_merged",
-   "sig": {
-    "rel": "src/calc_sign.gd"
    },
    "payload": {
-    "__pairs__": [
-     [
-      3524774,
-      {
-       "seen": {
-        "__set__": [
-         1
-        ]
-       },
-       "cnt": {
-        "__pairs__": [
-         [
-          1,
-          2
-         ]
-        ]
-       },
-       "fn": {
-        "__pairs__": [
-         [
-          5,
-          {
-           "__set__": [
-            1
-           ]
-          }
-         ],
-         [
-          6,
-          {
-           "__set__": [
-            1
-           ]
-          }
-         ]
-        ]
-       },
-       "unattr_counts": {},
-       "phases": [
-        0,
-        0,
-        0,
-        0
-       ]
-      }
-     ]
-    ]
+    "probe_measured": false,
+    "test_to_lines": {},
+    "script_to_lines": {},
+    "test_to_functions": {},
+    "script_to_functions": {},
+    "verdicts": {
+     "res://tests/test_new_red_cov.gd::test_new_red_cov": {
+      "verdict": "red",
+      "classification": "new",
+      "script": "res://tests/test_new_red_cov.gd"
+     },
+     "res://tests/test_new_red_nocov.gd::test_new_red_nocov": {
+      "verdict": "red",
+      "classification": "new",
+      "script": "res://tests/test_new_red_nocov.gd"
+     }
+    },
+    "ran_idents": [
+     "res://tests/test_new_red_cov.gd::test_new_red_cov",
+     "res://tests/test_new_red_nocov.gd::test_new_red_nocov"
+    ],
+    "executed_scripts": [
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_new_red_nocov.gd"
+    ],
+    "skipped_scripts": [],
+    "not_run": [],
+    "timed_out": [],
+    "leg_evidence": {},
+    "csv_log_paths": [
+     "{ROOT}/.qa-cache/runplan-harvest/63aed084b2fc/leg-0000.csv_reads.jsonl"
+    ],
+    "csv_completed_scripts": [
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_new_red_nocov.gd"
+    ],
+    "csv_missing_paths": [],
+    "durations": {},
+    "parallelism": 1,
+    "arm_exec_s": 1.614
+   },
+   "files": {
+    "{ROOT}/.qa-cache/runplan-harvest/63aed084b2fc/leg-0000.csv_reads.jsonl": "{\"heartbeat\":\"test_mark\",\"pid\":1849563}\n"
    }
   },
   {
-   "site": "registries",
+   "site": "ledger_gut_inst",
    "sig": {
+    "m": "inst",
     "root": "{ROOT}",
-    "run_uuid": "{UUID}",
-    "consume": true
+    "inst": [
+     "src/calc_sign.gd"
+    ],
+    "scripts": [
+     "res://tests/test_green.gd",
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_red_always.gd"
+    ],
+    "timeout_s": 600,
+    "workers": 3,
+    "gut_dirs": [
+     "res://tests"
+    ],
+    "templates": "{'src/calc_sign.gd': {'abs': '{ROOT}/src/calc_sign.gd', 'src': 'extends RefCounted\\nfunc sign(x: int) -> int:\\n\\tif x > 0:\\n\\t\\treturn 1\\n\\tif x < 0:\\n\\t\\treturn -1\\n\\treturn 0\\n\\nfunc gate(v: int) -> bool:\\n\\tif v >= 10:\\n\\t\\treturn true\\n\\treturn false\\n', 'template': 'extends RefCounted\\nfunc sign(x: int) -> int:\\n\\t__qa_cov_probe_m_d13568cd[0] = 1\\n\\tvar __qa_cov_probe_t0 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t0 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t0 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t0 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t0 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k0 = __qa_cov_probe_a_d13568cd[2].get_or_add(0, {})\\n\\t\\t__qa_cov_probe_k0[__qa_cov_probe_t0 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][0] = __qa_cov_probe_a_d13568cd[3].get(0, 0) + 1\\n\\t\\tvar __qa_cov_probe_p0 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p0 >= 0 and __qa_cov_probe_p0 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p0] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p0] + 1\\n\\tif x > 0:\\n\\t\\t__qa_cov_probe_m_d13568cd[1] = 1\\n\\t\\tvar __qa_cov_probe_t1 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\t\\tif __qa_cov_probe_t1 > 0:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t1 - 1] = 1\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t1 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t1 - 1] + 1\\n\\t\\t\\tvar __qa_cov_probe_k1 = __qa_cov_probe_a_d13568cd[2].get_or_add(1, {})\\n\\t\\t\\t__qa_cov_probe_k1[__qa_cov_probe_t1 - 1] = 1\\n\\t\\telse:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[3][1] = __qa_cov_probe_a_d13568cd[3].get(1, 0) + 1\\n\\t\\t\\tvar __qa_cov_probe_p1 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\t\\tif __qa_cov_probe_p1 >= 0 and __qa_cov_probe_p1 <= 3:\\n\\t\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p1] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p1] + 1\\n\\t\\treturn 1\\n\\t__qa_cov_probe_m_d13568cd[2] = 1\\n\\tvar __qa_cov_probe_t2 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t2 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t2 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t2 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t2 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k2 = __qa_cov_probe_a_d13568cd[2].get_or_add(2, {})\\n\\t\\t__qa_cov_probe_k2[__qa_cov_probe_t2 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][2] = __qa_cov_probe_a_d13568cd[3].get(2, 0) + 1\\n\\t\\tvar __qa_cov_probe_p2 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p2 >= 0 and __qa_cov_probe_p2 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p2] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p2] + 1\\n\\tif x < 0:\\n\\t\\t__qa_cov_probe_m_d13568cd[3] = 1\\n\\t\\tvar __qa_cov_probe_t3 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\t\\tif __qa_cov_probe_t3 > 0:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t3 - 1] = 1\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t3 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t3 - 1] + 1\\n\\t\\t\\tvar __qa_cov_probe_k3 = __qa_cov_probe_a_d13568cd[2].get_or_add(3, {})\\n\\t\\t\\t__qa_cov_probe_k3[__qa_cov_probe_t3 - 1] = 1\\n\\t\\telse:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[3][3] = __qa_cov_probe_a_d13568cd[3].get(3, 0) + 1\\n\\t\\t\\tvar __qa_cov_probe_p3 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\t\\tif __qa_cov_probe_p3 >= 0 and __qa_cov_probe_p3 <= 3:\\n\\t\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p3] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p3] + 1\\n\\t\\treturn -1\\n\\t__qa_cov_probe_m_d13568cd[4] = 1\\n\\tvar __qa_cov_probe_t4 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t4 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t4 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t4 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t4 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k4 = __qa_cov_probe_a_d13568cd[2].get_or_add(4, {})\\n\\t\\t__qa_cov_probe_k4[__qa_cov_probe_t4 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][4] = __qa_cov_probe_a_d13568cd[3].get(4, 0) + 1\\n\\t\\tvar __qa_cov_probe_p4 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p4 >= 0 and __qa_cov_probe_p4 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p4] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p4] + 1\\n\\treturn 0\\n\\nfunc gate(v: int) -> bool:\\n\\t__qa_cov_probe_m_d13568cd[5] = 1\\n\\tvar __qa_cov_probe_t5 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t5 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t5 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t5 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t5 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k5 = __qa_cov_probe_a_d13568cd[2].get_or_add(5, {})\\n\\t\\t__qa_cov_probe_k5[__qa_cov_probe_t5 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][5] = __qa_cov_probe_a_d13568cd[3].get(5, 0) + 1\\n\\t\\tvar __qa_cov_probe_p5 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p5 >= 0 and __qa_cov_probe_p5 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p5] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p5] + 1\\n\\tif v >= 10:\\n\\t\\t__qa_cov_probe_m_d13568cd[6] = 1\\n\\t\\tvar __qa_cov_probe_t6 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\t\\tif __qa_cov_probe_t6 > 0:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t6 - 1] = 1\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t6 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t6 - 1] + 1\\n\\t\\t\\tvar __qa_cov_probe_k6 = __qa_cov_probe_a_d13568cd[2].get_or_add(6, {})\\n\\t\\t\\t__qa_cov_probe_k6[__qa_cov_probe_t6 - 1] = 1\\n\\t\\telse:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[3][6] = __qa_cov_probe_a_d13568cd[3].get(6, 0) + 1\\n\\t\\t\\tvar __qa_cov_probe_p6 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\t\\tif __qa_cov_probe_p6 >= 0 and __qa_cov_probe_p6 <= 3:\\n\\t\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p6] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p6] + 1\\n\\t\\treturn true\\n\\t__qa_cov_probe_m_d13568cd[7] = 1\\n\\tvar __qa_cov_probe_t7 = Engine.get_meta(\"gqt_cov_slot\", 0)\\n\\tif __qa_cov_probe_t7 > 0:\\n\\t\\t__qa_cov_probe_a_d13568cd[0][__qa_cov_probe_t7 - 1] = 1\\n\\t\\t__qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t7 - 1] = __qa_cov_probe_a_d13568cd[1][__qa_cov_probe_t7 - 1] + 1\\n\\t\\tvar __qa_cov_probe_k7 = __qa_cov_probe_a_d13568cd[2].get_or_add(7, {})\\n\\t\\t__qa_cov_probe_k7[__qa_cov_probe_t7 - 1] = 1\\n\\telse:\\n\\t\\t__qa_cov_probe_a_d13568cd[3][7] = __qa_cov_probe_a_d13568cd[3].get(7, 0) + 1\\n\\t\\tvar __qa_cov_probe_p7 = Engine.get_meta(\"gqt_cov_phase\", 0)\\n\\t\\tif __qa_cov_probe_p7 >= 0 and __qa_cov_probe_p7 <= 3:\\n\\t\\t\\t__qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p7] = __qa_cov_probe_a_d13568cd[4][__qa_cov_probe_p7] + 1\\n\\treturn false\\n\\n\\n# qa-toolkit coverage probe (auto-instrumented, never in production)\\nstatic var __qa_cov_probe_sink_d13568cd: String = \"qa-coverage-hits-GQTUUIDSENTINEL-\" + str(OS.get_process_id()) + \"-d13568cd.txt\"\\nstatic var __qa_cov_probe_m_d13568cd: Array = __qa_cov_probe_reg_d13568cd()\\nstatic var __qa_cov_probe_a_d13568cd: Array = __qa_cov_probe_areg_d13568cd()\\n\\nstatic func __qa_cov_probe_areg_d13568cd() -> Array:\\n\\tvar d: Dictionary = Engine.get_meta(\"gqt_cov_attr\") if Engine.has_meta(\"gqt_cov_attr\") else {}\\n\\tvar h: Array = d.get(\"qa-coverage-attr-GQTUUIDSENTINEL-\" + str(OS.get_process_id()) + \"-d13568cd.txt\", [])\\n\\tif h.is_empty():\\n\\t\\th = [[], [], {}, {}, [0, 0, 0, 0]]\\n\\t\\td[\"qa-coverage-attr-GQTUUIDSENTINEL-\" + str(OS.get_process_id()) + \"-d13568cd.txt\"] = h\\n\\t\\tEngine.set_meta(\"gqt_cov_attr\", d)\\n\\tvar n: int = Engine.get_meta(\"gqt_cov_slot_max\", 0)\\n\\th[0].resize(n)\\n\\th[1].resize(n)\\n\\tvar i: int = 0\\n\\twhile i < n:\\n\\t\\th[0][i] = 0\\n\\t\\th[1][i] = 0\\n\\t\\ti += 1\\n\\treturn h\\n\\nstatic func __qa_cov_probe_reg_d13568cd() -> Array:\\n\\tvar d: Dictionary = Engine.get_meta(\"gqt_cov_marks\") if Engine.has_meta(\"gqt_cov_marks\") else {}\\n\\tvar arr: Array = d.get(__qa_cov_probe_sink_d13568cd, [])\\n\\tarr.resize(8)\\n\\td[__qa_cov_probe_sink_d13568cd] = arr\\n\\tEngine.set_meta(\"gqt_cov_marks\", d)\\n\\treturn arr\\n', 'probe_lines': [3, 4, 5, 6, 7, 10, 11, 12], 'block_map': {3: [3], 4: [4], 5: [5], 6: [6], 7: [7], 10: [10], 11: [11], 12: [12]}, 'key8': 'd13568cd', 'registry': {'registry_version': 'func-registry/1', 'file': 'src/calc_sign.gd', 'sha256': 'd99350e7d6f9f4e94629b3c280a699e98bc5ae54829a81d2135f1a14a41f9947', 'parse': 'ok', 'entries': [{'fid': 'src/calc_sign.gd::sign', 'name': 'sign', 'kind': 'func_def', 'lex_scope': [], 'occurrence': 1, 'host_fid': None, 'static': False, 'instrumentable': True, 'start_line': 2, 'end_line': 8, 'body_hash': 'f09570189e2d', 'cc_oracle': 3, 'lambda_gap': 0}, {'fid': 'src/calc_sign.gd::gate', 'name': 'gate', 'kind': 'func_def', 'lex_scope': [], 'occurrence': 1, 'host_fid': None, 'static': False, 'instrumentable': True, 'start_line': 9, 'end_line': 12, 'body_hash': '787ff4e27212', 'cc_oracle': 2, 'lambda_gap': 0}], 'inner_classes': []}}}"
    },
-   "payload": [
-    {
-     "__pairs__": [
-      [
-       3524774,
-       {
-        "__pairs__": [
-         [
-          1,
-          "res://tests/test_new_red_cov.gd::test_new_red_cov"
-         ]
-        ]
-       }
-      ],
-      [
-       3524995,
-       {
-        "__pairs__": [
-         [
-          1,
-          "res://tests/test_new_red_nocov.gd::test_new_red_nocov"
-         ]
-        ]
-       }
+   "payload": {
+    "probe_measured": true,
+    "test_to_lines": {
+     "res://tests/test_green.gd::test_neg": {
+      "src/calc_sign.gd": [
+       3,
+       5,
+       6
       ]
+     },
+     "res://tests/test_green.gd::test_pos": {
+      "src/calc_sign.gd": [
+       3,
+       4
+      ]
+     },
+     "res://tests/test_green.gd::test_zero": {
+      "src/calc_sign.gd": [
+       3,
+       5,
+       7
+      ]
+     },
+     "res://tests/test_new_red_cov.gd::test_new_red_cov": {
+      "src/calc_sign.gd": [
+       10,
+       11
+      ]
+     },
+     "res://tests/test_red_always.gd::test_red_always": {
+      "src/calc_sign.gd": [
+       3,
+       4
+      ]
+     }
+    },
+    "script_to_lines": {},
+    "test_to_functions": {
+     "res://tests/test_green.gd::test_neg": [
+      "src/calc_sign.gd::sign"
+     ],
+     "res://tests/test_green.gd::test_pos": [
+      "src/calc_sign.gd::sign"
+     ],
+     "res://tests/test_green.gd::test_zero": [
+      "src/calc_sign.gd::sign"
+     ],
+     "res://tests/test_new_red_cov.gd::test_new_red_cov": [
+      "src/calc_sign.gd::gate"
+     ],
+     "res://tests/test_red_always.gd::test_red_always": [
+      "src/calc_sign.gd::sign"
      ]
     },
-    {
-     "__pairs__": [
-      [
-       3524774,
-       {
-        "__pairs__": [
-         [
-          0,
-          "res://tests/test_new_red_cov.gd"
-         ]
-        ]
-       }
-      ],
-      [
-       3524995,
-       {
-        "__pairs__": [
-         [
-          0,
-          "res://tests/test_new_red_nocov.gd"
-         ]
-        ]
-       }
-      ]
-     ]
+    "script_to_functions": {},
+    "verdicts": {
+     "res://tests/test_green.gd::test_neg": {
+      "verdict": "green",
+      "classification": null,
+      "script": "res://tests/test_green.gd"
+     },
+     "res://tests/test_green.gd::test_pos": {
+      "verdict": "green",
+      "classification": null,
+      "script": "res://tests/test_green.gd"
+     },
+     "res://tests/test_green.gd::test_zero": {
+      "verdict": "green",
+      "classification": null,
+      "script": "res://tests/test_green.gd"
+     },
+     "res://tests/test_new_red_cov.gd::test_new_red_cov": {
+      "verdict": "red",
+      "classification": "new",
+      "script": "res://tests/test_new_red_cov.gd"
+     },
+     "res://tests/test_red_always.gd::test_red_always": {
+      "verdict": "red",
+      "classification": "new",
+      "script": "res://tests/test_red_always.gd"
+     }
+    },
+    "ran_idents": [
+     "res://tests/test_green.gd::test_neg",
+     "res://tests/test_green.gd::test_pos",
+     "res://tests/test_green.gd::test_zero",
+     "res://tests/test_new_red_cov.gd::test_new_red_cov",
+     "res://tests/test_red_always.gd::test_red_always"
+    ],
+    "executed_scripts": [
+     "res://tests/test_green.gd",
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_red_always.gd"
+    ],
+    "skipped_scripts": [],
+    "not_run": [],
+    "timed_out": [],
+    "leg_evidence": {
+     "bundles": 1,
+     "probes_fired": 9,
+     "vacuous": false
+    },
+    "csv_log_paths": [
+     "{ROOT}/.qa-cache/runplan-harvest/a52deae1e574/leg-0000.csv_reads.jsonl",
+     "{ROOT}/.qa-cache/runplan-harvest/a52deae1e574/leg-0001.csv_reads.jsonl",
+     "{ROOT}/.qa-cache/runplan-harvest/a52deae1e574/leg-0002.csv_reads.jsonl"
+    ],
+    "csv_completed_scripts": [
+     "res://tests/test_green.gd",
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_red_always.gd"
+    ],
+    "csv_missing_paths": [],
+    "durations": {
+     "res://tests/test_green.gd": 0.000983,
+     "res://tests/test_green.gd::test_neg": 8.7e-05,
+     "res://tests/test_green.gd::test_pos": 0.000166,
+     "res://tests/test_green.gd::test_zero": 8.4e-05,
+     "res://tests/test_new_red_cov.gd": 0.000986,
+     "res://tests/test_new_red_cov.gd::test_new_red_cov": 0.000435,
+     "res://tests/test_red_always.gd": 0.000823,
+     "res://tests/test_red_always.gd::test_red_always": 0.000336
+    },
+    "parallelism": 3,
+    "arm_exec_s": 8.299,
+    "prep_s": 0.219,
+    "leg_walls": {
+     "leg-0001": 1.6226,
+     "leg-0000": 7.924,
+     "leg-0002": 8.0475
+    },
+    "leg_sizes": {
+     "leg-0001": 1,
+     "leg-0000": 1,
+     "leg-0002": 1
     }
-   ]
-  },
-  {
-   "site": "measurement_gut",
-   "sig": {
-    "root": "{ROOT}",
-    "gut_args": [
-     "-gdir=res://tests",
-     "-ginclude_subdirs",
-     "-gselect=test_new_red_cov.gd",
-     "-gexit"
-    ]
    },
-   "rc": 1,
-   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_new_red_cov.gd\n\u001b[0m* test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n      at line 5\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_new_red_cov.gd\n\u001b[0m- test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n          at line 5\n\nTotals\n------\nScripts               1\nTests                 1\nPassing Tests      none\nFailing Tests         1\nAsserts             1/2\nTime {T}s\n\n\nRan Scripts matching \"test_new_red_cov.gd\"\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\n",
-   "err": ""
-  },
-  {
-   "site": "measurement_gut",
-   "sig": {
-    "root": "{ROOT}",
-    "gut_args": [
-     "-gdir=res://tests",
-     "-ginclude_subdirs",
-     "-gselect=test_new_red_nocov.gd",
-     "-gexit"
-    ]
-   },
-   "rc": 1,
-   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_new_red_nocov.gd\n\u001b[0m* test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n      at line 3\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_new_red_nocov.gd\n\u001b[0m- test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n          at line 3\n\nTotals\n------\nScripts               1\nTests                 1\nPassing Tests      none\nFailing Tests         1\nAsserts             0/1\nTime {T}s\n\n\nRan Scripts matching \"test_new_red_nocov.gd\"\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\n",
-   "err": ""
+   "files": {
+    "{ROOT}/.qa-cache/runplan-harvest/a52deae1e574/leg-0000.csv_reads.jsonl": "{\"heartbeat\":\"ck18f6dd342ecd553b\",\"pid\":1859212}\n",
+    "{ROOT}/.qa-cache/runplan-harvest/a52deae1e574/leg-0001.csv_reads.jsonl": "{\"heartbeat\":\"ck18f6dd342ecd553b\",\"pid\":1856446}\n",
+    "{ROOT}/.qa-cache/runplan-harvest/a52deae1e574/leg-0002.csv_reads.jsonl": "{\"heartbeat\":\"ck18f6dd342ecd553b\",\"pid\":1859287}\n"
+   }
   },
   {
    "site": "worker_leg",
@@ -321,8 +369,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 624,
-     "reload_ms": 192
+     "gut_ms": 670,
+     "reload_ms": 232
     },
     "bail_info": null,
     "skip_red_info": {
@@ -429,8 +477,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 3
+     "gut_ms": 491,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -541,8 +589,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 494,
-     "reload_ms": 5
+     "gut_ms": 495,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -662,8 +710,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
-     "reload_ms": 3
+     "gut_ms": 489,
+     "reload_ms": 8
     },
     "bail_info": null,
     "skip_red_info": {
@@ -754,8 +802,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 3
+     "gut_ms": 494,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -857,8 +905,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
-     "reload_ms": 4
+     "gut_ms": 491,
+     "reload_ms": 7
     },
     "bail_info": null,
     "skip_red_info": {
@@ -960,8 +1008,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
-     "reload_ms": 3
+     "gut_ms": 489,
+     "reload_ms": 7
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1064,7 +1112,7 @@
     ],
     "timings": {
      "gut_ms": 497,
-     "reload_ms": 3
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1166,8 +1214,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
-     "reload_ms": 3
+     "gut_ms": 500,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1278,8 +1326,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 3
+     "gut_ms": 493,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1390,8 +1438,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 3
+     "gut_ms": 500,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1493,8 +1541,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 494,
-     "reload_ms": 4
+     "gut_ms": 495,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1585,7 +1633,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 503,
+     "gut_ms": 493,
      "reload_ms": 4
     },
     "bail_info": null,
@@ -1688,8 +1736,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 489,
-     "reload_ms": 4
+     "gut_ms": 488,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1791,8 +1839,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
-     "reload_ms": 4
+     "gut_ms": 493,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1883,7 +1931,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
+     "gut_ms": 494,
      "reload_ms": 4
     },
     "bail_info": null,
@@ -1975,8 +2023,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 4
+     "gut_ms": 493,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2067,8 +2115,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 3
+     "gut_ms": 497,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2159,8 +2207,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 494,
-     "reload_ms": 3
+     "gut_ms": 493,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2251,8 +2299,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 3
+     "gut_ms": 498,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2281,8 +2329,8 @@
  "case_data": {
   "entry": {
    "verdict": "red",
-   "classification": "new",
-   "script": "res://tests/test_new_red_cov.gd"
+   "script": "res://tests/test_new_red_cov.gd",
+   "classification": "new"
   },
   "counts": {
    "mutants": 19,
@@ -2292,6 +2340,5 @@
   },
   "marked": "3/3"
  },
- "semantic_digest": "91b23c440c96db79c87bdcb539c0b7d9d2e960f7a63da50fcdce2056d3c6aeb0",
- "replay_contract": "replay-fingerprint/2"
+ "semantic_digest": "2f7d3feaefcb2eec194dc0e129cb7715cd919b488cc3cd3b832e345590899d31"
 }

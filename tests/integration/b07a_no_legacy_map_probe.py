@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import builtins
+import contextlib
 import importlib
 import io
 import json
@@ -32,6 +33,8 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
 
 
 class LegacyMapIOBlockedError(AssertionError):
@@ -170,6 +173,55 @@ def _seed(root: Path) -> None:
     })
 
 
+class _FakeWarmRunner:
+    """公开方法契约的假 GUT 执行原语（供预热原生续新夹具免引擎跑续新写回）。"""
+
+    def __init__(self, lines):
+        self.lines = lines
+
+    def _payload(self, scripts_res):
+        t2l, verdicts = {}, {}
+        for s in scripts_res:
+            ident = f"{s}::test_a"
+            t2l[ident] = {k: list(v) for k, v in self.lines.items()}
+            verdicts[ident] = {"verdict": "green", "classification": None}
+        return {
+            "probe_measured": False, "test_to_lines": t2l,
+            "script_to_lines": {}, "test_to_functions": {},
+            "script_to_functions": {}, "verdicts": verdicts,
+            "ran_idents": list(verdicts), "executed_scripts": list(scripts_res),
+            "not_run": [], "timed_out": [],
+        }
+
+    def measure_gut_instrumented(self, project_root, instrument_rels, script_names,
+                                 timeout_s, **kw):
+        from godot_qa_toolkit import toolchain_face
+        all_res = toolchain_face.gut_test_scripts(project_root)
+        wanted = {Path(s).name for s in script_names}
+        scripts_res = sorted({r for r in all_res if Path(r).name in wanted})
+        p = self._payload(scripts_res)
+        p["probe_measured"] = True
+        p["leg_evidence"] = {"bundles": 1, "probes_fired": 3, "vacuous": False}
+        p["csv_log_paths"] = []
+        p["csv_completed_scripts"] = []
+        p["csv_missing_paths"] = []
+        p["parallelism"] = 1
+        return p
+
+    def measure_gut_uninstrumented(self, project_root, script_rels, timeout_s, **kw):
+        scripts_res = [s if s.startswith("res://") else "res://" + s for s in script_rels]
+        out = self._payload(scripts_res)
+        out["csv_log_paths"] = []
+        out["csv_completed_scripts"] = []
+        out["csv_missing_paths"] = []
+        out["parallelism"] = 1
+        return out
+
+    def measure_gherkin(self, project_root, feature_keys, instrument_rels, timeout_s, **kw):
+        return {"test_to_lines": {}, "test_to_functions": {}, "verdicts": {},
+                "feature_keys": list(feature_keys), "not_run": [], "timed_out": []}
+
+
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="b07a_probe_"))
     root = tmp / "proj"
@@ -306,6 +358,206 @@ def main() -> int:
         assert chunks, (chunks, group_meta, uncovered)
         print("PROBE planning line_group_chunks OK:",
               len(chunks), "chunk(s)")
+        # ───────────────── B08-2 新增代表入口（全在拦截开启下运行） ─────────────────
+        import contextlib as _ctx
+        from types import SimpleNamespace as _NSB
+        from godot_qa_toolkit import toolchain_face as _tf
+        from godot_qa_toolkit.coverlink import MAP_PATH_METADATA_INCONSISTENT as _INCONS
+        from godot_qa_toolkit.attrmap import ledger_entry as _le
+        from godot_qa_toolkit.attrmap import ledger_cycle as _lcyc
+        from godot_qa_toolkit.attrmap import map_disclosure as _md
+        from godot_qa_toolkit.attrmap import verdict_source as _vs
+        from godot_qa_toolkit.attrmap import ledger_store as _ls
+        from godot_qa_toolkit.mutation import equivalent as _eq
+        from godot_qa_toolkit.mutation import runner_dryrun as _rd
+        from godot_qa_toolkit.mutation import plancheck as _pc
+        from godot_qa_toolkit.mutation import runner as _runner_mod
+        from godot_qa_toolkit.mutation import runner_batch as _rb
+        from tests.support import ledger_seed as _seed_h
+
+        # 12) equivalent 判定表构造（公开 query_file；含零归属行绿测不误判 missing、红测判 red）
+        old_env_sub = _tf.env_subkeys
+        _tf.env_subkeys = _seed_h.fake_env_subkeys
+        try:
+            eq_proj = _seed_h.make_project(tmp, "eq_b082", files={
+                "prod.gd": _seed_h.node_src(),
+                "tests/unit/test_a.gd": _seed_h.gut_src(["test_green0", "test_redg"]),
+            }, features=())
+            eq_recs = [
+                _seed_h.make_rec(str(eq_proj), "res://tests/unit/test_a.gd::test_green0",
+                                 "res://tests/unit/test_a.gd", {}),
+                _seed_h.make_rec(str(eq_proj), "res://tests/unit/test_a.gd::test_redg",
+                                 "res://tests/unit/test_a.gd", {"prod.gd": [2]},
+                                 verdict="red"),
+            ]
+            _seed_h.seed_ledger(eq_proj, eq_recs)
+            os.environ["GQT_MUTATION_BASELINE_SOURCE"] = "map"
+
+            def _eq_entry(guard_id):
+                return {
+                    "match": {"file": "calc.gd", "scope_id": "func:add", "scope_hash": "H1",
+                              "line": 2, "column": 11, "kind": "AOR", "operator": "+",
+                              "original": "+", "mutated": "-"},
+                    "category": "data_convention", "reason": "p", "premise": "p",
+                    "guard_tests": [guard_id], "registered_by": "probe",
+                    "date": "2027-01-02", "review_status": "accepted",
+                }
+
+            site = _NSB(line=2, column=11, kind="AOR", operator="+", original="+",
+                        mutated="-", scope_id="func:add", scope_hash="H1", stable_id="s1")
+            rg = _eq.query_file(
+                str(eq_proj), "func add(a, b):\n\treturn a + b\n", [site],
+                file_label="calc.gd",
+                project_entries=[_eq_entry("tests/unit/test_a.gd::test_green0")],
+                scopes={"func:add": "H1"})
+            assert rg.matches and not rg.ineffective, (rg.matches, rg.ineffective)
+            rr = _eq.query_file(
+                str(eq_proj), "func add(a, b):\n\treturn a + b\n", [site],
+                file_label="calc.gd",
+                project_entries=[_eq_entry("res://tests/unit/test_a.gd::test_redg")],
+                scopes={"func:add": "H1"})
+            assert rr.ineffective and rr.ineffective[0]["why"] == "guard_test_red", rr.ineffective
+            print("PROBE B08-2 equivalent verdict table OK: green_noattr_effective, red_guard_red")
+        finally:
+            _tf.env_subkeys = old_env_sub
+
+        # 13) map 源基线快照合成与薄委托壳（ledger_entry 公开接口与 verdict_source 薄委托逐字节一致）
+        from godot_qa_toolkit.gutexec.parse import parse_failures_with_scripts as _parse_fws
+        syn_le, fail_le = _le.verdict_baseline_snapshots([], str(root), "tests/unit")
+        syn_vs, fail_vs = _vs.map_baseline_snapshots([], str(root), "tests/unit")
+        assert fail_le == fail_vs == {} and syn_le == syn_vs, (syn_le, syn_vs)
+        snap_u = syn_le["tests/unit"]
+        assert snap_u["source"] == "map" and set(snap_u) == {
+            "rc", "tail", "elapsed", "source", "red_names", "red_pairs"}
+        assert isinstance(snap_u["red_pairs"], list)
+        assert isinstance(_parse_fws(snap_u["tail"]), set)
+        print("PROBE B08-2 baseline snapshot synthesis & thin shell OK:",
+              "rc=", snap_u["rc"], "red_pairs=", len(snap_u["red_pairs"]))
+
+        # 14) runner_plan map_path 派生（含无 path 走哨兵常量对象同值）
+        real_pe = _runner_mod.plan_execution
+        try:
+            seen_mp = []
+            def _spy_pe(*a, **kw):
+                seen_mp.append(kw.get("map_path"))
+                return ({}, [], [], {}, [], [])
+            _runner_mod.plan_execution = _spy_pe
+            _rb.run_mutation(
+                str(root / "systems" / "calc.gd"), str(root), budget=10, timeout_s=30,
+                tests_glob="res://tests/unit/", select_mode="line",
+                selection_meta={"source": "runtime_mapping", "mapping": {},
+                                "tests": ["res://tests/unit/test_a.gd"],
+                                "tests_glob": "res://tests/unit/", "zero_ref": False})
+            assert seen_mp and all(mp is _INCONS for mp in seen_mp), seen_mp
+            seen_mp.clear()
+            _rb.run_mutation(
+                str(root / "systems" / "calc.gd"), str(root), budget=10, timeout_s=30,
+                tests_glob="res://tests/unit/", select_mode="line",
+                selection_meta={"source": "runtime_mapping",
+                                "mapping": {"path": str(root / ".qa-cache" / "ledger-v1")},
+                                "tests": ["res://tests/unit/test_a.gd"],
+                                "tests_glob": "res://tests/unit/", "zero_ref": False})
+            assert seen_mp and all(
+                mp == str(root / ".qa-cache" / "ledger-v1") for mp in seen_mp), seen_mp
+        finally:
+            _runner_mod.plan_execution = real_pe
+        print("PROBE B08-2 runner_plan map_path derivation OK: sentinel_and_path_passthrough")
+
+        # 15) runner_dryrun 预览 map 状态与 map_bytes（账本信息量，非 stat 假值）
+        pv = _rd.dry_run_map_preview(str(root))
+        assert pv == {"present": True, "fresh": True, "reason": "map_fresh"}, pv
+        old_map_mode = os.environ.get("GQT_ATTRIBUTION_MAP_MODE")
+        os.environ["GQT_ATTRIBUTION_MAP_MODE"] = "auto"
+        buf = io.StringIO()
+        try:
+            from godot_qa_toolkit import cli as _cli
+            with _ctx.redirect_stdout(buf):
+                rc_dry = _cli.main(["mutation", str(root / "systems" / "calc.gd"),
+                                    "--project-root", str(root), "--dry-run"])
+        finally:
+            if old_map_mode is None:
+                os.environ.pop("GQT_ATTRIBUTION_MAP_MODE", None)
+            else:
+                os.environ["GQT_ATTRIBUTION_MAP_MODE"] = old_map_mode
+        assert rc_dry == 0, rc_dry
+        summary_dry = json.loads(buf.getvalue())["summary"]
+        mb = summary_dry["selection_scale"]["map_bytes"]
+        assert isinstance(mb, int) and mb > 0, summary_dry.get("selection_scale")
+        print("PROBE B08-2 runner_dryrun preview & map_bytes OK:",
+              pv["reason"], "map_bytes=", mb)
+
+        # 16) plancheck map 段（fresh 零告警；无账本 source 为 .qa-cache/ledger-v1 (ledger)）
+        old_gbin = os.environ.get("GQT_GODOT_BIN")
+        os.environ["GQT_GODOT_BIN"] = "/bin/sh"
+        try:
+            plan_fresh = _pc.static_plan(str(root), str(root / "systems" / "calc.gd"))
+            w_fresh = [p for p in plan_fresh["problems"]
+                       if p["code"] == "attribution_map_missing_or_stale"]
+            assert w_fresh == [], w_fresh
+            miss_proj = _seed_h.make_project(tmp, "pl_miss_b082", files={
+                "prod.gd": _seed_h.node_src(),
+                "tests/unit/test_a.gd": _seed_h.gut_src(["test_a"]),
+            }, features=())
+            plan_miss = _pc.static_plan(str(miss_proj), str(miss_proj / "prod.gd"))
+            w_miss = [p for p in plan_miss["problems"]
+                      if p["code"] == "attribution_map_missing_or_stale"]
+            assert len(w_miss) == 1, w_miss
+            assert w_miss[0]["source"] == ".qa-cache/ledger-v1 (ledger)", w_miss[0]
+            assert w_miss[0]["evidence"]["present"] is False
+        finally:
+            if old_gbin is None:
+                os.environ.pop("GQT_GODOT_BIN", None)
+            else:
+                os.environ["GQT_GODOT_BIN"] = old_gbin
+        print("PROBE B08-2 plancheck map section OK: fresh_clean, missing_source_ledger_v1")
+
+        # 17) map_disclosure.warm_map_if_enabled（fresh 短路 + stale 非硬链目录原生续新零旧图）
+        old_mode2 = os.environ.get("GQT_ATTRIBUTION_MAP_MODE")
+        old_env_sub2 = _tf.env_subkeys
+        real_rl = _le.refresh_ledger
+        try:
+            os.environ["GQT_ATTRIBUTION_MAP_MODE"] = "auto"
+            _tf.env_subkeys = _seed_h.fake_env_subkeys
+            w_proj = _seed_h.make_project(tmp, "warm_stale_b082", files={
+                "prod.gd": _seed_h.node_src(),
+                "tests/unit/test_a.gd": _seed_h.gut_src(["test_a"]),
+            }, features=())
+            w_root = str(w_proj)
+            _seed_h.seed_ledger(w_proj, [
+                _seed_h.make_rec(w_root, "res://tests/unit/test_a.gd::test_a",
+                                 "res://tests/unit/test_a.gd", {"prod.gd": [2]}),
+            ])
+            # /tmp 非硬链复制件：再复制到独立新目录改内容造 stale，绝不就地改种子
+            w_copy_root = str(tmp / "warm_stale_copy")
+            shutil.copytree(w_root, w_copy_root, copy_function=shutil.copy2)
+            (Path(w_copy_root) / "prod.gd").write_text(
+                _seed_h.node_src() + "# stale drift on copy\n", encoding="utf-8")
+            fake_runner = _FakeWarmRunner(lines={"prod.gd": [2]})
+
+            def _wrap_rl(project_root, files=None, timeout_s=None, renew_budget_s=None, **kw):
+                return _lcyc.refresh_cycle(
+                    project_root, files, timeout_s, renew_budget_s=renew_budget_s,
+                    runner=fake_runner, **kw)
+
+            _le.refresh_ledger = _wrap_rl
+            sink_stale = []
+            _md.warm_map_if_enabled(w_copy_root, ["prod.gd"], outcome_sink=sink_stale)
+            _le.refresh_ledger = real_rl
+            sink_fresh = []
+            _md.warm_map_if_enabled(w_copy_root, None, outcome_sink=sink_fresh)
+            assert len(sink_stale) == 1 and sink_stale[0]["fresh"] is True \
+                and sink_stale[0]["already_fresh"] is False, sink_stale
+            assert sink_stale[0].get("parallelism"), sink_stale
+            assert len(sink_fresh) == 1 and sink_fresh[0]["already_fresh"] is True, sink_fresh
+            assert _le.freshness_state(w_copy_root)["fresh"] is True
+        finally:
+            _le.refresh_ledger = real_rl
+            _tf.env_subkeys = old_env_sub2
+            if old_mode2 is None:
+                os.environ.pop("GQT_ATTRIBUTION_MAP_MODE", None)
+            else:
+                os.environ["GQT_ATTRIBUTION_MAP_MODE"] = old_mode2
+        print("PROBE B08-2 map_disclosure warm_map OK: stale_native_cycle_and_fresh_noop")
     finally:
         guard.uninstall()
 

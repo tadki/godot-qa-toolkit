@@ -528,7 +528,7 @@ def _dry_run_selected_sites(path, mutants, select_ids, select_lines,
 
 
 def dry_run_map_preview(project_root: str, target_file: str | None = None) -> dict:
-    """dry-run 预览的账本在场/新鲜状态只读探测（零续新零 GUT，不 import map_status）。
+    """dry-run 预览的账本在场/新鲜状态只读探测（零续新零 GUT，只经统一门面）。
 
     数据源 `ledger_entry.freshness_state`；返回 `{"present", "fresh", "reason"}`，
     reason 词表保持 `map_missing`/`map_unusable`/`map_fresh`/`map_stale:<detail>`，

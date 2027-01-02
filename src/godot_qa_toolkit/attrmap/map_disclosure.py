@@ -21,6 +21,8 @@ def warm_map_if_enabled(project_root: str, files: list[str],
     """off 模式跳过（既有语义不变）。刷新走账本原生闭环 `ledger_entry.refresh_ledger`。"""
     from godot_qa_toolkit.attrmap.map_source import mode as _map_mode
     from godot_qa_toolkit.attrmap.ledger_entry import refresh_ledger
+    from godot_qa_toolkit.gutexec.workspace import SlotProvisionError
+    from godot_qa_toolkit.map_errors import MapContractError
 
     if _map_mode() == "off":
         return
@@ -36,10 +38,15 @@ def warm_map_if_enabled(project_root: str, files: list[str],
                           file=_sys.stderr)
             else:
                 prewarm_fn(project_root)
-    outcome_refresh = (
-        refresh_ledger(project_root, files)
-        if timeout_s is None
-        else refresh_ledger(project_root, files, timeout_s=timeout_s))
+    try:
+        outcome_refresh = (
+            refresh_ledger(project_root, files)
+            if timeout_s is None
+            else refresh_ledger(project_root, files, timeout_s=timeout_s))
+    except SlotProvisionError as e:
+        # 原生续新前置导入缓存缺失非 MapContractError 族，定点转具名契约错
+        # 保住 CLI 具名 JSON 出口与原 .godot 导入指引文案（不宽泛兜底）。
+        raise MapContractError(str(e)) from e
     if outcome_sink is not None:
         if isinstance(outcome_sink, list):
             outcome_sink.append(outcome_refresh)

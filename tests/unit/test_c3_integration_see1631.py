@@ -233,20 +233,51 @@ def test_f4_default_map_unreadable_named_json(tmp_path, monkeypatch, capsys):
         # 本用例改钉「原生续新失败 MapContractError → CLI 具名 JSON 出口、零 traceback」。
         raise MapContractError("ledger renewal probe: native renewal failed")
 
-    monkeypatch.setattr(le, "refresh_ledger", _native_renew_fail)
-    args = cli_mod.build_parser().parse_args([
-        "mutation", str(tmp_path / "calc.gd"),
-        "--project-root", str(tmp_path),
+    with monkeypatch.context() as m:
+        m.setattr(le, "refresh_ledger", _native_renew_fail)
+        args = cli_mod.build_parser().parse_args([
+            "mutation", str(tmp_path / "calc.gd"),
+            "--project-root", str(tmp_path),
+            "--budget", "2", "--auto-prepare"])
+        rc = cli_mod.cmd_mutation(args)
+        captured = capsys.readouterr()
+        assert "Traceback" not in captured.err, "零 traceback"
+        assert rc in (0, 1, 2)
+        payload = json.loads(captured.out)
+        assert payload.get("tool") == "mutation"
+        assert payload.get("ok") is False
+        summary = payload.get("summary") or {}
+        assert "ledger renewal probe" in str(summary.get("error")
+                                             or payload.get("failures"))
+
+    # 未打桩真实路径：带 project.godot 但缺 .godot 导入产物 → 原生续新前
+    # SlotProvisionError 定点转 MapContractError，CLI 具名 JSON 出口零 traceback。
+    raw = tmp_path / "raw_import_cache"
+    raw.mkdir(parents=True)
+    (raw / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+    (raw / "calc.gd").write_text(
+        "extends RefCounted\nfunc f(a):\n\treturn a\n", encoding="utf-8")
+    (raw / "tests" / "unit").mkdir(parents=True)
+    (raw / "tests" / "unit" / "test_a.gd").write_text(
+        "extends GutTest\nfunc test_a():\n\tpass\n", encoding="utf-8")
+    (raw / ".gutconfig.json").write_text(json.dumps(
+        {"dirs": ["res://tests/unit"], "include_subdirs": True,
+         "prefix": "test_"}), encoding="utf-8")
+    monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    args_raw = cli_mod.build_parser().parse_args([
+        "mutation", str(raw / "calc.gd"),
+        "--project-root", str(raw),
         "--budget", "2", "--auto-prepare"])
-    rc = cli_mod.cmd_mutation(args)
-    captured = capsys.readouterr()
-    assert "Traceback" not in captured.err, "零 traceback"
-    assert rc in (0, 1, 2)
-    payload = json.loads(captured.out)
-    assert payload.get("tool") == "mutation"
-    assert payload.get("ok") is False
-    summary = payload.get("summary") or {}
-    assert "ledger renewal probe" in str(summary.get("error") or payload.get("failures"))
+    rc_raw = cli_mod.cmd_mutation(args_raw)
+    cap_raw = capsys.readouterr()
+    assert "Traceback" not in cap_raw.err, cap_raw.err[-500:]
+    assert rc_raw in (1, 2), rc_raw
+    raw_payload = json.loads(cap_raw.out)
+    assert raw_payload.get("tool") == "mutation" and raw_payload.get("ok") is False
+    raw_err = str((raw_payload.get("summary") or {}).get("error")
+                  or raw_payload.get("failures"))
+    assert "godot --headless --import" in raw_err, raw_err
 
 
 def test_r2_mapview_violation_named_json(tmp_path, monkeypatch, capsys):

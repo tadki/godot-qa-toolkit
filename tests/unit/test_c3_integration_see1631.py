@@ -365,7 +365,7 @@ def test_r2_refresh_still_stale_named_json(tmp_path, monkeypatch, capsys):
     from godot_qa_toolkit import cli as cli_mod
     from godot_qa_toolkit.attrmap import ledger_entry as le
 
-    def boom(root, files, timeout_s=600):
+    def boom(root, files, timeout_s=600, **kw):
         from godot_qa_toolkit.map_errors import MapContractError
         raise MapContractError(
             "refresh still stale after native renewal (ledger not fresh)")

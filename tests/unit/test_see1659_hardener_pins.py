@@ -82,7 +82,7 @@ def test_fr3_tests_entry_keeps_early_renewal(tmp_path, monkeypatch, capsys):
         "extends Node\nfunc f(a):\n\treturn a\n", encoding="utf-8")
     calls: list = []
 
-    def spy_refresh(root, files, timeout_s=600):
+    def spy_refresh(root, files, timeout_s=600, **kw):
         calls.append((root, tuple(files)))
         raise mc.MapContractError("early renewal probe: gate ran before "
                                   "target check")

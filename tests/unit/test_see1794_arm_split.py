@@ -102,7 +102,8 @@ def _refresh_incremental(proj: Path, monkeypatch) -> dict:
     monkeypatch.setattr(map_generate, "measure_map_doc", _no_full)
     monkeypatch.setattr(incr_mod, "run_attribution_increment",
                         _stub_increment)
-    out = mc.refresh(str(proj), [], timeout_s=60)
+    from godot_qa_toolkit.attrmap import ledger_renew
+    out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
     assert out["fresh"] is True and out.get("already_fresh") is False
     return out
 

@@ -162,9 +162,25 @@ class TestMapUpdatePerfEntry:
         snap = dict(SNAP_CLAMP)
         monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(snap))
         perf.reset_snapshot_cache()
-        states = iter([{"fresh": False}, {"fresh": True}])
-        monkeypatch.setattr(map_contract, "status",
-                            lambda root, files: next(states))
+        from godot_qa_toolkit.attrmap import ledger_entry as le
+        st_calls = {"n": 0}
+
+        def _fs(root, *a, **k):
+            st_calls["n"] += 1
+            fresh = st_calls["n"] > 2
+            return {"present": True, "fresh": fresh, "factors": []}
+
+        def _rl(root, files=None, timeout_s=None, renew_budget_s=None, **kw):
+            sw_eff = kw.get("shard_width")
+            gs_eff = kw.get("gherkin_shards")
+            src_sw = map_contract.resolve_map_shard_width(None)[1]
+            src_gs = map_contract.resolve_map_gherkin_shards(None)[1]
+            return {"fresh": True, "already_fresh": False,
+                    "parallelism": {"shard_width": sw_eff, "shard_width_source": src_sw,
+                                    "gherkin_shards": gs_eff, "gherkin_shards_source": src_gs}}
+
+        monkeypatch.setattr(le, "freshness_state", _fs)
+        monkeypatch.setattr(le, "refresh_ledger", _rl)
         outcome = map_contract.refresh(str(gut_project), [],
                                        timeout_s=60)
         parallelism = outcome["parallelism"]
@@ -176,8 +192,9 @@ class TestMapUpdatePerfEntry:
 
     def test_already_fresh_never_asks_perf(self, monkeypatch, gut_project):
         _stub_map_doc(monkeypatch, gut_project)
-        monkeypatch.setattr(map_contract, "status",
-                            lambda root, files: {"fresh": True})
+        from godot_qa_toolkit.attrmap import ledger_entry as le
+        monkeypatch.setattr(le, "freshness_state",
+                            lambda root, *a, **k: {"present": True, "fresh": True, "factors": []})
         calls = []
 
         def _spy(request):

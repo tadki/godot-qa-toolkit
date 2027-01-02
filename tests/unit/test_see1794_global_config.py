@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from godot_qa_toolkit import digest
-from godot_qa_toolkit.attrmap import ledger_gate
+from godot_qa_toolkit.attrmap import ledger_gate, ledger_renew
 from godot_qa_toolkit.attrmap import ledger_store as ls
 from godot_qa_toolkit.gutexec import version_probe
 from tests.unit.test_see1794_env_subkeys import _build, _keys, _proj
@@ -241,7 +241,7 @@ class TestSpec003ScopeDiff:
         calls: dict = {}
         monkeypatch.setattr(map_generate, "measure_map_doc",
                             self._stub_measure(calls, ["prod2.gd"]))
-        out = mc.refresh(str(proj), [], timeout_s=60)
+        out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out["fresh"] is True
         assert calls["measure"] == 1
         keys_before = _keys(proj)
@@ -273,7 +273,7 @@ class TestSpec003ScopeDiff:
         assert any(m.get("kind") == "target_diff"
                    and m.get("file") == "prod2.gd"
                    for m in st["mismatches"]), st["mismatches"]
-        out2 = mc.refresh(str(proj), [], timeout_s=60)
+        out2 = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out2["fresh"] is True
         assert calls["measure"] == 1, "移出轮零引擎"
         heads = ls.read_heads(str(proj))
@@ -325,7 +325,7 @@ class TestSpec003ScopeDiff:
             raise AssertionError("纯 T added 不得走增量腿")
 
         monkeypatch.setattr(incr_mod, "run_attribution_increment", _no_incr)
-        out = mc.refresh(str(proj), [], timeout_s=60)
+        out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out["fresh"] is True
         assert calls["measure"] == 1
         assert calls["targets"] == [["prod3.gd"]], calls["targets"]
@@ -435,7 +435,7 @@ class TestSpec003ScopeDiff:
             return real_write(root, obj)
 
         monkeypatch.setattr(ls, "write_object", _counting_write)
-        out = mc.refresh(str(proj), [], timeout_s=60)
+        out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out["fresh"] is True
         assert calls["measure"] == 1 and calls["incr"] == 1
         assert out["scope_diff"]["added"] == ["prod4.gd"]
@@ -518,7 +518,7 @@ class TestSpec003ScopeDiff:
             return {"mode": "full"}
 
         monkeypatch.setattr(map_generate, "measure_map_doc", _phase)
-        out = mc.refresh(str(proj), [], timeout_s=60)
+        out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out["fresh"] is True
         assert calls["measure"] == 1
         keys_mid = _keys(proj)
@@ -540,7 +540,7 @@ class TestSpec003ScopeDiff:
             raise AssertionError("纯 recheck 不得走增量腿")
 
         monkeypatch.setattr(incr_mod, "run_attribution_increment", _no_incr)
-        out2 = mc.refresh(str(proj), [], timeout_s=60)
+        out2 = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out2["fresh"] is True
         assert calls["measure"] == 2, "recheck 补测一次"
         recs = {r["identity"]: r
@@ -617,7 +617,7 @@ class TestSpec003ScopeDiff:
 
         monkeypatch.setattr(map_generate, "measure_map_doc", _invalid)
         with pytest.raises(MapContractError) as ei:
-            mc.refresh(str(proj), [], timeout_s=60)
+            ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert "arm not valid" in str(ei.value), str(ei.value)
         assert _keys(proj) == keys_before, "失败不写记录"
         heads_after = ls.read_heads(str(proj))
@@ -659,7 +659,7 @@ class TestSpec003ScopeDiff:
 
         monkeypatch.setattr(map_generate, "measure_map_doc", _invalid_gh)
         with pytest.raises(MapContractError) as ei:
-            mc.refresh(str(proj), [], timeout_s=60)
+            ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert "gherkin='invalid'" in str(ei.value), str(ei.value)
         assert _keys(proj) == keys_before, "失败不写记录"
         heads_after = ls.read_heads(str(proj))
@@ -692,7 +692,7 @@ class TestSpec003ScopeDiff:
         calls: dict = {}
         monkeypatch.setattr(map_generate, "measure_map_doc",
                             self._stub_measure(calls, ["prod6.gd"]))
-        out = mc.refresh(str(proj), [], timeout_s=60)
+        out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out["fresh"] is True
         heads = ls.read_heads(str(proj))
         assert "prod.gd" in heads["target_files"], "旧目标不丢"
@@ -720,9 +720,9 @@ class TestSpec003ScopeDiff:
 
         st = map_status.status(str(proj), [])
         assert st["fresh"] is True, st["mismatches"]
-        out2 = mc.refresh(str(proj), [], timeout_s=60)
+        out2 = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out2["fresh"] is True
-        assert out2.get("already_fresh") is True
+        assert ls.read_heads(str(proj))["method_heads"] == heads["method_heads"], "fresh 复检轮不重写记录指针"
         assert calls2.get("engine", 0) == 0
 
     def test_scope_removed_excludes_deleted_files(self, tmp_path,

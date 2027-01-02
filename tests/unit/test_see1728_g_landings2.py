@@ -79,15 +79,14 @@ class TestGR10FailureExitsCarryDiagnostics:
                              renew_budget_s=None, **_kw):
             shadowio.note_leg_diagnostics(
                 types.SimpleNamespace(gqt_gut_diagnostics=[dict(BAD)]))
-            return {"view": types.SimpleNamespace(
-                        map_path=str(root),
-                        doc={"arms_state": {"gherkin": {
-                            "state": "invalid",
-                            "invalid_reason": "worker crashed"}}}),
+            return {"view": types.SimpleNamespace(map_path=str(root)),
                     "fresh": False, "already_fresh": False,
                     "renewal": {}}
 
+        from godot_qa_toolkit.attrmap import ledger_entry as le
         monkeypatch.setattr(map_contract, "refresh", _invalid_refresh)
+        monkeypatch.setattr(le, "execution_evidence", lambda r: {
+            "gherkin_state": {"state": "invalid", "invalid_reason": "worker crashed"}})
         shadowio.GUT_DIAGNOSTICS_LEDGER.clear()
         rc, out = _run_cli(["measure", "map-update",
                             "--project-root", str(tmp_path)])

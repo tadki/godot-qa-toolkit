@@ -183,6 +183,8 @@ def test_cmd_mutation_injects_all_three_switches(tmp_path, monkeypatch,
         return None
 
     monkeypatch.setattr(orch_mod, "run_measurement", fake_run_measurement)
+    from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
+    bridge_warm_to_legacy_refresh(monkeypatch)
     monkeypatch.setattr(
         "godot_qa_toolkit.cli_preflight._apply_godot_bin_or_contract",
         lambda *a, **k: None)

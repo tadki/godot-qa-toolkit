@@ -106,6 +106,8 @@ def test_all_atomic_single_shared_round_empty_fallbacks(
 
 
 def test_fanout_groups_equal_shards(tmp_path, monkeypatch):
+    # 自声明槽额度为 8，隔离宿主默认 max(2, cpu//2)（4 核 CI 默认 2 槽会压住峰值 4）
+    monkeypatch.setenv("GQT_GLOBAL_GODOT_SLOTS", "8")
     root = _proj(tmp_path)
     w = _wire(monkeypatch, tmp_path, sleep_s=0.08)
     _flow(root, shards=4)

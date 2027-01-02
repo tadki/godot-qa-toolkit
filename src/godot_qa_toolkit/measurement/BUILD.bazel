@@ -94,6 +94,7 @@ py_library(
         ":crapbuild",
         ":errors",
         ":exclusion_face",
+        ":runplan_gut",
         ":shadowio",
         "//src/godot_qa_toolkit/coverage:runner",
     ],
@@ -436,6 +437,7 @@ py_library(
         ":baseline",
         ":instrument",
         ":probe_templates",
+        ":runplan_gut",
         ":shadowio",
     ],
 )
@@ -542,4 +544,15 @@ filegroup(
         ],
     ),
     visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "runplan_gut",
+    srcs = ["runplan_gut.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/runplan:__init__",
+    ],
 )

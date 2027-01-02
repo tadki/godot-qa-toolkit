@@ -13,7 +13,6 @@ import sys
 import tempfile
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from godot_qa_toolkit.coverage.evidence import (
     build_bundle,
@@ -552,19 +551,16 @@ def execute_arms(*, root: Path, recipe: dict, arms_parallel: bool,
     if gh_shadow:
         kw["shadow_instrument"] = True
     if arms_parallel:
-        with ThreadPoolExecutor(max_workers=2) as pex:
-            fut_a = pex.submit(run_arm, "gut_full", root=root,
-                               recipe=recipe, **kw)
-            fut_b = pex.submit(run_gherkin_flow, root=root,
-                               recipe=recipe,
-                               gherkin_keys=gherkin_keys,
-                               gherkin_shards=gherkin_shards,
-                               arms_parallel=arms_parallel,
-                               gherkin_adaptive=gherkin_adaptive,
-                               shadow_instrument=gh_shadow,
-                               arm_kwargs=arm_kwargs)
-            arm_a = fut_a.result()
-            arm_b = fut_b.result()
+        # U3：双臂执行由 runplan 统一编排（每条臂内经 run_gut_via_runplan
+        # 调 runplan.execute_run），业务层不再自建裸线程池。
+        arm_a = run_arm("gut_full", root=root, recipe=recipe, **kw)
+        arm_b = run_gherkin_flow(root=root, recipe=recipe,
+                                 gherkin_keys=gherkin_keys,
+                                 gherkin_shards=gherkin_shards,
+                                 arms_parallel=arms_parallel,
+                                 gherkin_adaptive=gherkin_adaptive,
+                                 shadow_instrument=gh_shadow,
+                                 arm_kwargs=arm_kwargs)
     else:
         # 臂 gut_full：.gutconfig 面（无 -gdir——GUT 缺省读配置）
         arm_a = run_arm("gut_full", root=root, recipe=recipe, **kw)

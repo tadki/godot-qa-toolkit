@@ -43,8 +43,12 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
             xdg_homes.append(xdg)
         try:
             from godot_qa_toolkit.measurement.shadowio import _run_one_gut as _run_gut
-            r, _w = _run_gut(shadow, args, timeout_s,
-                             env=env, gate_root=root)
+            from godot_qa_toolkit.measurement.runplan_gut import (
+                run_gut_via_runplan)
+
+            r, _w = run_gut_via_runplan(
+                shadow, args, timeout_s, _run_gut,
+                env=env, gate_root=root)
             out = (r.stdout or "") + "\n" + (r.stderr or "")
             rc = r.returncode
             rep_timed_out = False
@@ -393,34 +397,25 @@ def _arm_fanout(name: str, *, root: Path, run_uuid: str, plans: list,
                 shadow_hook_files: list, shard_log_dir: str | None,
                 xdg_homes: list[str],
                 concurrency: int | None = None) -> list[dict]:
-    """分片并行扇出（ThreadPoolExecutor：每分片独立进程 + XDG 隔离）。
+    """分片扇出（U3：每片经 runplan.execute_run 统一编排，零业务裸池）。
 
     §SPEC-060e：worker 生命周期异常终止（如 shadow 构建失败）→ 已创建的
-    XDG 立即清理；with-block 退出已等待全部在飞分片，闭包注册表在此刻
-    已完整。"""
-    _arms_mod = __import__("godot_qa_toolkit.measurement.arms", fromlist=["x"])  # noqa: PLC0415
-    Path = _arms_mod.Path
-    ThreadPoolExecutor = _arms_mod.ThreadPoolExecutor
+    XDG 立即清理；全部在飞分片结束后闭包注册表完整。"""
     results: list[dict] = []
     try:
-        # concurrency（gherkin per-feature 进程上限）；缺省全并行
-        workers = (max(1, min(int(concurrency), len(plans)))
-                   if concurrency else max(1, len(plans)))
-        with ThreadPoolExecutor(max_workers=workers) as ex:
-            results = list(ex.map(
-                lambda ip: _run_shard_leg(
-                    ip, name=name, plans=plans,
-                    root=root, run_uuid=run_uuid,
-                    reps=reps, timeout_s=timeout_s,
-                    adaptive_reps=adaptive_reps, prev_union=None,
-                    sink_by_rel=sink_by_rel,
-                    manifest_by_rel=manifest_by_rel,
-                    shadow_instrument=shadow_instrument,
-                    inst_by_rel=inst_by_rel,
-                    shadow_hook_files=shadow_hook_files,
-                    shard_log_dir=shard_log_dir,
-                    xdg_homes=xdg_homes),
-                enumerate(plans)))
+        for ip in enumerate(plans):
+            results.append(_run_shard_leg(
+                ip, name=name, plans=plans,
+                root=root, run_uuid=run_uuid,
+                reps=reps, timeout_s=timeout_s,
+                adaptive_reps=adaptive_reps, prev_union=None,
+                sink_by_rel=sink_by_rel,
+                manifest_by_rel=manifest_by_rel,
+                shadow_instrument=shadow_instrument,
+                inst_by_rel=inst_by_rel,
+                shadow_hook_files=shadow_hook_files,
+                shard_log_dir=shard_log_dir,
+                xdg_homes=xdg_homes))
     except BaseException:
         cleanup_xdg_homes(xdg_homes, f"{name} shard xdg")
         xdg_homes.clear()

@@ -1589,6 +1589,31 @@
    "e4a_total_after": 2157,
    "e4a_keys_before": 1316,
    "e4a_keys_after": 1312
+  },
+  {
+   "batch": "s3_ba_guard_pause_btidy_exec",
+   "files": [
+    "tests/unit/test_see1667_exclude_arms.py",
+    "tests/unit/test_see1623_h4_acceptance_pause_contract.py",
+    "tests/unit/test_btidy_char_arm_execute.py"
+   ],
+   "removed_keys_in_step": [
+    "defined_public|tests/unit/test_see1623_h4_acceptance_pause_contract.py|godot_qa_toolkit.measurement.arms|run_arm",
+    "defined_public|tests/unit/test_see1667_exclude_arms.py|godot_qa_toolkit.measurement.arms|run_arm",
+    "defined_public|tests/unit/test_see1667_exclude_arms.py|godot_qa_toolkit.measurement.arms|run_gherkin_flow",
+    "private|tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms_exec|_arm_fail_scan",
+    "private|tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms_exec|_run_shard_leg"
+   ],
+   "removed_events": 5,
+   "patch_baseline_total_before": 1807,
+   "patch_baseline_total_after": 1802,
+   "patch_baseline_keys_before": 1127,
+   "patch_baseline_keys_after": 1122,
+   "baseline_total_now": 1802,
+   "e4a_total_before": 2157,
+   "e4a_total_after": 2155,
+   "e4a_keys_before": 1312,
+   "e4a_keys_after": 1310
   }
  ],
  "baseline_after": {
@@ -1755,7 +1780,6 @@
   "defined_public|tests/unit/test_see1615_plancheck.py|godot_qa_toolkit.attrmap.map_build|ensure_map": 1,
   "defined_public|tests/unit/test_see1619_gherkin_shared.py|godot_qa_toolkit.measurement.arms|run_arm": 1,
   "defined_public|tests/unit/test_see1623_h2_route_authority.py|godot_qa_toolkit.mutation.worker_channel|resolve_exec_scheme": 1,
-  "defined_public|tests/unit/test_see1623_h4_acceptance_pause_contract.py|godot_qa_toolkit.measurement.arms|run_arm": 1,
   "defined_public|tests/unit/test_see1623_h4a_single_arm_exit.py|godot_qa_toolkit.measurement.orchestrator|run_measurement": 1,
   "defined_public|tests/unit/test_see1623_h4a_single_arm_exit.py|godot_qa_toolkit.measurement.recipe|verify_recipe": 1,
   "defined_public|tests/unit/test_see1623_m10_empty_face_and_universe.py|godot_qa_toolkit.measurement.orchestrator|run_measurement": 1,
@@ -1772,8 +1796,6 @@
   "defined_public|tests/unit/test_see1666_measure_run.py|godot_qa_toolkit.measurement.diagnose|run_measurement_diagnose": 3,
   "defined_public|tests/unit/test_see1666_measure_run.py|godot_qa_toolkit.measurement.orchestrator|run_measurement": 2,
   "defined_public|tests/unit/test_see1667_chunk_store_s2.py|godot_qa_toolkit.mutation.truth_select|resolve_function_selection": 1,
-  "defined_public|tests/unit/test_see1667_exclude_arms.py|godot_qa_toolkit.measurement.arms|run_arm": 1,
-  "defined_public|tests/unit/test_see1667_exclude_arms.py|godot_qa_toolkit.measurement.arms|run_gherkin_flow": 1,
   "defined_public|tests/unit/test_see1667_intolerant_wiring_u2.py|godot_qa_toolkit.measurement.orchestrator|run_measurement": 2,
   "defined_public|tests/unit/test_see1667_intolerant_wiring_u2.py|godot_qa_toolkit.projectroot|ensure_import_cache": 2,
   "defined_public|tests/unit/test_see1667_risk_no_eligible_s4.py|godot_qa_toolkit.risk.shadow|run_shadow_from_paths": 1,
@@ -2003,8 +2025,6 @@
   "private|tests/support/replay_seam.py|godot_qa_toolkit.measurement.shadowio|_read_registries": 1,
   "private|tests/support/replay_seam.py|godot_qa_toolkit.measurement.shadowio|_run_one_gut": 1,
   "private|tests/unit/gutrun_exec_fixtures.py|godot_qa_toolkit.cli_preflight|_godot_bin_ready": 1,
-  "private|tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms_exec|_arm_fail_scan": 1,
-  "private|tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms_exec|_run_shard_leg": 1,
   "private|tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms|_arm_inject_root": 1,
   "private|tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms|_arm_restore": 1,
   "private|tests/unit/test_btidy_char_arm_result.py|godot_qa_toolkit.measurement.arms_exec|_arm_hit_bundles": 1,

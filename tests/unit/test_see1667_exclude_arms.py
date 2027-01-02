@@ -122,10 +122,13 @@ def test_execute_arms_guard_fires_before_any_arm(monkeypatch):
     from godot_qa_toolkit.measurement.backup import MeasurementError
 
     started: list[str] = []
-    monkeypatch.setattr(arms_mod, "run_arm",
-                        lambda *a, **k: started.append("gut") or {})
-    monkeypatch.setattr(arms_mod, "run_gherkin_flow",
-                        lambda *a, **k: started.append("gherkin") or {})
+
+    def _leg(req):
+        started.append("gut_leg")
+        from tests.support.gut_leg_fake import make_leg_result
+        return make_leg_result(0, "Run Summary\n")
+
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once", _leg)
     recipe = {"gut_face": {"dirs": ["res://tests/performance"]},
               "exclusions": [{"scope": "gut_dir",
                               "entry": "res://tests/performance",

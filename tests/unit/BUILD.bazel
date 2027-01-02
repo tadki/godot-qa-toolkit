@@ -251,6 +251,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:arms_gate",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -3273,6 +3274,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:arms",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -3699,6 +3701,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:backup",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )

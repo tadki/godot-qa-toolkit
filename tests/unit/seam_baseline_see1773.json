@@ -46,8 +46,6 @@
   "tests/unit/k_fixtures.py|godot_qa_toolkit.mutation.diffengine|_classify_by_verdict": 1,
   "tests/unit/map_contract_fixtures.py|godot_qa_toolkit.attrmap.map_source|_fresh_recipe_hash": 1,
   "tests/unit/test_argv_samesource_see1405.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project": 3,
-  "tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms_exec|_arm_fail_scan": 1,
-  "tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms_exec|_run_shard_leg": 1,
   "tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms|_arm_execute": 3,
   "tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms|_arm_inject_root": 1,
   "tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms|_arm_restore": 1,

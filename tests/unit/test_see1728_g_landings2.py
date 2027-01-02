@@ -205,8 +205,10 @@ class TestGR4RemainingLandings:
             return _G()
 
         import godot_qa_toolkit.gherkin.addon as _addon
+        import godot_qa_toolkit.gutexec.engine as _engine
         monkeypatch.setattr(_addon, "spawn_godot", _fake_spawn)
         monkeypatch.setattr(grun, "spawn_godot", _fake_spawn)
+        monkeypatch.setattr(_engine, "spawn_godot", _fake_spawn)
         out = grun.run_suite(str(root), "demo", timeout_s=30)
         assert out.get("gut_diagnostics"), out
         assert any("test_bad.gd" in (d.get("script") or d["text"])
@@ -250,10 +252,31 @@ def _fake_engine_with_bad_script(bad: bool):
                 stderr = ""
             return _V()
 
+        root = None
+        tokens = [str(a) for a in argv]
+        if "--path" in tokens:
+            root = Path(tokens[tokens.index("--path") + 1])
+        gen = None
+        for tok in tokens:
+            if tok.startswith("-gdir=res://"):
+                gen = root / tok.split("=", 1)[1].removeprefix("res://")
+            elif tok.startswith("-gtest=res://"):
+                first = tok.split("=", 1)[1].split(",")[0]
+                gen = root / first.removeprefix("res://").rsplit("/", 1)[0]
+        names = []
+        if gen is not None:
+            for mf in sorted(gen.glob("*.manifest.json")):
+                man = _json.loads(mf.read_text(encoding="utf-8"))
+                names.extend(a["test_name"] for a in
+                             man.get("attribution") or [])
+        script_line = (f"res://{gen.relative_to(root).as_posix()}/"
+                       "test_demo.gd" if gen is not None
+                       else "res://gherkin/generated/test_demo.gd")
+
         class _G:
             returncode = 0
-            stdout = ("res://gherkin/generated/test_demo.gd\n"
-                      "* test_demo_000_00\n")
+            stdout = (script_line + "\n"
+                      + "".join(f"* {n}\n" for n in names))
             stderr = (('ERROR: Failed to load script '
                        '"res://tests/unit/test_bad.gd" with error '
                        '"Parse error".\n') if bad else "")
@@ -277,9 +300,11 @@ def _cli_gherkin(args: list[str], monkeypatch, root, fake) -> dict:
     from godot_qa_toolkit.cli import main
     import godot_qa_toolkit.gherkin.addon as _addon
     import godot_qa_toolkit.gherkin.suite as gsuite
+    import godot_qa_toolkit.gutexec.engine as _engine
 
     monkeypatch.setattr(_addon, "spawn_godot", fake)
     monkeypatch.setattr(gsuite, "spawn_godot", fake)
+    monkeypatch.setattr(_engine, "spawn_godot", fake)
     buf = _io.StringIO()
     with contextlib.redirect_stdout(buf):
         main(["gherkin", "run", "--project-root", str(root),

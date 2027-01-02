@@ -48,7 +48,8 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
 
             r, _w = run_gut_via_runplan(
                 shadow, args, timeout_s, _run_gut,
-                env=env, gate_root=root)
+                env=env, gate_root=root,
+                execute_via_runplan=False)
             out = (r.stdout or "") + "\n" + (r.stderr or "")
             rc = r.returncode
             rep_timed_out = False
@@ -435,6 +436,7 @@ def _arm_fanout(name: str, *, root: Path, run_uuid: str, plans: list,
         project_root=str(root))
     opts = runplan.RunOptions(
         channel="cold", parallelism=eff_width, bail=False,
+        perf_entry="measure_run",
         explicit_batch_sizes=tuple(1 for _ in units))
     try:
         runplan.execute_run(

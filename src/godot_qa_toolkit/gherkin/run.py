@@ -387,7 +387,8 @@ def run_suite(project_root: str | Path, feature_key: str,
                 units=(key,), project_root=str(root))
             obs = runplan.execute_run(
                 spec, runplan.RunOptions(channel="cold", parallelism=1,
-                                         num_batches=1),
+                                         num_batches=1,
+                                         perf_entry="gherkin_run"),
                 timeout_s=timeout_s, project_root=str(root),
                 adapters=runplan.RunAdapters(gherkin_suite=adapter))
         reports = obs.leg_reports or []

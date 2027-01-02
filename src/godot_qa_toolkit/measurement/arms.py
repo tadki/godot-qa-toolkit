@@ -568,7 +568,8 @@ def execute_arms(*, root: Path, recipe: dict, arms_parallel: bool,
             project_root=str(root))
         opts = runplan.RunOptions(
             channel="cold", parallelism=2, num_batches=2,
-            explicit_batch_sizes=(1, 1), bail=False)
+            explicit_batch_sizes=(1, 1), bail=False,
+            perf_entry="measure_run")
         obs = runplan.execute_run(
             spec, opts, project_root=str(root),
             adapters=runplan.RunAdapters(probe_sink=adapter))

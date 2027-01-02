@@ -6,7 +6,7 @@ from pathlib import Path
 
 from tests.support.gut_leg_fake import make_leg_result
 
-GUT_GREEN_OUT = "Godot Engine v4.6\nRun Summary\n"
+GUT_GREEN_OUT = "res://tests/unit/test_x.gd\n* test_a\n\t[Passed]\nRun Summary\n"
 GUT_RED_OUT = "res://tests/unit/test_x.gd\n* test_a\n[Failed] test_a\nRun Summary\n"
 
 

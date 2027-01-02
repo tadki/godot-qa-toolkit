@@ -3376,9 +3376,12 @@ pytest_test(
     name = "test_see1623_m3_red_baseline_controls",
     srcs = ["test_see1623_m3_red_baseline_controls.py"],
     deps = [
+        ":attribution_fixtures",
         "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:run_switches",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:baseline_stage_conditions",
     ],
 )
 
@@ -3871,8 +3874,10 @@ pytest_test(
     name = "test_see1668_check_baseline_disclosure",
     srcs = ["test_see1668_check_baseline_disclosure.py"],
     deps = [
+        ":attribution_fixtures",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:baseline_stage_conditions",
         "@pypi//pytest",
     ],
 )
@@ -4314,6 +4319,8 @@ pytest_test(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:baseline_stage_conditions",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -6271,6 +6278,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:baseline_stage_conditions",
         "@pypi//pytest",
     ],
 )

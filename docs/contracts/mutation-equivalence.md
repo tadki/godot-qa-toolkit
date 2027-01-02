@@ -73,8 +73,8 @@
 ## 5. 守护判定表
 
 - **适用范围**：只对 `data_convention` 类生效；其它类别不设防。
-- **判定面**（`equivalent.GuardVerdicts`）：身份集 = 归属图 `arms.gut_full.test_to_files` 的键与 `test_verdicts` 的键（跳过 `gherkin://` 开头的身份）的并集；红集 = map 基线快照 `red_pairs` 里的 `脚本::测试名` 对。`res://` 全路径与项目内相对路径两种写法归一后入集。
-- **取表条件**（`equivalent._fresh_verdict_table`）：判定基线来源为 `map`，且新鲜映射与快照可得。`GQT_MUTATION_BASELINE_SOURCE=cold` 时取不到表，`data_convention` 条目一律 `guard_test_unverified`。取表抛异常时 stderr 披露一次 `equivalence ledger: fresh verdict table unavailable (<异常>) — data_convention guard tests are guard_test_unverified this run`，同样按取不到表处理。
+- **判定面**（`equivalent.GuardVerdicts`）：身份集 = 账本判定记录全集（`ledger_entry.verdict_facts()["identities"]`，跳过 `gherkin://` 开头的身份；含跑过且绿但无归属行的守护测试），红集 = 同一事实的账本判定红对（`red_pairs` / `reds`）。不再从旧 map 文档 `arms.gut_full.test_to_files` 或 `test_verdicts` 取身份，也不经 `verdict_source.map_baseline_snapshots` 读旧快照。`res://` 全路径与项目内相对路径两种写法归一后入集。
+- **取表条件**（`equivalent._fresh_verdict_table`）：判定基线来源为 `map`（`verdict_source.baseline_source()` 单源兼容字面量，P18 语义已改账本快照），且 `ledger_entry.freshness_state()` 在场且新鲜、`ledger_entry.verdict_facts()` 新鲜。`GQT_MUTATION_BASELINE_SOURCE=cold` 时取不到表，`data_convention` 条目一律 `guard_test_unverified`。无账本、账本不 fresh 或取表抛异常时 stderr 披露一次 `equivalence ledger: fresh verdict table unavailable (<异常>) — data_convention guard tests are guard_test_unverified this run`，同样按取不到表处理（软语义不变）。
 - **逐个守护测试判定**，先命中者定结果：在红集里 → `guard_test_red`；不在身份集里 → `guard_test_missing`；都通过 → 绿。全部守护测试都绿才算过。
 
 ## 6. 输出键

@@ -438,13 +438,18 @@ py_binary(
     srcs = ["b07a_no_legacy_map_probe.py"],
     visibility = ["//:__subpackages__"],
     deps = [
+        "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:cli_measure_risk",
+        "//src/godot_qa_toolkit:coverlink",
+        "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/coverage:mapping",
         "//src/godot_qa_toolkit/coverage:runner",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:run_exit",
         "//src/godot_qa_toolkit/mutation",
         "//src/godot_qa_toolkit/risk:map_measure",
+        "//tests/support:ledger_seed",
         "//tests/unit:attribution_fixtures",
     ],
 )

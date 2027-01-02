@@ -13,6 +13,8 @@ from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-18
 from godot_qa_toolkit.mutation.planner import coverage_gate_callback
 from godot_qa_toolkit.mutation.sitegate import GateOutcome, decide
 from godot_qa_toolkit.mutation.ops import Mutant
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 
 def _m(sid: str, line: int) -> Mutant:
@@ -146,7 +148,7 @@ def test_run_mutation_level_all_load_time_real_wiring(tmp_path,
     def no_gut(*a, **k):
         raise AssertionError("全 load_time 不得触发任何 GUT 调用")
 
-    monkeypatch.setattr(mrunner, "_run_gut_on_project", no_gut)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(no_gut))
     r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                              reuse_coverage=False)
     s = r["summary"]

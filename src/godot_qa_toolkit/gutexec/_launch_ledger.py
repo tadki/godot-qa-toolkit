@@ -14,10 +14,11 @@ import json
 import os
 import sys
 import time
+from .env_config import env_get
 
 
 def ledger_path() -> "str | None":
-    return os.environ.get("GQT_G6_LEDGER") or None
+    return env_get("GQT_G6_LEDGER") or None
 
 
 def _caller_module() -> str:

@@ -37,6 +37,7 @@ from .parse import (_looks_like_godot_launch_failure,
 from .types import (ColdSelectionUnsupportedError, RunRequest, RunResult,
                     UnknownIsolationModeError)
 from .workspace import require_import_cache
+from .env_config import env_snapshot
 
 def _gut_extra_args(tests_glob: str | None) -> list[str]:
     """tests_glob → GUT 附加参数。
@@ -168,7 +169,7 @@ def _spawn_env(request: RunRequest, iso_env: dict | None) -> dict | None:
     spawn env 形态与迁移前逐字节一致）。"""
     if iso_env is None and request.raw_gut_args is not None:
         return request.env_extra
-    env = dict(iso_env) if iso_env is not None else dict(os.environ)
+    env = dict(iso_env) if iso_env is not None else env_snapshot()
     # SEE-1836-s3 §SPEC-010：无隔离分支也走 godot 派生 → 会话槽并入 env
     from . import godot_bin_slot  # noqa: PLC0415
     godot_bin_slot.merge_into_env(env)

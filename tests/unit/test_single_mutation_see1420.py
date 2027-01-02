@@ -14,6 +14,8 @@ from pathlib import Path
 
 from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.mutation import runner as mrunner
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 SRC = ("func add(a, b):\n"
        "\treturn a + b\n"
@@ -56,7 +58,7 @@ class TestSingleMutation:
                 return (0, "baseline ok")
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         sid = _first_id(tmp_path)
         r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/",
@@ -75,7 +77,7 @@ class TestSingleMutation:
         def kill_all(root, timeout_s=60, tests_glob=None):
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(kill_all))
         runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob="res://tests/")
         calls2 = {"n": 0}
@@ -86,7 +88,7 @@ class TestSingleMutation:
                 return (0, "baseline ok")
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", counting)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(counting))
         r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/",
                                  select_ids=[sid])
@@ -99,7 +101,7 @@ class TestSingleMutation:
         def fake(root, timeout_s=60, tests_glob=None):
             return (0, "baseline ok")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         try:
             runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/",
@@ -122,7 +124,7 @@ class TestMutationLines:
                 return (0, "baseline ok")
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         # SRC 行 2 = `return a + b`（3 个 AOR 位点）
         r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/", select_lines=[2])
@@ -132,9 +134,9 @@ class TestMutationLines:
 
     def test_lines_no_hit_is_explicit_error(self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path)
-        monkeypatch.setattr(mrunner, "_run_gut_on_project",
-                            lambda root, timeout_s=60, tests_glob=None:
-                            (0, "baseline ok"))
+        monkeypatch.setattr(_gqt_cold, "run_once",
+                            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None:
+                            (0, "baseline ok")))
         try:
             runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/",

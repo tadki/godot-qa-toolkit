@@ -15,6 +15,8 @@ from __future__ import annotations
 from godot_qa_toolkit.mutation.plancheck import static_plan
 from godot_qa_toolkit import cli_preflight
 from godot_qa_toolkit import cli_envelope
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 
 class TestTestsGlobPrevalidation:
@@ -66,8 +68,8 @@ class TestTestsGlobPrevalidation:
         (root / "calc.gd").write_text(
             "extends RefCounted\n\nfunc add(a, b):\n\treturn a + b\n")
         spawned: list = []
-        monkeypatch.setattr(runner_mod, "_run_gut_on_project",
-                            lambda *a, **k: spawned.append(1))
+        monkeypatch.setattr(_gqt_cold, "run_once",
+                            _wrap_gut_fake(lambda *a, **k: spawned.append(1)))
         args = cli.build_parser().parse_args([
             "mutation", str(root / "calc.gd"), "--project-root", str(root),
             "--tests", "res://tests/does-not-exist/", "--auto-prepare"])

@@ -2,7 +2,7 @@
 
 本文讲：静态 lint 门查什么（S1–S8、L1–L10、E1–E4 与 D1–D5，其中 L1–L10
 的架构分层背景见 [module-map.md](../architecture/module-map.md) §2.2 与 §3）、18 条用例上限与
-Bazel 静态门目标、未定义名静态门怎么跑、以及新增真机用例怎么写。S/L/E/D 家族共用同一套
+Bazel 静态门目标、未定义名静态门与文档大小上限 lint 怎么跑、以及新增真机用例怎么写。S/L/E/D 家族共用同一套
 `lint_rules_*` / `test_atomization_lint_*` 组织形态；
 车道归属、CI 触发与常用命令见 [README.md](README.md)；真机组的正式跑法见
 [testing-gate.md](testing-gate.md)。
@@ -30,13 +30,12 @@ pytest 用例；规则实现集中在 `tests/unit/lint_rules_see1658.py`（S1–
 | S7 | 全部携带 `real_godot` 标记的文件（`_iter_marked_files()` 实测当前 28 个）中，真机用例可达的引擎子进程 env 只经 `engine_subprocess_env` 构造；AST 拦截整表复制、展开、合并、裸别名与整表传递等语义等价变体，不按几个字面量匹配 |
 | S8 | `src/` 内直接拉起 Godot 进程的代码只允许出现在 `gutexec/engine.py`（spawn_godot / run_godot / spawn_resident_worker 原语）。扫描 subprocess 过程创建调用（模块/成员别名与 `<expr>.subprocess` 接缝链都认），argv 判定：argv[0] 非字面量（`sys.executable` 除外）、字面量引擎名、`--headless --import` 特征三类任一命中；实参只看位置实参（与 S5 同口径），`run(args=[…])` 这类关键字写法不在识别面内；git / stat / cp / find / pip 等非引擎子进程不误报。豁免是固定具名条目（文件 + 类限定函数名），当前为空：`gherkin/mutate_runner.py` 的 `_spawn_worker` 经 `engine.spawn_worker_engine` 拉起，`gutexec/resident.py` 的进程创建已并入 `engine.py`；往这两处放回直接拉起的代码都会判红并点名文件与行。新增豁免时每条必须恰好命中一次，零命中或多命中判红 |
 
-S3 的「实际生效定义」按 pytest 解析顺序判定：测试模块内的定义优先于 conftest；
-同文件或同一 conftest 内的同名定义以后定义为准；多层 conftest 取消费者目录链上
-最近的一层。autouse 只对**存在标记消费者的文件**判定，且仅考虑该文件及其适用
-conftest 目录链；未标记文件自身的 autouse、无标记消费者目录中的 conftest autouse
-都不构成违规，同一 conftest 夹具被多个标记文件触达时只点名一次。autouse 的白名单
-名字直接放行；模板工厂引用核验作用于签名、`usefixtures` 与 function 转手的显式
-消费链。
+S3 的「实际生效定义」按 pytest 解析顺序判定：测试模块内定义优先于 conftest；
+同层同名以后定义为准；多层 conftest 取消费者目录链最近一层。autouse 只对
+**存在标记消费者的文件**判定（该文件及其 conftest 目录链）；未标记文件自身的
+autouse、无标记消费者目录中的 conftest autouse 不构成违规，同一夹具被多个标记
+文件触达只点名一次。autouse 白名单名字直接放行；模板工厂核验作用于签名、
+`usefixtures` 与 function 转手的显式消费链。
 
 S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD 步骤与标记测试函数；
 未标记测试函数不扫描。`copy/items/keys/values()`、`dict(os.environ, …)`、
@@ -45,15 +44,15 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 豁免（`_S7_ALLOW_FUNCS`），不靠缩小扫描面放行。
 
 已知边界：S3 尚未建模类内用例的类级夹具消费者上下文；当前 28 个标记文件没有
-类级夹具定义，新增这种结构前必须先补规则与负对照。S2 的 env 直读检查只作用于
-带 marker 的用例模块。模板内容是否被写、克隆是否与模板共享 inode、用例前后的
-`GQT_*` 环境键与登记全局是否零差异，由运行态门（[testing-gate.md](testing-gate.md)）
+类级夹具定义，新增这种结构前先补规则与负对照。S2 的 env 直读检查只作用于带
+marker 的用例模块。模板内容是否被写、克隆是否与模板共享 inode、用例前后的
+`GQT_*` 环境键与登记全局零差异，由运行态门（[testing-gate.md](testing-gate.md)）
 判定，不由静态 lint 代替。
 
 ## 隐式状态与测试边界 lint 门（E1–E4，SEE-1773）
 
 位置是 `tests/unit/test_atomization_lint_see1773.py`（E1–E3）与
-`tests/unit/test_atomization_lint_seam_see1773.py`（E4a–E4c）；规则实现
+`tests/unit/test_atomization_lint_seam_see1773.py`（E4a–E4c 与补丁面门自检）；规则实现
 在 `tests/unit/lint_rules_see1773.py`（E1–E3）与
 `tests/unit/lint_rules_see1773_seam.py`（E4，扫描域 tests/ 全树）。取舍与取代关系：E1 见
 [ADR-0036](../adr/0036-env-readonly-and-godot-bin-override-via-session-slot.md)，E2-F 见
@@ -66,15 +65,16 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 | E2 | 模块级可变状态两层检查。第一层登记双向一致：判定主轴是写点通道（模块作用域赋值名存在 src 内任一写点——`global` 声明、原地变更方法调用、Subscript Store、AugAssign、或经 import 别名解析的跨模块属性写——即状态；无写点的容器常量、`__all__`、工厂缝不判）。状态必须在 `_MUTABLE_STATE_REGISTRY` 逐条登记（含所有权与读写者注释），新增未登记即红、条目陈旧（符号消失或再无写点）即红。第二层是下一行的只减不增 |
 | E2-F | 只减不增：登记表须为冻结允许集 `tests/unit/frozen_mutable_state_see1836.json` 的子集，登记表新增冻结集之外的条目即红；冻结集条数不得超过硬顶常量 `FROZEN_MUTABLE_STATE_HARD_CAP`（现值 69，Owner 2027-01-01 裁决「从现在起不许新增，冻在 69 个」）；冻结集的内容指纹须等于常量 `FROZEN_MUTABLE_STATE_SHA256`。两个常量都在 `tests/unit/lint_rules_frozen_see1836.py`，与数据文件分属两处改动点。守卫目标 `//tests/unit:test_atomization_lint_frozen_see1836`（真实树正门把 E2 与本层串联），扫描域 `tests/unit/` 的登记表、冻结数据文件与规则常量。冻结集单边摘除在册条目、数据文件缺失或形态非法均即红 |
 | E3 | GUT 诊断累积面唯一性：持有者是 `gutexec/diagnostics_ledger.py` 的 `_LEDGERS`（按 `mutation` / `measurement` / `gherkin` 三个域分桶）。写点通道候选里名字含 `_GUT_DIAGNOSTICS` 或 `GUT_DIAGNOSTICS_LEDGER` 的，只能是登记的退役兼容别名：`runner_support` 的 `_LAST_GUT_DIAGNOSTICS` 绑定 `mutation` 桶、`shadowio` 的 `GUT_DIAGNOSTICS_LEDGER` 绑定 `measurement` 桶、`mutate_runner` 的 `_LAST_GUT_DIAGNOSTICS` 绑定 `gherkin` 桶，各与自己那个桶是同一个 list 对象；出现未登记的累积面即红，登记条目消失即红 |
-| E4a | tests→src 私有符号引用白名单基线（`seam_baseline_see1773.json`，AST 四通道口径：import 语句级/属性访问级/setattr 字符串级/importlib 级，键 = (test 文件, src 模块, 符号) 的事件计数）。新增键或计数上升即红；下降允许并提示摘基线值；基线键消失即陈旧红。新增私有引用须改走公开 seam 或经 Leader 复核登记基线；引用规则、退役别名的保留条件与仅测试消费的公开符号登记表见[契约入口](../contract.md)第 3 节 |
+| E4a | tests→src 私有符号引用白名单基线（`seam_baseline_see1773.json`，AST 四通道口径：import 语句级/属性访问级/setattr 字符串级/importlib 级，键 = (test 文件, src 模块, 符号) 的事件计数）。新增键或计数上升即红；下降允许并提示摘基线值；基线键消失即陈旧红。新增私有引用须改走公开 seam 或经 Leader 复核登记基线；引用规则、退役别名的保留条件与仅测试消费的公开符号登记表见[契约入口](../contract.md)第 3.2 节 |
 | E4b | unit 车道引用跨车道驱动内部（tests.integration/tests.ci 包路径、integration+benchmarks 的裸名 import 与 spec 加载、含模块级路径常量）按 `_LANE_ISOLATION_ALLOW` 登记只减不增；新增未登记即红。tests.support 是共享夹具层不在域内；subprocess 跑行为门不在域内 |
 | E4c | integration/bdd pytest 收集面内 `sys.path` 插入登记（conftest 已全局插 tests/unit；src 经 editable 安装可导入）——白名单为空集，任何新插入即红 |
+| E5 | tests→src 模块名补丁重绑门：七档补丁重绑事件（含实例档），基线只减不增与总量硬顶（`tests/unit/see1831_patch_gate_baseline.json` 与 `lint_rules_see1831.py` 的 `_INITIAL_EVENT_CAP`）、接缝登记表、窄复核、src 侧按值导入小规则见[契约入口](../contract.md)第 3.2 节。规则实现均在 `tests/unit/`：入口 `lint_rules_see1831.py`、分类 `lint_rules_see1831_classify.py`、映射与分档底座 `lint_rules_see1831_modmap.py`、src 侧 `lint_rules_see1831_src_side.py`；守卫与自检在 `tests/unit/test_atomization_lint_seam_see1773.py`（目标 `//tests/unit:test_atomization_lint_seam_see1773`） |
 
 E2-F 的更新规则：往冻结允许集里加任何新条目，或摘一条再换入不同条目（总数不变），
 都按上调处理，须 Owner 裁决，并显式同步第二处常量 `FROZEN_MUTABLE_STATE_SHA256`；
 总数上调时还要同步 `FROZEN_MUTABLE_STATE_HARD_CAP` 与数据文件的 `hard_cap` 字段。
 只有与登记表同步的摘除不需要裁决，摘后同步指纹常量。冻结集现有 69 条，与登记表
-逐条一致（实测 2027-01-01 源码 `f33bd1a4`）。
+逐条一致（实测 2027-01-02 于 `d28899c5`）。
 
 已知边界：E1 不识别 `os.environ |= {...}` 与经别名引用的写入（`e = os.environ` 后
 `e[…] = …`、`del e[…]`、`e.update(…)`、`e.pop(…)`），`src/` 现无这两种写法；
@@ -83,7 +83,7 @@ E2-F 的更新规则：往冻结允许集里加任何新条目，或摘一条再
 `//tests/unit:test_see1836_s3_sentinel_real` 只在 `--godot-bin` 与相对路径
 `GQT_GODOT_BIN` 两通道 × GUT 与 Gherkin 两臂上断言哨兵二进制的 argv 被拉起，
 不覆盖子进程环境里的 `GQT_GODOT_BIN` 键值（派生链的 argv[0] 由
-`resolved_godot_path` 从会话槽解析）；后者由
+`resolved_godot_path` 解析，会话槽优先、回退环境变量）；后者由
 `//tests/unit:test_godot_bin_slot_hard_see1836` 的 env 捕获断言覆盖。会话槽模块
 `gutexec/godot_bin_slot.py` 在 `gutexec` 包内，`toolchain_face.py` 这类轻量路径
 用函数内导入避开 import 期加载，但首次调用仍会执行该包的 `__init__`。
@@ -180,8 +180,8 @@ python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/archi-see1782-g.json -
     与 `test_risk_crap_contract.py`、`test_risk_identity_shadow.py` 仅部分函数带 `@_SKIP_NO_KOL`（`skipif`），文件其余用例仍收集；
     无 KOL tar 且无 KOL 检出时模块级 `pytest.skip` 的 `tests/bdd/test_see1546_wp1a_kol.py` 与
     `test_see1288_fork_cli.py`（均不在基线内）收集为 0，使 `checked_files` 比有 KOL 时少 2
-    （无 KOL 实测 `manifest_entries=101 checked_files=534 PASS`，是测试文件为 563 个时的读数；
-    有 KOL 时上界为测试文件数减纯 `real_godot` 文件数，2027-01-02 于 `1fd54cca` 为 568 − 28 = 540 个）。
+    （无 KOL 实测 `manifest_entries=101 checked_files=534 PASS`；有 KOL 时上界为 563 个测试文件
+    减 27 个纯 `real_godot` 文件，即 536 个）。
 - **拆分文件现状（均 ≤18 条、不占基线，拆分只移动代码不改断言）**：`tests/unit/` 下
   `test_canonical_input_contract_see1546_part01` 至 `_part16`（16 片）、
   `test_see1811_harden_perf_cov_part01` 至 `_part06`（6 片），以及
@@ -209,10 +209,9 @@ PYTHONPATH="$PWD/src" python3 tools/lint/see1819_cap.py
 
 ## 未定义名静态门（F821）
 
-本地与 CI 是同一把尺子：Ruff 经 test extra 钉版带入（`ruff==0.17.7`），Bazel 必需门里
-形态是 `//:ruff_f821_test`（扫 `src` 与 `tests`，见上文「Bazel 适配 lint 与门目标」）；
-原生命令在巡检层原生对照 `native-fast-pytest` 里保留（`pip install -e '.[test]'` 后跑
-下面这条命令，扫 `.`）。
+本地与 CI 同一把尺子：Ruff 经 test extra 钉版（`ruff==0.17.7`），Bazel 必需门为
+`//:ruff_f821_test`（扫 `src` 与 `tests`）；原生对照 `native-fast-pytest` 保留同
+命令（`pip install -e '.[test]'` 后扫 `.`）。
 
 ```bash
 # 未定义名静态门：全树扫描；通过时输出 All checks passed!，退出码 0
@@ -229,6 +228,33 @@ ruff check --select F821 .
   （draft PR 不跑检查，转 ready 时由 `ready_for_review` 触发）、draft 跳过与
   `workflow_dispatch` 保留、两条必需检查命令、test extra 钉了 `ruff==`，并钉住
   `native-fast-pytest` 保留 `ruff check --select F821 .` 原生对照。
+
+## 文档大小上限 lint
+
+判据与精确计数规则的单源在仓库根 `doc_size_lint.py` 的模块说明；维护指引入口写文本公式与
+检查命令（见 [doc-maintenance.md](../doc-maintenance.md)），位置归类与[文档索引](../README.md)
+第 2 节一致。文档只设总量上限，不设单篇上限。
+
+| 项 | 口径 |
+|---|---|
+| 纯代码字节 P | `src/godot_qa_toolkit/` 下递归全部 `.py`（含 `__init__.py`）去掉空行、注释、文档串与行尾注释后的 UTF-8 字节数之和，保留缩进、不计换行 |
+| 现状类文档字节 T | 现状类位置全部文件（含非 `.md` 文件）原始字节数之和，位置清单见[文档索引](../README.md)第 2 节 |
+| 增长类位置 | 不计入 T、不限制，也不报未归类（清单见 `doc_size_lint.py` 模块说明与[文档索引](../README.md)第 2 节） |
+| 上限与比例系数 | 上限 `L = (RATIO_WAN × P) // 10000`（整数下取整）。比例系数由 `doc_size_lint.py` 的整数常量 `RATIO_WAN` 表示（`r = RATIO_WAN / 10000`），以脚本常量为准 |
+| 判定 | `T <= L` 且未归类为空 → PASS、退出码 `0`；否则 FAIL、退出码 `1`，打印超出量（`T - L`，未超记 `0`）并逐条点名未归类 `.md` 的相对路径 |
+
+```bash
+# 人工自检（仓库根）：打印 P、r、上限、T、超出量与「判定: PASS」，未超且零未归类时退出码 0
+python3 doc_size_lint.py
+# Bazel 自检（fast 标签，快车道内）
+bazel test //tests/unit:test_doc_size_lint --test_output=summary
+```
+
+- **Bazel 目标 `//tests/unit:test_doc_size_lint`**（实现文件 `tests/unit/test_doc_size_lint.py`）：
+  - 真实树正门断言 `unclassified == []`、`T <= limit`、`exit_code == 0`，并用四个哨兵文件
+    （根 `README.md`、`CLAUDE.md`、`docs/contract.md`、`src/godot_qa_toolkit/__init__.py`）
+    与文件数、P 下限防空目录假绿（空目录样本在负对照里必触发 `AssertionError`）。
+  - 另含 P 计数规则表、位置归类表、合成目录压线/超限/未归类与增长类豁免用例；改文档后属「改 `docs/` 后至少跑」的检查集（见 [testing-bazel.md](testing-bazel.md)）。
 
 ## 新增真机用例
 

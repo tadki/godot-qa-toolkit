@@ -22,6 +22,8 @@ from godot_qa_toolkit.mutation.identity import identity_pack
 from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation.runner import run_mutation
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 SRC = ("func add(a, b):\n"
        "\treturn a + b\n"
@@ -126,7 +128,7 @@ class TestWarmPool:
         # （共享快照/预算重试/prefilter 复用）——显式回退 cold 源；
         # map 源行为由 test_c2_verdict_source_see1631.py 专属覆盖。
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         _seed(proj, target, {2}, {2, 5})
         r1 = run_mutation(str(target), str(proj), budget=10,
                           tests_glob=_materialize_selection(proj, ["test_x.gd"]),
@@ -190,7 +192,7 @@ class TestCoveragePrefilterAuto:
         # （共享快照/预算重试/prefilter 复用）——显式回退 cold 源；
         # map 源行为由 test_c2_verdict_source_see1631.py 专属覆盖。
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         r = run_mutation(str(target), str(proj), budget=10,
                          select_mode="line")
         uncovered = [f for f in r["failures"] if f["verdict"] == "uncovered"]
@@ -213,7 +215,7 @@ class TestCoveragePrefilterAuto:
                 return (0, "* t0\n[passed]")
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         r = run_mutation(str(target), str(proj), budget=10,
                          tests_glob="res://tests/")
         assert r["summary"]["killed"] == 6, "残留条目不消费 = 全量跑"
@@ -233,7 +235,7 @@ class TestCoveragePrefilterAuto:
                 return (0, "* t0\n[passed]")
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         r = run_mutation(str(target), str(proj), budget=10,
                          tests_glob=_materialize_selection(proj, ["test_x.gd"]),
                           reuse_coverage=False)
@@ -259,7 +261,7 @@ class TestKilledCertExactReuse:
         # （共享快照/预算重试/prefilter 复用）——显式回退 cold 源；
         # map 源行为由 test_c2_verdict_source_see1631.py 专属覆盖。
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         _seed(proj, target, {2}, {2, 5})
         r1 = run_mutation(str(target), str(proj), budget=10,
                           tests_glob=_materialize_selection(proj, ["test_x.gd"]),

@@ -226,52 +226,74 @@ def test_gate_single_effective_slice_returns_none(tmp_path, monkeypatch):
 
 def test_shared_baseline_precomputed_returned_verbatim(monkeypatch):
     snap = {"rc": 0, "tail": "", "elapsed": 0.0, "source": "map"}
-    monkeypatch.setattr(runner_plan, "_synthesized_map_baseline",
-                        lambda *a: pytest.fail("合成不应被调用"))
-    monkeypatch.setattr(runner_plan, "_run_baseline",
-                        lambda *a: pytest.fail("冷源不应被调用"))
+    legs: list = []
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once",
+                        lambda req: legs.append(req))
 
     assert caliper_parallel._shared_baseline("p", "/r", "g", 60, snap) is snap
+    assert legs == []  # 预计算快照直返，冷基线腿零调用
 
 
-def test_shared_baseline_prefers_map_snapshot_over_cold(monkeypatch):
-    snap = {"rc": 0, "tail": "", "elapsed": 0.0, "source": "map"}
-    monkeypatch.setattr(runner_plan, "_synthesized_map_baseline", lambda *a: snap)
-    monkeypatch.setattr(runner_plan, "_run_baseline",
-                        lambda *a: pytest.fail("有 map 快照时不应实测冷源"))
+def test_shared_baseline_prefers_map_snapshot_over_cold(tmp_path, monkeypatch):
+    from tests.support.baseline_stage_conditions import set_map_source, write_fresh_map_project
 
-    assert caliper_parallel._shared_baseline("p", "/r", "g", 60, None) is snap
+    proj, target = write_fresh_map_project(tmp_path)
+    set_map_source(monkeypatch, "map")
+    legs: list = []
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once",
+                        lambda req: legs.append(req))
 
-
-def test_shared_baseline_synth_error_returns_none(monkeypatch):
-    def boom(*a, **k):
-        raise RuntimeError("synth exploded")
-
-    monkeypatch.setattr(runner_plan, "_synthesized_map_baseline", boom)
-    monkeypatch.setattr(runner_plan, "_run_baseline",
-                        lambda *a: pytest.fail("合成异常后不应再实测"))
-
-    assert caliper_parallel._shared_baseline("p", "/r", "g", 60, None) is None
+    out = caliper_parallel._shared_baseline(str(target), str(proj), None, 60, None)
+    assert out is not None and isinstance(out, dict)
+    assert out["elapsed"] == 0.0 and "Run Summary" in out["tail"]
+    assert legs == []  # map 合成快照优先，冷源腿零调用
 
 
-def test_shared_baseline_cold_measured_once(monkeypatch):
-    monkeypatch.setattr(runner_plan, "_synthesized_map_baseline", lambda *a: None)
-    monkeypatch.setattr(runner_plan, "_run_baseline",
-                        lambda *a: (0, "ok", 1.25))
+def test_shared_baseline_synth_error_returns_none(tmp_path, monkeypatch):
+    from tests.support.baseline_stage_conditions import set_map_source
 
-    assert caliper_parallel._shared_baseline("p", "/r", "g", 30, None) == {
-        "rc": 0, "tail": "ok", "elapsed": 1.25}
+    empty_proj = tmp_path / "empty_proj"
+    empty_proj.mkdir()
+    set_map_source(monkeypatch, "map")  # 空目录无 map 文件 → 真身 BaselineSourceError
+    legs: list = []
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once",
+                        lambda req: legs.append(req))
+
+    assert caliper_parallel._shared_baseline("p", str(empty_proj), None, 60, None) is None
+    assert legs == []  # 合成异常退回，不再实测冷源腿
 
 
-def test_shared_baseline_cold_error_returns_none(monkeypatch):
-    monkeypatch.setattr(runner_plan, "_synthesized_map_baseline", lambda *a: None)
+def test_shared_baseline_cold_measured_once(tmp_path, monkeypatch):
+    from tests.support.baseline_stage_conditions import set_map_source
+    from tests.support.gut_leg_fake import make_leg_result
 
-    def boom(*a, **k):
+    set_map_source(monkeypatch, "cold")  # cold 源 → 真身 _synthesized_map_baseline 返 None
+    legs: list = []
+
+    def _leg(req):
+        legs.append(req)
+        return make_leg_result(0, "ok")
+
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once", _leg)
+    out = caliper_parallel._shared_baseline("p", str(tmp_path), "g", 30, None)
+    assert out["rc"] == 0 and out["tail"] == "ok"
+    assert len(legs) == 1
+    assert out["elapsed"] >= 0.0
+
+
+def test_shared_baseline_cold_error_returns_none(tmp_path, monkeypatch):
+    from tests.support.baseline_stage_conditions import set_map_source
+
+    set_map_source(monkeypatch, "cold")
+    legs: list = []
+
+    def _leg(req):
+        legs.append(req)
         raise subprocess.TimeoutExpired("godot", 30)
 
-    monkeypatch.setattr(runner_plan, "_run_baseline", boom)
-
-    assert caliper_parallel._shared_baseline("p", "/r", "g", 30, None) is None
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once", _leg)
+    assert caliper_parallel._shared_baseline("p", str(tmp_path), "g", 30, None) is None
+    assert len(legs) == 1
 
 
 @pytest.mark.parametrize("snapshot, safe", [

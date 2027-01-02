@@ -484,7 +484,7 @@ def test_run_serial_when_jobs_one_or_mutation_only(tmp_path, monkeypatch):
         pass
 
     monkeypatch.setattr(caliper_parallel, "run_parallel", fake_parallel)
-    monkeypatch.setattr(runner, "_run_mutant_loop_with_aborts",
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once",
                         lambda *a, **k: (_ for _ in ()).throw(_Boom()))
     for kwargs in ({"select_lines": [4, 7], "jobs": 1},
                    {"select_lines": [4, 7], "jobs": None},

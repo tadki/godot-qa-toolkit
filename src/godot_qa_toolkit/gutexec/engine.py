@@ -44,6 +44,7 @@ from pathlib import Path
 
 from ._launch_ledger import begin as _g6_begin  # noqa: F401 — 测试补丁位
 from ._launch_ledger import end as _g6_end
+from .env_config import env_get, env_snapshot
 
 try:
     import fcntl
@@ -88,8 +89,7 @@ def resolve_gate_wait_s(timeout_s: "int | float") -> "tuple[int, str]":
     单源 perf（§4.6 薄委托，SEE-1803 第 3 轮；env 名与语义保留）。"""
     from . import perf
     return perf.gate_wait_decision(int(timeout_s),
-                                   os.environ.get(ENV_GATE_WAIT_TIMEOUT_S,
-                                                  ""))
+                                   env_get(ENV_GATE_WAIT_TIMEOUT_S, ""))
 
 
 def gate_accepts_wait(gate_cls) -> bool:
@@ -474,7 +474,7 @@ def slot_capacity() -> int:
     _iso_mod = __import__('godot_qa_toolkit.gutexec.isolation', fromlist=["x"])  # noqa: PLC0415
     ENV_GLOBAL_SLOTS = _iso_mod.ENV_GLOBAL_SLOTS
     from . import perf
-    return perf.slot_capacity_decision(os.environ.get(ENV_GLOBAL_SLOTS, ""),
+    return perf.slot_capacity_decision(env_get(ENV_GLOBAL_SLOTS, ""),
                                        os.cpu_count())
 
 
@@ -637,10 +637,10 @@ def isolated_godot_env():
         }
         for path in native.values():
             os.makedirs(path, exist_ok=True)
-        env = dict(os.environ)
+        env = env_snapshot()
         env.pop(IR_OVERRIDE_ENV, None)
         # SEE-1836-s3 §SPEC-010：入口层会话槽（--godot-bin / env 解析出的
-        # 绝对路径）不再经进程级 os.environ 传递，派生 env 在此显式并入。
+        # 绝对路径）不再经进程级 环境表 传递，派生 env 在此显式并入。
         from . import godot_bin_slot  # noqa: PLC0415
         godot_bin_slot.merge_into_env(env)
         env.update(native)
@@ -660,7 +660,7 @@ def isolated_godot_env():
             env.update(win_dirs)
             for name in _WIN_SHARED_VARS:
                 env[name] = _unc_path(env[name], distro)
-            existing = os.environ.get("WSLENV", "").rstrip(":")
+            existing = env_get("WSLENV", "").rstrip(":")
             ours = ":".join(f"{name}/w" for name in _WIN_SHARED_VARS)
             env["WSLENV"] = f"{existing}:{ours}" if existing else ours
             for name in _LINUX_SIDE_VARS:
@@ -683,7 +683,7 @@ def resolved_godot_path() -> str | None:
     公共解析入口（SEE-1772 §SPEC-003 转正，原名 ``_resolved_godot_path``）：
     fsprobe 等包外消费方依赖解析结果时从本模块导入此名，不再触碰私有名。
     SEE-1836-s3 §SPEC-010：入口层的覆盖值改走会话槽（godot_bin_slot，
-    不再写进程级 os.environ），读取按「会话槽优先、回退外部环境变量」。
+    不再写进程级 环境表），读取按「会话槽优先、回退外部环境变量」。
     显式 env 指向不存在/不可读路径 → BinaryConfigError（LOW-1：显式配置
     错误必须响亮且带契约形态，静默回退 win64 会把配置错误藏进 verdict）。
     """
@@ -691,10 +691,10 @@ def resolved_godot_path() -> str | None:
     from .paths import (  # noqa: PLC0415
         ENV_GODOT_BIN, _require_usable_binary)
     explicit = godot_bin_slot.session_godot_bin(
-        os.environ.get(ENV_GODOT_BIN, "").strip())
+        env_get(ENV_GODOT_BIN, "").strip())
     if explicit:
         return _require_usable_binary(explicit, ENV_GODOT_BIN)
-    for d in os.environ.get("PATH", "").split(os.pathsep):
+    for d in env_get("PATH", "").split(os.pathsep):
         if not d:
             continue
         cand = os.path.join(d, "godot")

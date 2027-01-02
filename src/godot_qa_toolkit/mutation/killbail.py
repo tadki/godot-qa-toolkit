@@ -17,7 +17,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 
@@ -41,6 +40,8 @@ from godot_qa_toolkit.gutexec.host_gd import (  # noqa: E402,F401 — 协议单�
     resolve_bail_chunk,
     resolve_host_wait_ms,
 )
+from godot_qa_toolkit.gutexec.env_config import env_get
+import os
 
 def parse_scripts_progress(tail: str) -> "tuple[int, int] | None":
     """§SPEC-019（K-R2）：直驱宿主的本组进度 marker（已跑/总数）。
@@ -100,7 +101,7 @@ def resolve_test_order(flag: bool | None = None) -> bool:
 
 
 def _order_mode() -> str:
-    raw = os.environ.get(ENV_TEST_ORDER, "").strip().lower()
+    raw = env_get(ENV_TEST_ORDER, "").strip().lower()
     if raw in (*_OFF_VALUES, "off"):
         return "off"
     return "history" if raw == "history" else "changed"
@@ -239,7 +240,7 @@ def resolve_kill_bail(flag: bool | None = None) -> bool:
     """有效开关：显式 flag 最高优先；env 关断逃生门；默认开启。"""
     if flag is not None:
         return bool(flag)
-    return os.environ.get(ENV_KILL_BAIL, "").strip().lower() \
+    return env_get(ENV_KILL_BAIL, "").strip().lower() \
         not in _OFF_VALUES
 
 
@@ -247,7 +248,7 @@ def disabled_by(flag: bool | None = None) -> str | None:
     """开关关闭时的归因（具名披露用）：flag / env / None。"""
     if flag is False:
         return "flag"
-    if flag is None and os.environ.get(ENV_KILL_BAIL, "").strip().lower() \
+    if flag is None and env_get(ENV_KILL_BAIL, "").strip().lower() \
             in _OFF_VALUES:
         return "env"
     return None
@@ -333,14 +334,14 @@ ENV_TEST_FILTER = "GQT_MUTATION_TEST_FILTER"
 def resolve_test_filter(flag: bool | None = None) -> bool:
     if flag is not None:
         return bool(flag)
-    return os.environ.get(ENV_TEST_FILTER, "").strip().lower() \
+    return env_get(ENV_TEST_FILTER, "").strip().lower() \
         not in _OFF_VALUES
 
 
 def test_filter_disabled_by(flag: bool | None = None) -> str | None:
     if flag is False:
         return "flag"
-    if flag is None and os.environ.get(ENV_TEST_FILTER, "").strip().lower() \
+    if flag is None and env_get(ENV_TEST_FILTER, "").strip().lower() \
             in _OFF_VALUES:
         return "env"
     return None

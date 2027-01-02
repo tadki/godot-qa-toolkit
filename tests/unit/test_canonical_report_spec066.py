@@ -24,6 +24,13 @@ from tests.unit.canonical_report_fixtures import (  # noqa: F401
 )
 
 
+@pytest.fixture(autouse=True)
+def _restore_subprocess():
+    orig_run = sp.run
+    yield
+    sp.run = orig_run
+
+
 def test_spec066_recipe_illegal_shapes_domain_errors(project, tmp_path,
                                                      monkeypatch):
     """§SPEC-066/R20（Revy R19-L1）：合法 JSON 非 dict recipe 根与

@@ -30,6 +30,8 @@ from godot_qa_toolkit.mutation.identity import identity_pack
 from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 
 import tests.unit.attribution_fixtures as fx
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 ETA_KEYS = {"schema", "scope", "status", "estimate_s", "range_s",
             "channel", "baseline_source", "calibration_source",
@@ -168,7 +170,7 @@ class TestStaticAndFast:
         monkeypatch.setattr(subprocess, "Popen", _boom)
         monkeypatch.setattr(cost_priors, "record", _boom)
         monkeypatch.setattr(eta, "record_file_leg", _boom)
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", _boom)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_boom))
         r = _dry_run(proj, target)
         assert r["summary"]["plan"]["eta"]["schema"] == "gqt-mutation-eta/1"
 
@@ -314,7 +316,7 @@ class TestCalibration:
                 return (0, "baseline ok")
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(kill_all))
         r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  reuse_coverage=False)
         actual = r["summary"].get("eta_actual")

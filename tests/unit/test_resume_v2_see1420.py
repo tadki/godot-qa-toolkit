@@ -19,6 +19,8 @@ from godot_qa_toolkit.mutation.resume2 import (
     ResumeStoreV2,
     file_key,
 )
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 TARGET_SRC = ("func add(a, b):\n"
               "\treturn a + b\n")
@@ -147,7 +149,7 @@ class TestV1Supersession:
                 return (0, "baseline ok")
             return (1, "* test_x\n\t\ttest_x [Failed]")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  tests_glob="res://tests/")
         assert r["summary"]["killed"] == 3

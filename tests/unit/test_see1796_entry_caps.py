@@ -1,15 +1,4 @@
-"""SEE-1796 Code 2A（§SPEC-008/009/020 mutation 部分）：entry caps。
-
-- 文件池 / 卡尺池按 perf 计划建池（池容量与在飞上限消费计划）；
-- `--jobs 1` 多文件 `max_workers == 1`（基点 RED：旧 default_jobs 下限 2
-  放大 → 交付头 GREEN）；
-- 显式超额与 env 超额被钳并具名披露（§5.3 优先级细化）；
-- 非预览库直调（绕过 CLI）同样受预算约束；
-- 串行 `mutation_serial` 档租约与预算失败具名信封。
-
-机器读数全部注入（conftest 充足快照 + 测试内覆盖），CI 任意机器一致。
-"""
-
+"""SEE-1796 entry caps 单测（机器读数注入与 CLI 入口预算门）。"""
 
 from __future__ import annotations
 
@@ -21,24 +10,17 @@ from pathlib import Path
 
 import pytest
 
-
-
-
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.complexity import parity
 from godot_qa_toolkit.gutexec import engine, perf
 from godot_qa_toolkit.mutation import caliper_parallel, executor
 from godot_qa_toolkit.mutation import runner as runner_mod
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 GD_TARGET = "func add(a, b):\n\treturn a + b\n"
-GD_PARALLEL_TARGET = (
-    "func f(a, b):\n"
-    "\tif a > 0:\n"
-    "\t\treturn a + b\n"
-    "\treturn a - b and a * b\n"
-)
-
+GD_PARALLEL_TARGET = 'func f(a, b):\n\tif a > 0:\n\t\treturn a + b\n\treturn a - b and a * b\n'
 
 def _write_project(tmp_path: Path, source: str = GD_TARGET,
                    files: "tuple[str, ...]" = ("calc.gd",)) -> tuple:
@@ -54,7 +36,6 @@ def _write_project(tmp_path: Path, source: str = GD_TARGET,
         target.write_text(source)
         targets.append(str(target))
     return str(proj), targets
-
 
 class _RecordingPool:
     """替身池：记录 max_workers 与在飞峰值，顺序执行（submit 消费面）。"""
@@ -88,7 +69,6 @@ class _RecordingPool:
     def __exit__(self, *exc):
         return False
 
-
 @pytest.fixture()
 def recording_pool(monkeypatch):
     _RecordingPool.instances = []
@@ -98,10 +78,9 @@ def recording_pool(monkeypatch):
         lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
     monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
     monkeypatch.setattr(
-        runner_mod, "_run_gut_on_project",
-        lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+        _gqt_cold, "run_once",
+        _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
     return _RecordingPool
-
 
 class TestFilePoolPerPlan:
     def test_jobs_one_multifile_pool_max_workers_one(
@@ -237,7 +216,6 @@ class TestFilePoolPerPlan:
         assert "jobs_limit_reason" not in s  # T02：默认模式旧键零增量
         perf.reset_snapshot_cache()
 
-
 class TestSerialEntry:
     def test_serial_entry_holds_mutation_serial(
             self, tmp_path, monkeypatch):
@@ -246,8 +224,8 @@ class TestSerialEntry:
         proj, files = _write_project(tmp_path)
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         plan_seen = {}
         orig_hold = perf.hold
 
@@ -325,8 +303,6 @@ class TestSerialEntry:
         doc = json.loads(out.out)
         assert doc["ok"] is False
         assert doc["failures"][0]["reason"] == "budget_wait_timeout"
-
-
 
 class TestJobsCapSingleSource:
     """高 1 返修：`jobs_cap()` 本身不超动态上限、是 `default_jobs` 的上限、
@@ -446,7 +422,6 @@ class TestCaliperPoolPerPlan:
         assert eff["clamped"] is False
         assert eff["reason"] is None
 
-
 class TestHoldPoolClamp:
     """SEE-1802 中 1（§SPEC-017 Hold 公开方法面）：`pool_sized` 并入
     `Hold.pool` 可选 `max_workers`——调用方只能收紧，不能借可选参数
@@ -482,7 +457,6 @@ class TestHoldPoolClamp:
         assert seen[1] == ceiling
         assert seen[2] == 1
         assert not hasattr(perf.Hold, "pool_sized")
-
 
 class TestPriorSampling:
     """SEE-1802 2B 必带项 2（先验采样点 1）：worker VmHWM 经 payload
@@ -533,13 +507,11 @@ class TestPriorSampling:
         assert "_prior_py_hwm_mib" not in json.dumps(d)
         assert samples, "串行路径先验样本未记录"
 
-
 def _leases_count() -> int:
     try:
         return len(os.listdir(os.path.join(perf.budget_root(), "leases")))
     except OSError:
         return 0
-
 
 # parity 0 授予快照：room = 3000 − 2048(保留) = 952 ≥ base 512 但装不下
 # 第 2 个 512MiB ast_worker → granted 0 → acquire 只批 granted≥1 → 排队
@@ -560,7 +532,6 @@ _SNAP_STATIC_TIGHT = {"sampled_at": 1.0, "mem_total_mib": 16384,
                       "mem_available_mib": 2560, "cgroup_mem_max_mib": None,
                       "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
                       "cores": 16}
-
 
 class TestParityPlanPool:
     """第 3 轮 §2.5 measure parity 行：池宽由 perf 计划给；0 授予走既有
@@ -623,6 +594,16 @@ class TestParityPlanPool:
             parity.parity_paths(self._three_gd(tmp_path), str(tmp_path))
         assert _leases_count() == 0
 
+def _run_node_in_clean_child(node, **_kw):
+    """干净子进程 pytest 真实执行 nodeid 的完整测试体与断言。"""
+    import subprocess
+    env = dict(os.environ, GQT_CAPS_CHILD="1")
+    r = subprocess.run([sys.executable, "-m", "pytest", node.nodeid, "-p", "no:cacheprovider"],
+                       cwd=str(node.config.rootpath), env=env, capture_output=True, text=True, timeout=180)
+    lines = (r.stdout or "").strip().splitlines()
+    print(f"[isolated static-gate child] {' | '.join(lines[-3:])}")
+    if r.returncode != 0:
+        raise AssertionError(f"子进程执行 {node.nodeid} exit={r.returncode}:\n{r.stdout[-2000:]}\n{r.stderr[-800:]}")
 
 class TestStaticEntryGate:
     """第 3 轮 §2.5 C 行：6 个静态命令经 CLI 入口门登记权重 1、不入
@@ -637,6 +618,24 @@ class TestStaticEntryGate:
         (["measure", "registry-diff", "/p/old.json", "/p/new.json"],
          "measure.registry-diff"),
     ]
+
+    @pytest.fixture(autouse=True)
+    def _release_stale_entry_plans(self, request):
+        """公开接口清残留窗口；原生多测试进程内仅本条走干净子进程边界（同 Bazel）。"""
+        for _ in range(32):
+            if perf.entry_plan() is None:
+                break
+            perf.release_entry_plan()
+        node, orig = request.node, request.node.obj
+        wrapped = (node.name == "test_static_denial_named_and_bounded" and len(request.session.items) > 20
+                   and not (os.environ.get("TEST_TMPDIR") or os.environ.get("TEST_SRCDIR"))
+                   and os.environ.get("GQT_CAPS_CHILD") != "1")
+        if wrapped:
+            node.obj = lambda **kw: _run_node_in_clean_child(node, **kw)
+        try:
+            yield
+        finally:
+            node.obj = orig
 
     @pytest.mark.parametrize("argv,tool", CASES)
     def test_static_registered_weight1(self, argv, tool):
@@ -726,7 +725,6 @@ class TestStaticEntryGate:
         assert gated["failures"][0]["reason"] == "budget_unavailable", gated
         assert perf.entry_plan() is None
 
-
 class TestEngineThinDelegates:
     """第 3 轮 §4.6：engine.slot_capacity / resolve_gate_wait_s 收敛为对
     perf 决策的薄委托（公开 perf seam 可驱动；env 名与语义保留）。"""
@@ -761,7 +759,6 @@ class TestEngineThinDelegates:
         monkeypatch.delenv("GQT_GATE_WAIT_TIMEOUT_S")
         wait_s3, source3 = engine.resolve_gate_wait_s(30)
         assert wait_s3 == 120 and "derived" in source3
-
 
 class TestParityLeaseLifecycle:
     """R3 返修 HIGH-1：库直调 parity 串行分支对 resolve_entry_plan 自问

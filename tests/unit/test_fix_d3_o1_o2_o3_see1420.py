@@ -22,6 +22,8 @@ def _ident(proj):
     # SEE-1550 L1：prefilter 身份包全匹配——测试侧与 run_mutation 同源落盘
     return identity_pack(str(proj), detect_binary_kind())
 from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 KILL_TAIL = "* test_x\n\t\ttest_x [Failed]"
 
@@ -88,7 +90,7 @@ class TestD3NonInstrumentableNotUncovered:
         proj, target = _write_project(tmp_path, INIT_SRC)
         # 可插桩面 = {7}（行 7 可插桩但未覆盖——它才是合法 uncovered 对象）
         _seed(proj, target, set(), {7})
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", _mk_kill_fake())
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_mk_kill_fake()))
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
         r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  select_mode="line", reuse_coverage=True)
@@ -182,7 +184,7 @@ class TestO2ExecutedIsActualExecution:
                "func two(a):\n"
                "\treturn a + 2\n")
         proj, target = _write_project(tmp_path, src)
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", _mk_kill_fake())
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_mk_kill_fake()))
 
         from godot_qa_toolkit.mutation import reporting as _rep
         orig_split = _rep._split_invalid_mutants
@@ -211,7 +213,7 @@ class TestO2ExecutedIsActualExecution:
         src = ("func one(a):\n"
                "\treturn a + 1\n")
         proj, target = _write_project(tmp_path, src)
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", _mk_kill_fake())
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_mk_kill_fake()))
         r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob="res://tests/", mutate_all=True)
         s = r["summary"]
@@ -251,7 +253,7 @@ class TestO3MutateAllDisclosureAligned:
 
 
         proj, target = _write_project(tmp_path, INIT_SRC)
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", _mk_kill_fake())
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_mk_kill_fake()))
         monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
         monkeypatch.setattr(
             executor, "_run_baseline_snapshot",
@@ -269,7 +271,7 @@ class TestO3MutateAllDisclosureAligned:
     def test_serial_mutate_all_discloses_same_keys(self, tmp_path,
                                                    monkeypatch):
         proj, target = _write_project(tmp_path, INIT_SRC)
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", _mk_kill_fake())
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_mk_kill_fake()))
         r = runner_batch.run_mutation(str(target), str(proj), budget=50,
                                  tests_glob="res://tests/", mutate_all=True)
         s = r["summary"]

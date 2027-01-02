@@ -107,24 +107,28 @@ class TestCheckBaselinePlanOnly:
         （此前早退形态零发生，恒返 not_checked 也算通过）。用哨兵值证明
         `_plan_only_baseline_health` 确实调用 `_baseline_health_precondition`
         并把结果原样透出，而非硬编码 not_checked。"""
-        from godot_qa_toolkit.mutation import runner as runner_mod
         from godot_qa_toolkit.cli import _plan_only_baseline_health
-        sentinel = {"status": "red", "count": 2,
-                    "top": ["res://t/x.gd::test_a", "res://t/x.gd::test_b"],
-                    "face": "tests_face", "wall_s": 0.1}
-        seen: dict = {}
+        from pathlib import Path
 
-        def spy(project_root, timeout_s):
-            seen["project_root"] = project_root
-            seen["timeout_s"] = timeout_s
-            return dict(sentinel)
+        from godot_qa_toolkit.run_switches import set_active_switches
+        from tests.unit.attribution_fixtures import install_recipe
+        from tests.support.baseline_stage_conditions import install_lazy_probe_leg
 
-        monkeypatch.setattr(runner_batch, "_baseline_health_precondition", spy)
+        (tmp_path / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+        (tmp_path / "addons" / "gut").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub\n", encoding="utf-8")
+        install_recipe(tmp_path)
+        set_active_switches(None)
+        monkeypatch.setenv("GQT_MUTATION_CHECK_BASELINE", "1")
+        # 真身 _baseline_health_precondition 经懒基线探测腿拿到 1 条红失败对 → red/count=1。
+        calls = install_lazy_probe_leg(monkeypatch, red=True)
         args = type("A", (), {"project_root": str(tmp_path),
                               "timeout": 7})()
-        assert _plan_only_baseline_health(args) == sentinel
-        assert seen["project_root"] == str(tmp_path)
-        assert seen["timeout_s"] == 7
+        out = _plan_only_baseline_health(args)
+        assert out["status"] == "red" and out["count"] == 1
+        assert len(calls) == 1
+        assert calls[0].timeout_s == 7
+        assert Path(calls[0].project_root).resolve() == tmp_path.resolve()
 
 
 class TestFailOnRedWiring:

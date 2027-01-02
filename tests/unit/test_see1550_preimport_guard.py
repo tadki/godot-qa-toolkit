@@ -18,6 +18,8 @@ import pytest
 from godot_qa_toolkit.mutation import shadow
 from godot_qa_toolkit.mutation.shadow import SlotProvisionError
 from godot_qa_toolkit.mutation import runner as mrunner
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 
 def _real_project(tmp_path, godot_dir=False, artifacts=False, partial=None):
@@ -126,7 +128,7 @@ class TestGutSeamWiring:
             mrunner.shadow.require_import_cache(project_root)
             return 0, "pass [passed]"
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", _no_gut)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_no_gut))
         result = runner_batch.run_mutation(str(target), str(proj), budget=2)
         s = result["summary"]
         assert s.get("run_error") is True

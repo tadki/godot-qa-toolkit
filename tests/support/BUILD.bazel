@@ -105,6 +105,7 @@ py_library(
     srcs = ["replay_seam.py"],
     visibility = ["//:__subpackages__"],
     deps = [
+        ":gut_leg_fake",
         ":replay_contract",
         ":replay_store",
         "//src/godot_qa_toolkit/attrmap",
@@ -185,4 +186,41 @@ py_library(
     name = "r6_child_env",
     srcs = ["r6_child_env.py"],
     visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "gut_leg_fake",
+    srcs = ["gut_leg_fake.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/mutation",
+    ],
+)
+
+py_library(
+    name = "baseline_stage_conditions",
+    srcs = ["baseline_stage_conditions.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":gut_leg_fake",
+        "//tests/unit:map_contract_fixtures",
+    ],
+)
+
+py_library(
+    name = "gherkin_cmp_conditions",
+    srcs = ["gherkin_cmp_conditions.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":gut_leg_fake",
+        "//tests/unit:map_contract_fixtures",
+    ],
+)
+
+py_library(
+    name = "arm_leg_driver",
+    srcs = ["arm_leg_driver.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [":gut_leg_fake"],
 )

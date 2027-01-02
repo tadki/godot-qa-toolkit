@@ -90,6 +90,7 @@ from godot_qa_toolkit.mutation.executor_impl import (  # noqa: F401
     _inject_selection_block, _inject_uncovered, _inject_diff_disclosure,
     _inject_one, run_mutation_serial, serial_request,
 )
+from godot_qa_toolkit.gutexec.env_config import env_get
 
 # 进程池工厂缝（tests setattr 注入替身；§4.6 P2 收敛：裸类赋值改惰性解析）。
 _worker_pool = (lambda: ProcessPoolExecutor)()
@@ -104,7 +105,7 @@ def _env_jobs_cap() -> "int | None":
     """`GQT_MUTATION_JOBS_CAP` 解析（D-006 推荐 A）：未设/空 → None；
     正整数（含 1）→ 原值；`"0"`/负数/非数字 → stderr 告警（保留
     `invalid` 与变量名）后按未设处理。钳制合成在 perf.plan_job_width。"""
-    raw = os.environ.get(ENV_JOBS_CAP, "").strip()
+    raw = env_get(ENV_JOBS_CAP, "").strip()
     if not raw:
         return None
     try:
@@ -135,7 +136,7 @@ def effective_jobs(jobs: int | None) -> int:
 def baseline_in_farm_requested() -> bool:
     """§SPEC-203：baseline 移入 ext4 影子槽（opt-in，缺省 OFF——D5「真实仓
     baseline 权威」默认路径不动）。真值解析与 full_census_requested 同款。"""
-    return os.environ.get(ENV_BASELINE_IN_FARM, "").strip() \
+    return env_get(ENV_BASELINE_IN_FARM, "").strip() \
         not in ("", "0", "false")
 
 def knobs_disclosure(baseline_in_farm_effective: bool | None = None) -> dict:
@@ -144,9 +145,9 @@ def knobs_disclosure(baseline_in_farm_effective: bool | None = None) -> dict:
     baseline_in_farm 披露【实际生效值】：制备失败降级回真实仓时为 False
     （降级本身已 stderr 告警，此处数据面如实登记）。"""
     disc: dict = {}
-    if os.environ.get(ENV_JOBS_CAP, "").strip() != "":
+    if env_get(ENV_JOBS_CAP, "").strip() != "":
         disc["jobs_cap"] = jobs_cap()
-    if os.environ.get(shadow.ENV_POOL_MAX_SLOTS, "").strip() != "":
+    if env_get(shadow.ENV_POOL_MAX_SLOTS, "").strip() != "":
         disc["pool_max_slots"] = shadow.pool_max_slots()
     if baseline_in_farm_requested():
         disc["baseline_in_farm"] = bool(baseline_in_farm_effective)

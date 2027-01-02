@@ -40,6 +40,7 @@ from godot_qa_toolkit.attrmap.map_source import map_path
 # SEE-1805 D11：新增公开查询薄委托再导出（唯一实现在 ledger_query；
 # map_read 侧同名薄委托指向同一实现——公共入口单点再导出）。
 from godot_qa_toolkit.attrmap.ledger_query import line_to_features, select_tests  # noqa: F401
+from godot_qa_toolkit.gutexec.env_config import env_get
 
 
 # ─── P3c/P3d（r2.5/r2.6）迁出说明 ───
@@ -80,9 +81,8 @@ def _resolve_map_parallel(explicit: "int | str | None", env_name: str,
                 f"invalid {field}: {explicit!r} — must be an integer "
                 f">= 1 (1 = sequential)")
         return value, f"parameter {field}={value}"
-    import os as _os
 
-    raw = _os.environ.get(env_name, "").strip()
+    raw = env_get(env_name, "").strip()
     if raw:
         try:
             value = int(raw)
@@ -102,11 +102,10 @@ def resolve_global_godot_slots() -> "tuple[int, str]":
     道闸独立叠加：分片宽是「想开几路」，槽是「跨进程最多几路」，实际
     并行 = 两者钳制后的较小面（SEE-1753 更正：闸已先行存在，新开关不
     取代它、只在其上补正式参数与披露）。"""
-    import os as _os
 
     from godot_qa_toolkit.gutexec.engine import ENV_GLOBAL_SLOTS, slot_capacity
 
-    raw = _os.environ.get(ENV_GLOBAL_SLOTS, "").strip()
+    raw = env_get(ENV_GLOBAL_SLOTS, "").strip()
     value = slot_capacity()
     if raw:
         try:
@@ -144,8 +143,7 @@ def resolve_renew_budget_s(timeout_s: "int | float",
     口径与 ``resolve_arm_timeout`` 的「显式优先、来源披露」一致。"""
     if explicit is not None:
         return int(explicit), f"parameter renew_budget_s={int(explicit)}"
-    import os as _os
-    raw = _os.environ.get(ENV_MAP_RENEW_BUDGET_S, "").strip()
+    raw = env_get(ENV_MAP_RENEW_BUDGET_S, "").strip()
     if raw:
         try:
             v = int(raw)

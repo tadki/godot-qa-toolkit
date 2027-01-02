@@ -20,8 +20,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 from pathlib import Path
 from types import SimpleNamespace
+
+from tests.support.gut_leg_fake import make_leg_result
+from godot_qa_toolkit.gutexec.types import RunRequest, RunResult
 
 from tests.support.replay_contract import (  # noqa: F401 — 公开再导出
     REPLAY_FINGERPRINT_CONTRACT,
@@ -78,8 +82,8 @@ def sequence_diverged(stored, fresh) -> bool:
 # 引擎结果（WorkerLegResult 全字段）录制/回放；会话状态机（parity、
 # canary、致命处置、冷降级）仍由产品代码真实运行。
 SEAM_TARGETS: list[tuple[str, str, str]] = [
-    ("mutation_cold_gut", "godot_qa_toolkit.mutation.runner",
-     "_run_gut_on_project"),
+    ("mutation_cold_gut", "godot_qa_toolkit.gutexec.cold",
+     "run_once"),
     ("measurement_gut", "godot_qa_toolkit.measurement.baseline",
      "_run_one_gut"),
     ("measurement_gut", "godot_qa_toolkit.measurement.increment_runner",
@@ -258,6 +262,21 @@ def _deserialize_leg(d: dict):
     return WorkerLegResult(**kw)
 
 
+_SEAM_TL = threading.local()
+
+
+def _measurement_seam_depth() -> int:
+    return int(getattr(_SEAM_TL, "measurement_depth", 0))
+
+
+def _enter_measurement_seam() -> None:
+    _SEAM_TL.measurement_depth = _measurement_seam_depth() + 1
+
+
+def _exit_measurement_seam() -> None:
+    _SEAM_TL.measurement_depth = _measurement_seam_depth() - 1
+
+
 class _SeamRecorder:
     """record 模式包装器：调真引擎、按 site 落一条 entry。"""
 
@@ -270,41 +289,64 @@ class _SeamRecorder:
         sig_fn = _SIG_BY_SITE[site]
 
         def wrapper(*args, **kwargs):
-            sig = sig_fn(args, kwargs, self.root, self.home)
-            result = real(*args, **kwargs)
-            if site == "mutation_cold_gut":
-                rc, tail = result
-                self.entries.append({
-                    "site": site, "sig": sig, "rc": int(rc),
-                    "out": normalize_text(tail or "", self.root, self.home)})
-            elif site == "measurement_gut":
-                completed, _wall = result
-                self.entries.append({
-                    "site": site, "sig": sig,
-                    "rc": int(completed.returncode),
-                    "out": normalize_text(completed.stdout or "",
-                                          self.root, self.home),
-                    "err": normalize_text(getattr(completed, "stderr", "")
-                                          or "", self.root, self.home)})
-            elif site == "worker_leg":
-                self.entries.append({
-                    "site": site, "sig": sig,
-                    "result": _serialize_leg(result)})
-            elif site == "attr_merged":
-                self.entries.append({
-                    "site": site, "sig": sig,
-                    "payload": _to_jsonable(result)})
-            elif site == "registries":
-                self.entries.append({
-                    "site": site, "sig": sig,
-                    "payload": [_to_jsonable(x) for x in result]})
-            else:  # hits_merged / probe_hits（命中集 + 探针点火数）
-                hits, probes = result
-                self.entries.append({
-                    "site": site, "sig": sig,
-                    "hits": sorted(int(h) for h in hits),
-                    "probes_fired": int(probes)})
-            return result
+            # measurement_gut 外层已落一条，内层 cold.run_once 属同一物理腿；
+            # 录/放两侧共用本线程深度判定跳过内层 mutation_cold_gut，防双记双消费。
+            if site == "mutation_cold_gut" and _measurement_seam_depth() > 0:
+                return real(*args, **kwargs)
+
+            def _run():
+                # SEAM_TARGETS 下沉到 cold.run_once 后本缝收到 RunRequest、返回
+                # RunResult；sig 与录制件字段仍用旧 (project_root, timeout, glob)
+                # 口径，直接按旧元组调 wrap 的单测也照旧兼容。
+                req = args[0] if (args and isinstance(args[0], RunRequest)) else None
+                if req is not None and site == "mutation_cold_gut":
+                    tg = req.selection.tests_glob if req.selection is not None else None
+                    sig = sig_fn((req.project_root, req.timeout_s, tg), {},
+                                 self.root, self.home)
+                else:
+                    sig = sig_fn(args, kwargs, self.root, self.home)
+                result = real(*args, **kwargs)
+                if site == "mutation_cold_gut":
+                    rc, tail = (result.rc, result.tail) if isinstance(result, RunResult) else result
+                    self.entries.append({
+                        "site": site, "sig": sig, "rc": int(rc),
+                        "out": normalize_text(tail or "", self.root, self.home)})
+                elif site == "measurement_gut":
+                    completed, _wall = result
+                    self.entries.append({
+                        "site": site, "sig": sig,
+                        "rc": int(completed.returncode),
+                        "out": normalize_text(completed.stdout or "",
+                                              self.root, self.home),
+                        "err": normalize_text(getattr(completed, "stderr", "")
+                                              or "", self.root, self.home)})
+                elif site == "worker_leg":
+                    self.entries.append({
+                        "site": site, "sig": sig,
+                        "result": _serialize_leg(result)})
+                elif site == "attr_merged":
+                    self.entries.append({
+                        "site": site, "sig": sig,
+                        "payload": _to_jsonable(result)})
+                elif site == "registries":
+                    self.entries.append({
+                        "site": site, "sig": sig,
+                        "payload": [_to_jsonable(x) for x in result]})
+                else:  # hits_merged / probe_hits（命中集 + 探针点火数）
+                    hits, probes = result
+                    self.entries.append({
+                        "site": site, "sig": sig,
+                        "hits": sorted(int(h) for h in hits),
+                        "probes_fired": int(probes)})
+                return result
+
+            if site != "measurement_gut":
+                return _run()
+            _enter_measurement_seam()
+            try:
+                return _run()
+            finally:
+                _exit_measurement_seam()
 
         return wrapper
 
@@ -388,18 +430,41 @@ class _SeamPlayer:
         sig_fn = _SIG_BY_SITE[site]
 
         def wrapper(*args, **kwargs):
-            expected = sig_fn(args, kwargs, self.root, self.home)
-            key = (site, _canonical_key(expected))
-            bucket = self._index.get(key) or []
-            idx = next((i for i in bucket if i not in self.consumed), None)
-            if idx is None:
-                raise ReplayUnrecordedInput(_unrecorded_message(
-                    site, expected, self.unconsumed, self.entries))
-            self.consumed.add(idx)
-            self.consumed_order.append(idx)
-            entry = self.entries[idx]
-            self.runtime_entries.append(entry)
-            return _entry_bytes(entry, site, self.root, self.home)
+            # 与 _SeamRecorder 共用同一线程局部深度判定：measurement_gut 内部
+            # 的 mutation_cold_gut 不消费录制条目，保证两侧消费集合对称。
+            if site == "mutation_cold_gut" and _measurement_seam_depth() > 0:
+                return _real(*args, **kwargs) if _real is not None else None
+
+            def _play():
+                req = args[0] if (args and isinstance(args[0], RunRequest)) else None
+                if req is not None and site == "mutation_cold_gut":
+                    tg = req.selection.tests_glob if req.selection is not None else None
+                    expected = sig_fn((req.project_root, req.timeout_s, tg), {},
+                                      self.root, self.home)
+                else:
+                    expected = sig_fn(args, kwargs, self.root, self.home)
+                key = (site, _canonical_key(expected))
+                bucket = self._index.get(key) or []
+                idx = next((i for i in bucket if i not in self.consumed), None)
+                if idx is None:
+                    raise ReplayUnrecordedInput(_unrecorded_message(
+                        site, expected, self.unconsumed, self.entries))
+                self.consumed.add(idx)
+                self.consumed_order.append(idx)
+                entry = self.entries[idx]
+                self.runtime_entries.append(entry)
+                val = _entry_bytes(entry, site, self.root, self.home)
+                if req is not None and site == "mutation_cold_gut":
+                    return make_leg_result(val[0], val[1], label=req.label)
+                return val
+
+            if site != "measurement_gut":
+                return _play()
+            _enter_measurement_seam()
+            try:
+                return _play()
+            finally:
+                _exit_measurement_seam()
 
         return wrapper
 

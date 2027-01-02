@@ -21,7 +21,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -50,6 +49,8 @@ from godot_qa_toolkit.mutation.equivalent_ledger import (  # noqa: F401 — SEE-
     _validate_project_entry,
     load_project_ledger,
 )
+from godot_qa_toolkit.gutexec.env_config import env_get
+import os
 
 ENV_EQUIVALENCE = "GQT_MUTATION_EQUIVALENCE"
 
@@ -116,7 +117,7 @@ def resolve_enabled(flag: bool | None = None) -> bool:
     global _env_warned
     if flag is not None:
         return bool(flag)
-    raw = os.environ.get(ENV_EQUIVALENCE, "").strip()
+    raw = env_get(ENV_EQUIVALENCE, "").strip()
     if raw in _ENV_OFF_VALUES:
         return False
     if raw == "" or raw in _ENV_ON_VALUES:

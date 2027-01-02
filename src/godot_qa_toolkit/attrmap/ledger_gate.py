@@ -116,16 +116,18 @@ def _tests_face_items(root: str, heads: dict, sha_cache: dict) -> list:
 
 def _gherkin_active() -> bool:
     """Gherkin 臂是否要求记录：只看当前运行时开关（判定单源在
-    ``run_switches``，与 orchestrator.gherkin_arm_disabled 同实现）；
+    ``env_config``，与 orchestrator.gherkin_arm_disabled 同实现）；
     上次写回留下的 valid/invalid/disabled/无状态一律不豁免。退役旧变量
     在场按领域异常具名拒绝（不裸 ValueError 给 status）。"""
     from godot_qa_toolkit import run_switches
+    from godot_qa_toolkit.gutexec.env_config import (
+        gherkin_arm_disabled_fact, retired_acceptance_disabled_set)
     from godot_qa_toolkit.map_error_types import MapContractError
 
-    if run_switches.retired_acceptance_disabled_set():
+    if retired_acceptance_disabled_set():
         raise MapContractError(
             run_switches.retired_acceptance_disabled_message())
-    return not run_switches.gherkin_arm_disabled_fact()
+    return not gherkin_arm_disabled_fact()
 
 
 def _recorded_feature_keys(records: list) -> set:

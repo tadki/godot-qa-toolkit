@@ -10,8 +10,9 @@ measurement.run_exit 双向均只触本叶。缓存层唯一在消费侧包装
 
 from __future__ import annotations
 
-import os as _os
 from pathlib import Path as _Path
+from godot_qa_toolkit.gutexec.env_config import env_get
+import os as _os
 
 
 def build_recipe(project_root: str):
@@ -152,4 +153,4 @@ def current_report_recipe_hash(project_root: str) -> "str | None":
     from godot_qa_toolkit.gutexec import godot_bin_slot
     return current_report_recipe_hash_cached(
         str(_Path(project_root).resolve()),
-        godot_bin_slot.session_godot_bin(_os.environ.get("GQT_GODOT_BIN", "")))
+        godot_bin_slot.session_godot_bin(env_get("GQT_GODOT_BIN", "")))

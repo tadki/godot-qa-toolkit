@@ -39,6 +39,7 @@ from .host_gd import (  # marker/宿主 GD/顺序执行旋钮的唯一定义点
     WORKER_HOST_GD,
 )
 from .workspace import sha1_file
+from .env_config import env_snapshot
 
 
 # 接缝命名空间（业务侧注册；叶包不 import 任何业务包）
@@ -284,7 +285,7 @@ class WorkerSession:
             stray.unlink(missing_ok=True)
         (Path(self.slot_root) / HOST_SCRIPT_NAME).write_text(
             WORKER_HOST_GD, encoding="utf-8")
-        env = dict(os.environ)
+        env = env_snapshot()
         # SEE-1836-s3 §SPEC-010：会话槽并入子进程 env（godot worker 解析链）
         from . import godot_bin_slot  # noqa: PLC0415
         godot_bin_slot.merge_into_env(env)

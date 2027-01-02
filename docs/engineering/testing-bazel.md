@@ -114,10 +114,10 @@ bazel test //tests/unit:test_foo //:gazelle_test
 | `KOL_TARGET_LABELS` | `bazel/defs.bzl` | 5 个 KOL 目标加三标签与两棵 tar；因 `kol_targets_manifest_check.py` 正则直读该文件而放这里 |
 | `REAL_GODOT_LABELS` | `bazel/test_tables.bzl` | 28 个真机目标名单；接线见「常用命令」末段 |
 | `CLI_SUBPROC_TEST_LABELS` | `bazel/test_tables.bzl` | 子进程调 `gqt` 的目标 `data` 加 `//tools/gates:gqt_cli`（子进程输入，非 import `deps`） |
-| `SCAN_TEST_LABELS` | `bazel/test_tables.bzl`（实测 44 标签） | `data` 加 `//:gqt_all_py_tree`、`//:gqt_repo_data_tree`、`//:gqt_features`、`//:github_tree` |
+| `SCAN_TEST_LABELS` | `bazel/test_tables.bzl`（实测 45 标签） | `data` 加 `//:gqt_all_py_tree`、`//:gqt_repo_data_tree`、`//:gqt_features`、`//:github_tree` |
 | `EXTRA_DATA_BY_LABEL` / `EXTRA_DEPS_BY_LABEL` | `bazel/test_tables.bzl` | 按单个目标精确补 `tests/fixtures/`、`benchmarks` 目标、`tests/bdd` 树与动态 `importlib` 模块 |
 
-`gqt_all_py_tree` 含 src 各包 `py_tree`、benchmarks `py_binary` 与 tests 各包 `py_tree`/`data_tree`；`gqt_repo_data_tree` 含 `scripts/**`、`docs/**`、`benchmarks/**`、根配置与 `evidence/**`（排除 `BUILD.bazel`、`third_party/**` 等）。改 `docs/` 会触发这些扫描目标重跑（真实输入面）；改文档后至少跑 `//:gazelle_test` 与 `//tests/unit:test_see1594_governance_semantics_gate`。
+`gqt_all_py_tree` 含 src 各包 `py_tree`、benchmarks `py_binary` 与 tests 各包 `py_tree`/`data_tree`；`gqt_repo_data_tree` 含 `scripts/**`、`docs/**`、`benchmarks/**`、根配置与 `evidence/**`（排除 `BUILD.bazel`、`third_party/**` 等）。改 `docs/` 会触发这些扫描目标重跑（真实输入面）；改文档后至少跑 `//:gazelle_test`、`//tests/unit:test_see1594_governance_semantics_gate` 与 `//tests/unit:test_doc_size_lint`。
 
 ## KOL 输入与双车道语义
 

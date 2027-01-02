@@ -16,6 +16,9 @@ from types import SimpleNamespace
 
 import pytest
 
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import SlotLegPlan
+
 REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
@@ -240,27 +243,33 @@ class TestWorkerStderrSurfaced:
 class TestColdLegsBookkeeping:
     """CR-L：非挂起腿不再双重入库；§SPEC-023(d)：机器问题保护已移除。"""
 
-    def test_non_suspended_legs_stored_once(self, monkeypatch):
+    def test_non_suspended_legs_stored_once(self, tmp_path, monkeypatch):
         from godot_qa_toolkit.mutation import hang_registry, runner
 
+        src = "func f(a, b):\n\treturn a == b\n"
+        slot_dir = tmp_path / "slot"
+        slot_dir.mkdir()
+
         def _m(sid):
-            return SimpleNamespace(stable_id=sid, scope_id="sc1", line=5,
+            return SimpleNamespace(stable_id=sid, scope_id="sc1", line=2,
                                    column=1, kind="ROR", original="==",
-                                   mutated="!=")
+                                   mutated="!=", file="calc.gd", operator="ROR")
 
         m1, m2 = _m("s1"), _m("s2")
-        monkeypatch.setattr(
-            runner, "_run_single_mutant_with_recheck",
-            lambda m, *a, **k: {"verdict": "survived"})
+        plan = SlotLegPlan([m1, m2], src, "calc.gd", lambda m, *_: "survived")
+        monkeypatch.setattr(_gqt_cold, "run_once", plan)
         calls: list = []
         store = SimpleNamespace(record_entry=lambda e: calls.append(e["id"]))
         runner._run_cold_legs(
-            None, ".", "", None, [m1, m2], None, [], False, None, "", "",
-            "", None, None, store, {}, {})
+            str(tmp_path / "calc.gd"), str(tmp_path), src, None, [m1, m2],
+            None, [], False, slot=SimpleNamespace(root=str(slot_dir)),
+            auto_name="", target_rel="calc.gd", target_res="res://calc.gd",
+            ownership_fn=None, reporter=None, store2=store, prior_entries={},
+            scopes={})
         assert calls == ["s1", "s2"], (
             f"非挂起腿必须只入库一次（修前双重入库）：{calls}")
 
-    def test_no_machine_issue_protection_remaining(self, monkeypatch):
+    def test_no_machine_issue_protection_remaining(self, tmp_path, monkeypatch):
         """§SPEC-023(d)（Owner 2026-12-12 裁决）：按卡住数量改判的归档回退
         已移除——同轮两次卡住的位点一律判击杀（变异体导致不终止），不再有
         「大面积卡住不归因」的出口。"""
@@ -268,20 +277,24 @@ class TestColdLegsBookkeeping:
         assert not hasattr(runner, "_archive_pinned_confirmed"), \
             "按卡住数量改判的归档回退必须已移除"
         hang_registry.reset_local()
-        from godot_qa_toolkit.mutation.reporting import _mutant_record
-
-        def fake_leg(m, *a, **k):
-            return _mutant_record(m, "timeout", "probe", src="")
-
-        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
+        hang_registry.configure(str(tmp_path), "run-a")
+        src = "func f(a, b):\n\treturn a == b\n"
+        slot_dir = tmp_path / "slot"
+        slot_dir.mkdir()
+        m = SimpleNamespace(stable_id="s#0", scope_id="sc", line=2,
+                            column=1, kind="ROR", operator="==",
+                            original="==", mutated="!=", file="calc.gd")
+        plan = SlotLegPlan([m], src, "calc.gd", lambda *_: "timeout")
+        monkeypatch.setattr(_gqt_cold, "run_once", plan)
         pairs = runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak",
-            [SimpleNamespace(stable_id="s#0", scope_id="sc", line=1,
-                             column=1, kind="ROR", operator="==",
-                             original="==", mutated="!=", file="calc.gd")],
-            "res://tests/", set(), False, None, "", "", "", None, None,
-            SimpleNamespace(record_entry=lambda e: None), {}, {},
-            kill_bail=False)
+            str(tmp_path / "calc.gd"), str(tmp_path), src, "bak",
+            [m], "res://tests/", set(), False,
+            slot=SimpleNamespace(root=str(slot_dir)), auto_name="",
+            target_rel="calc.gd", target_res="res://calc.gd",
+            ownership_fn=None, reporter=None,
+            store2=SimpleNamespace(record_entry=lambda e: None),
+            prior_entries={}, scopes={}, kill_bail=False)
+        hang_registry.reset_local()
         assert pairs[0][1]["verdict"] == "killed", pairs[0][1]
         assert pairs[0][1].get("killed_by_nontermination") is True
         assert not pairs[0][1].get("machine_issue_suspected"), \

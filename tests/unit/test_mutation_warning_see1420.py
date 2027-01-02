@@ -16,6 +16,8 @@ import pytest
 
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2, file_key
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 # 6 个变异点（与既有 resume 测试同源 fixture——budget=2 必然截断）。
 TARGET_SRC = (
@@ -55,7 +57,7 @@ class TestMutationWarningThreshold:
                                            capsys):
         proj, target = _write_project(tmp_path)
         calls = {"n": 0}
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", _fake_gut(calls))
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_fake_gut(calls)))
         r = runner_batch.run_mutation(str(target), str(proj), budget=50,
                                  tests_glob="res://tests/",
                                  mutation_warning=2)
@@ -68,7 +70,7 @@ class TestMutationWarningThreshold:
     def test_no_warning_under_threshold(self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path)
         calls = {"n": 0}
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", _fake_gut(calls))
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_fake_gut(calls)))
         r = runner_batch.run_mutation(str(target), str(proj), budget=50,
                                  tests_glob="res://tests/",
                                  mutation_warning=50)
@@ -78,7 +80,7 @@ class TestMutationWarningThreshold:
         """budget 截断不掩盖告警——阈值按截断前全量位点数判定（§01 判据）。"""
         proj, target = _write_project(tmp_path)
         calls = {"n": 0}
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", _fake_gut(calls))
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_fake_gut(calls)))
         r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob="res://tests/",
                                  mutation_warning=2)
@@ -88,7 +90,7 @@ class TestMutationWarningThreshold:
     def test_default_threshold_is_50(self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path)
         calls = {"n": 0}
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", _fake_gut(calls))
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_fake_gut(calls)))
         # 6 位点 < 50（默认阈值）→ 无告警；阈值语义不依赖显式传参
         r = runner_batch.run_mutation(str(target), str(proj), budget=50,
                                  tests_glob="res://tests/")
@@ -100,7 +102,7 @@ class TestTruncationDisclosure:
                                                      monkeypatch):
         proj, target = _write_project(tmp_path)
         calls = {"n": 0}
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", _fake_gut(calls))
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_fake_gut(calls)))
         r = runner_batch.run_mutation(str(target), str(proj), budget=2,
                                  tests_glob="res://tests/")
         assert r["summary"]["total_sites"] == 6
@@ -111,7 +113,7 @@ class TestTruncationDisclosure:
     def test_no_disclosure_without_truncation(self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path)
         calls = {"n": 0}
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", _fake_gut(calls))
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_fake_gut(calls)))
         r = runner_batch.run_mutation(str(target), str(proj), budget=50,
                                  tests_glob="res://tests/")
         assert "total_sites" not in r["summary"]

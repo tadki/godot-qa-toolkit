@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 from godot_qa_toolkit.mutation import runner as mrunner
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 def _pin_cold(monkeypatch):
     from godot_qa_toolkit.mutation.identity import COLD_SCHEME
@@ -78,7 +80,7 @@ class TestDryRunDiffEstimate:
         def kill_all(root, timeout_s=60, tests_glob=None):
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(kill_all))
         glob = _materialize_selection(proj, ["test_a.gd"])
         runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob=glob)
@@ -102,7 +104,7 @@ class TestDryRunDiffEstimate:
         def kill_all(root, timeout_s=60, tests_glob=None):
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(kill_all))
         runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob=_materialize_selection(proj, ["test_a.gd"]))
         # 等位点数改写（b - a：仍单 `-`，3 位点）——scope 内容变 → 全 scope 重跑
@@ -121,7 +123,7 @@ class TestDryRunDiffEstimate:
         def kill_all(root, timeout_s=60, tests_glob=None):
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(kill_all))
         runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob=_materialize_selection(proj, ["test_a.gd"]))
         target.write_text(SRC.replace("return a - b", "return b - a"))
@@ -137,6 +139,6 @@ class TestDryRunDiffEstimate:
         def fail_loud(root, timeout_s=60, tests_glob=None):
             raise AssertionError("dry-run must not invoke GUT")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fail_loud)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fail_loud))
         runner_batch.run_mutation(str(target), str(proj), budget=10,
                              tests_glob=_materialize_selection(proj, ["test_a.gd"]), dry_run=True)

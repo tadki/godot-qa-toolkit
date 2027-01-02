@@ -14,6 +14,8 @@ from godot_qa_toolkit.mutation import runner as mrunner
 from tests.bdd._support import fail_step as _fail
 from tests.bdd._support import make_gut_project as make_project
 from tests.bdd._support import run_mutation
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 scenarios("features/see1400_launch_guard.feature")
 
@@ -68,7 +70,7 @@ def given_launch_failure(bdd_state: dict, tmp_path: Path) -> None:
 
 @when("the mutation run executes")
 def when_plain_run(bdd_state: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(mrunner, "_run_gut_on_project", bdd_state["fake_fn"])
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(bdd_state["fake_fn"]))
     bdd_state["result"] = run_mutation(bdd_state)
 
 

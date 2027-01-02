@@ -11,6 +11,7 @@ import sys
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+from .env_config import env_get
 
 
 
@@ -108,7 +109,7 @@ def _sweep_stale_iso_roots() -> None:
 
 def _wsl_distro() -> str | None:
     """WSL 发行版名（WSL 总是设置 WSL_DISTRO_NAME）；非 WSL 返回 None。"""
-    distro = os.environ.get("WSL_DISTRO_NAME", "").strip()
+    distro = env_get("WSL_DISTRO_NAME", "").strip()
     return distro or None
 
 

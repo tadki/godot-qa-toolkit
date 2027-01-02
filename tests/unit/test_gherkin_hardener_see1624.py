@@ -232,25 +232,21 @@ def test_measure_arm_validator_precedes_business_fanout(
     monkeypatch.setattr(inject.subprocess, "run", fake_run)
 
     write_feature(project, "demo")
+    (project / "project.godot").write_text("config_version=5\n", encoding="utf-8")
     recipe, error = build_recipe(project)
     assert error is None
 
-    def fake_run_arm(name, **kwargs):
-        seq.append("business-fanout")
-        return {"arm": name, "run_uuid": "u", "wall_s": 0.0, "gut_ok": True,
-                "timed_out": False, "state": "valid", "invalid_reason": None,
-                "test_failures": {"observed": [], "observed_pairs": [],
-                                  "new": [], "new_pairs": [],
-                                  "instrumentation_intolerant": []},
-                "reconciliation": {"ok": True, "shards": []},
-                "bundles": 0, "bundles_data": {}, "repeats": 1,
-                "shards": 1}
+    from tests.support.arm_leg_driver import install_arm_legs
 
-    monkeypatch.setattr(arms, "run_arm", fake_run_arm)
+    def _mark_biz():
+        if "business-fanout" not in seq:
+            seq.append("business-fanout")
+
+    install_arm_legs(monkeypatch, manifest_root=project, on_shard=_mark_biz)
     result = arms.run_gherkin_flow(
         root=project, recipe=recipe, gherkin_keys=["demo"],
         gherkin_shards=1, arms_parallel=False, gherkin_adaptive=False,
-        arm_kwargs={})
+        arm_kwargs={"prepared": {}})
     assert result["state"] == "valid"
     # 次序钉：validator 拉起先于业务扇出（compile 纯解析阶段零 spawn）
     assert seq == ["validator", "business-fanout"]

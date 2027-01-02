@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/`（全部顶层包与顶层模块）
 > **关联契约**：[契约入口](../contract.md)；未接线模块的消费方语义与测试 seam 登记见其中第 3 节
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0026](../adr/0026-d003-runtime-grammar-override.md)（运行时语法覆盖层）、[ADR-0036](../adr/0036-env-readonly-and-godot-bin-override-via-session-slot.md)（环境变量只读与会话槽）；落点见[文档索引](../README.md)
-> **核对基准**：2027-01-01，源码 `f33bd1a4`。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
+> **核对基准**：2027-01-02，源码 `dc3ba5b8`。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -47,33 +47,34 @@ TIMING -.-> GUTEXEC; FSPROBE["fsprobe.py（未接线）"] -.-> GUTEXEC; MUTATION
 
 | 单元 | M：依赖 | D：依赖 | 出处（M 的发起文件与职责） |
 |---|---|---|---|
-| `cli.py` | `cli_envelope`、`cli_gherkin`、`cli_measure_coverage`、`cli_measure_map`、`cli_measure_risk`、`cli_measure_run`、`cli_measure_static`、`cli_mutation`、`cli_mutation_run`、`cli_mutation_targets`、`cli_preflight`、`doctor`、`grammar_override`、`gutrun` | `gdtoolkit_compat` | `cli.py` 顶部 import 与再导出块 |
-| `cli_envelope.py` | 无 | 无 | 只依赖标准库 |
+| `cli.py` | `cli_envelope`、`cli_gherkin`、`cli_measure_coverage`、`cli_measure_map`、`cli_measure_risk`、`cli_measure_run`、`cli_measure_static`、`cli_mutation`、`cli_mutation_run`、`cli_mutation_targets`、`cli_preflight`、`doctor`、`grammar_override`、`gutrun` | `gdtoolkit_compat`、`gutexec` | `cli.py` 顶部 import 与再导出块 |
+| `cli_envelope.py` | 无 | `gutexec` | 顶部标准库；函数内延迟 `gutexec.perf` |
 | `cli_preflight.py` | `cli_envelope`、`gutexec` | `projectroot` | 顶部 M 与 `projectroot` 延迟（`cli_preflight.py`） |
 | `cli_gherkin.py` | `cli_envelope`、`cli_preflight` | `gherkin`、`gutexec` | 顶部共享底座；命令分支延迟 |
 | `cli_mutation_targets.py` | `cli_envelope`、`mutation` | `measurement` | 顶部 `target_derivation`；`_scope_universe_or_fail` 内延迟 `classify` |
-| `cli_mutation.py` | `cli_envelope`、`cli_mutation_run`、`cli_mutation_targets`、`cli_preflight` | `attrmap`、`gutexec`、`map_errors`、`measurement`、`mutation`、`run_switches`、`source_io` | 顶部四入口模块；业务域函数内导入 |
+| `cli_mutation.py` | `cli_envelope`、`cli_mutation_run`、`cli_mutation_targets`、`cli_preflight`、`gutexec` | `attrmap`、`map_error_types`、`measurement`、`mutation`、`run_switches`、`source_io` | 顶部入口模块与 `gutexec.perf`；业务域函数内导入 |
 | `cli_mutation_run.py` | 无 | `mutation`、`timing` | 分派函数内导入 |
 | `cli_measure_static.py` | `cli_envelope`、`cli_preflight` | `arch`、`complexity`、`measurement`、`projectroot`、`registry` | 顶部共享底座；只读命令函数内导入 |
-| `cli_measure_run.py` | `cli_envelope`、`cli_preflight` | `measurement`、`source_io` | 顶部共享底座；`measurement` 函数内导入 |
+| `cli_measure_run.py` | `cli_envelope`、`cli_preflight` | `gutexec`、`measurement`、`source_io` | 顶部共享底座；`measurement`、`gutexec.perf` 等函数内导入 |
 | `cli_measure_coverage.py` | `cli_envelope`、`cli_preflight` | `attrmap`、`coverage`、`gutexec` | 函数内注入 `attrmap.map_contract.refresh` 作 `prepare_fn` |
-| `cli_measure_map.py` | `cli_envelope`、`cli_preflight` | `attrmap`、`gutexec`、`map_errors` | 顶部共享底座；`attrmap` 函数内导入 |
-| `cli_measure_risk.py` | `cli_envelope`、`cli_preflight`、`source_io` | `attrmap`、`map_errors`、`measurement`、`mutation`、`risk` | 顶部 `source_io` 与共享底座；余者函数内导入 |
+| `cli_measure_map.py` | `cli_envelope`、`cli_preflight` | `attrmap`、`gutexec`、`map_error_types` | 顶部共享底座；`attrmap` 函数内导入 |
+| `cli_measure_risk.py` | `cli_envelope`、`cli_preflight`、`source_io` | `attrmap`、`map_error_types`、`measurement`、`mutation`、`risk` | 顶部 `source_io` 与共享底座；余者函数内导入 |
 | `gutrun.py` | `gutexec` | `cli_envelope`、`cli_preflight`、`measurement` | `gutexec` 模块级为主，余者函数内导入 |
-| `doctor.py` | 无 | 无 | — |
+| `doctor.py` | `gutexec` | 无 | 模块级 `gutexec.env_config` |
 | `gherkin/` | `digest`、`gutexec` | `fileops` | `suite`/`addon`/`run`/`mutate_runner` 等发起 |
-| `mutation/` | `attrmap`、`coverlink`、`gd_ast_utils`、`gdscan`、`gdself`、`grammar_override`、`gutexec`、`registry`、`source_io`、`stagetiming`、`timing` | `map_errors`、`measurement`、`run_switches`、`test_identity`、`toolchain_face` | `truth_select`/`prefilter` 等发起；对 `measurement.orchestrator` import 为 0 |
-| `measurement/` | `coverage`、`digest`、`fileops`、`gherkin`、`grammar_override`、`gutexec`、`map_decision`、`map_facts` | `gdtoolkit_compat`、`map_errors`、`map_plan`、`registry`、`risk`、`run_switches`、`source_io`、`stagetiming`、`toolchain_face` | `increment` 等 M 取 `map_decision`；对 `mutation`/`attrmap` import 为 0 |
-| `attrmap/`（归属地图共享域） | `digest`、`map_errors`、`map_facts`、`map_plan` | `coverlink`、`gdself`、`gutexec`、`map_decision`、`measurement`、`projectroot`、`run_switches`、`source_io`、`test_identity`、`toolchain_face` | 包内边见表下；跨域 D 取 `measurement`、`gdself` 等 |
+| `mutation/` | `attrmap`、`coverlink`、`gd_ast_utils`、`gdscan`、`gdself`、`grammar_override`、`gutexec`、`registry`、`source_io`、`stagetiming`、`timing` | `map_error_types`、`measurement`、`run_switches`、`test_identity`、`toolchain_face` | `truth_select`/`prefilter` 等发起；对 `measurement.orchestrator` import 为 0 |
+| `measurement/` | `coverage`、`digest`、`fileops`、`gherkin`、`grammar_override`、`gutexec`、`map_decision`、`map_facts` | `gdtoolkit_compat`、`map_error_types`、`map_plan`、`registry`、`risk`、`run_switches`、`source_io`、`stagetiming`、`toolchain_face` | `increment` 等 M 取 `map_decision`；对 `mutation`/`attrmap` import 为 0 |
+| `attrmap/`（归属地图共享域） | `digest`、`gutexec`、`map_error_types`、`map_facts`、`map_plan`、`toolchain_face` | `coverlink`、`gdself`、`map_decision`、`measurement`、`projectroot`、`run_switches`、`source_io`、`test_identity` | 包内边见表下；跨域 D 取 `measurement`、`gdself` 等 |
 | `map_decision.py` | `gutexec`、`map_facts`、`measurement` | `gdself`、`gherkin`、`map_plan` | 顶部取 `gutexec.face`/`map_facts`/`classify`，余者延迟（见 §3.4） |
 | `coverlink.py` | `digest`、`map_facts`、`timing` | `toolchain_face` | 顶层中立投影与缓存基座；零业务域出边 |
 | `map_facts.py` | `digest` | 无 | 地图纯事实单源（职责见 §3.4） |
-| `toolchain_face.py` | 无 | `measurement` | 无缓存 recipe hash 纯实现（见 §3.4） |
+| `map_errors.py` | `map_error_types` | 无 | 模块级导入 `map_error_types` |
+| `toolchain_face.py` | `gutexec` | `coverage`、`measurement` | 无缓存 recipe hash 纯实现（见 §3.4） |
 | `gdself.py` | `gdscan` | `gutexec`、`measurement` | [gdself.md](gdself.md) |
 | `map_plan.py` | 无 | 无 | `RefreshPlan`/`decide` 纯决策表 |
-| `coverage/` | `digest`、`gd_ast_utils`、`gutexec`、`mutation`、`registry`、`timing` | `attrmap`、`coverlink`、`map_errors`、`source_io` | 包内 `model`/`probe` 同域共享；续新只调 `prepare_fn`（见 §3.4） |
+| `coverage/` | `digest`、`gd_ast_utils`、`gutexec`、`registry`、`timing` | `coverlink`、`map_error_types`、`source_io` | 包内 `model`/`probe` 同域共享；续新只调 `prepare_fn`（见 §3.4） |
 | `risk/` | `complexity`、`digest`、`gdtoolkit_compat`、`registry` | `coverage`、`coverlink`、`grammar_override`、`source_io` | `identity`/`map_measure`/`shadow` 发起 |
-| `complexity/` | `grammar_override`、`registry` | `scanwalk`、`source_io` | `parity.py` 等发起 |
+| `complexity/` | `grammar_override`、`registry` | `gutexec`、`scanwalk`、`source_io` | `parity.py` 等发起 |
 | `registry/` | `complexity`、`digest`、`gd_ast_utils`、`grammar_override` | 无 | `functions.py` 等发起 |
 | `arch/` | `complexity` | `scanwalk` | `collector.py` 发起 |
 | `gutexec/` | `digest` | 无 | `_prewarm.py` |
@@ -81,17 +82,17 @@ TIMING -.-> GUTEXEC; FSPROBE["fsprobe.py（未接线）"] -.-> GUTEXEC; MUTATION
 | `__init__.py`（包 init） | `grammar_override` | 无 | 模块级 `from . import grammar_override as _grammar_override` 后调 `.install()`（gdtoolkit 缺席由安装器跳过）；`attrmap/__init__.py` 另有 `try: import grammar_override` 裸名兜底（不计图边） |
 | `grammar_override.py` | 无 | 无 | — |
 | `gdtoolkit_compat.py` | 无 | 无 | 只依赖标准库与第三方 |
-| `projectroot.py` | 无 | `gutexec` | `gutexec`/`engine` 延迟（导入缓存判据） |
-| `timing.py` | 无 | `gutexec` | `gutexec.engine` 延迟（二进制类型探测） |
+| `projectroot.py` | `gutexec` | 无 | 模块级 `gutexec.env_config`；另函数内取 `gutexec` 成员（导入缓存判据） |
+| `timing.py` | `gutexec` | 无 | 模块级 `gutexec.env_config`；延迟 `gutexec.engine`（二进制类型探测） |
 | `run_switches.py` | 无 | 无 | 只依赖标准库；持有旗标开关的会话槽（第 4.1 节） |
-| `fsprobe.py` | 无 | `gutexec` | `gutexec.engine` 延迟（未接线） |
+| `fsprobe.py` | `gutexec` | 无 | 模块级 `gutexec.env_config`；延迟 `gutexec.engine`（未接线） |
 
 `attrmap/` 包内边（`源:目标`；M=模块级，D=仅延迟）：
 
-- M（22 对）：`ledger_ingest:ledger_key,ledger_store;ledger_key:ledger_store;ledger_projection:ledger_store;ledger_query:ledger_key,ledger_store;map_build:map_source;map_contract:ledger_query,map_fresh,map_read,map_source,map_status,map_view;map_disclosure:map_contract;map_read:map_status,map_view;map_status:map_fresh,map_source,map_view;verdict_source:map_fresh,map_source,map_view`
-- D（23 对）：`face_events:map_source;ledger_projection:ledger_key,map_source;ledger_query:map_fresh,map_source;ledger_store:ledger_key;map_build:map_generate,map_status;map_contract:face_events,ledger_ingest,ledger_projection,ledger_store,verdict_source;map_disclosure:map_source;map_read:ledger_query,ledger_store,map_source;map_status:ledger_key,ledger_projection,ledger_store;map_view:ledger_query,map_source;verdict_source:map_build`
+- M（27 对）：`ledger_gate:ledger_key,ledger_store;ledger_ingest:ledger_evidence,ledger_key,ledger_store;ledger_key:ledger_store;ledger_projection:ledger_store;ledger_query:ledger_key,ledger_store;ledger_scope:ledger_key,ledger_store;map_build:map_source;map_contract:ledger_query,map_fresh,map_read,map_source,map_status,map_view;map_disclosure:map_contract;map_read:map_status,map_view;map_status:map_fresh,map_source,map_view;verdict_source:map_fresh,map_source,map_view`
+- D（38 对）：`face_events:map_source;ledger_gate:ledger_scope;ledger_projection:ledger_evidence,ledger_gate,map_source,map_view;ledger_query:map_fresh,map_source;ledger_renew:ledger_evidence,ledger_gate,ledger_ingest,ledger_projection,ledger_scope,ledger_store,map_generate,map_read,map_source,map_view,verdict_source;ledger_store:ledger_key;map_build:map_generate,map_status;map_contract:face_events,ledger_ingest,ledger_projection,ledger_renew,ledger_store,verdict_source;map_disclosure:map_source;map_read:ledger_query,ledger_store,map_source;map_status:ledger_gate,ledger_projection,ledger_store;map_view:ledger_query,map_source;verdict_source:map_build`
 
-M、D 皆空的 15 个顶层模块：`digest.py`、`fileops.py`、`gd_ast_utils.py`、`scanwalk.py`、`source_io.py`、`gdscan.py`、`stagetiming.py`、`test_identity.py`、`map_errors.py`、`map_plan.py`、`cli_envelope.py`、`doctor.py`、`grammar_override.py`、`gdtoolkit_compat.py`、`run_switches.py`（依据同上 AST 扫描）。单元级 M 互指不等于文件级成环：`complexity`/`registry` 与 `map_decision`/`measurement`（`map_decision` 引 `measurement/classify.py`，`measurement/increment.py` 引 `map_decision.py`）都发生在不同文件间，文件级模块图无环、跨域 SCC=0。`arch` 只 M→`complexity`（`convert_errors`），反向为 0。
+M、D 皆空的 13 个顶层模块：`digest.py`、`fileops.py`、`gd_ast_utils.py`、`gdscan.py`、`gdtoolkit_compat.py`、`grammar_override.py`、`map_error_types.py`、`map_plan.py`、`run_switches.py`、`scanwalk.py`、`source_io.py`、`stagetiming.py`、`test_identity.py`（依据同上 AST 扫描）。单元级 M 互指不等于文件级成环：`complexity`/`registry` 与 `map_decision`/`measurement`（`map_decision` 引 `measurement/classify.py`，`measurement/increment.py` 引 `map_decision.py`）都发生在不同文件间，文件级模块图无环、跨域 SCC=0。`arch` 只 M→`complexity`（`convert_errors`），反向为 0。
 
 ### 2.2 入口层模块划分（12 个）
 
@@ -210,5 +211,6 @@ L1–L10、D1–D5、E1–E4 与 S1–S8 的逐条判定、扫描域与守卫测
 
 ## 5. 已知限制
 
-- 「入口层只做参数解析与信封组装」的语义残余（解析与业务判定无静态 AST 谓词）靠 §2.2、§2.1 核对及 §3.2 约束（Leader 2026-12-21 裁决）；L10 域集（`_LAYERING_DOMAIN_DIRS`）与 D3/D3-M1 九域清单不同，改域集须同步对应 lint。
+- 「入口层只做参数解析与信封组装」的语义残余靠 §2.2、§2.1 核对及 §3.2 约束（Leader 2026-12-21 裁决）；L10 域集（`_LAYERING_DOMAIN_DIRS`）与 D3/D3-M1 九域清单不同，改域集须同步对应 lint。
 - 矩阵按顶层单元统计，不含单元内文件互引（如 `truth_select` M 引 `truth_lines`）。跨域 SCC=0 与单域 SCC 单列口径见 §3.4 D4（实测尺寸见 [testing-lint.md](../engineering/testing-lint.md) D4），由 `replay_scc.py --require-clean` 核对；单域内部环不属跨域判红范围，也不等于全树无环。
+- 测试补丁面门：`tests/unit/lint_rules_see1831*.py`（contract 3.2）。

@@ -22,6 +22,7 @@ from godot_qa_toolkit.stagetiming import (
     reconcile,
 )
 import godot_qa_toolkit.mutation.runner as runner_mod
+from tests.support.gut_leg_fake import install_role_leg as _install_role_leg
 
 GD_TARGET = ("func add(a, b):\n"
              "\tif a > b:\n"
@@ -62,11 +63,9 @@ def _write_project(tmp_path):
 
 
 def _install_fakes(monkeypatch):
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project",
-                        lambda root, timeout_s=60, tests_glob=None:
+    _install_role_leg(monkeypatch, "gut", lambda root, timeout_s=60, tests_glob=None:
                             (1, "* test_killed_by_probe\n\t[Failed]\n"))
-    monkeypatch.setattr(runner_plan, "_run_baseline",
-                        lambda root, glob, timeout_s:
+    _install_role_leg(monkeypatch, "baseline", lambda root, glob, timeout_s:
                             (0, "OK. All tests passed", 1.5))
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
     monkeypatch.setattr(executor, "_run_baseline_snapshot",

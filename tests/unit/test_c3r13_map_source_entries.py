@@ -117,23 +117,32 @@ def test_cold_route_no_gut_run_before_first_mutant(monkeypatch):
     """Owner 定案 6 钉子：cold 车道目标、map 里有红测时，第一个 mutant
     之前不启动任何 GUT 运行。"""
     from types import SimpleNamespace
-
     import godot_qa_toolkit.mutation.runner as runner_mod
+    import sys as _sys
+    from tests.support.gut_leg_fake import make_leg_result as _make_leg_result
 
     gut_runs: list = []
+    # 只把「不经 mutant 单腿执行器」的腿记为 mutant 前 GUT 调用——真身
+    # _run_single_mutant 自身的变异腿不算是前置验证 GUT。
+    sm_code = _sys.modules["godot_qa_toolkit.mutation.runner"].__dict__[
+        "_run_single_mutant"].__code__
 
-    def fake_run_gut_on_project(*_a, **_k):
-        gut_runs.append(1)
-        return 0, ""
+    def _leg(request):
+        f = _sys._getframe(1)
+        in_sm = False
+        while f is not None:
+            if f.f_code is sm_code:
+                in_sm = True
+                break
+            f = f.f_back
+        if not in_sm:
+            gut_runs.append(1)
+        return _make_leg_result(0, "* test_ok\n\t\ttest_ok [Passed]\n")
 
-    def fake_single_mutant(_m, *_a, **_k):
-        return {"verdict": "survived", "reason": "stub"}
-
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project",
-                        fake_run_gut_on_project)
-    monkeypatch.setattr(runner_mod, "_run_single_mutant",
-                        fake_single_mutant)
-    slot = SimpleNamespace(root=str(tmp_dir()))
+    import godot_qa_toolkit.gutexec.cold as _cold_mod
+    monkeypatch.setattr(_cold_mod, "run_once", _leg)
+    slot_dir = tmp_dir()
+    slot = SimpleNamespace(root=slot_dir)
 
     class _StubReporter:
         def record(self, *_a, **_k):
@@ -141,11 +150,14 @@ def test_cold_route_no_gut_run_before_first_mutant(monkeypatch):
 
     reporter = _StubReporter()
     red_pairs = [("res://tests/b/test_red_always.gd", "test_red_always")]
-    m = SimpleNamespace(stable_id="m1")
+    src = "func f(a, b):\n\treturn a == b\n"
+    m = SimpleNamespace(stable_id="m1", scope_id="sc", line=2, column=1,
+                        kind="ROR", operator="==", original="==",
+                        mutated="!=", file="calc.gd", start_pos=-1, end_pos=-1)
     raw = runner_mod._run_cold_legs(
-        "src/calc_sign.gd", "/tmp/fake-proj", "extends Node\n", None,
+        str(slot_dir) + "/calc.gd", slot_dir, src, None,
         [m], None, {"test_red_always"}, True, slot, "auto",
-        "src/calc_sign.gd", "res://src/calc_sign.gd",
+        "calc.gd", "res://calc.gd",
         lambda: None, reporter, None, {}, {},
         direct_scripts=["res://tests/b/test_red_always.gd"],
         red_pairs=red_pairs)

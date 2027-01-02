@@ -18,6 +18,9 @@ from godot_qa_toolkit.mutation import runner as runner_mod
 from godot_qa_toolkit.mutation import worker_channel as wc_mod
 from godot_qa_toolkit.mutation.channel_router import RouteDecision
 from godot_qa_toolkit.mutation.identity import COLD_SCHEME, WORKER_SCHEME
+from tests.support.gut_leg_fake import (
+    install_role_leg as _install_role_leg,
+    KILL_TAIL_STD as _KILL_TAIL_STD)
 
 _SRC = ("extends RefCounted\n\nfunc add(a, b):\n\treturn a + b\n")
 
@@ -59,8 +62,8 @@ def test_core_setup_drift_worker_parent_env_cold_named_fail(tmp_path,
     monkeypatch.setenv("GQT_MUTATION_WORKER", "0")
     parent = {"exec_scheme": WORKER_SCHEME}
     loop_calls, slot_calls, session_calls = [], [], []
-    monkeypatch.setattr(runner_mod, "_run_mutant_loop_with_aborts",
-                        lambda *a, **k: loop_calls.append(1))
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once",
+                        lambda *a, **k: (loop_calls.append(1) or None))
     import godot_qa_toolkit.mutation.runhelp as runhelp_mod
     monkeypatch.setattr(runhelp_mod.shadowpool, "acquire_slot",
                         lambda *a, **k: slot_calls.append(1))
@@ -86,8 +89,8 @@ def test_core_setup_drift_cold_parent_resolved_worker_named_fail(tmp_path,
         lambda project_root, target_res, flag=None:
             (WORKER_SCHEME, _worker_route(target_res)))
     loop_calls = []
-    monkeypatch.setattr(runner_mod, "_run_mutant_loop_with_aborts",
-                        lambda *a, **k: loop_calls.append(1))
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once",
+                        lambda *a, **k: (loop_calls.append(1) or None))
     r = runner_plan._run_mutation_core(str(target), str(proj), identity=parent,
                                       worker_channel=None)
     assert r["ok"] is False
@@ -137,8 +140,8 @@ def test_pre_baseline_gate_blocks_before_loop_baseline(tmp_path, monkeypatch):
         lambda project_root, target_res, flag=None:
             (WORKER_SCHEME, _worker_route(target_res)))
     baseline_calls = []
-    monkeypatch.setattr(runner_mod, "_loop_baseline",
-                        lambda *a, **k: baseline_calls.append(1))
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once",
+                        lambda *a, **k: (baseline_calls.append(1) or None))
     with pytest.raises(wc_mod.RouteDriftError) as ei:
         runner_plan._run_mutant_loop(
             target, str(proj), _SRC, "", [], None, 60,
@@ -200,11 +203,13 @@ def test_stable_env_off_path_no_drift(tmp_path, monkeypatch):
     即权威）→ setup 正常产出 cold 身份，流程照常。"""
     proj, target = _fixture_project(tmp_path)
     monkeypatch.setenv("GQT_MUTATION_WORKER", "0")
-    monkeypatch.setattr(runner_plan, "_core_caliper_and_early",
-                        lambda *a, **k: (None, None, {}))
-    monkeypatch.setattr(runner_plan, "_core_plan", lambda *a, **k: None)
+    _install_role_leg(monkeypatch, "baseline",
+                      lambda root, tests_glob, timeout_s: (0, "baseline ok"))
+    _install_role_leg(monkeypatch, "gut",
+                      lambda root, timeout_s=60, tests_glob=None:
+                          (1, _KILL_TAIL_STD))
     r = runner_plan._run_mutation_core(str(target), str(proj))
-    assert r["ok"] is True
+    assert r["ok"] is True, r
     assert "route_drift" not in r.get("summary", {})
 
 
@@ -226,9 +231,11 @@ def test_matching_parent_identity_no_drift(tmp_path, monkeypatch):
     proj, target = _fixture_project(tmp_path)
     monkeypatch.setenv("GQT_MUTATION_WORKER", "0")
     parent = {"exec_scheme": COLD_SCHEME}
-    monkeypatch.setattr(runner_plan, "_core_caliper_and_early",
-                        lambda *a, **k: (None, None, {}))
-    monkeypatch.setattr(runner_plan, "_core_plan", lambda *a, **k: None)
+    _install_role_leg(monkeypatch, "baseline",
+                      lambda root, tests_glob, timeout_s: (0, "baseline ok"))
+    _install_role_leg(monkeypatch, "gut",
+                      lambda root, timeout_s=60, tests_glob=None:
+                          (1, _KILL_TAIL_STD))
     r = runner_plan._run_mutation_core(str(target), str(proj), identity=parent)
-    assert r["ok"] is True
+    assert r["ok"] is True, r
     assert "route_drift" not in r.get("summary", {})

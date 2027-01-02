@@ -15,9 +15,10 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 from pathlib import Path
+from godot_qa_toolkit.gutexec.env_config import env_get, env_snapshot
+import os
 
 
 class ProjectRootError(ValueError):
@@ -90,7 +91,7 @@ def ensure_import_cache(project_root: str | Path, *, timeout: float = 300.0,
     if not (root / "project.godot").is_file():
         return
     # 确定性测试/离线环境逃生门（GQT_AUTO_IMPORT=0）：不触发真实引擎导入。
-    if os.environ.get("GQT_AUTO_IMPORT", "1") in ("0", "false", "no"):
+    if env_get("GQT_AUTO_IMPORT", "1") in ("0", "false", "no"):
         return
     from godot_qa_toolkit.gutexec import require_import_cache
 
@@ -113,7 +114,7 @@ def ensure_import_cache(project_root: str | Path, *, timeout: float = 300.0,
             proc = run_godot(
                 [cmd, "--headless", "--import", "--path", str(root)],
                 timeout=timeout, cwd=str(root),
-                env=godot_bin_slot.merge_into_env(dict(os.environ)))
+                env=godot_bin_slot.merge_into_env(env_snapshot()))
     except _perf.EngineSlotDenied as e:
         raise ImportBootstrapError(
             f"auto import denied by perf budget for {root}: {e} "

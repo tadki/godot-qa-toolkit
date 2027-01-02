@@ -140,6 +140,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -175,9 +176,17 @@ pytest_test(
 pytest_test(
     name = "test_atomization_lint_seam_see1773",
     srcs = ["test_atomization_lint_seam_see1773.py"],
+    data = [
+        "//tools/lint:see1831_clearance_check.py",
+        "//tools/lint:see1831_conservation_check.py",
+    ],
     deps = [
+        ":lint_parse_cache",
         ":lint_rules_see1773_seam",
+        ":lint_rules_see1831",
+        ":lint_rules_see1831_src_side",
         "//tests:conftest",
+        "@pypi//pytest",
     ],
 )
 
@@ -242,6 +251,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:arms_gate",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -330,6 +340,8 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
+        "//tests/support:gherkin_cmp_conditions",
         "@pypi//pytest",
     ],
 )
@@ -428,8 +440,10 @@ pytest_test(
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:cli_preflight",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -1137,8 +1151,10 @@ pytest_test(
     name = "test_cost_priors_see1571",
     srcs = ["test_cost_priors_see1571.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -1174,6 +1190,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -1204,8 +1221,10 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:timing",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "//tests/support:summary_keys",
         "@pypi//pytest",
     ],
@@ -1217,8 +1236,10 @@ pytest_test(
     deps = [
         ":attribution_fixtures",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -1247,8 +1268,10 @@ pytest_test(
     name = "test_dry_run_diff_see1420",
     srcs = ["test_dry_run_diff_see1420.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -1298,6 +1321,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -1330,6 +1354,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -1432,6 +1457,8 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:prepcache",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -1505,6 +1532,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:arms",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
         "@pypi//pytest",
     ],
 )
@@ -1556,6 +1584,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:arms",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
         "@pypi//pytest",
     ],
 )
@@ -1745,6 +1774,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//gdtoolkit",
         "@pypi//pytest",
     ],
@@ -1754,8 +1784,10 @@ pytest_test(
     name = "test_hardener_1321",
     srcs = ["test_hardener_1321.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -1766,6 +1798,7 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -1787,8 +1820,10 @@ pytest_test(
     srcs = ["test_intrafile_pool_1321.py"],
     deps = [
         ":attribution_fixtures",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -1878,9 +1913,11 @@ pytest_test(
         "//src/godot_qa_toolkit:cli_mutation_run",
         "//src/godot_qa_toolkit:coverlink",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -1903,7 +1940,10 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit/measurement:arms",
         "//src/godot_qa_toolkit/measurement:backup",
+        "//src/godot_qa_toolkit/measurement:prepcache",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -1968,6 +2008,7 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -1982,6 +2023,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:arms_gate",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2011,8 +2053,10 @@ pytest_test(
     name = "test_mutation_interrupt",
     srcs = ["test_mutation_interrupt.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2024,6 +2068,7 @@ pytest_test(
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2054,6 +2099,7 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2062,8 +2108,10 @@ pytest_test(
     name = "test_mutation_warning_see1420",
     srcs = ["test_mutation_warning_see1420.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2233,8 +2281,10 @@ pytest_test(
     name = "test_resume_v2_see1420",
     srcs = ["test_resume_v2_see1420.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -2271,8 +2321,10 @@ pytest_test(
     name = "test_see1550_beacon",
     srcs = ["test_see1550_beacon.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2349,6 +2401,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2357,8 +2410,10 @@ pytest_test(
     name = "test_see1550_preimport_guard",
     srcs = ["test_see1550_preimport_guard.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2377,8 +2432,10 @@ pytest_test(
     name = "test_see1550_verdict",
     srcs = ["test_see1550_verdict.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2419,8 +2476,10 @@ pytest_test(
     deps = [
         ":attribution_fixtures",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -2434,6 +2493,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -2446,6 +2506,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2468,6 +2529,7 @@ pytest_test(
         "//src/godot_qa_toolkit:stagetiming",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -2481,6 +2543,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2490,8 +2553,10 @@ pytest_test(
     srcs = ["test_see1576_r7_selection.py"],
     deps = [
         ":attribution_fixtures",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2544,6 +2609,9 @@ pytest_test(
         "//src/godot_qa_toolkit:timing",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
+        "//tests/support:gut_leg_fake",
+        "@pypi//pytest",
     ],
 )
 
@@ -2596,6 +2664,7 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -2616,6 +2685,7 @@ pytest_test(
         "//src/godot_qa_toolkit:stagetiming",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -2625,6 +2695,7 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -2634,6 +2705,7 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -2914,6 +2986,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2925,6 +2998,7 @@ pytest_test(
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2947,6 +3021,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -2959,6 +3034,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -3042,6 +3118,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -3086,6 +3163,7 @@ pytest_test(
         "//src/godot_qa_toolkit:stagetiming",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -3167,6 +3245,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gherkin",
         "//src/godot_qa_toolkit/measurement:arms",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
     ],
 )
 
@@ -3208,6 +3287,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:arms",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -3311,9 +3391,12 @@ pytest_test(
     name = "test_see1623_m3_red_baseline_controls",
     srcs = ["test_see1623_m3_red_baseline_controls.py"],
     deps = [
+        ":attribution_fixtures",
         "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:run_switches",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:baseline_stage_conditions",
     ],
 )
 
@@ -3344,8 +3427,10 @@ pytest_test(
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:cli_envelope",
         "//src/godot_qa_toolkit:cli_preflight",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -3629,6 +3714,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:backup",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -3793,8 +3879,10 @@ pytest_test(
     srcs = ["test_see1668_baseline_break_trigger.py"],
     deps = [
         "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -3802,8 +3890,10 @@ pytest_test(
     name = "test_see1668_check_baseline_disclosure",
     srcs = ["test_see1668_check_baseline_disclosure.py"],
     deps = [
+        ":attribution_fixtures",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:baseline_stage_conditions",
         "@pypi//pytest",
     ],
 )
@@ -3924,9 +4014,11 @@ pytest_test(
     srcs = ["test_see1691_cold_group_parallel.py"],
     deps = [
         ":attribution_fixtures",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -3938,9 +4030,11 @@ pytest_test(
         ":attribution_fixtures",
         "//src/godot_qa_toolkit:coverlink",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -4241,6 +4335,8 @@ pytest_test(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:baseline_stage_conditions",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -4424,8 +4520,10 @@ pytest_test(
     srcs = ["test_see1738_cr_repair.py"],
     deps = [
         "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -4551,8 +4649,10 @@ pytest_test(
     name = "test_see1754_load_time",
     srcs = ["test_see1754_load_time.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -4614,6 +4714,7 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -4843,8 +4944,10 @@ pytest_test(
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:stagetiming",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -4858,8 +4961,10 @@ pytest_test(
     name = "test_see1769_equivalence_ledger_setup_error",
     srcs = ["test_see1769_equivalence_ledger_setup_error.py"],
     deps = [
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -5348,6 +5453,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -5672,8 +5778,10 @@ pytest_test(
     srcs = ["test_single_mutation_see1420.py"],
     deps = [
         "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -5685,6 +5793,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -5760,12 +5869,15 @@ pytest_test(
         "//src/godot_qa_toolkit:map_plan",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:arms",
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/measurement:increment_runner",
         "//src/godot_qa_toolkit/measurement:shadowio",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
+        "@pypi//pytest",
     ],
 )
 
@@ -5775,8 +5887,10 @@ pytest_test(
     deps = [
         ":attribution_fixtures",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
     ],
 )
 
@@ -5814,8 +5928,13 @@ pytest_test(
     name = "test_timeout_factor_see1420",
     srcs = ["test_timeout_factor_see1420.py"],
     deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:baseline",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -5825,8 +5944,10 @@ pytest_test(
     srcs = ["test_timing_l1.py"],
     deps = [
         "//src/godot_qa_toolkit:timing",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -5887,8 +6008,10 @@ pytest_test(
     deps = [
         ":attribution_fixtures",
         "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -6175,6 +6298,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:baseline_stage_conditions",
         "@pypi//pytest",
     ],
 )
@@ -6215,6 +6339,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -6297,6 +6422,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -6489,6 +6615,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -6514,11 +6641,13 @@ pytest_test(
         "//src/godot_qa_toolkit:map_errors",
         "//src/godot_qa_toolkit:stagetiming",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
     ],
 )
@@ -6589,6 +6718,57 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:recipe",
         "//tests:conftest",
         "//tests/support:canonical_report",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "lint_rules_see1831",
+    srcs = ["lint_rules_see1831.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":lint_parse_cache",
+        ":lint_rules_see1773",
+        ":lint_rules_see1773_seam",
+        ":lint_rules_see1831_classify",
+        ":lint_rules_see1831_src_side",
+    ],
+)
+
+py_library(
+    name = "lint_rules_see1831_classify",
+    srcs = ["lint_rules_see1831_classify.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":lint_parse_cache",
+        ":lint_rules_see1773_seam",
+        ":lint_rules_see1831_modmap",
+    ],
+)
+
+py_library(
+    name = "lint_rules_see1831_modmap",
+    srcs = ["lint_rules_see1831_modmap.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "lint_rules_see1831_src_side",
+    srcs = ["lint_rules_see1831_src_side.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":lint_parse_cache",
+        ":lint_rules_see1773",
+        ":lint_rules_see1831_classify",
+    ],
+)
+
+pytest_test(
+    name = "test_doc_size_lint",
+    srcs = ["test_doc_size_lint.py"],
+    data = ["//:doc_size_lint.py"],
+    deps = [
+        "//tests:conftest",
         "@pypi//pytest",
     ],
 )

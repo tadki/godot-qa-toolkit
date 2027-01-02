@@ -57,11 +57,16 @@ _FAKE_RED = {"status": "red", "count": 1, "top": ["s::t"], "face": "f",
 
 
 def _dry_run_with_baseline(tmp_path, monkeypatch, health) -> dict:
-    """新鲜图 dry-run 形态（库级 run_mutation 直接进 _core_dry_run），
-    基线健康探测打桩为给定 health。"""
+    """新鲜图 dry-run 形态（库级 run_mutation 直接进 _core_dry_run）；
+    基线健康由真身 _baseline_health_precondition 在真实 recipe + cold.run_once
+    腿替身下产生 green/red（status 由 health 指定）。"""
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.support.baseline_stage_conditions import install_lazy_probe_leg
+
     proj, target = _write_project(tmp_path)
-    monkeypatch.setattr(runner_batch, "_baseline_health_precondition",
-                        lambda root, timeout_s: dict(health))
+    (proj / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+    install_recipe(proj)
+    install_lazy_probe_leg(monkeypatch, red=(health.get("status") == "red"))
     monkeypatch.setenv("GQT_MUTATION_CHECK_BASELINE", "1")
     r = runner_batch.run_mutation(str(target), str(proj), budget=5,
                              dry_run=True)
@@ -75,7 +80,9 @@ class TestFreshGraphDryRunDisclosure:
         披露（文档所述位置）。"""
         r = _dry_run_with_baseline(tmp_path, monkeypatch, _FAKE_GREEN)
         s = r["summary"]
-        assert s["static_preconditions"]["baseline_health"] == _FAKE_GREEN
+        bh = s["static_preconditions"]["baseline_health"]
+        assert bh["status"] == "green" and bh["count"] == 0, bh
+        assert set(bh) == {"status", "count", "face", "wall_s"}
 
     def test_existing_nested_key_unchanged(self, tmp_path, monkeypatch):
         """既有嵌套键不删不改语义：execution_plan_meta.static_preconditions
@@ -83,7 +90,8 @@ class TestFreshGraphDryRunDisclosure:
         r = _dry_run_with_baseline(tmp_path, monkeypatch, _FAKE_GREEN)
         s = r["summary"]
         nested = s["execution_plan_meta"]["static_preconditions"]
-        assert nested["baseline_health"] == _FAKE_GREEN
+        assert nested["baseline_health"] == s["static_preconditions"]["baseline_health"]
+        assert nested["baseline_health"]["status"] == "green"
 
     def test_red_baseline_also_disclosed_at_documented_position(
             self, tmp_path, monkeypatch):

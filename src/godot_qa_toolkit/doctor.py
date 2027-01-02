@@ -24,10 +24,11 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
+from godot_qa_toolkit.gutexec.env_config import env_get
+import os
 
 _TOOLKIT_ROOT_ENV = "GQT_TOOLKIT_ROOT"
 
@@ -78,7 +79,7 @@ def locate_toolkit_root(start: Path) -> Path | None:
     SEE-1396：独立安装时由 `GQT_TOOLKIT_ROOT` 显式指定工具库根（路径缺失
     返回 None，仅降级 skipped，不误报）；历史 KOL 工作树布局仍可识别。
     """
-    env_root = os.environ.get(_TOOLKIT_ROOT_ENV)
+    env_root = env_get(_TOOLKIT_ROOT_ENV)
     if env_root:
         cand = Path(env_root)
         return cand if cand.is_dir() else None
@@ -166,7 +167,7 @@ def check_install(cwd: Path | None = None) -> tuple[bool, dict]:
     editable = resolve_editable_location()
     # A-BUG-10（SEE-1668 §SPEC-002）：环境变量误用先具名再比对，必须
     # 先于 locate_toolkit_root——否则会静默回退 cwd 向上探测。
-    misuse = _toolkit_root_env_misuse(os.environ.get(_TOOLKIT_ROOT_ENV))
+    misuse = _toolkit_root_env_misuse(env_get(_TOOLKIT_ROOT_ENV))
     if misuse is not None:
         return misuse
     toolkit_root = locate_toolkit_root(cwd)

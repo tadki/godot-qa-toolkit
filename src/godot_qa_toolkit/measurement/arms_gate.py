@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path  # noqa: F401 — 签名注解模块级绑定
+from godot_qa_toolkit.gutexec.env_config import env_get
 
 
 
@@ -373,8 +374,7 @@ def _arm_gate(name: str, *, root: Path, recipe: dict, timeout_s: int,
               file=sys.stderr)
     # §SPEC-TIMEOUT-ADAPT：EXPLICIT_PARTIAL_CONTINUE 接线（中断报告
     # 选项 c）——显式 env 下新增失败按名排除继续（partial），不中断
-    if new_pairs and os.environ.get(
-            "GQT_MEASUREMENT_EXPLICIT_PARTIAL_CONTINUE", "").strip() \
+    if new_pairs and env_get("GQT_MEASUREMENT_EXPLICIT_PARTIAL_CONTINUE", "").strip() \
             not in ("", "0", "false"):
         excluded.append({"reason": "explicit_partial_continue",
                          "keys": sorted(f"{a}::{b}" for a, b in new_pairs)})

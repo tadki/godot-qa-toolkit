@@ -151,7 +151,6 @@ def test_cli_flag_absent_maps_none(toy_target, monkeypatch):
         captured.append(kwargs)
         return _fake_report()
 
-    monkeypatch.setattr(runner_batch, "run_mutation", lambda *a, **k: _spy(**k))
     # SEE-1814：串行入口在 executor，核心调用桩点统一为 executor.run_mutation。
     from godot_qa_toolkit.mutation import executor
     monkeypatch.setattr(executor, "run_mutation", lambda *a, **k: _spy(**k))
@@ -170,7 +169,6 @@ def test_cli_flag_present_maps_true(toy_target, monkeypatch):
         captured.append(kwargs)
         return _fake_report()
 
-    monkeypatch.setattr(runner_batch, "run_mutation", lambda *a, **k: _spy(**k))
     # SEE-1814：串行入口在 executor，核心调用桩点统一为 executor.run_mutation。
     from godot_qa_toolkit.mutation import executor
     monkeypatch.setattr(executor, "run_mutation", lambda *a, **k: _spy(**k))

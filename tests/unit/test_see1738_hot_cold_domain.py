@@ -81,15 +81,17 @@ def test_hot_then_cold_hang_shares_face_domain(tmp_path, monkeypatch):
         sessions.append(s)
         return s
 
-    # 引擎腿边界替身：本腿报「宿主等待到点」（卡住）。
-    from godot_qa_toolkit.mutation.reporting import _mutant_record
+    # 外部腿条件：冷通道腿报超时（TimeoutExpired）→ 真身复核与卡住登记跑两次。
+    import subprocess as _sp
+    from types import SimpleNamespace as _NS
 
-    def fake_leg(m, *a, **k):
-        return _mutant_record(m, "timeout",
-                              "host_hung: direct-drive wait exceeded "
-                              "15000ms at scripts 0/1", src="")
+    def _leg(req):
+        raise _sp.TimeoutExpired(cmd=["godot"], timeout=req.timeout_s)
 
-    monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
+    slot_dir = tmp_path / "cold-slot"
+    slot_dir.mkdir()
+    (slot_dir / "x.gd").write_text("extends Node\nvar v = a + b\n", encoding="utf-8")
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once", _leg)
     orig = worker_channel.WorkerSession
     worker_channel.WorkerSession = _factory
     recorded: list = []
@@ -97,9 +99,9 @@ def test_hot_then_cold_hang_shares_face_domain(tmp_path, monkeypatch):
     def _cold(m, seq):
         # 真实冷重跑口径（含真实复核与卡住登记），脚本清单选法。
         return worker_channel._wb_cold(
-            m, seq, path="x.gd", project_root=str(tmp_path),
-            original_src="extends Node\n", tests_glob=FACE,
-            baseline_failures=set(), baseline_dirty=False, slot=None,
+            m, seq, path=str(slot_dir / "x.gd"), project_root=str(tmp_path),
+            original_src="extends Node\nvar v = a + b\n", tests_glob=FACE,
+            baseline_failures=set(), baseline_dirty=False, slot=_NS(root=str(slot_dir)),
             auto_name="", ownership_fn=None, target_rel="x.gd",
             target_res="res://x.gd", direct_scripts=SCRIPTS,
             red_pairs=None, scope_hash="h1")

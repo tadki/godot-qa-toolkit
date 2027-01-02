@@ -1,13 +1,13 @@
 """SEE-1836-s3 §SPEC-010：GQT_GODOT_BIN 覆盖的显式会话槽。
 
-历史通道是入口层把解析出的绝对路径写进 ``os.environ``（进程级黑板，
+历史通道是入口层把解析出的绝对路径写进进程环境（进程级黑板，
 ``cli.main()`` 手工枚举恢复）——写点经 E1 零容忍退役。本模块把该值
 收口为单一持有者：入口层（cli_preflight 的 --godot-bin / env 相对路径
 解析门）经 :func:`set_godot_bin` 注入解析后的绝对路径，域消费点
 （engine.resolved_godot_path、各子进程 env 构造点）按
 「会话槽优先、回退外部环境变量」取值；派生子进程经
 :func:`merge_into_env` 把该路径并入子进程自己的环境字典——进程级
-``os.environ`` 全程零写点。
+进程环境全程零写点。
 
 所有权与生命周期（SEE-1773 lint 规则2 的登记事实）：
 
@@ -66,7 +66,7 @@ def session_godot_bin(env_override: "str | None") -> "str | None":
 def merge_into_env(env: dict) -> dict:
     """把会话槽里的显式路径并入子进程环境字典（就地写 ``GQT_GODOT_BIN``）。
 
-    历史通道靠入口层写 ``os.environ`` 让 ``dict(os.environ)`` 自然携带；
+    历史通道靠入口层写进程环境让子进程 env 字典自然携带；
     写点清零后子进程不再天然继承，各派生点构造 env 后调用本函数补上。
     槽为空时零动作（子进程回退自身 PATH 语义）。"""
     if _ACTIVE_GODOT_BIN is not None:

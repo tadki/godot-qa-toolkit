@@ -13,6 +13,8 @@ import tempfile
 from pathlib import Path
 
 from tests.unit.map_contract_fixtures import _make_project
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 
 def _cmp_project(tmp_path: Path) -> Path:
@@ -31,25 +33,42 @@ def _cmp_project(tmp_path: Path) -> Path:
 class _FakeGutResult:
     """`_run_one_gut` 替身的最小返回形态（对照函数本身不打桩）。"""
 
-    def __init__(self, returncode: int) -> None:
+    def __init__(self, returncode: int, stdout: str = "pass [passed]\n",
+                 stderr: str = "") -> None:
         self.returncode = returncode
-        self.stdout = "pass [passed]\n"
-        self.stderr = ""
+        self.stdout = stdout
+        self.stderr = stderr
 
 
-def _stub_gut(monkeypatch, returncode: int) -> None:
+def _stub_gut(monkeypatch, returncode: int, stdout: str = "pass [passed]\n",
+              stderr: str = "", obs: list | None = None) -> None:
     import godot_qa_toolkit.measurement.shadowio as shadowio
 
-    monkeypatch.setattr(shadowio, "_run_one_gut",
-                        lambda *a, **k: (_FakeGutResult(returncode), None))
+    def _fake_gut(*a, **k):
+        if obs is not None:
+            env = k.get("env") or {}
+            xdg = env.get("XDG_DATA_HOME")
+            argv = a[1] if len(a) > 1 else (k.get("gut_args") or [])
+            obs.append({
+                "xdg_key_present": "XDG_DATA_HOME" in env,
+                "xdg_isdir": bool(xdg and Path(str(xdg)).is_dir()),
+                "xdg_prefix_ok": bool(
+                    xdg and Path(str(xdg)).name.startswith("gqt-gh-cmp-")),
+                "argv": [str(x) for x in argv],
+            })
+        return _FakeGutResult(returncode, stdout, stderr), None
+
+    monkeypatch.setattr(shadowio, "_run_one_gut", _fake_gut)
 
 
-def _run_comparison(proj: Path, monkeypatch, returncode: int = 0) -> dict:
+def _run_comparison(proj: Path, monkeypatch, returncode: int = 0,
+                    keys=("cmp",), stdout: str = "pass [passed]\n",
+                    stderr: str = "", obs: list | None = None) -> dict:
     from godot_qa_toolkit.measurement.arms import \
         _gherkin_uninstrumented_comparison
 
-    _stub_gut(monkeypatch, returncode)
-    return _gherkin_uninstrumented_comparison(proj, ["cmp"], 60)
+    _stub_gut(monkeypatch, returncode, stdout=stdout, stderr=stderr, obs=obs)
+    return _gherkin_uninstrumented_comparison(proj, list(keys), 60)
 
 
 def _suite_leftovers(proj: Path) -> list[str]:
@@ -70,6 +89,44 @@ def test_fr1_comparison_green_leaves_zero_suite_dir(tmp_path, monkeypatch):
     leftovers = _suite_leftovers(proj)
     assert leftovers == [], f"对照结束后必须零 .gqt-run-* 残留: {leftovers}"
 
+    import tempfile as _tf
+    import shutil as _sh
+    import pytest as _pytest
+    from pathlib import Path as _Path
+    _hwork = _Path(_tf.mkdtemp(prefix='h_cmp_'))
+    _mp_local = _pytest.MonkeyPatch()
+    try:
+        obs_a = []
+        proj_a = _cmp_project(_hwork / 'ca')
+        v_a = _run_comparison(proj_a, _mp_local, returncode=0, obs=obs_a)
+        assert len(v_a['executions']) == 1, v_a['executions']
+        assert v_a['executions'][0]['key'] == 'cmp', v_a['executions']
+        assert v_a['executions'][0]['rc'] == 0, v_a['executions']
+        assert len(obs_a) == 1, obs_a
+        assert obs_a[0]['xdg_key_present'] is True, obs_a
+        assert obs_a[0]['xdg_isdir'] is True, obs_a
+        assert obs_a[0]['xdg_prefix_ok'] is True, obs_a
+        toks = [a.split('.gqt-run-cmp-')[1].split('/')[0] for a in obs_a[0]['argv'] if '.gqt-run-cmp-' in a]
+        assert [len(t) for t in toks] == [12], toks
+        proj_b1 = _cmp_project(_hwork / 'cb1')
+        red_out_1 = 'res://tests/unit/test_x.gd\n* test_a\n[Failed] test_a\nRun Summary\n'
+        v_b1 = _run_comparison(proj_b1, _mp_local, returncode=1, stdout=red_out_1, stderr='')
+        assert sorted(v_b1['red']) == ['cmp'], v_b1
+        assert v_b1['no_evidence'] == set(), v_b1
+        proj_b2 = _cmp_project(_hwork / 'cb2')
+        red_out_2 = 'res://tests/unit/test_x.gd\n* test_a\n[Failed] test_a\nRun Summary\n'
+        v_b2 = _run_comparison(proj_b2, _mp_local, returncode=1, stdout='plain non-pair line\n', stderr=red_out_2)
+        assert sorted(v_b2['red']) == ['cmp'], v_b2
+        assert v_b2['no_evidence'] == set(), v_b2
+        proj_pre = _cmp_project(_hwork / 'cpre')
+        (proj_pre / 'addons' / 'gqt_gherkin' / 'schema.json').write_text('{"schema": "gqt-gherkin-addon/999", "requires_gqt": "0.0.1"}', encoding='utf-8')
+        v_pre = _run_comparison(proj_pre, _mp_local, returncode=0)
+        assert v_pre['no_evidence'] == {'cmp'}, v_pre
+        assert v_pre['executions'][0]['error'].startswith('preflight:'), v_pre['executions']
+    finally:
+        _mp_local.undo()
+        _sh.rmtree(_hwork, ignore_errors=True)
+
 
 def test_fr1_comparison_compile_failure_leaves_zero_suite_dir(
         tmp_path, monkeypatch):
@@ -87,6 +144,11 @@ def test_fr1_comparison_compile_failure_leaves_zero_suite_dir(
     assert verdict["no_evidence"] == {"cmp"}, verdict
     leftovers = _suite_leftovers(proj)
     assert leftovers == [], f"失败路径同样必须零残留: {leftovers}"
+
+    assert len(verdict['executions']) == 1, verdict['executions']
+    assert verdict['executions'][0]['key'] == 'cmp', verdict['executions']
+    assert verdict['executions'][0]['rc'] is None, verdict['executions']
+    assert isinstance(verdict['executions'][0]['error'], str), verdict['executions']
 
 
 def test_fr2_comparison_xdg_tempdir_removed(tmp_path, monkeypatch):
@@ -194,9 +256,9 @@ def test_fr4_select_full_map_source_no_cold_baseline(tmp_path, monkeypatch):
 
     monkeypatch.setattr(executor, "_run_baseline_snapshot", spy_cold)
     monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project",
-                        lambda root, timeout_s=60, tests_glob=None:
-                        (0, "pass [passed]"))
+    monkeypatch.setattr(_gqt_cold, "run_once",
+                        _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None:
+                        (0, "pass [passed]")))
     monkeypatch.setattr(runner_mod, "_BASELINE_RED_MAP", set())
     d = executor.run_mutation_files(
         [str(proj / "prod.gd")], str(proj), budget=50, timeout_s=30,

@@ -12,6 +12,8 @@ from pathlib import Path
 
 from godot_qa_toolkit.mutation import executor
 import godot_qa_toolkit.mutation.runner as runner_mod
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 GD_TARGET = "func add(a, b):\n\treturn a + b\n"
 GD_NO_OPS = "extends Node\n\nfunc noop():\n\tpass\n"
@@ -57,8 +59,8 @@ def _seal(monkeypatch):
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
     monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
     monkeypatch.setattr(
-        runner_mod, "_run_gut_on_project",
-        lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
+        _gqt_cold, "run_once",
+        _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass")))
     monkeypatch.setattr(
         executor, "_run_baseline_snapshot",
         lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
@@ -158,8 +160,8 @@ class TestLow5PrewarmDegrade:
             executor, "_run_baseline_snapshot",
             lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass")))
         d = executor.run_mutation_files(
             paths, proj, budget=2, timeout_s=60, dry_run=False,
             tests_glob="res://tests/unit/save/", jobs=2)

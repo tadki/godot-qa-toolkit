@@ -290,7 +290,24 @@ def test_test_filter_disclosure_counts_and_scope(monkeypatch):
     assert e["allow_identities"] == 0 and e["script_lane_fallback"] == 0
 
 
-def test_run_mutation_core_assembles_allow_from_selection_meta(monkeypatch):
+def _core_ctx_with_real_sites(tmp_path, meta):
+    from godot_qa_toolkit.mutation.ops import Mutant
+    from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+
+    src = "extends Node\nfunc add(a, b):\n\treturn a + b\n"
+    target = tmp_path / "x.gd"
+    target.write_text(src, encoding="utf-8")
+    raw_m = [Mutant(file=str(target), line=2, column=9, operator="op",
+                    original="+", mutated="-", kind="AOR")]
+    header_hash, _spans, mutants, scope_hashes = build_manifest(src, str(target), raw_m)
+    ctx = {"path": str(target), "original_src": src, "identity": {},
+           "mutants": mutants, "scope_hashes": scope_hashes,
+           "total_sites": len(mutants), "header_hash": header_hash,
+           "tests_glob": None, "selection_meta": meta, "attention": {}}
+    return ctx
+
+
+def test_run_mutation_core_assembles_allow_from_selection_meta(tmp_path, monkeypatch):
     """selection_meta.tests_allow → _ACTIVE_ALLOW_TESTS/[script,name] 组装；
     chunk 无 scope 键（D1 回退）→ runner 默认 scope="line"。"""
     import godot_qa_toolkit.mutation.runner as runner
@@ -298,18 +315,16 @@ def test_run_mutation_core_assembles_allow_from_selection_meta(monkeypatch):
     monkeypatch.delenv(killbail.ENV_TEST_FILTER, raising=False)
     meta = {"tests_allow": {"identities": ["a.gd::t1", "b.gd::t2"],
                             "script_lane": ["c.gd"]}}
-    ctx = {"path": "x.gd", "original_src": "", "identity": {},
-           "mutants": [], "scope_hashes": {}, "total_sites": 0,
-           "header_hash": "h"}
+    ctx = _core_ctx_with_real_sites(tmp_path, meta)
     monkeypatch.setattr(runner, "_core_setup", lambda *a, **k: (None, ctx))
-    monkeypatch.setattr(runner_plan, "_core_caliper_and_early",
-                        lambda *a, **k: (None, "glob", meta))
-    monkeypatch.setattr(runner_plan, "_core_plan", lambda *a, **k: None)
     monkeypatch.setattr(runner, "_no_sites_result", lambda p, s: {"ok": True})
     monkeypatch.setattr(runner, "_ACTIVE_ALLOW_TESTS", None)
     monkeypatch.setattr(runner, "_ACTIVE_ALLOW_SCOPE", None)
-    assert runner_plan._run_mutation_core("x.gd", ".", selection_meta=meta) == {
-        "ok": True}
+    # 真身 _core_caliper_and_early（budget>0 非 dry 非早退）+ _activate_allow_tests
+    # + 真身 _core_plan（budget=0 零执行零复用返 None）走通。
+    assert runner_plan._run_mutation_core(
+        "x.gd", str(tmp_path), budget=0, reuse_coverage=False,
+        selection_meta=meta) == {"ok": True}
     assert runner._ACTIVE_ALLOW_TESTS == [
         ["a.gd", "t1"], ["b.gd", "t2"], ["c.gd", "*"]]
     assert runner._ACTIVE_ALLOW_SCOPE == "line"
@@ -410,23 +425,19 @@ def test_line_selection_and_chunk_carry_tests_allow(tmp_path):
     assert ab["identities"] == ["test_a.gd::t1", "test_b.gd::t2"]  # 行 7 混合组
 
 
-def test_run_mutation_core_respects_off_switch(monkeypatch):
+def test_run_mutation_core_respects_off_switch(tmp_path, monkeypatch):
     """env 关断逃生门：开关 OFF 时即便 chunk 携带 tests_allow 也不下发。"""
     import godot_qa_toolkit.mutation.runner as runner
 
     monkeypatch.setenv(killbail.ENV_TEST_FILTER, "0")
     meta = {"tests_allow": {"identities": ["a.gd::t1"], "script_lane": [],
                             "scope": "line"}}
-    ctx = {"path": "x.gd", "original_src": "", "identity": {},
-           "mutants": [], "scope_hashes": {}, "total_sites": 0,
-           "header_hash": "h"}
+    ctx = _core_ctx_with_real_sites(tmp_path, meta)
     monkeypatch.setattr(runner, "_core_setup", lambda *a, **k: (None, ctx))
-    monkeypatch.setattr(runner_plan, "_core_caliper_and_early",
-                        lambda *a, **k: (None, "glob", meta))
-    monkeypatch.setattr(runner_plan, "_core_plan", lambda *a, **k: None)
     monkeypatch.setattr(runner, "_no_sites_result", lambda p, s: {"ok": True})
     monkeypatch.setattr(runner, "_ACTIVE_ALLOW_TESTS", None)
-    runner_plan._run_mutation_core("x.gd", ".", selection_meta=meta)
+    runner_plan._run_mutation_core("x.gd", str(tmp_path), budget=0,
+                                  reuse_coverage=False, selection_meta=meta)
     assert runner._ACTIVE_ALLOW_TESTS is None
 
 

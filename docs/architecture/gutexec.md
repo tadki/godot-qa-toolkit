@@ -156,7 +156,7 @@ sequenceDiagram
 
 ## 5. 消费方清单
 
-依据：AST import 扫描，2027-01-01，`b1b77255`；「入口」列写该消费方实际用到的本包成员。
+依据：AST import 扫描，2027-01-02，`dc3ba5b8`；「入口」列写该消费方实际用到的本包成员。
 
 | 消费方 | 用到的入口或原语 |
 |---|---|
@@ -167,7 +167,11 @@ sequenceDiagram
 | `mutation/shadow.py`、`directdrive.py`、`killbail.py` | 再导出 `workspace` 与 `host_gd` 的成员 |
 | `mutation/identity.py`、`plancheck.py`、`reporting.py` | `engine` 或 `parse`（部分延迟） |
 | `measurement/shadowio.py` | 建图原语 `_run_one_gut`：经 `RunRequest.raw_gut_args` 走原样参数通道 |
-| `measurement/` 的 `orchestrator`、`instrument`、`recipe`、`classify`、`increment_verdict`、`increment_runner` | `engine`（二进制配置与拉起）、`face`（选面判据）、`parse`（延迟） |
+| `measurement/orchestrator.py` | 模块级 `engine`、`env_config`；延迟 `perf`、`diagnostics_ledger` |
+| `measurement/recipe.py` | 模块级 `env_config`；延迟 `engine`、`godot_bin_slot` |
+| `measurement/classify.py` | 模块级 `face` |
+| `measurement/increment_verdict.py` | 延迟 `parse` |
+| `measurement/increment_runner.py` | 模块级 `godot_bin_slot`、`env_config`；延迟 `exec_slot`、`parse` |
 | `attrmap/map_contract.py` | `engine.slot_capacity`（地图分片的全局槽披露，延迟导入） |
 | `gherkin/` 的 `addon`、`run`、`suite`、`mutate_runner`、`mutate_ir` | `engine`（拉起、常驻引擎、隔离环境）与 `parse` |
 | `coverage/runner.py`、`coverage/mapping.py` | `engine`、`paths` |

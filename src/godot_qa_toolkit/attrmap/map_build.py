@@ -14,6 +14,7 @@ from pathlib import Path
 from godot_qa_toolkit.map_error_types import MapContractError
 
 from godot_qa_toolkit.attrmap import map_source
+from godot_qa_toolkit.gutexec.env_config import env_get
 
 
 def _intolerant_tests_config() -> "dict | list | None":
@@ -25,7 +26,7 @@ def _intolerant_tests_config() -> "dict | list | None":
     explicit = session_intolerant_tests()
     if explicit:
         return json.loads(Path(explicit).read_text(encoding="utf-8"))
-    it_path = os.environ.get("GQT_MEASUREMENT_INTOLERANT_TESTS", "")
+    it_path = env_get("GQT_MEASUREMENT_INTOLERANT_TESTS", "")
     if it_path.strip():
         return json.loads(Path(it_path.strip()).read_text(
             encoding="utf-8"))

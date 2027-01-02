@@ -15,8 +15,9 @@
 from __future__ import annotations
 
 import math
-import os
 import sys
+from .env_config import env_get
+import os
 
 
 # gqt-perf-plan/1 顶层键与内部键（validate_plan 消费；perf.__all__ 面不变）
@@ -343,7 +344,7 @@ def oom_score_adj_for(scheduler_mode: str = "dynamic") -> int:
     非法值 stderr 告警回默认 500）；未设时动态模式默认 +500、
     `legacy_cpu_only` 回退缺省不改写（回退承诺不参与新机制）。"""
     default = int(POLICY["oom_score_adj"])
-    raw = os.environ.get("GQT_PERF_OOM_SCORE_ADJ", "").strip()
+    raw = env_get("GQT_PERF_OOM_SCORE_ADJ", "").strip()
     if raw == "":
         return 0 if scheduler_mode == "legacy_cpu_only" else default
     try:

@@ -1,6 +1,6 @@
 load("@bazel_gazelle//:def.bzl", "gazelle", "gazelle_binary", "gazelle_test")
 load("@pypi//:requirements.bzl", "all_whl_requirements")
-load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("@rules_python_gazelle_plugin//manifest:defs.bzl", "gazelle_python_manifest")
 load("@rules_python_gazelle_plugin//modules_mapping:def.bzl", "modules_mapping")
 
@@ -269,5 +269,17 @@ exports_files(
         "requirements_lock.txt",
         "MODULE.bazel",
     ],
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+exports_files(
+    ["doc_size_lint.py"],
+    visibility = ["//tests/unit:__pkg__"],
+)
+
+py_binary(
+    name = "doc_size_lint",
+    srcs = ["doc_size_lint.py"],
     visibility = ["//:__subpackages__"],
 )

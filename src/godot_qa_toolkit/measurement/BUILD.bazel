@@ -274,7 +274,10 @@ py_library(
     srcs = ["prepcache.py"],
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
-    deps = ["//src/godot_qa_toolkit:digest"],
+    deps = [
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
 )
 
 py_library(
@@ -446,5 +449,8 @@ py_library(
     srcs = ["arms_gate.py"],
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
-    deps = [":baseline"],
+    deps = [
+        ":baseline",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
 )

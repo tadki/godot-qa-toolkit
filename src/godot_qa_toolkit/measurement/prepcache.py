@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from godot_qa_toolkit.gutexec.env_config import env_get
 
 PREP_VERSION = "canonical-prep/2"
 # probe 算法版本：插桩形态（flags/块压缩等）变化必须 bump，旧条目全失效
@@ -44,7 +45,7 @@ def root_id(project_root: str | os.PathLike) -> str:
 
 
 def prep_dir(project_root: str | os.PathLike) -> "os.PathLike":
-    override = os.environ.get("GQT_CANONICAL_PREP_DIR")
+    override = env_get("GQT_CANONICAL_PREP_DIR")
     base = (Path(override) if override
             else Path.home() / ".cache" / "gqt-canonical-prep")
     return str(base / root_id(project_root))

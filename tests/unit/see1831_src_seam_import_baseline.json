@@ -1,0 +1,22 @@
+{
+ "baseline": {
+  "godot_qa_toolkit.coverage.runner|godot_qa_toolkit.gutexec.engine|spawn_godot": 1,
+  "godot_qa_toolkit.gherkin.addon|godot_qa_toolkit.gutexec.engine|spawn_godot": 1,
+  "godot_qa_toolkit.gherkin.mutate_runner|godot_qa_toolkit.gutexec.engine|spawn_godot": 1,
+  "godot_qa_toolkit.gherkin.mutate_runner|godot_qa_toolkit.gutexec.engine|spawn_worker_engine": 1,
+  "godot_qa_toolkit.gherkin.run|godot_qa_toolkit.gutexec.engine|spawn_godot": 1,
+  "godot_qa_toolkit.gherkin.suite|godot_qa_toolkit.gutexec.engine|spawn_godot": 1,
+  "godot_qa_toolkit.gutexec|godot_qa_toolkit.gutexec.cold|run_once": 1,
+  "godot_qa_toolkit.gutexec|godot_qa_toolkit.gutexec.engine|spawn_godot": 1,
+  "godot_qa_toolkit.measurement.orchestrator|godot_qa_toolkit.gutexec.engine|spawn_godot": 1,
+  "godot_qa_toolkit.measurement.recipe|godot_qa_toolkit.gutexec.engine|run_godot": 1,
+  "godot_qa_toolkit.measurement.shadowio|godot_qa_toolkit.gutexec.engine|spawn_godot": 1,
+  "godot_qa_toolkit.mutation.identity|godot_qa_toolkit.gutexec.engine|run_godot": 1,
+  "godot_qa_toolkit.mutation.runner_dryrun|godot_qa_toolkit.gutexec.engine|spawn_godot": 1,
+  "godot_qa_toolkit.mutation.runner_support|godot_qa_toolkit.gutexec.engine|spawn_godot": 1,
+  "godot_qa_toolkit.mutation.runner|godot_qa_toolkit.gutexec.engine|spawn_godot": 1,
+  "godot_qa_toolkit.projectroot|godot_qa_toolkit.gutexec.engine|run_godot": 1
+ },
+ "baseline_commit": "f6be5edd",
+ "version": 1
+}

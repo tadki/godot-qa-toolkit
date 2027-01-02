@@ -18,6 +18,8 @@ from godot_qa_toolkit.mutation import diffengine, runner as mrunner
 from godot_qa_toolkit.mutation.diffengine import SKIP_VERDICTS, RETRY_VERDICTS
 from godot_qa_toolkit.mutation.identity import suspected_orphan
 from godot_qa_toolkit.mutation.runner import run_mutation
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 
 def _write_project(tmp_path):
@@ -54,7 +56,7 @@ class TestUnreachableNotAVerdict:
                 return (0, "* test_base\n  [passed]")
             return (1, "* test_x\n  [Failed] boom")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         r = run_mutation(str(target), str(proj), budget=3)
         # 位点被真实执行（killed），没有被静态结论跳过
         assert calls["n"] == 1 + 3
@@ -96,7 +98,7 @@ class TestVerdictSemanticsUnchanged:
                 return (0, "* t0\n[passed]")
             return (1, "* test_new_kill\n[Failed] x")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         r = run_mutation(str(target), str(proj), budget=2)
         assert r["summary"]["killed"] == 2
         assert r["ok"] is True
@@ -104,8 +106,8 @@ class TestVerdictSemanticsUnchanged:
     def test_survived_on_clean_pass(self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path)
         monkeypatch.setattr(
-            mrunner, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "[passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "[passed]")))
         r = run_mutation(str(target), str(proj), budget=2)
         assert r["summary"]["survived"] == 2
         assert r["ok"] is False
@@ -124,7 +126,7 @@ class TestVerdictSemanticsUnchanged:
                 return (0, "* t0\n[passed]")
             raise subprocess.TimeoutExpired(cmd="godot", timeout=timeout_s)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         r = run_mutation(str(target), str(proj), budget=2)
         assert r["summary"]["killed"] == 2, r["summary"]
         assert r["summary"]["nontermination_killed"] == 2, r["summary"]
@@ -133,10 +135,10 @@ class TestVerdictSemanticsUnchanged:
     def test_launch_failure_still_run_error(self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path)
         monkeypatch.setattr(
-            mrunner, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None:
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None:
                 (1, "ERROR: Attempt to open script 'res://addons/gut/"
-                    "gut_cmdln.gd' resulted in error 'File not found'"))
+                    "gut_cmdln.gd' resulted in error 'File not found'")))
         r = run_mutation(str(target), str(proj), budget=2)
         assert r["summary"].get("run_error") is True
 
@@ -151,7 +153,7 @@ class TestVerdictSemanticsUnchanged:
             return (1, "* test_old\n[Failed] pre-existing\n"
                        "Run Summary\n")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         monkeypatch.setenv("GQT_MUTATION_WORKER", "0")
         r = run_mutation(str(target), str(proj), budget=2, tests_glob=glob)
         assert r["ok"] is False
@@ -166,7 +168,7 @@ class TestVerdictSemanticsUnchanged:
         def fake(root, timeout_s=60, tests_glob=None):
             return (1, "* test_old\n[Failed] pre-existing")  # 无汇总
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         r = run_mutation(str(target), str(proj), budget=2, tests_glob=glob)
         assert r["summary"]["suspect"] == 2
         assert r["summary"]["survived"] == 0
@@ -180,8 +182,8 @@ class TestSuspectedOrphanDisclosure:
         """orphan 负对照：零静态引用 + survived → 记录标记 + summary 名单。"""
         proj, target = _write_project(tmp_path)
         monkeypatch.setattr(
-            mrunner, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "[passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "[passed]")))
         r = run_mutation(str(target), str(proj), budget=2)
         s = r["summary"]
         assert suspected_orphan(str(proj), "res://calc.gd") is True
@@ -198,8 +200,8 @@ class TestSuspectedOrphanDisclosure:
             'extends GutTest\n\nconst C := preload("res://calc.gd")\n\n'
             "func test_calc():\n\tpass\n")
         monkeypatch.setattr(
-            mrunner, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "[passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "[passed]")))
         r = run_mutation(str(target), str(proj), budget=2)
         assert suspected_orphan(str(proj), "res://calc.gd") is False
         assert "suspected_orphans" not in r["summary"]

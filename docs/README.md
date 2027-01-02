@@ -20,18 +20,23 @@
 
 | 类别 | 职责 | 路径 | 语言 | 篇幅上限 | 规范（写作契约 + 格式模板） |
 |---|---|---|---|---|---|
-| 门面导航 | 项目是什么、怎么装、从哪继续读 | `README.md` | 英文 | ≤150 行且 ≤12KB | [facade.md](doc-specs/facade.md) |
-| Agent 护栏 | 本仓禁令与文档路由 | `CLAUDE.md` | 中文 | ≤100 行且 ≤8KB | [guardrails.md](doc-specs/guardrails.md) |
-| 架构现状 | 现在的结构、依赖红线、读写权 | `docs/architecture/*.md` | 中文 | 单篇 ≤250 行且 ≤30KB | [architecture.md](doc-specs/architecture.md) |
-| 机器契约 | 旗标、JSON 字段、退出码、写入边界 | `docs/contracts/*.md`，入口 `docs/contract.md` | 中文 | 单篇 ≤300 行且 ≤40KB | [machine-contract.md](doc-specs/machine-contract.md) |
-| 决策记录 | 为什么这样设计、放弃了什么 | `docs/adr/NNNN-*.md` | 中文 | 单篇 ≤120 行且 ≤12KB | [adr.md](doc-specs/adr.md) |
-| 操作指南 | 任务怎么跑通、报错怎么排 | `docs/runbook/*.md`、`.dev/docs/` | 英文（`.dev/docs/` 为中文） | 单篇 ≤200 行且 ≤20KB | [runbook.md](doc-specs/runbook.md) |
-| 工程指南 | 怎么参与开发：测试、扩展、CI | `docs/engineering/*.md` | 中文 | 单篇 ≤300 行且 ≤30KB | [engineering-guide.md](doc-specs/engineering-guide.md) |
-| 接入模板 | 给接入方拷贝的骨架 | `docs/templates/*` | 中文说明 | 不设 | [adoption-template.md](doc-specs/adoption-template.md) |
-| 归档 | 不再演进的原件 | `docs/archive/`、`evidence/`、`.dev/acceptance/` | 不限 | 不设 | [archive.md](doc-specs/archive.md) |
-| 文档体系 | 类别、登记、维护方法 | `docs/README.md`、`docs/doc-maintenance.md`、`docs/doc-specs/` | 中文 | 索引 ≤200 行；指引 ≤450 行且 ≤40KB；规范单份 ≤150 行 | [meta.md](doc-specs/meta.md) |
+| 门面导航 | 项目是什么、怎么装、从哪继续读 | `README.md` | 英文 | 现状类：只受总量上限约束 | [facade.md](doc-specs/facade.md) |
+| Agent 护栏 | 本仓禁令与文档路由 | `CLAUDE.md` | 中文 | 现状类：只受总量上限约束 | [guardrails.md](doc-specs/guardrails.md) |
+| 架构现状 | 现在的结构、依赖红线、读写权 | `docs/architecture/*.md` | 中文 | 现状类：只受总量上限约束 | [architecture.md](doc-specs/architecture.md) |
+| 机器契约 | 旗标、JSON 字段、退出码、写入边界 | `docs/contracts/*.md`，入口 `docs/contract.md` | 中文 | 现状类：只受总量上限约束 | [machine-contract.md](doc-specs/machine-contract.md) |
+| 决策记录 | 为什么这样设计、放弃了什么 | `docs/adr/NNNN-*.md` | 中文 | 增长类：不计数、不限制 | [adr.md](doc-specs/adr.md) |
+| 操作指南 | 任务怎么跑通、报错怎么排 | `docs/runbook/*.md`、`.dev/docs/` | 英文（`.dev/docs/` 为中文） | 现状类：只受总量上限约束 | [runbook.md](doc-specs/runbook.md) |
+| 工程指南 | 怎么参与开发：测试、扩展、CI | `docs/engineering/*.md` | 中文 | 现状类：只受总量上限约束 | [engineering-guide.md](doc-specs/engineering-guide.md) |
+| 接入模板 | 给接入方拷贝的骨架 | `docs/templates/*` | 中文说明 | 现状类：只受总量上限约束 | [adoption-template.md](doc-specs/adoption-template.md) |
+| 归档 | 不再演进的原件 | `docs/archive/`、`evidence/`、`.dev/acceptance/` | 不限 | 增长类：不计数、不限制 | [archive.md](doc-specs/archive.md) |
+| 文档体系 | 类别、登记、维护方法 | `docs/README.md`、`docs/doc-maintenance.md`、`docs/doc-specs/` | 中文 | 现状类：只受总量上限约束 | [meta.md](doc-specs/meta.md) |
 
-所有类别共同遵守[通用写作契约](doc-specs/_common.md)。KB 按 1000 字节计，用 `wc -c` 量。
+所有类别共同遵守[通用写作契约](doc-specs/_common.md)。文档不设单篇上限，只有总量上限，算法与检查命令见[文档维护指引](doc-maintenance.md)入口。上表的「篇幅上限」按位置分两类：
+
+- **增长类**（不计数、不限制）：`docs/adr/`、`docs/archive/`、`.dev/acceptance/`、`evidence/`、`tests/unit/recordings/`。
+- **现状类**（字节数计入总量）：根 `README.md`、`CLAUDE.md`，`.dev/docs/`，以及 `docs/` 下增长类以外的全部文件，含非 `.md` 文件。
+
+其它位置出现 `.md` 文件时检查判红并点名该路径，先登记到其中一类再放文件。为什么这样定见 [ADR-0035](adr/0035-doc-size-cap-scales-with-pure-code.md)。
 
 ## 3. 逐篇登记
 状态有三种：**就位**（路径、篇幅、语言符合类别契约）、**待迁移**（需要拆分、改写、移动或去重）、**规划中**（位置已定，文件尚未创建）。本页登记的文档当前全部就位，所以表中省略状态列；出现不符合类别契约的文档时，补上状态列并写明下一步。
@@ -115,6 +120,7 @@
 | [ADR-0031](adr/0031-ledger-single-source-read-gate-and-no-full-fallback.md) | 账本路径以逐记录判据为单源、环境子键分三层并取消全量回退（修订 ADR-0029 第 3、4 点） |
 | [ADR-0032](adr/0032-bazel-ledger-selection-and-two-tier-ci.md) | 账本选测与两层 CI（取代 ADR-0014，关闭 Nx / Turborepo 旧提议） |
 | [ADR-0033](adr/0033-python-baseline-312.md) | Python 基线收敛为 3.12 |
+| [ADR-0035](adr/0035-doc-size-cap-scales-with-pure-code.md) | 文档大小上限按纯代码大小的比例定，只限总量、不限单篇（取代 ADR-0001 的篇幅上限表；篇幅改由 lint 把关） |
 | [ADR-0036](adr/0036-env-readonly-and-godot-bin-override-via-session-slot.md) | `src/` 内环境变量只读不写，Godot 二进制覆盖值改走会话槽 |
 | [ADR-0037](adr/0037-mutable-state-registry-only-shrinks-frozen-at-69.md) | 模块级可变状态登记表只减不增，冻结在 69 条 |
 | [ADR-0038](adr/0038-file-length-gate-drops-baseline-whitelist.md) | 行数门取消基线白名单 |

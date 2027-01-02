@@ -16,6 +16,8 @@ import pytest
 
 from godot_qa_toolkit.mutation import beacon, runner as mrunner
 from godot_qa_toolkit.mutation.runner import run_mutation
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 
 def _write_project(tmp_path):
@@ -63,7 +65,7 @@ class TestBeaconEndToEndWiring:
         def fake(root, timeout_s=60, tests_glob=None):
             return (4, "GQT_BEACON_FAIL: disk hash mismatch for res://calc.gd")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         r = run_mutation(str(target), str(proj), budget=2)
         s = r["summary"]
         assert s["survived"] == 0 and s["run_errors"] == s["mutants"] == 2
@@ -75,7 +77,7 @@ class TestBeaconEndToEndWiring:
         def fake(root, timeout_s=60, tests_glob=None):
             return (3, "GQT_BEACON_FAIL: mutant failed to compile/load")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         r = run_mutation(str(target), str(proj), budget=2)
         # 口径注记：mutants 计数沿用既有 _tally 五档（runtime invalid 走
         # invalid_mutants 独立键）；invalid_mutant 属操作符 bug 档、不进
@@ -90,7 +92,7 @@ class TestBeaconEndToEndWiring:
         def fake(root, timeout_s=60, tests_glob=None):
             return (0, "everything looks fine, no test markers here")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         r = run_mutation(str(target), str(proj), budget=2)
         s = r["summary"]
         assert s["survived"] == 0
@@ -108,7 +110,7 @@ class TestBeaconEndToEndWiring:
             # 无 `* test_` / `[Failed]` token——kill 判据可见的流缺失
             return (1, "SCRIPT ERROR: mutant crashed the engine")
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake))
         r = run_mutation(str(target), str(proj), budget=2)
         s = r["summary"]
         assert s["killed"] == 0

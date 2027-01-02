@@ -408,3 +408,60 @@ def _godot_bin_slot_isolated():
     _reset_godot_bin_slot()
     yield
     _reset_godot_bin_slot()
+
+
+# 同型泄漏守卫（§SPEC-016 C）：在 setup 阶段前记原值、teardown 阶段全部夹具
+# 与 monkeypatch 收尾后按对象身份比对，只抓「本用例内替换后未还原」的改动。
+# 合规的模块级一次性替身原值即替身自身，前后身份一致不误伤；发现替换先还原
+# 保护后续用例，再把泄漏报告判到泄漏用例自身为 failed（原生与 Bazel 通用）。
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_setup(item):
+    import subprocess as _sp
+
+    item._subprocess_guard_orig = (_sp.run, _sp.Popen)
+    res = yield
+    return res
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item, nextitem):
+    res = yield
+    import subprocess as _sp
+
+    orig = getattr(item, "_subprocess_guard_orig", None)
+    if orig is not None:
+        orig_run, orig_popen = orig
+        leaked = []
+        if _sp.run is not orig_run:
+            leaked.append("subprocess.run")
+        if _sp.Popen is not orig_popen:
+            leaked.append("subprocess.Popen")
+        if leaked:
+            _sp.run = orig_run
+            _sp.Popen = orig_popen
+            item._subprocess_leak_message = (
+                f"subprocess 全局属性替换未还原（{', '.join(leaked)}），"
+                f"泄漏用例 {item.nodeid}")
+    return res
+
+
+_SUBPROCESS_LEAK_NODEIDS: set[str] = set()
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_report_teststatus(report):
+    if report.nodeid in _SUBPROCESS_LEAK_NODEIDS and report.when == "teardown":
+        return "failed", "F", "FAILED"
+    return None
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    report = yield
+    msg = getattr(item, "_subprocess_leak_message", None)
+    if msg and call.when == "teardown":
+        report.longrepr = (f"{report.longrepr}\n{msg}"
+                           if call.excinfo is not None else msg)
+        report.outcome = "failed"
+        _SUBPROCESS_LEAK_NODEIDS.add(item.nodeid)
+    return report

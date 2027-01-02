@@ -47,6 +47,8 @@ from godot_qa_toolkit.attrmap import map_build as amb_mod
 from godot_qa_toolkit.attrmap import verdict_source as vs_mod
 from godot_qa_toolkit.map_errors import MapContractError
 from godot_qa_toolkit.stagetiming import StageClock
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 EXPLICIT_TRIGGER = "--fail-on-red-baseline"
 DEFAULT_TRIGGER = "--break-on-baseline-failure"
@@ -759,7 +761,7 @@ class TestBaselineBreakTriggerThreading:
         def fake_gut(root, timeout_s=60, tests_glob=None):
             return (1, "* test_red\n    [Failed]: caught\n")
 
-        monkeypatch.setattr(runner_mod, "_run_gut_on_project", fake_gut)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake_gut))
         r = runner_batch.run_mutation(
             str(target), str(proj), budget=5,
             break_on_baseline_failure=True,

@@ -22,6 +22,8 @@ from godot_qa_toolkit.mutation.scopemanifest import build_manifest
 from godot_qa_toolkit.timing import project_relative
 import godot_qa_toolkit.mutation.runner as runner_mod
 from godot_qa_toolkit.mutation.executor import run_mutation_files
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 GD_TARGET = ("func add(a, b):\n"
              "\tif a > b:\n"
@@ -151,9 +153,9 @@ def killing_gut(monkeypatch):
     """到达此处调用必然是 mutant 轮（baseline 由 executor 层快照拦截）——
     返回新失败集 → executed 位点全 killed。"""
     monkeypatch.setattr(
-        runner_mod, "_run_gut_on_project",
-        lambda root, timeout_s=60, tests_glob=None:
-            (1, "* test_killed_by_probe\n\t[Failed]\n"))
+        _gqt_cold, "run_once",
+        _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None:
+            (1, "* test_killed_by_probe\n\t[Failed]\n")))
 
 
 def test_parallel_diff_with_reuse_builds_report(tmp_path, monkeypatch,
@@ -212,9 +214,9 @@ def test_parallel_truncation_executed_excludes_static_invalid(
            "\treturn a + 2\n")
     proj, target = _write_project(tmp_path)
     Path(target).write_text(src, encoding="utf-8")
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project",
-                        lambda root, timeout_s=60, tests_glob=None:
-                            (1, "* test_killed_by_probe\n\t[Failed]\n"))
+    monkeypatch.setattr(_gqt_cold, "run_once",
+                        _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None:
+                            (1, "* test_killed_by_probe\n\t[Failed]\n")))
 
     from godot_qa_toolkit.mutation import reporting as _rep
     orig_split = _rep._split_invalid_mutants
@@ -253,9 +255,9 @@ def test_parallel_reuse_coverage_keeps_non_instrumentable_sites(
     uncovered 行换新锚、pool 行仍 covered-only → 不可插桩行位点被静默
     丢弃（不执行也不标记）。修复后：执行面 = covered ∨ 不可插桩。"""
     proj, target = _write_project(tmp_path)
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project",
-                        lambda root, timeout_s=60, tests_glob=None:
-                            (1, "* test_killed_by_probe\n\t[Failed]\n"))
+    monkeypatch.setattr(_gqt_cold, "run_once",
+                        _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None:
+                            (1, "* test_killed_by_probe\n\t[Failed]\n")))
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
     monkeypatch.setattr(executor, "_run_baseline_snapshot",
                         lambda *a, **k: {"rc": 0, "tail": "pass",
@@ -317,7 +319,7 @@ def test_zero_executed_reuses_precomputed_baseline(tmp_path, monkeypatch):
         calls["gut"] += 1
         return (1, "* test_killed_by_probe\n\t[Failed]\n")
 
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project", counting_gut)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(counting_gut))
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
     monkeypatch.setattr(executor, "_run_baseline_snapshot",
                         lambda *a, **k: {"rc": 0, "tail": "pass",

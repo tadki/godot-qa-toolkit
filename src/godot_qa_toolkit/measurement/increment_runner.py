@@ -10,7 +10,6 @@ from __future__ import annotations
 from godot_qa_toolkit.digest import sha256_text
 
 import hashlib
-import os
 import tempfile
 from pathlib import Path
 
@@ -28,6 +27,8 @@ from godot_qa_toolkit.measurement.probe_templates import (
     _FLUSHER_RELPATH,
     _PRE_HOOK_RELPATH,
 )
+from godot_qa_toolkit.gutexec.env_config import env_snapshot
+import os
 
 
 def _algo_for(causal: bool) -> str:
@@ -138,7 +139,7 @@ def _rerun_one(root: Path, name: str, args_head: list[str], timeout_s: int,
 
     home = tempfile.mkdtemp(prefix="gqt-incr-home-")
     tmpdir = tempfile.mkdtemp(prefix="gqt-incr-tmp-")
-    env = dict(os.environ)
+    env = env_snapshot()
     godot_bin_slot.merge_into_env(env)
     env["XDG_DATA_HOME"] = xdg
     env["HOME"] = home
@@ -438,7 +439,7 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
                     prefix=f"gqt-incr-gh-tmp-{run_uuid[:8]}-")
                 argv = [f"-gdir={gen_res}",
                         "-gpre_run_script=res://" + _PRE_HOOK_RELPATH]
-                env = dict(os.environ)
+                env = env_snapshot()
                 godot_bin_slot.merge_into_env(env)
                 env["XDG_DATA_HOME"] = xdg
                 env["HOME"] = home
@@ -658,7 +659,7 @@ def run_uninstrumented_gut_scripts(root: Path, gut_dirs: list[str],
     args_head += ["-ginclude_subdirs"]
     for name in script_names:
         xdg = tempfile.mkdtemp(prefix=f"gqt-incr-cmp-")
-        env = dict(os.environ)
+        env = env_snapshot()
         godot_bin_slot.merge_into_env(env)
         env["XDG_DATA_HOME"] = xdg
         argv_gut = [*args_head, f"-gselect={name}", "-gexit"]

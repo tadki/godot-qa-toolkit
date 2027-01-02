@@ -35,28 +35,29 @@ _DISABLED_ARM_B = {
 }
 
 
-def _wire(monkeypatch, *, emit_capture: list):
+def _wire(monkeypatch, *, emit_capture: list, tmp_path=None):
     """输入/聚合段 mock + 双臂与单臂 spy（记录调用形态）。"""
-
-    def spy_run_arm(*a, **k):
-        return {"arm": a[0] if a else k.get("arm"), "state": "valid",
-                "wall_s": 1.0, "results": [], "bundles": 0,
-                "bundles_data": {}, "repeats": 0, "shards": 0,
-                "test_failures": {}, "attribution": {}}
 
     def spy_arms(**k):
         raise AssertionError(
             "dual-arm execute_arms entered while acceptance paused")
 
+    if tmp_path is not None:
+        (tmp_path / "project.godot").write_text("config_version=5\n", encoding="utf-8")
     monkeypatch.setattr(mo, "_measure_inputs", lambda *a, **k: {
-        "root": "/p", "recipe": _RECIPE, "recipe_hash": "h",
+        "root": str(tmp_path), "recipe": _RECIPE, "recipe_hash": "h",
         "baseline_pairs": set(), "declared_scoped": set(),
         "declared_bare": set(), "coverage_limitations": [],
         "pristine_recipe_hash": "h", "t_command": 0.0})
     monkeypatch.setattr(mo, "_measure_stage", lambda *a, **k: {
         "prepared": {}, "evidence_dir": None, "complete": True,
         "t_gated": 0.0, "causal_sites": {}})
-    monkeypatch.setattr(arms_mod, "run_arm", spy_run_arm)
+    from tests.support.gut_leg_fake import make_leg_result
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once",
+                        lambda req: make_leg_result(
+                            0, "res://tests/test_a.gd\n* test_a\n\t[Passed]\nRun Summary\n",
+                            stdout="res://tests/test_a.gd\n* test_a\n\t[Passed]\nRun Summary\n",
+                            status="passed"))
     monkeypatch.setattr(mo, "execute_arms", spy_arms)
     monkeypatch.setattr(mo, "_measure_crap", lambda *a, **k: {})
     monkeypatch.setattr(mo, "_measure_perf", lambda *a, **k: {})
@@ -80,7 +81,7 @@ def test_plain_run_paused_no_gherkin_arm(monkeypatch, tmp_path):
     不执行——单臂 gut_full + 占位 disabled 臂 + 0.0 计时 + 具名披露。
     （历史默认暂停语义由本测试以显式开关覆盖；默认已恢复双臂。）"""
     emit_capture: list = []
-    _wire(monkeypatch, emit_capture=emit_capture)
+    _wire(monkeypatch, emit_capture=emit_capture, tmp_path=tmp_path)
     _setup_env(monkeypatch, "1")
     report = mo.run_measurement(str(tmp_path), ["a.gd"], _RECIPE,
                                 test_attribution=False)
@@ -94,7 +95,7 @@ def test_plain_run_paused_no_gherkin_arm(monkeypatch, tmp_path):
 def test_plain_run_explicit_env_one_still_paused(monkeypatch, tmp_path):
     """显式 env=1：普通路径同样暂停（此前被 and test_attribution 无视）。"""
     emit_capture: list = []
-    _wire(monkeypatch, emit_capture=emit_capture)
+    _wire(monkeypatch, emit_capture=emit_capture, tmp_path=tmp_path)
     _setup_env(monkeypatch, "1")
     report = mo.run_measurement(str(tmp_path), ["a.gd"], _RECIPE,
                                 test_attribution=False)
@@ -105,7 +106,7 @@ def test_plain_run_explicit_env_one_still_paused(monkeypatch, tmp_path):
 def test_plain_run_env_zero_restores_dual_arms(monkeypatch, tmp_path):
     """显式 env=0：恢复路径对普通路径生效——双臂 execute_arms 进入。"""
     calls: list = []
-    _wire(monkeypatch, emit_capture=[])
+    _wire(monkeypatch, emit_capture=[], tmp_path=tmp_path)
     _setup_env(monkeypatch, "0")
 
     def spy_arms(**k):

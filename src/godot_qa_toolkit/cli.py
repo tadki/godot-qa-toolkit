@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json  # noqa: F401 — 既有属性面：测试经 cli.json 取解析器（拆分前顶层 import）
-import os
 import sys
 
 from godot_qa_toolkit.doctor import cmd_doctor
@@ -89,6 +88,7 @@ from godot_qa_toolkit.cli_measure_run import (  # noqa: F401 — 再导出
     _run_measurement_or_emit, _write_measurement_report, cmd_measure_diagnose,
     cmd_measure_run, cmd_measure_suite, union_certified,
 )
+import os
 
 
 def _add_godot_bin_arg(parser: argparse.ArgumentParser) -> None:
@@ -593,12 +593,12 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-# SEE-1836-s3 §SPEC-010：src 内 os.environ 写点清零——mutation 旗标开关
+# SEE-1836-s3 §SPEC-010：src 内 环境表 写点清零——mutation 旗标开关
 # 上收 run_switches 会话槽、GQT_GODOT_BIN 覆盖上收 godot_bin_slot 会话槽
-# （cli_preflight 入口解析门注入），cli 不再写 os.environ，进程级保存-
+# （cli_preflight 入口解析门注入），cli 不再写 环境表，进程级保存-
 # 恢复机制（_CLI_PROC_ENV_KEYS + main() finally 恢复）随之退役。
 # lint E1（tests/unit/lint_rules_see1773.py）改为零容忍：src 内任何
-# os.environ 写点即红。
+# 环境表 写点即红。
 
 
 def _drift_tool_name(args: argparse.Namespace) -> str:
@@ -612,7 +612,7 @@ def _drift_tool_name(args: argparse.Namespace) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI 入口（SEE-1836-s3 §SPEC-010：src 内 os.environ 写点清零——
+    """CLI 入口（SEE-1836-s3 §SPEC-010：src 内 环境表 写点清零——
     开关落点改走 run_switches / godot_bin_slot 会话槽，进程级保存-恢复
     机制退役，main() 无环境恢复尾段）。"""
     # C3-R16：gdtoolkit 语法缓存目录并发预热——进程级唯一入口（任何

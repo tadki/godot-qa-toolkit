@@ -21,6 +21,7 @@ from pathlib import Path
 from godot_qa_toolkit.digest import sha256_file
 from godot_qa_toolkit.map_error_types import (BaselineSourceError,
                           MapLockWaitTimeoutError)
+from godot_qa_toolkit.gutexec.env_config import env_get
 
 
 SCHEMA_VERSION = "test-attribution/7"
@@ -36,7 +37,7 @@ _REGENERATED: set[str] = set()
 
 
 def mode() -> str:
-    return (os.environ.get(ENV_MODE) or "auto").strip().lower()
+    return (env_get(ENV_MODE) or "auto").strip().lower()
 
 def ledger() -> dict:
     """自动更新/回退台账（mutation summary 的 attribution 块唯一出处）。"""
@@ -148,7 +149,7 @@ _MAP_LOCK_WAIT_SCALE = 4
 def resolve_map_lock_wait_s(timeout_s: "int | float") -> "tuple[int, str]":
     """地图锁等待上限 (秒, 来源)：显式 env 优先，否则按规模推导
     max(60, 4×腿超时)——与等槽同一推导口径（D-002 动态值）。"""
-    raw = os.environ.get(ENV_MAP_LOCK_WAIT_TIMEOUT_S, "").strip()
+    raw = env_get(ENV_MAP_LOCK_WAIT_TIMEOUT_S, "").strip()
     if raw:
         try:
             v = int(raw)

@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "review_policy": "opaque/unattributed 两档的新键经 Leader 复核后按（文件, 档, 计数上限, reason）登记；已证明目标是 src 的三档（private/reexported/defined_public）申请一律拒绝；计数上涨须再复核。复核准则见 docs/contract.md §3.2。",
+  "entries": []
+}

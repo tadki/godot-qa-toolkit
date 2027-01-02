@@ -33,6 +33,8 @@ from godot_qa_toolkit.mutation.identity import identity_pack
 from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 
 import tests.unit.attribution_fixtures as fx
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 KILL_TAIL = "* test_x\n\t\ttest_x [Failed]"
 
@@ -373,7 +375,7 @@ class TestCliPhasePreImpl:
                 return (0, "baseline ok")
             return (1, KILL_TAIL)
 
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
+        monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(kill_all))
         command_started = time.monotonic() - 3.79  # 模拟 CLI 已跑 3.79s
         r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                  reuse_coverage=False,

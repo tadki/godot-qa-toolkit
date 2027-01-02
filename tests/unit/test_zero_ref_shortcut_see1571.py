@@ -26,6 +26,8 @@ from godot_qa_toolkit.mutation.testscan import (
     disclose_zero_ref,
     zero_ref_short_circuit_result,
 )
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 GD_TARGET = "func add(a, b):\n\treturn a + b\n"
 GD_WIDE_TARGET = (
@@ -94,7 +96,7 @@ def sealed(monkeypatch):
         raise AssertionError("zero-ref short-circuit must not run any GUT")
 
     monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project", _no_gut)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_no_gut))
 
 
 class TestRecordShape:
@@ -168,8 +170,8 @@ class TestSerialFace:
         旁路精神）。"""
         proj, target = _write_zero_ref_project(tmp_path)
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         # run_mutation 本体不加门（门在编排层）——直接调用验证既有契约
         out = runner_batch.run_mutation(target, proj, budget=5,
                                       tests_glob="res://tests/")
@@ -211,8 +213,8 @@ class TestRuntimeTruthBlindSpot:
             lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
         monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         d = executor.run_mutation_files([str(target)], str(proj), budget=2,
                                         dry_run=False, jobs=2,
                                         select_mode="file")
@@ -236,8 +238,8 @@ class TestNonZeroRefUntouched:
             executor, "_run_baseline_snapshot",
             lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         d = executor.run_mutation_files([target], proj, budget=50,
                                         dry_run=False, jobs=None,
                                         select_mode="file")
@@ -253,8 +255,8 @@ class TestNonZeroRefUntouched:
         proj, target = _write_zero_ref_project(tmp_path)
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         d = executor.run_mutation_files(
             [target], proj, budget=50, dry_run=False,
             tests_glob="res://tests/unit/", jobs=1)
@@ -296,8 +298,8 @@ class TestReportCompleteness:
             executor, "_run_baseline_snapshot",
             lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         d = executor.run_mutation_files([str(scoped), str(zero_ref)], str(proj),
                                         budget=50, dry_run=False, jobs=None,
                                         select_mode="file")

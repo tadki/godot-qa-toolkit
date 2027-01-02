@@ -60,7 +60,7 @@ from godot_qa_toolkit.gutexec.resident import (
 # 补丁即时生效）。方向是业务包 → 叶包（依赖方向摆正），叶包不再回指业务包
 # （运行时零反向依赖）；未注册的纯叶包消费者回落叶包自身权威对象。
 from godot_qa_toolkit.gutexec import resident as _gutexec_resident
-
+from godot_qa_toolkit.gutexec.env_config import env_get
 _gutexec_resident.bind_channel_namespace(sys.modules[__name__])
 
 
@@ -72,11 +72,11 @@ def worker_enabled(flag: bool | None = None) -> bool:
     关断逃生门（冷通道回退），其余取值不再需要——默认即启用。"""
     if flag is not None:
         return flag
-    return os.environ.get(ENV_WORKER, "").strip() not in ("0", "false", "no")
+    return env_get(ENV_WORKER, "").strip() not in ("0", "false", "no")
 
 
 def canary_every() -> int:
-    raw = os.environ.get(ENV_CANARY_EVERY, "")
+    raw = env_get(ENV_CANARY_EVERY, "")
     try:
         v = int(raw)
         return v if v > 0 else DEFAULT_CANARY_EVERY

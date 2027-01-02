@@ -22,6 +22,9 @@ from godot_qa_toolkit.measurement import arms
 
 
 def _stage(tmp_path: Path) -> dict:
+    gut = tmp_path / "addons" / "gut"
+    gut.mkdir(parents=True, exist_ok=True)
+    (gut / "gut_cmdln.gd").write_text("# gut\n", encoding="utf-8")
     return {
         "run_uuid": "uuid1234", "backup_dir": tmp_path / "b",
         "started": {"files": {}},
@@ -34,26 +37,24 @@ def _stage(tmp_path: Path) -> dict:
 
 
 def _wire(monkeypatch, *, leg_raises=False):
-    calls = {"inject": 0, "restore": 0, "scan": 0, "leg": 0}
+    from tests.support.gut_leg_fake import make_leg_result
+
+    calls = {"inject": 0, "restore": 0, "leg": 0}
 
     monkeypatch.setattr(arms, "_arm_inject_root",
                         lambda *a, **k: calls.__setitem__("inject", calls["inject"] + 1))
     monkeypatch.setattr(arms, "_arm_restore",
                         lambda *a, **k: calls.__setitem__("restore", calls["restore"] + 1))
 
-    def fake_scan(results):
-        calls["scan"] += 1
-        # SEE-1623 M10：追加 (collected_total, executed_stream)
-        return (True, False, False, set(), set(), [], [], 0, False)
+    out_txt = "res://tests/test_a.gd\n* test_a\n\t[Passed]\nRun Summary\n"
 
-    def fake_leg(ip, **kw):
+    def _leg(req):
         calls["leg"] += 1
         if leg_raises:
             raise RuntimeError("boom")
-        return {"plan": ip[1], "reps": [], "shadow_disclosure": {}}
+        return make_leg_result(0, out_txt, stdout=out_txt, status="passed")
 
-    monkeypatch.setattr(arms_exec, "_arm_fail_scan", fake_scan)
-    monkeypatch.setattr(arms_exec, "_run_shard_leg", fake_leg)
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once", _leg)
     return calls
 
 
@@ -63,7 +64,7 @@ def test_arm_execute_default(tmp_path, monkeypatch):
                             timeout_s=10, adaptive_reps=False,
                             shard_log_dir=None, stage=_stage(tmp_path))
     assert calls["inject"] == 1 and calls["restore"] == 1
-    assert calls["leg"] == 2 and calls["scan"] == 1
+    assert calls["leg"] == 2
     (results, gut_ok, run_error, timed_out, wall, xdg, af, ap, exc, ak,
      collected_total, executed_stream) = out
     assert gut_ok is True and run_error is False and timed_out is False

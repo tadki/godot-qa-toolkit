@@ -22,6 +22,8 @@ from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.mutation import executor
 import godot_qa_toolkit.mutation.runner as runner_mod
 from tests.support.summary_keys import summary_keys_verdict
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 REPO = Path(__file__).parent.parent.parent
 GD_TARGET = "func add(a, b):\n\treturn a + b\n"
@@ -74,8 +76,8 @@ def sealed(monkeypatch):
         lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
     monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
     monkeypatch.setattr(
-        runner_mod, "_run_gut_on_project",
-        lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+        _gqt_cold, "run_once",
+        _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
 
 
 class TestDefaultParallelRouting:
@@ -273,8 +275,8 @@ class TestAutoSerialFallback:
             executor, "prewarm_import",
             lambda root: warm.__setitem__("n", warm["n"] + 1))
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         d = executor.run_mutation_files(
             [target], proj, budget=1, timeout_s=60, dry_run=False,
             tests_glob="res://tests/unit/save/",
@@ -324,8 +326,8 @@ class TestAutoSerialFallback:
         proj, target = _write_project(tmp_path)
         store = TimingStore(proj, target, "mutation", "res://tests/unit/save/")
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
         executor.run_mutation_files(
             [target], proj, budget=1, timeout_s=60, dry_run=False,
@@ -463,8 +465,8 @@ class TestAttentionEnvelopeSEE1416:
             executor, "_run_baseline_snapshot",
             lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         d = executor.run_mutation_files(
             paths, proj, budget=3, timeout_s=60, dry_run=False,
             tests_glob="res://tests/unit/save/", jobs=2)
@@ -484,8 +486,8 @@ class TestAttentionEnvelopeSEE1416:
             executor, "_run_baseline_snapshot",
             lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]")))
         d = executor.run_mutation_files(
             paths[:1], proj, budget=3, timeout_s=60, dry_run=False,
             tests_glob="res://tests/unit/save/", jobs=1)

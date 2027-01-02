@@ -160,11 +160,153 @@ def test_gherkin_arm_hooks_carry_attribution_when_enabled(tmp_path):
         "gherkin arm must inject the attribution pre-hook (same semantics "
         "as gut_full) when test_attribution is on")
 
+    import hashlib as _hl
+    import re as _re
+    import pytest as _pytest
+    from pathlib import Path as _P
+    import tempfile as _tf, shutil as _sh
+    from godot_qa_toolkit.measurement import arms as _arms_mod
+    from godot_qa_toolkit.measurement.prepcache import SINK_UUID_PLACEHOLDER as _SINK_PH
+    from tests.support.arm_leg_driver import write_compiled_suite as _wcs
+    from tests.support.gut_leg_fake import make_leg_result as _mlr
+    _hwork = _P(_tf.mkdtemp(prefix='h_arm_'))
+    try:
+        root = _hwork / 'proj'
+        root.mkdir(parents=True, exist_ok=True)
+        (root / 'project.godot').write_text('config_version=5\nconfig/name="MProbeProj"\n', encoding='utf-8')
+        (root / 'addons' / 'gut').mkdir(parents=True, exist_ok=True)
+        (root / 'addons' / 'gut' / 'gut_cmdln.gd').write_text('# gut\n', encoding='utf-8')
+        rel = 'res/f.gd'
+        src = 'extends Node\nfunc f() -> int:\n\treturn 1\n'
+        fp = root / rel
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        fp.write_text(src, encoding='utf-8')
+        prep = {rel: {'abs': str(fp), 'src': src, 'template': f'PLAIN {_SINK_PH}\n', 'template_attr': f'ATTR {_SINK_PH}\n', 'probe_lines': [3], 'block_map': {3: [3]}, 'registry': {'entries': []}, 'probe_manifest': {'per_function': [], 'probe_plan': [], 'census_gaps': []}}}
+        sd = root / 'gherkin' / 'generated' / '.gqt-run-abc123'
+        _wcs(sd, ['alpha'])
+        gh = {'groups': [{'suite_dir': str(sd), 'keys': ['alpha']}], 'snapshot': {}, 'identities': {'alpha': [{'test_name': 's0_01', 'scenario': 'first scenario', 'scenario_line': 3}]}}
+        variant = 'adaptive2_noattr'
+        name = 'gherkin'
+        adaptive, repeats_arg, write_sinks, test_attr = (True, 2, True, True)
+        if variant == 'adaptive2_noattr':
+            adaptive, repeats_arg, write_sinks, test_attr = (True, 2, False, False)
+        elif variant == 'adaptive1':
+            adaptive, repeats_arg, write_sinks, test_attr = (True, 1, False, False)
+        elif variant == 'nonadaptive_gherkin_attr':
+            adaptive, repeats_arg = (False, 3)
+        pre_dirs = {p for p in root.rglob('*') if p.is_dir()}
+
+        def fake_leg(req):
+            xdg = (req.env_extra or {}).get('XDG_DATA_HOME')
+            run_uuid = None
+            for p in root.rglob('*'):
+                if p.is_dir() and p not in pre_dirs and (p.name not in ('generated', 'app_userdata')):
+                    if _re.fullmatch('[0-9a-fA-F-]{24,40}', p.name):
+                        run_uuid = p.name
+                        break
+            if xdg and write_sinks and run_uuid:
+                udir = _P(xdg) / 'godot' / 'app_userdata' / 'MProbeProj'
+                udir.mkdir(parents=True, exist_ok=True)
+                key8 = _hl.sha1(rel.encode('utf-8')).hexdigest()[:8]
+                (udir / f'qa-coverage-attr-{run_uuid}-4242-{key8}.txt').write_text('test 1\ncnt 1 3\nfn 0 1\n', encoding='utf-8')
+                (udir / f'qa-cov-attr-tests-{run_uuid}-4242.txt').write_text('slot 1\ttest\ttest_alpha.gd::s0_01\nslot 2\tscript\ttest_alpha.gd\n', encoding='utf-8')
+            gdir = next((a for a in req.raw_gut_args or () if str(a).startswith('-gdir=')), '-gdir=res://tests')
+            gdir_s = str(gdir)[len('-gdir='):]
+            txt = f'{gdir_s}/test_alpha.gd\n* s0_01\n\t[Passed]\nRun Summary\n'
+            return _mlr(0, txt, stdout=txt, status='passed', tests_ran=1, pass_count=1, fail_count=0)
+        try:
+            mp = _pytest.MonkeyPatch()
+            mp.setattr('godot_qa_toolkit.gutexec.cold.run_once', fake_leg)
+            doc = _arms_mod.run_arm(name, root=root, prepared=prep, recipe={'gut_face': {'dirs': []}, 'exclusions': []}, gherkin=gh, shadow_instrument=False, adaptive_reps=adaptive, test_attribution=test_attr, attribution_causal=False, shard_width=1, timeout_s=10, gherkin_repeats=repeats_arg)
+        finally:
+            mp.undo()
+        if variant == 'adaptive2_noattr':
+            assert doc.get('repeats') == 2, doc.get('repeats')
+        elif variant == 'adaptive1':
+            assert doc.get('convergence') is None, doc.get('convergence')
+        else:
+            attr = doc.get('attribution') or {}
+            keys_got = sorted((attr.get('test_to_lines') or {}).keys())
+            assert keys_got == ['gherkin://feature/alpha::s0_01'], keys_got
+    finally:
+        _sh.rmtree(_hwork, ignore_errors=True)
+
 
 def test_gherkin_arm_hooks_plain_when_disabled(tmp_path):
     stage = _stage_for(tmp_path, False)
     texts = [t for _rel, t in stage["shadow_hook_files"]]
     assert not any("gqt_cov_attr_registry_sink" in t for t in texts)
+
+    import hashlib as _hl
+    import re as _re
+    import pytest as _pytest
+    from pathlib import Path as _P
+    import tempfile as _tf, shutil as _sh
+    from godot_qa_toolkit.measurement import arms as _arms_mod
+    from godot_qa_toolkit.measurement.prepcache import SINK_UUID_PLACEHOLDER as _SINK_PH
+    from tests.support.arm_leg_driver import write_compiled_suite as _wcs
+    from tests.support.gut_leg_fake import make_leg_result as _mlr
+    _hwork = _P(_tf.mkdtemp(prefix='h_arm_'))
+    try:
+        root = _hwork / 'proj'
+        root.mkdir(parents=True, exist_ok=True)
+        (root / 'project.godot').write_text('config_version=5\nconfig/name="MProbeProj"\n', encoding='utf-8')
+        (root / 'addons' / 'gut').mkdir(parents=True, exist_ok=True)
+        (root / 'addons' / 'gut' / 'gut_cmdln.gd').write_text('# gut\n', encoding='utf-8')
+        rel = 'res/f.gd'
+        src = 'extends Node\nfunc f() -> int:\n\treturn 1\n'
+        fp = root / rel
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        fp.write_text(src, encoding='utf-8')
+        prep = {rel: {'abs': str(fp), 'src': src, 'template': f'PLAIN {_SINK_PH}\n', 'template_attr': f'ATTR {_SINK_PH}\n', 'probe_lines': [3], 'block_map': {3: [3]}, 'registry': {'entries': []}, 'probe_manifest': {'per_function': [], 'probe_plan': [], 'census_gaps': []}}}
+        sd = root / 'gherkin' / 'generated' / '.gqt-run-abc123'
+        _wcs(sd, ['alpha'])
+        gh = {'groups': [{'suite_dir': str(sd), 'keys': ['alpha']}], 'snapshot': {}, 'identities': {'alpha': [{'test_name': 's0_01', 'scenario': 'first scenario', 'scenario_line': 3}]}}
+        variant = 'adaptive1'
+        name = 'gherkin'
+        adaptive, repeats_arg, write_sinks, test_attr = (True, 2, True, True)
+        if variant == 'adaptive2_noattr':
+            adaptive, repeats_arg, write_sinks, test_attr = (True, 2, False, False)
+        elif variant == 'adaptive1':
+            adaptive, repeats_arg, write_sinks, test_attr = (True, 1, False, False)
+        elif variant == 'nonadaptive_gherkin_attr':
+            adaptive, repeats_arg = (False, 3)
+        pre_dirs = {p for p in root.rglob('*') if p.is_dir()}
+
+        def fake_leg(req):
+            xdg = (req.env_extra or {}).get('XDG_DATA_HOME')
+            run_uuid = None
+            for p in root.rglob('*'):
+                if p.is_dir() and p not in pre_dirs and (p.name not in ('generated', 'app_userdata')):
+                    if _re.fullmatch('[0-9a-fA-F-]{24,40}', p.name):
+                        run_uuid = p.name
+                        break
+            if xdg and write_sinks and run_uuid:
+                udir = _P(xdg) / 'godot' / 'app_userdata' / 'MProbeProj'
+                udir.mkdir(parents=True, exist_ok=True)
+                key8 = _hl.sha1(rel.encode('utf-8')).hexdigest()[:8]
+                (udir / f'qa-coverage-attr-{run_uuid}-4242-{key8}.txt').write_text('test 1\ncnt 1 3\nfn 0 1\n', encoding='utf-8')
+                (udir / f'qa-cov-attr-tests-{run_uuid}-4242.txt').write_text('slot 1\ttest\ttest_alpha.gd::s0_01\nslot 2\tscript\ttest_alpha.gd\n', encoding='utf-8')
+            gdir = next((a for a in req.raw_gut_args or () if str(a).startswith('-gdir=')), '-gdir=res://tests')
+            gdir_s = str(gdir)[len('-gdir='):]
+            txt = f'{gdir_s}/test_alpha.gd\n* s0_01\n\t[Passed]\nRun Summary\n'
+            return _mlr(0, txt, stdout=txt, status='passed', tests_ran=1, pass_count=1, fail_count=0)
+        try:
+            mp = _pytest.MonkeyPatch()
+            mp.setattr('godot_qa_toolkit.gutexec.cold.run_once', fake_leg)
+            doc = _arms_mod.run_arm(name, root=root, prepared=prep, recipe={'gut_face': {'dirs': []}, 'exclusions': []}, gherkin=gh, shadow_instrument=False, adaptive_reps=adaptive, test_attribution=test_attr, attribution_causal=False, shard_width=1, timeout_s=10, gherkin_repeats=repeats_arg)
+        finally:
+            mp.undo()
+        if variant == 'adaptive2_noattr':
+            assert doc.get('repeats') == 2, doc.get('repeats')
+        elif variant == 'adaptive1':
+            assert doc.get('convergence') is None, doc.get('convergence')
+        else:
+            attr = doc.get('attribution') or {}
+            keys_got = sorted((attr.get('test_to_lines') or {}).keys())
+            assert keys_got == ['gherkin://feature/alpha::s0_01'], keys_got
+    finally:
+        _sh.rmtree(_hwork, ignore_errors=True)
 
 
 # --------------------------------------------------------------------------
@@ -210,6 +352,77 @@ def test_identity_rewrite_matches_registry_basename_shape():
     assert rw["test"]["test_alpha.gd::s0_01"] == \
         "gherkin://feature/alpha::s0_01"
     assert rw["script"]["test_alpha.gd"] == "gherkin://feature/alpha"
+
+    import hashlib as _hl
+    import re as _re
+    import pytest as _pytest
+    from pathlib import Path as _P
+    import tempfile as _tf, shutil as _sh
+    from godot_qa_toolkit.measurement import arms as _arms_mod
+    from godot_qa_toolkit.measurement.prepcache import SINK_UUID_PLACEHOLDER as _SINK_PH
+    from tests.support.arm_leg_driver import write_compiled_suite as _wcs
+    from tests.support.gut_leg_fake import make_leg_result as _mlr
+    _hwork = _P(_tf.mkdtemp(prefix='h_arm_'))
+    try:
+        root = _hwork / 'proj'
+        root.mkdir(parents=True, exist_ok=True)
+        (root / 'project.godot').write_text('config_version=5\nconfig/name="MProbeProj"\n', encoding='utf-8')
+        (root / 'addons' / 'gut').mkdir(parents=True, exist_ok=True)
+        (root / 'addons' / 'gut' / 'gut_cmdln.gd').write_text('# gut\n', encoding='utf-8')
+        rel = 'res/f.gd'
+        src = 'extends Node\nfunc f() -> int:\n\treturn 1\n'
+        fp = root / rel
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        fp.write_text(src, encoding='utf-8')
+        prep = {rel: {'abs': str(fp), 'src': src, 'template': f'PLAIN {_SINK_PH}\n', 'template_attr': f'ATTR {_SINK_PH}\n', 'probe_lines': [3], 'block_map': {3: [3]}, 'registry': {'entries': []}, 'probe_manifest': {'per_function': [], 'probe_plan': [], 'census_gaps': []}}}
+        sd = root / 'gherkin' / 'generated' / '.gqt-run-abc123'
+        _wcs(sd, ['alpha'])
+        gh = {'groups': [{'suite_dir': str(sd), 'keys': ['alpha']}], 'snapshot': {}, 'identities': {'alpha': [{'test_name': 's0_01', 'scenario': 'first scenario', 'scenario_line': 3}]}}
+        variant = 'nonadaptive_gherkin_attr'
+        name = 'gherkin'
+        adaptive, repeats_arg, write_sinks, test_attr = (True, 2, True, True)
+        if variant == 'adaptive2_noattr':
+            adaptive, repeats_arg, write_sinks, test_attr = (True, 2, False, False)
+        elif variant == 'adaptive1':
+            adaptive, repeats_arg, write_sinks, test_attr = (True, 1, False, False)
+        elif variant == 'nonadaptive_gherkin_attr':
+            adaptive, repeats_arg = (False, 3)
+        pre_dirs = {p for p in root.rglob('*') if p.is_dir()}
+
+        def fake_leg(req):
+            xdg = (req.env_extra or {}).get('XDG_DATA_HOME')
+            run_uuid = None
+            for p in root.rglob('*'):
+                if p.is_dir() and p not in pre_dirs and (p.name not in ('generated', 'app_userdata')):
+                    if _re.fullmatch('[0-9a-fA-F-]{24,40}', p.name):
+                        run_uuid = p.name
+                        break
+            if xdg and write_sinks and run_uuid:
+                udir = _P(xdg) / 'godot' / 'app_userdata' / 'MProbeProj'
+                udir.mkdir(parents=True, exist_ok=True)
+                key8 = _hl.sha1(rel.encode('utf-8')).hexdigest()[:8]
+                (udir / f'qa-coverage-attr-{run_uuid}-4242-{key8}.txt').write_text('test 1\ncnt 1 3\nfn 0 1\n', encoding='utf-8')
+                (udir / f'qa-cov-attr-tests-{run_uuid}-4242.txt').write_text('slot 1\ttest\ttest_alpha.gd::s0_01\nslot 2\tscript\ttest_alpha.gd\n', encoding='utf-8')
+            gdir = next((a for a in req.raw_gut_args or () if str(a).startswith('-gdir=')), '-gdir=res://tests')
+            gdir_s = str(gdir)[len('-gdir='):]
+            txt = f'{gdir_s}/test_alpha.gd\n* s0_01\n\t[Passed]\nRun Summary\n'
+            return _mlr(0, txt, stdout=txt, status='passed', tests_ran=1, pass_count=1, fail_count=0)
+        try:
+            mp = _pytest.MonkeyPatch()
+            mp.setattr('godot_qa_toolkit.gutexec.cold.run_once', fake_leg)
+            doc = _arms_mod.run_arm(name, root=root, prepared=prep, recipe={'gut_face': {'dirs': []}, 'exclusions': []}, gherkin=gh, shadow_instrument=False, adaptive_reps=adaptive, test_attribution=test_attr, attribution_causal=False, shard_width=1, timeout_s=10, gherkin_repeats=repeats_arg)
+        finally:
+            mp.undo()
+        if variant == 'adaptive2_noattr':
+            assert doc.get('repeats') == 2, doc.get('repeats')
+        elif variant == 'adaptive1':
+            assert doc.get('convergence') is None, doc.get('convergence')
+        else:
+            attr = doc.get('attribution') or {}
+            keys_got = sorted((attr.get('test_to_lines') or {}).keys())
+            assert keys_got == ['gherkin://feature/alpha::s0_01'], keys_got
+    finally:
+        _sh.rmtree(_hwork, ignore_errors=True)
 
 
 def test_build_attribution_map_basename_registry_feature_views():
@@ -337,17 +550,13 @@ def test_gherkin_flow_addon_error_named_not_escaped(tmp_path, monkeypatch):
     root = tmp_path
     (root / "project.godot").write_text("config_version=5\n",
                                         encoding="utf-8")
+    harness = root / "addons" / "gqt_gherkin" / "harness.gd"
+    harness.parent.mkdir(parents=True, exist_ok=True)
+    harness.write_text("extends Node\n", encoding="utf-8")
     monkeypatch.setattr(arms_mod, "compile_preflight",
                         lambda r, **k: None)
-    monkeypatch.setattr(arms_mod, "_ensure_gherkin_harness", lambda r: None)
-    monkeypatch.setattr(arms_mod, "_gherkin_groups",
-                        lambda keys, shards: [["k1"]])
     monkeypatch.setattr(arms_mod, "create_suite_dir",
                         lambda r, **k: root / "suite")
-    def boom(sd, r, chunk):
-        raise AddonError("no .feature discovered at addons/gqt_gherkin/"
-                         "features")
-    monkeypatch.setattr(arms_mod, "_compile_into", boom)
     result = arms_mod.run_gherkin_flow(
         root=root, recipe={"gherkin_face": {"features": [{"key": "k1"}]}},
         gherkin_keys=["k1"], gherkin_shards=1, arms_parallel=False,

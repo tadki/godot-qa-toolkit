@@ -18,6 +18,8 @@ from godot_qa_toolkit.mutation import runner as runner_mod
 from tests.bdd._support import fail_step as _fail
 from tests.bdd._support import make_gut_project
 from tests.support.summary_keys import summary_keys_verdict
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 scenarios("features/see1413_default_parallel.feature")
 
@@ -76,9 +78,9 @@ def given_target(
         lambda root, glob, timeout: {"rc": 0, "tail": "", "elapsed": 5.0},
     )
     monkeypatch.setattr(
-        runner_mod,
-        "_run_gut_on_project",
-        lambda root, timeout_s=60, tests_glob=None: (0, "pass"),
+        _gqt_cold,
+        "run_once",
+        _wrap_gut_fake(lambda root, timeout_s=60, tests_glob=None: (0, "pass")),
     )
     monkeypatch.setattr(
         executor,

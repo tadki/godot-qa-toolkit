@@ -13,7 +13,6 @@ map 源下 parity 失配由 runner 升级为具名 fail-loud（见 runner）。
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -39,7 +38,7 @@ from godot_qa_toolkit.attrmap.map_source import _load_map_doc
 
 
 def baseline_source() -> str:
-    raw = os.environ.get(ENV_BASELINE_SOURCE, "map").strip().lower()
+    raw = env_get(ENV_BASELINE_SOURCE, "map").strip().lower()
     return raw if raw in ("map", "cold") else "map"
 
 
@@ -121,6 +120,8 @@ def map_baseline_snapshots(files: list[str], project_root: str,
 # `vs.ATTRIBUTION_SCHEMA is map_facts.ATTRIBUTION_SCHEMA` 等身份。
 from godot_qa_toolkit.map_facts import (ATTRIBUTION_SCHEMA,  # noqa: F401 — 命名接口钉
                          features_disk_sha256)  # noqa: F401 — 同上
+from godot_qa_toolkit.gutexec.env_config import env_get
+import os
 
 
 def _prepare_build_missing(project_root: str, files: list[str],

@@ -356,16 +356,20 @@ def test_r10_loop_baseline_returns_synthesized_snapshot(tmp_path,
     缺席时于函数内部合成 map 基线——回传给调用方（第 5 元素），调用方
     才能把 snapshot 交给 _map_parity_gate（负对照生效的行为前提）。"""
     from godot_qa_toolkit.mutation import runner
+    from tests.support.baseline_stage_conditions import set_map_source, write_fresh_map_project
 
-    snap = {"rc": 0, "tail": "", "elapsed": 0.0, "source": "map"}
-    monkeypatch.setattr(runner_plan, "_synthesized_map_baseline",
-                        lambda *_a, **_k: snap)
-    (tmp_path / "target.gd").write_text("extends RefCounted\n")
+    proj, target = write_fresh_map_project(tmp_path)
+    set_map_source(monkeypatch, "map")
+    legs: list = []
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once",
+                        lambda req: legs.append(req))
     bf, dirty, reused, elapsed, returned = runner._loop_baseline(
-        str(tmp_path), tmp_path / "target.gd", str(tmp_path), None,
+        str(tmp_path), target, str(proj), None,
         timeout_s=30, precomputed_baseline=None, timeout_factor=1.0)
-    assert returned is snap
+    assert returned is not None and isinstance(returned, dict)
+    assert returned["elapsed"] == 0.0 and "Run Summary" in returned["tail"]
     assert reused is True
+    assert legs == []  # map 源合成快照复用，冷基线 GUT 腿零调用
 
 def test_r10_cli_main_restores_proc_env(monkeypatch, tmp_path):
     """C3-R20 迁移（定案 20 / §SPEC-034）CLI 入口层：显式 --attribution-map

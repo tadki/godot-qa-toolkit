@@ -18,6 +18,7 @@ py_library(
         "diagnostics.py",
         "diagnostics_ledger.py",
         "engine.py",
+        "env_config.py",
         "exec_slot.py",
         "face.py",
         "godot_bin_slot.py",

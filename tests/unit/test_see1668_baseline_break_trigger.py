@@ -18,6 +18,8 @@ from pathlib import Path
 from godot_qa_toolkit.mutation import runner as runner_mod
 from godot_qa_toolkit.mutation.reporting import _break_on_baseline_result
 from godot_qa_toolkit.mutation.runhelp import _BaselineDirtyFailure
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 
 class TestGlobalRemoved:
@@ -36,24 +38,30 @@ class TestGlobalRemoved:
 class TestExplicitTriggerThreading:
     @staticmethod
     def _abort_result(trigger_kwarg) -> dict:
-        """打桩 _run_mutant_loop 抛基线脏异常，走中止出口转统一 JSON。"""
-        real_loop = runner_plan._run_mutant_loop
+        """外部腿条件：基线腿返回脏输出（rc=1 带失败测试）+ 显式 break 开关，
+        由真身 _loop_baseline 抛 _BaselineDirtyFailure 走真实中止出口。"""
+        import tempfile
+        import godot_qa_toolkit.gutexec.cold as _cold
+        from tests.support.gut_leg_fake import make_leg_result
 
-        def raise_dirty(*args, **kwargs):
-            raise _BaselineDirtyFailure(["tests/test_x.gd::test_red"])
-
-        runner_plan._run_mutant_loop = raise_dirty
+        root = tempfile.mkdtemp()
+        target = Path(root) / "x.gd"
+        src = "func f():\n\treturn 1\n"
+        target.write_text(src, encoding="utf-8")
+        orig_leg = _cold.run_once
+        _cold.run_once = lambda req: make_leg_result(
+            1, "* test_red\n\t\ttest_red [Failed]\n", status="failed")
         try:
             kwargs = {
-                "path": None, "project_root": ".", "original_src": "",
+                "path": str(target), "project_root": root, "original_src": src,
                 "backup": "", "executed_list": [], "tests_glob": None,
-                "timeout_s": 60,
+                "timeout_s": 60, "break_on_baseline_failure": True,
             }
             if trigger_kwarg is not None:
                 kwargs["baseline_break_trigger"] = trigger_kwarg
             return runner_mod._run_mutant_loop_with_aborts(**kwargs)
         finally:
-            runner_plan._run_mutant_loop = real_loop
+            _cold.run_once = orig_leg
 
     def test_explicit_trigger_names_real_flag(self):
         """显式传入 `--fail-on-red-baseline`：中止文案指向真实触发者。"""
@@ -279,8 +287,8 @@ class TestBuildChunksSerialAbortText:
         # 引擎 GUT 桩：基线红（test_x 失败）——串行收尾路径的 run_mutation
         # 实测基线即中止，mutant 腿不会启动。
         monkeypatch.setattr(
-            runner_mod, "_run_gut_on_project",
-            lambda root_, timeout_s=600, tests_glob=None: (1, self.RED_TAIL))
+            _gqt_cold, "run_once",
+            _wrap_gut_fake(lambda root_, timeout_s=600, tests_glob=None: (1, self.RED_TAIL)))
         # 差分后零执行（budget_on_retry 缝桩返回空执行面）——到达
         # `_plan_serial_finish`（HB-1 修的路径）。SEE-1756 A7：父层预算
         # 仍经 executor 命名空间解析（patch seam 不变）。

@@ -418,30 +418,29 @@ class TestDiffVsAllWithPinnedPrior:
             self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path, TWO_FUNCS)
 
-        def gut(root, timeout_s=60, tests_glob=None):
-            return (0, "all passed")
+        def _slot_leg(request):
+            from pathlib import Path as _P
+            from tests.support.gut_leg_fake import resolve_leg_out
+            p = _P(str(request.project_root)) / "calc.gd"
+            text = p.read_text(encoding="utf-8") if p.is_file() else TWO_FUNCS
+            orig_l = TWO_FUNCS.splitlines()
+            cur_l = text.splitlines()
+            d = next((i for i in range(min(len(orig_l), len(cur_l)))
+                      if cur_l[i] != orig_l[i]), None)
+            if d is None:
+                return resolve_leg_out("survived", request)
+            if d < 7:
+                return resolve_leg_out("killed", request)
+            return resolve_leg_out("timeout", request)
 
-        def mk_keyed():
-            def keyed(m, *a, **k):
-                verdict = "killed" if m.scope_id == "func:add" else "timeout"
-                return {"file": m.file, "line": m.line, "column": m.column,
-                        "kind": m.kind, "operator": m.operator,
-                        "original": m.original, "mutated": m.mutated,
-                        "verdict": verdict, "reason": "keyed",
-                        "id": m.stable_id}
-            return keyed
-
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", gut)
-        monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
+        monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once", _slot_leg)
         r1 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/")
         assert r1["summary"]["killed"] == 6
         assert r1["summary"]["nontermination_killed"] == 3
         assert r1["summary"].get("timeout", 0) == 0
-        monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
         r2 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/")
-        monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
         r3 = runner_batch.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/",
                                   mutate_all=True)

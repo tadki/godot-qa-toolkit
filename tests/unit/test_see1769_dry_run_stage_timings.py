@@ -16,6 +16,8 @@ import json
 from pathlib import Path
 
 from tests.unit.attribution_fixtures import write_map
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 TARGET_SRC = (
     "func add(a, b):\n"
@@ -74,7 +76,7 @@ def test_dry_run_reports_selection_stage_and_map_scale(
     def _no_gut(*args, **kwargs):
         raise AssertionError("dry-run must not launch GUT")
 
-    monkeypatch.setattr(mrunner, "_run_gut_on_project", _no_gut)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_no_gut))
 
     rc = cli.main(["mutation", str(target), "--project-root", str(project),
                    "--dry-run"])
@@ -135,7 +137,7 @@ def test_dry_run_planning_covers_map_preview(
     def _no_gut(*args, **kwargs):
         raise AssertionError("dry-run must not launch GUT")
 
-    monkeypatch.setattr(mrunner, "_run_gut_on_project", _no_gut)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_no_gut))
 
     rc = cli.main(["mutation", str(target), "--project-root", str(project),
                    "--dry-run"])
@@ -185,7 +187,7 @@ def test_dry_run_static_plan_computed_once_reused_in_planning(
     def _no_gut(*args, **kwargs):
         raise AssertionError("dry-run must not launch GUT")
 
-    monkeypatch.setattr(mrunner, "_run_gut_on_project", _no_gut)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_no_gut))
 
     rc = cli.main(["mutation", str(target), "--project-root", str(project),
                    "--dry-run"])
@@ -232,7 +234,7 @@ def test_dry_run_resolve_selection_in_selection_stage(
     def _no_gut(*args, **kwargs):
         raise AssertionError("dry-run must not launch GUT")
 
-    monkeypatch.setattr(mrunner, "_run_gut_on_project", _no_gut)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(_no_gut))
 
     rc = cli.main(["mutation", str(target), "--project-root", str(project),
                    "--dry-run"])

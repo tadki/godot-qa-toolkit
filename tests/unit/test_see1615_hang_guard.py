@@ -10,6 +10,8 @@ spawn 超时下限兜底（_adaptive_timeout 缺失/为 0 时不得立即超时�
 from __future__ import annotations
 
 from godot_qa_toolkit.mutation import killbail
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 
 def _norm(text: str) -> str:
@@ -166,7 +168,7 @@ def test_leg_spawn_timeout_floor(tmp_path, monkeypatch):
     cfg.write_text("{}")
     monkeypatch.setattr(runner_mod, "_sm_inject",
                         lambda *a, **k: ({"verdict": "x"}, str(cfg), None))
-    monkeypatch.setattr(runner_mod, "_run_gut_on_project", fake_gut)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(fake_gut))
     monkeypatch.setattr(runner_mod, "_adaptive_timeout", 0)
     verdict = runner_mod._run_single_mutant(
         _M(), __import__("pathlib").Path(__file__), str(tmp_path),

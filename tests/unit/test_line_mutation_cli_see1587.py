@@ -39,6 +39,8 @@ from godot_qa_toolkit.mutation.truth_select import parse_lines_spec
 from godot_qa_toolkit import cli_mutation_run
 
 from tests.unit.attribution_fixtures import install_recipe
+import godot_qa_toolkit.gutexec.cold as _gqt_cold
+from tests.support.gut_leg_fake import wrap_gut_fake as _wrap_gut_fake
 
 SRC = ("extends RefCounted\n"
        "\n"
@@ -379,7 +381,7 @@ def test_mutation_caliper_uses_line_test_set(tmp_path, monkeypatch):
     proj, target = _project(tmp_path)
     _line_map(proj, target)
     rec = _GutRecorder()
-    monkeypatch.setattr(runner, "_run_gut_on_project", rec)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(rec))
     r = runner_batch.run_mutation(
         str(target), str(proj), budget=10, select_ids=[_id_on_line(target, 4)],
         reuse_coverage=False, select_mode="line")
@@ -396,7 +398,7 @@ def test_mutation_caliper_no_mapped_tests_executes_with_disclosure(
     proj, target = _project(tmp_path)
     _line_map(proj, target)
     rec = _GutRecorder()
-    monkeypatch.setattr(runner, "_run_gut_on_project", rec)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(rec))
     r = runner_batch.run_mutation(
         str(target), str(proj), budget=10,
         select_ids=[_id_on_line(target, 13)], reuse_coverage=False,
@@ -412,7 +414,7 @@ def test_lines_caliper_multi_segment_union_and_disclosure(tmp_path,
     proj, target = _project(tmp_path)
     _line_map(proj, target)
     rec = _GutRecorder()
-    monkeypatch.setattr(runner, "_run_gut_on_project", rec)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(rec))
     # 4-7 覆盖 4（test_a）与 7（test_a）；6 无位点 → skipped 披露
     r = runner_batch.run_mutation(
         str(target), str(proj), budget=10, select_lines=[4, 5, 6, 7],
@@ -430,7 +432,7 @@ def test_lines_caliper_all_no_site_fails_loud(tmp_path, monkeypatch):
     proj, target = _project(tmp_path)
     _line_map(proj, target)
     rec = _GutRecorder()
-    monkeypatch.setattr(runner, "_run_gut_on_project", rec)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(rec))
     with pytest.raises(ValueError, match="no mutation sites"):
         runner_batch.run_mutation(str(target), str(proj), budget=10,
                             select_lines=[999], reuse_coverage=False,
@@ -443,7 +445,7 @@ def test_explicit_tests_discloses_line_selection_not_used(tmp_path,
     proj, target = _project(tmp_path)
     _line_map(proj, target)
     rec = _GutRecorder()
-    monkeypatch.setattr(runner, "_run_gut_on_project", rec)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(rec))
     r = runner_batch.run_mutation(str(target), str(proj), budget=10,
                             tests_glob="res://tests/", reuse_coverage=False,
                             select_mode="line")
@@ -536,7 +538,7 @@ def test_mutation_default_line_mode_uses_projection_prefilter(tmp_path,
     proj, target = _project(tmp_path)
     _line_map(proj, target)
     rec = _GutRecorder()
-    monkeypatch.setattr(runner, "_run_gut_on_project", rec)
+    monkeypatch.setattr(_gqt_cold, "run_once", _wrap_gut_fake(rec))
     # 行 10（test_b）无 test_a 覆盖 → 但文件级测试面含 test_a+test_b →
     # 文件级投影覆盖 4/7/10 全部 → 无 uncovered；行 13 无映射 → 不在
     # 文件级测试面的行事实 → 文件级投影未覆盖 → uncovered 标记

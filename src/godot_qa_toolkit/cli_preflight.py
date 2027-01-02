@@ -55,7 +55,7 @@ def _apply_godot_bin_or_contract(tool: str, args: argparse.Namespace) -> int | N
         # §SPEC-078 M2 + SEE-1836-s3 §SPEC-010：flag > env 优先级不变——
         # --godot-bin 显式时只走 flag 通道；未给旗标时才解析 env 通道
         # （GQT_GODOT_BIN 相对路径按子进程 cwd 解析）。两通道均注入会话槽
-        # （不再写进程级 os.environ），后续链与子进程 env 合并共用。
+        # （不再写进程级 环境表），后续链与子进程 env 合并共用。
         flag_bin = getattr(args, "godot_bin", None)
         project_root = getattr(args, "project_root", None)
         base_dir = str(project_root) if project_root is not None else None

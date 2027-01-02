@@ -7,7 +7,6 @@ orchestrator.py 的 run_measurement 内嵌闭包 `_arm` / `_gherkin_flow`
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
 import tempfile
@@ -62,6 +61,8 @@ from godot_qa_toolkit.measurement.shadowio import (
 )
 from godot_qa_toolkit.measurement.attribution import _collect_attribution
 from godot_qa_toolkit.gutexec import exec_slot
+from godot_qa_toolkit.gutexec.env_config import env_snapshot
+import os
 
 
 """SEE-1594 BTIDY（零行为拆分）：批式臂执行——单臂（§SPEC-052 并行分片、
@@ -290,7 +291,7 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
             xdg = _tempfile.mkdtemp(prefix="gqt-gh-cmp-")
             argv = [f"-gdir={gen_res}"]   # 零探针：无 -gpre_run_script
             from godot_qa_toolkit.measurement.shadowio import _run_one_gut
-            env = dict(os.environ)
+            env = env_snapshot()
             from godot_qa_toolkit.gutexec import godot_bin_slot  # noqa: PLC0415
             godot_bin_slot.merge_into_env(env)
             env["XDG_DATA_HOME"] = xdg

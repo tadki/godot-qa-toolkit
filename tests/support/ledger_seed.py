@@ -145,3 +145,13 @@ def seed_ledger(proj, records=(), *, target_files=None,
     ls.merge_heads(root, {"target_files": tf, "instrumentable_lines": inst,
                           "file_identities": fi})
     return root
+
+
+def bridge_warm_to_legacy_refresh(monkeypatch) -> None:
+    """B08-2 (a) 缝桥接：warm 改走原生 refresh_ledger 后，旧阶梯契约测试
+    经公开入口桥回 map_contract.refresh，保住原断言与判别力；B08-3 退役
+    旧续新路径时随门面同批改钉。"""
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.attrmap import map_contract as mc
+
+    monkeypatch.setattr(le, "refresh_ledger", mc.refresh)

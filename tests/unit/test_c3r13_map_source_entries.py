@@ -91,6 +91,8 @@ def test_renewal_failure_named_json_all_entries(
             f"prepare renewal failed ({exc_name}): injected")
 
     monkeypatch.setattr(mc, "refresh", failing_refresh)
+    from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
+    bridge_warm_to_legacy_refresh(monkeypatch)
     rc, out, err = _run_entry(proj, extra, monkeypatch)
     _assert_named_json(rc, out, err, entry)
 

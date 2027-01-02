@@ -178,6 +178,8 @@ def _clean_env(monkeypatch):
     ams.reset_ledger()
     ams._fresh_recipe_hash.cache_clear()
     ams._test_scripts_by_name.cache_clear()
+    from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
+    bridge_warm_to_legacy_refresh(monkeypatch)
     yield
     ams.reset_ledger()
 

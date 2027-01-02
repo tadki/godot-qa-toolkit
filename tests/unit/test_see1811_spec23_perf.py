@@ -48,6 +48,8 @@ class TestSee1811Cr1bCoverageRiskPerf:
                             lambda *a, **k: nullcontext())
         monkeypatch.setattr(map_contract, "_refresh_locked",
                             lambda *a, **k: dict(locked_outcome))
+        from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
+        bridge_warm_to_legacy_refresh(monkeypatch)
 
     @staticmethod
     def _assert_renewal_block(doc):
@@ -261,6 +263,8 @@ class TestSee1811Spec23R2:
                             lambda *a, **k: nullcontext())
         monkeypatch.setattr(map_contract, "_refresh_locked",
                             lambda *a, **k: {"fresh": True, "events": []})
+        from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
+        bridge_warm_to_legacy_refresh(monkeypatch)
 
     def _coverage_envelope(self, monkeypatch, proj, gd, capsys):
         from godot_qa_toolkit.coverage import runner as coverage_runner

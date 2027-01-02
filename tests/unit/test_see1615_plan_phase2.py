@@ -118,6 +118,8 @@ def _spy_all(monkeypatch):
 
 
 def _run_core_dry_run(root, target, monkeypatch, jobs=None):
+    from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
+    bridge_warm_to_legacy_refresh(monkeypatch)
     from godot_qa_toolkit.mutation import planner as planner_mod
     from godot_qa_toolkit.mutation import runner as runner_mod
     from godot_qa_toolkit.mutation.ops import _collect_mutations
@@ -235,6 +237,10 @@ def test_stale_map_would_renew_named(tmp_path, monkeypatch):
         tmp_path, with_map={"src_game/cell.gd": []})
     target.write_text(_SRC + "\n# drift\n", encoding="utf-8")  # 映射过期
     calls = _spy_all(monkeypatch)
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.attrmap import map_contract as mc
+    monkeypatch.setattr(le, "freshness_state",
+                        lambda r, files=None, **kw: mc.status(r, []))
     s = _run_core_dry_run(root, target, monkeypatch)["summary"]
     block = s["execution_plan_meta"]["map_state"]
     assert block["would_renew"] is True
@@ -250,6 +256,10 @@ def test_fresh_map_no_would_renew(tmp_path, monkeypatch):
     root, target = _fixture_project(
         tmp_path, with_map={"src_game/cell.gd": []})
     calls = _spy_all(monkeypatch)
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.attrmap import map_contract as mc
+    monkeypatch.setattr(le, "freshness_state",
+                        lambda r, files=None, **kw: mc.status(r, []))
     s = _run_core_dry_run(root, target, monkeypatch)["summary"]
     block = s["execution_plan_meta"]["map_state"]
     assert block["would_renew"] is False

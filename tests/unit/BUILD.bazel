@@ -472,6 +472,7 @@ pytest_test(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -3010,6 +3011,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -3029,6 +3031,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -3230,6 +3233,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:orchestrator",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -3423,6 +3427,7 @@ pytest_test(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
     ],
 )
 
@@ -5716,6 +5721,7 @@ pytest_test(
         "//src/godot_qa_toolkit/mutation",
         "//src/godot_qa_toolkit/risk:shadow",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -5968,6 +5974,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:shadowio",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
     ],
 )
 

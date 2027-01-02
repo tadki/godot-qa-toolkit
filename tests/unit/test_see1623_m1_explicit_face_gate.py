@@ -159,6 +159,8 @@ class TestExplicitTestsSkipEnsureMap:
 
         monkeypatch.setattr(mc, "refresh",
                             lambda *a, **k: called.append(1))
+        from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
+        bridge_warm_to_legacy_refresh(monkeypatch)
         # conftest 的单元形态默认 MAP_MODE=off；本用例要验证 map 源续新，
         # 显式放开（与 GQT_MUTATION_BASELINE_SOURCE=map 配套）。
         monkeypatch.setattr(ams, "mode", lambda: "auto")

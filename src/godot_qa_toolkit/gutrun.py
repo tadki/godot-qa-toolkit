@@ -612,12 +612,15 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
                     timeout: int, face: str, entry_res: list[str],
                     cold: bool,
                     perf_plan: "dict | None" = None) -> tuple:
-    """经 `runplan.execute_run` 逐片编排执行并投影回 gutrun 契约。
+    """一次 `runplan.execute_run` 编排全部分片腿，按真实生效并发扇出并投影。
 
     路线甲：保留 `_plan_shards`/`cold_single` 路由与对外 summary、退出码、
-    失败语义；分片执行由 runplan 持有预算并驱动注入的 `cold_batch_runner`
-    缝（内部复用既有 `_run_shard`，故公开/内部拉起接缝与槽回收语义不变）。
+    失败语义；真实预算由外层 `_perf.hold`（或 runplan 原生 `_lease_scope`）
+    持有，runplan 按 `explicit_batch_sizes` 切腿并按生效宽并发调度。
     SIGINT：收尾（停引擎 + 回收槽）后给具名 JSON 出口。"""
+    import contextlib
+    import threading
+
     from godot_qa_toolkit import runplan
     from godot_qa_toolkit.cli_envelope import _emit
     from godot_qa_toolkit.gutexec import RunResult, perf as _perf
@@ -625,57 +628,57 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
     records: list[dict | None] = [None] * len(shards)
     spawns: list[dict | None] = [None] * len(shards)
     failures: list[dict] = []
-    if perf_plan is not None:
-        _perf.note_command_perf_block({
-            "plan": perf_plan,
-            "actual": {"granted": int((perf_plan.get("run") or {})
-                                      .get("engine_slots") or 1),
-                       "peak_inflight": 1, "waited_ms": 0,
-                       "replans": 0, "downgrades": 0, "upgrades": 0,
-                       "engine_peak": 1}})
+    by_scripts = {tuple(s["scripts"]): s["shard"] for s in shards}
+    projected: dict[int, tuple] = {}
+    lock = threading.Lock()
+
+    def _cold_runner(request, scripts, pre_run_hook_res=None, **kw):
+        idx = by_scripts.get(tuple(scripts))
+        if idx is None:
+            raise RuntimeError(f"unknown shard scripts: {scripts}")
+        shard = shards[idx]
+        rec, spawn, shard_failures = _run_shard(
+            shard["shard"], shard, root=root, kind=kind,
+            timeout=int(request.timeout_s), face=face,
+            entry_res=entry_res, cold=cold)
+        with lock:
+            projected[idx] = (rec, spawn, shard_failures)
+        return RunResult(
+            status=rec.get("status", "run_error"),
+            rc=(0 if rec.get("status") == "passed" else 1),
+            stdout="", stderr="", tail="",
+            tests_ran=rec.get("tests_ran"),
+            pass_count=rec.get("pass_count"),
+            fail_count=rec.get("fail_count"),
+            elapsed_s=rec.get("elapsed_s", 0.0))
+
+    units = tuple(u for s in shards for u in s["scripts"])
+    granted = int(((perf_plan or {}).get("effective") or {}).get("granted")
+                  or ((perf_plan or {}).get("run", {}).get("shards", {})
+                      .get("shard") or len(shards)))
+    eff_parallel = max(1, min(len(shards), granted))
+    spec = runplan.RunSpec(
+        kind=runplan.RunKind.GUT_ASSERT, units=units,
+        data_needs=runplan.DataNeeds(probe_mode="none"),
+        project_root=str(root),
+        context={"shards": len(shards), "cold": cold, "face": face})
+    opts = runplan.RunOptions(
+        channel="cold", parallelism=eff_parallel, bail=False,
+        explicit_batch_sizes=tuple(len(s["scripts"]) for s in shards))
+    scope = _perf.hold(perf_plan) if perf_plan is not None \
+        else contextlib.nullcontext()
     previous_handlers = _install_interrupt_handlers()
     try:
-        for idx, shard in enumerate(shards):
-            holder: dict = {}
-
-            def _cold_runner(request, scripts, pre_run_hook_res=None, **kw):
-                rec, spawn, shard_failures = _run_shard(
-                    shard["shard"], shard, root=root, kind=kind,
-                    timeout=timeout, face=face, entry_res=entry_res,
-                    cold=cold)
-                holder["out"] = (rec, spawn, shard_failures)
-                return RunResult(
-                    status=rec.get("status", "run_error"),
-                    rc=(0 if rec.get("status") == "passed" else 1),
-                    tail="", tests_ran=rec.get("tests_ran"),
-                    pass_count=rec.get("pass_count"),
-                    fail_count=rec.get("fail_count"),
-                    elapsed_s=rec.get("elapsed_s", 0.0))
-
-            spec = runplan.RunSpec(
-                kind=runplan.RunKind.GUT_ASSERT,
-                units=tuple(shard["scripts"]), project_root=str(root),
-                context={"shards": len(shards), "shard": idx,
-                         "cold": cold, "face": face})
-            opts = runplan.RunOptions(channel="cold", parallelism=1,
-                                      bail=False)
-            eff_plan = perf_plan or {
-                "decision": "run", "run": {"engine_slots": 1},
-                "effective": {"now": 1, "granted": 1},
-                "telemetry": {"mem_total_mib": 131072,
-                              "mem_available_mib": 120000, "cores": 64},
-                "_perf_lease": {"id": "gutrun_nested_window"}}
-            obs = runplan.execute_run(
+        with scope as h:
+            runplan.execute_run(
                 spec, opts, timeout_s=timeout, project_root=str(root),
-                adapters=runplan.RunAdapters(cold_batch_runner=_cold_runner),
-                machine_snapshot={"sampled_at": 0.0, "mem_total_mib": 131072,
-                                  "mem_available_mib": 120000,
-                                  "cgroup_mem_max_mib": None,
-                                  "cgroup_headroom_mib": None,
-                                  "load1": 0.0, "load5": 0.0, "cores": 64},
-                perf_plan=eff_plan)
-            if "out" in holder:
-                rec, spawn, shard_failures = holder["out"]
+                adapters=runplan.RunAdapters(
+                    cold_batch_runner=_cold_runner))
+            if perf_plan is not None:
+                _perf.note_command_perf_block(h.disclosure())
+        for idx, shard in enumerate(shards):
+            if idx in projected:
+                rec, spawn, shard_failures = projected[idx]
             else:
                 rec = {"shard": idx, "scripts": list(shard["scripts"]),
                        "channel": "cold" if cold else "resident",

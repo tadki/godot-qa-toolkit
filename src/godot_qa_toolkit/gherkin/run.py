@@ -372,32 +372,33 @@ def run_suite(project_root: str | Path, feature_key: str,
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行零写真实用户目录。
         # SEE-1806 批 6：用户发起的 gherkin run 带当前测试标记（唯一钩子
         # 文件 stage 挂载，finally 只删自己；mutate/validator 不带键）。
-        with test_mark.stage(str(root)) as _mres:
-            from godot_qa_toolkit import runplan
-            from godot_qa_toolkit.gherkin.runplan_adapter import (
-                GherkinHeadlessAdapter, nested_perf_plan,
-                roomy_machine_snapshot)
+        from godot_qa_toolkit import runplan
+        from godot_qa_toolkit.gherkin.runplan_adapter import (
+            GherkinHeadlessAdapter)
 
-            argv = test_mark.argv_with_hook(
-                ["res://addons/gut/gut_cmdln.gd", *sel_args], _mres)
+        key = normalize_feature_key(feature_key)
+        key_scripts = {
+            key: f"res://{GENERATED_DIR}/test_{key}.gd"}
+        with isolated_godot_env() as iso_env:
             adapter = GherkinHeadlessAdapter(
-                root, _spawn_headless_once, spawn_godot, isolated_godot_env,
-                GlobalGodotGate, godot_command, resolve_gate_wait_s, argv)
+                root, key_scripts, env_extra=dict(iso_env))
             spec = runplan.RunSpec(
                 kind=runplan.RunKind.GHERKIN_ASSERT,
-                units=(feature_key,), project_root=str(root),
-                context={"argv": argv})
+                units=(key,), project_root=str(root))
             obs = runplan.execute_run(
-                spec, runplan.RunOptions(channel="cold", parallelism=1),
+                spec, runplan.RunOptions(channel="cold", parallelism=1,
+                                         num_batches=1),
                 timeout_s=timeout_s, project_root=str(root),
-                adapters=runplan.RunAdapters(gherkin_suite=adapter),
-                machine_snapshot=roomy_machine_snapshot(),
-                perf_plan=nested_perf_plan())
-            ev = obs.domain_evidence or {}
-            r = type("HeadlessResult", (), {
-                "stdout": ev.get("stdout", ""),
-                "stderr": ev.get("stderr", ""),
-                "returncode": ev.get("rc", 1)})()
+                adapters=runplan.RunAdapters(gherkin_suite=adapter))
+        reports = obs.leg_reports or []
+        if any(rep.get("status") == "timeout" for rep in reports):
+            raise subprocess.TimeoutExpired("gherkin suite", timeout_s)
+        stdout = "\n".join((rep.get("stdout") or "") for rep in reports)
+        stderr = "\n".join((rep.get("stderr") or "") for rep in reports)
+        rcs = [rep.get("rc") for rep in reports if rep.get("rc") is not None]
+        rc = next((x for x in rcs if x != 0), (rcs[0] if rcs else 1))
+        r = type("HeadlessResult", (), {
+            "stdout": stdout, "stderr": stderr, "returncode": rc})()
     except subprocess.TimeoutExpired as e:
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on generated suite") from e

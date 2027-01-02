@@ -175,8 +175,8 @@ def test_compile_keys_collision_pair_a_vs_ab_isolated(project: Path):
     record = run_suite_dir(project, d)
     assert record["ok"] is True
     assert record["keys"] == ["a"]
-    gdir = [a for a in capture[0] if a.startswith("-gdir=")][0]
-    assert ".gqt-run-" in gdir and gdir.endswith("/generated")
+    gtest = [a for a in capture[0] if a.startswith("-gtest=")][0]
+    assert ".gqt-run-" in gtest and "/generated/test_a.gd" in gtest
 
 
 def test_compile_keys_unknown_key_is_named_error(project: Path):
@@ -215,9 +215,9 @@ def test_run_suite_dir_gdir_points_at_private_dir(project: Path):
     capture: list = []
     _fake_gut(_gut_ok_output(rec), capture=capture)
     run_suite_dir(project, Path(rec["suite_dir"]))
-    gdir = [a for a in capture[0] if a.startswith("-gdir=")][0]
-    assert ".gqt-run-" in gdir
-    assert "gherkin/generated" in gdir
+    gtest = [a for a in capture[0] if a.startswith("-gtest=")][0]
+    assert ".gqt-run-" in gtest
+    assert "gherkin/generated" in gtest
 
 
 def test_reverse_probe_extra_script_fails_reconcile(project: Path):

@@ -551,16 +551,29 @@ def execute_arms(*, root: Path, recipe: dict, arms_parallel: bool,
     if gh_shadow:
         kw["shadow_instrument"] = True
     if arms_parallel:
-        # U3：双臂执行由 runplan 统一编排（每条臂内经 run_gut_via_runplan
-        # 调 runplan.execute_run），业务层不再自建裸线程池。
-        arm_a = run_arm("gut_full", root=root, recipe=recipe, **kw)
-        arm_b = run_gherkin_flow(root=root, recipe=recipe,
-                                 gherkin_keys=gherkin_keys,
-                                 gherkin_shards=gherkin_shards,
-                                 arms_parallel=arms_parallel,
-                                 gherkin_adaptive=gherkin_adaptive,
-                                 shadow_instrument=gh_shadow,
-                                 arm_kwargs=arm_kwargs)
+        from godot_qa_toolkit import runplan
+        from godot_qa_toolkit.measurement.runplan_arms import (
+            ArmsParallelAdapter)
+
+        adapter = ArmsParallelAdapter(
+            run_arm, run_gherkin_flow, root=root, recipe=recipe,
+            arm_kw=kw, gherkin_keys=gherkin_keys,
+            gherkin_shards=gherkin_shards,
+            gherkin_adaptive=gherkin_adaptive, gh_shadow=gh_shadow,
+            arm_kwargs=arm_kwargs)
+        spec = runplan.RunSpec(
+            kind=runplan.RunKind.GUT_ASSERT,
+            units=("gut_full_arm", "gherkin_arm"),
+            data_needs=runplan.DataNeeds(probe_mode="flags"),
+            project_root=str(root))
+        opts = runplan.RunOptions(
+            channel="cold", parallelism=2, num_batches=2,
+            explicit_batch_sizes=(1, 1), bail=False)
+        obs = runplan.execute_run(
+            spec, opts, project_root=str(root),
+            adapters=runplan.RunAdapters(probe_sink=adapter))
+        arms_map = (obs.domain_evidence or {}).get("arms") or {}
+        arm_a, arm_b = arms_map["gut_full_arm"], arms_map["gherkin_arm"]
     else:
         # 臂 gut_full：.gutconfig 面（无 -gdir——GUT 缺省读配置）
         arm_a = run_arm("gut_full", root=root, recipe=recipe, **kw)

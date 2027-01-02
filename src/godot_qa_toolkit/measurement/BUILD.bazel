@@ -38,6 +38,8 @@ py_library(
         "//src/godot_qa_toolkit/coverage:union",
         "//src/godot_qa_toolkit/gherkin",
         "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/runplan:__init__",
+        ":runplan_arms",
     ],
 )
 
@@ -438,8 +440,10 @@ py_library(
         ":baseline",
         ":instrument",
         ":probe_templates",
+        ":runplan_arms",
         ":runplan_gut",
         ":shadowio",
+        "//src/godot_qa_toolkit/runplan:__init__",
     ],
 )
 
@@ -553,7 +557,16 @@ py_library(
     imports = ["../.."],
     visibility = ["//:__subpackages__"],
     deps = [
+        "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/runplan:__init__",
     ],
+)
+
+py_library(
+    name = "runplan_arms",
+    srcs = ["runplan_arms.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/gutexec"],
 )

@@ -1,61 +1,72 @@
-"""measure run / 懒基线的 GUT 执行经 runplan 编排的公共薄适配。
+"""measure run / 懒基线 / diagnose 单腿经 runplan 真跑的公共薄适配。
 
-业务调用方注入自身已有的 `_run_one_gut` 拉起 callable 与参数，本模块
-构造 RunSpec/RunOptions 并调用 `runplan.execute_run`（经 `RunAdapters`
-的 `cold_batch_runner` 缝执行），把原始 CompletedProcess 与窗口元信息
-原样投影回调用方，保持探针、XDG、leg_cap 与报告语义零变化。
+业务调用方注入自身已有的 `_run_one_gut` 拉起 callable；本模块构造真实
+RunSpec（只放 res:// 脚本单元或目录面）与 RunOptions，交 `runplan.execute_run`
+原生预算会话调度，并从 `RunObservation.leg_reports` 投影完整 stdout/stderr/rc。
 """
 
 from __future__ import annotations
+
+import subprocess
 
 from godot_qa_toolkit import runplan
 from godot_qa_toolkit.gutexec import RunResult
 
 
-def nested_perf_plan() -> dict:
-    return {"decision": "run", "run": {"engine_slots": 1},
-            "effective": {"now": 1, "granted": 1},
-            "telemetry": {"mem_total_mib": 131072,
-                          "mem_available_mib": 120000, "cores": 64},
-            "_perf_lease": {"id": "measure_nested_window"}}
-
-
-def roomy_machine_snapshot() -> dict:
-    return {"sampled_at": 0.0, "mem_total_mib": 131072,
-            "mem_available_mib": 120000, "cgroup_mem_max_mib": None,
-            "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
-            "cores": 64}
-
-
 def run_gut_via_runplan(project_root, args: list[str], timeout_s: int,
-                        runner, *, env=None, gate_root=None) -> tuple:
-    """经 `runplan.execute_run` 执行一次非插桩/探针 GUT 腿，返回 `(r, w)`。"""
-    holder: dict = {}
+                        runner, *, env=None, gate_root=None,
+                        script_units: tuple[str, ...] | None = None,
+                        gut_dirs: tuple[str, ...] | None = None) -> tuple:
+    """经 `runplan.execute_run` 真跑一次 GUT 腿，返回 `(CompletedProcess, {})`。"""
+    from godot_qa_toolkit.toolchain_face import gut_test_scripts
 
-    def _cold_batch_runner(request, scripts, pre_run_hook_res=None, **kw):
+    units = tuple(script_units) if script_units is not None \
+        else tuple(gut_test_scripts(project_root))
+    if not units:
+        units = ("gut_face",)
+
+    def _cold_batch_runner(request, scripts, pre_run_hook_res=None):
+        if not scripts:
+            raise RuntimeError("runplan cold_batch_runner received empty scripts")
+        eff_args = list(args)
         kw = {}
         if env is not None:
             kw["env"] = env
         if gate_root is not None:
             kw["gate_root"] = gate_root
-        r, w = runner(project_root, list(args), timeout_s, **kw)
-        holder["r"], holder["w"] = r, w
+        r, _w = runner(project_root, eff_args, int(request.timeout_s), **kw)
+        stdout = getattr(r, "stdout", "") or ""
+        stderr = getattr(r, "stderr", "") or ""
         rc = getattr(r, "returncode", 1)
+        status = getattr(r, "gqt_status", None) or (
+            "passed" if rc == 0 else "failed")
         return RunResult(
-            status="passed" if rc == 0 else "failed_tests", rc=rc,
-            tail=(getattr(r, "stdout", "") or "")[-2000:],
-            stderr=(getattr(r, "stderr", "") or "")[-2000:])
+            status=status, rc=rc, stdout=stdout, stderr=stderr,
+            tail=stdout[-2000:],
+            elapsed_s=float(getattr(r, "elapsed_s", 0.0) or 0.0))
 
     spec = runplan.RunSpec(
-        kind=runplan.RunKind.GUT_ASSERT, units=tuple(args or ("gut",)),
-        project_root=str(project_root))
-    opts = runplan.RunOptions(channel="cold", parallelism=1, bail=False)
-    runplan.execute_run(
+        kind=runplan.RunKind.GUT_ASSERT, units=units,
+        data_needs=runplan.DataNeeds(probe_mode="none"),
+        project_root=str(project_root),
+        gut_dirs=tuple(gut_dirs) if gut_dirs else (),
+        hook_intents=("test_mark",))
+    opts = runplan.RunOptions(channel="cold", parallelism=1,
+                              num_batches=1, bail=False)
+    obs = runplan.execute_run(
         spec, opts, timeout_s=timeout_s, project_root=str(project_root),
-        adapters=runplan.RunAdapters(cold_batch_runner=_cold_batch_runner),
-        machine_snapshot=roomy_machine_snapshot(),
-        perf_plan=nested_perf_plan())
-    return holder.get("r"), holder.get("w")
+        adapters=runplan.RunAdapters(cold_batch_runner=_cold_batch_runner))
+    reports = obs.leg_reports or []
+    stdout = "\n".join((rep.get("stdout") or "") for rep in reports)
+    stderr = "\n".join((rep.get("stderr") or "") for rep in reports)
+    rcs = [rep.get("rc") for rep in reports if rep.get("rc") is not None]
+    rc = next((x for x in rcs if x != 0), (rcs[0] if rcs else 1))
+    completed = subprocess.CompletedProcess(list(args), rc, stdout, stderr)
+    cap_status = next((rep.get("status") for rep in reports
+                       if rep.get("status") not in ("passed", "failed", None)),
+                      obs.execution_state)
+    completed.gqt_status = cap_status
+    return completed, {}
 
 
-__all__ = ["nested_perf_plan", "roomy_machine_snapshot", "run_gut_via_runplan"]
+__all__ = ["run_gut_via_runplan"]

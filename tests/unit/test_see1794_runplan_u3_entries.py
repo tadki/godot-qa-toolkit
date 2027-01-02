@@ -63,8 +63,8 @@ def test_d007_strict_ok_false_on_red_tests_with_attributed_failures(
         out = _fake_gut_output(
             "res://gherkin/generated/.gqt-run-u3/generated/test_alpha.gd",
             "test_alpha_s0", failed=True)
-        return runplan.RunObservation(
-            domain_evidence={"stdout": out, "stderr": "", "rc": 1})
+        return runplan.RunObservation(leg_reports=[
+            {"stdout": out, "stderr": "", "rc": 1, "status": "failed"}])
 
     monkeypatch.setattr(runplan, "execute_run", _fake_execute)
     record = suite_mod.run_suite_dir(root, sd)
@@ -80,9 +80,9 @@ def test_d007_strict_ok_false_on_red_tests_with_attributed_failures(
     assert env["failures"][0]["feature_key"] == "alpha"
     # rc=1 但无失败对 → 无证据失败反证
     monkeypatch.setattr(runplan, "execute_run",
-                        lambda *a, **k: runplan.RunObservation(
-                            domain_evidence={"stdout": "Run Summary\n",
-                                             "stderr": "", "rc": 1}))
+                        lambda *a, **k: runplan.RunObservation(leg_reports=[
+                            {"stdout": "Run Summary\n", "stderr": "",
+                             "rc": 1, "status": "failed"}]))
     no_pair = suite_mod.run_suite_dir(root, sd)
     assert no_pair["tests_green"] is False and no_pair["ok"] is False
 

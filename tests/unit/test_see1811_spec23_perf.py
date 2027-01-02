@@ -39,17 +39,25 @@ class TestSee1811Cr1bCoverageRiskPerf:
 
     @staticmethod
     def _stub_refresh_core(monkeypatch, locked_outcome):
-        from contextlib import nullcontext
-        from godot_qa_toolkit.attrmap import map_contract
-        from godot_qa_toolkit.attrmap import map_source
-        monkeypatch.setattr(map_contract, "status",
-                            lambda root, files=None: {"fresh": False})
-        monkeypatch.setattr(map_source, "_refresh_lock",
-                            lambda *a, **k: nullcontext())
-        monkeypatch.setattr(map_contract, "_refresh_locked",
-                            lambda *a, **k: dict(locked_outcome))
-        from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
-        bridge_warm_to_legacy_refresh(monkeypatch)
+        from godot_qa_toolkit.attrmap import ledger_entry as le
+
+        base_out = {
+            "fresh": True, "already_fresh": False,
+            "parallelism": {"shard_width": 6, "shard_width_source": "default: 6",
+                            "gherkin_shards": 4, "gherkin_shards_source": "default: 4"},
+            "executor": {},
+        }
+        if locked_outcome:
+            base_out.update(locked_outcome)
+        base_out["fresh"] = True
+        base_out["already_fresh"] = False
+        monkeypatch.setattr(le, "freshness_state",
+                            lambda *a, **k: {"present": True, "fresh": False})
+        monkeypatch.setattr("godot_qa_toolkit.attrmap.map_contract.view",
+                            lambda r: type("V", (), {"map_path": "ledger"})())
+        monkeypatch.setattr(le, "refresh_ledger",
+                            lambda *a, **k: dict(base_out))
+        monkeypatch.setattr(le, "target_universe", lambda r: ["src/a.gd"])
 
     @staticmethod
     def _assert_renewal_block(doc):
@@ -254,17 +262,23 @@ class TestSee1811Spec23R2:
             "§SPEC-023 R2 命令作用域 API 缺失")
 
     def _stub_refresh_core(self, monkeypatch):
-        from contextlib import nullcontext
-        from godot_qa_toolkit.attrmap import map_contract
-        from godot_qa_toolkit.attrmap import map_source
-        monkeypatch.setattr(map_contract, "status",
-                            lambda root, files=None: {"fresh": False})
-        monkeypatch.setattr(map_source, "_refresh_lock",
-                            lambda *a, **k: nullcontext())
-        monkeypatch.setattr(map_contract, "_refresh_locked",
-                            lambda *a, **k: {"fresh": True, "events": []})
-        from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
-        bridge_warm_to_legacy_refresh(monkeypatch)
+        from godot_qa_toolkit.attrmap import ledger_entry as le
+
+        base_out = {
+            "fresh": True, "already_fresh": False,
+            "parallelism": {"shard_width": 6, "shard_width_source": "default: 6",
+                            "gherkin_shards": 4, "gherkin_shards_source": "default: 4"},
+            "executor": {},
+        }
+        base_out["fresh"] = True
+        base_out["already_fresh"] = False
+        monkeypatch.setattr(le, "freshness_state",
+                            lambda *a, **k: {"present": True, "fresh": False})
+        monkeypatch.setattr("godot_qa_toolkit.attrmap.map_contract.view",
+                            lambda r: type("V", (), {"map_path": "ledger"})())
+        monkeypatch.setattr(le, "refresh_ledger",
+                            lambda *a, **k: dict(base_out))
+        monkeypatch.setattr(le, "target_universe", lambda r: ["src/a.gd"])
 
     def _coverage_envelope(self, monkeypatch, proj, gd, capsys):
         from godot_qa_toolkit.coverage import runner as coverage_runner

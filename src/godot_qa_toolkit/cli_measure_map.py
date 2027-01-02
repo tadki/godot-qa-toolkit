@@ -84,7 +84,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
                       "failures": [{"reason": str(e)}]})
     view = outcome.get("view")
     # B08-3a：臂状态取自账本统一查询 `ledger_entry.execution_evidence`（不再读
-    # view.doc/旧图投影）；`reason` 取刷新前账本状态（plan_brief 单源）的
+    # 旧图 view 上的 doc 投影）；`reason` 取刷新前账本状态（plan_brief 单源）的
     # `reason` 字段——`already_fresh=True` 的 fresh 响应不回显上次 reason。
     from godot_qa_toolkit.attrmap.ledger_entry import execution_evidence
     gh_state = _gherkin_arm_state(execution_evidence(root))

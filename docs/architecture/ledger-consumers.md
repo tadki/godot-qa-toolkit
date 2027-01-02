@@ -88,11 +88,27 @@ flowchart LR
 
 逐条取记录的公开入口现有 `ledger_store.current_records(root, lane=None, arm=None)` 与 `ledger_key` 的 `records_covering_file(root, rel)`、`expired_records_by_file(root, rel)`（后两个在入口 [contract.md](../contract.md) 的测试 seam 登记里属非契约承诺面，接入前要先定去留）；按文件整表反查目前没有独立公开查询，只有投影。
 
-## 5. 第 4 块接入映射（建议，未实现）
+## 5. 第 4 块接入映射（历史建议与 B08-3a 终态口径）
 
-以下接法是给 SEE-1807 的建议，未实现、未定稿，以该 issue 的实施计划与 Owner 裁决为准。共同前提是 D18 的终点：消费方应接尽接，运行期不再生成、读取、自检 `attribution-map.json`。
+> **口径更新（B08-3a，2027-01-02）**：本节下方 2026-12-27 版表格中「经 `view()` 取一次整图投影（`MapView.doc` 同键）」的建议**已被取代**。依据 Owner 2026-12-27 裁决（终态消费方不依赖 `MapView.doc` 旧表结构、只读账本统一查询接口，见 §SPEC-020）与 SEE-1807 B08 切源：B08-3a 起 `MapView` 实例已去除 `doc` 字段（`vars(v)` 仅 `project_root`/`map_path`），`map_read.view`/`map_status.status`/`map_contract.status`/`map_contract.view` 返回的 `MapView` 不再承载整图 JSON 投影；`map_contract.refresh` 薄委托 `ledger_entry.refresh_ledger` 原生闭环，不再导出 `attribution-map.json` 或调用 `project_legacy_doc`/`project_tables`/`export_legacy_map`。
 
-| 原消费方 / 读取字段 | 对应入口与字段映射 | 建议接法与注意事项 |
+下表为本批完成切换的门面终态口径与后续移交项（取代旧「经 `view()` 取整图投影」建议）：
+
+| 门面 / 消费入口 | 终态读取来源与返回契约 | 批次状态 |
+|---|---|---|
+| `map_read.view(root)` / `map_contract.view(root)` | 读 `ledger_entry.freshness_state` 判在场与新鲜；不新鲜/无账本抛 `MapContractError`（附 `.mismatches`/`.stale_records`），fresh 返回账本后端 `MapView`（无 `doc`，`map_path` 为 `<root>/.qa-cache/ledger-v1` 展示串） | B08-3a 已切 |
+| `MapView` 公开方法（`tests_for`/`executable_reds`/`gherkin_gate`/`projection_inputs`/`line_to_features`） | 全部薄委托 `ledger_entry` 公开查询（`target_selection_facts`+`verdict_facts`/`verdict_facts`/`gherkin_face_for`/`instrumentable_lines_of`/`line_to_features`），按旧返回结构薄适配 | B08-3a 已切 |
+| `map_status.status`（`map_contract.status`） | 薄委托 `ledger_entry.freshness_state`，返回 `{present, fresh, factors, would_refresh, scope, reason, last_cost, mismatches, stale_records, missing, targets}`，fresh 附 `view`；不再读旧图或导出快照 | B08-3a 已切 |
+| `map_status.map_preview_state` | 薄适配统一状态查询（目标经 `anchor_to_project_root` 锚定），三键 `{present, fresh, reason}`，词表 `map_missing`/`map_unusable`/`map_fresh`/`map_stale:<detail>` | B08-3a 已切 |
+| `map_contract.refresh` | 薄委托 `ledger_entry.refresh_ledger` 原生闭环；预算异常最先原样上抛、契约族透传、非契约异常转 `MapContractError("renewal pipeline failed (...)")`；成功 fresh 返回带账本 `MapView` | B08-3a 已切（D-003 `intolerant_config` 参数归 B08-3b） |
+| `cli_measure_map.cmd_measure_map_update` | 经 `map_contract.status`/`refresh` 取态与续新；Gherkin 臂状态从 `ledger_entry.execution_evidence` 的 `gherkin_state` 取 `state`/`invalid_reason`，`reason` 取刷新前 `status.reason`（`already_fresh=True` 零新键）；不读 `MapView.doc` | B08-3a 已切 |
+| `map_disclosure.warm_map_if_enabled` | 直接调 `ledger_entry.refresh_ledger` 原生入口；预算计划/perf 披露与 `refresh` 共用 `_run_refresh_with_map_perf` 单源 | B08-3a 已切 |
+| `verdict_source._prepare_*`/`_verify_prepared`、`ledger_renew` 旧环、`map_contract.prepare_map_for_baseline` | 本批未改 `verdict_source`/`ledger_renew` 旧模块；`prepare_map_for_baseline` 保留薄调 `refresh` 适配（S7 结构钉与测试引用），随旧续新死代码与 D-003 分类接线一并处理 | 移交 B08-3b |
+| `map_view._red_entries`/`check_view_contract`/`view_from_doc` 兼容壳 | 仍被旧模块引用或为兼容壳（`_red_entries` 当前 `src/` 外部调用 0；`check_view_contract` 被 `verdict_source`/`ledger_renew`/`ledger_projection` 引用；`view_from_doc` 被 `ledger_renew` 调用）；本批保留 def 不制造半删 import | 移交 B08-3b / B09 / B10 |
+
+以下为 2026-12-27 版原始建议表，仅作历史对照保留；凡写「经 `view()` 取投影」「投影视图 `MapView.doc`」的建议均已由上方终态口径取代，不再作为实施依据：
+
+| 原消费方 / 读取字段（历史建议） | 对应入口与字段映射（历史建议） | 建议接法与注意事项（历史） |
 |---|---|---|
 | `risk/map_measure.py::map_scan_measure`：整图 doc 与 `arms`、`tests_face`、`arms_state`、`instrumentable_lines` | `map_read.view()` 的 `MapView.doc`（投影同键） | 改为经 `view()` 取一次投影。保持单次装载（契约的装载计数锚）；不新鲜时的 `MapContractError` 转成现有具名 `run_error`。`arms_state.gut_full.probes_fired` 来自 `heads.meta.arms_state`，需确认写回链仍写入该键。`measure-risk.md`「单次装载」条须同 PR 改写 |
 | `mutation/testscan.py::_attribution_scripts_from_map`：`arms.gut_full.line_to_tests[rel]` | 按行查询 `map_read.line_to_features`，或投影的 `line_to_tests` | 改经 `view()`；现有语义是「映射不可读就不警示」，接入后要把 `MapContractError` 映射回 `None`，不能变成硬失败 |

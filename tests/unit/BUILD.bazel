@@ -4564,6 +4564,7 @@ pytest_test(
         "//src/godot_qa_toolkit:cli_mutation",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:shadowio",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",

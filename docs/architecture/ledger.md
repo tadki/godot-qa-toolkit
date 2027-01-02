@@ -93,7 +93,7 @@ flowchart LR
 | 有 heads 时读门只取 `records_state`，补跑后仍失配即具名失败、不调整图全量重建 | `tests/unit/test_see1794_env_disclosure.py` 的 `test_verification3_still_stale_named_failure_no_full`；`tests/unit/test_see1794_ledger_read_api.py` 的 `test_r3_still_stale_named_failure_no_export_no_fallback` |
 | `export_legacy_map` 只在记录全 fresh 时写盘 | `tests/unit/test_see1794_ledger_projection.py` 的 `test_export_only_when_fresh_and_atomic` |
 | `_heads_lock` 只对锁竞争重试，其它 IO 错误立即上抛 | `tests/unit/test_see1806_heads_lock.py` 的 `test_non_contention_io_error_raises_immediately`、`test_contention_errnos_still_poll` |
-| 当前测试标记关闭时 argv、请求文件与工程树逐字节不变 | `tests/unit/test_see1806_test_marker.py` 的 `test_cold_argv_off_byte_identical`、`test_leg_request_writes_key_only_when_on` |
+| 当前测试标记关闭时 argv、请求文件与工程树逐字节不变 | `tests/unit/test_see1806_test_marker_part02.py` 的 `test_cold_argv_off_byte_identical`、`test_leg_request_writes_key_only_when_on` |
 
 ## 4. 判据单源
 

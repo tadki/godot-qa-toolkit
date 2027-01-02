@@ -244,6 +244,9 @@ def test_shared_red_comparison_green_arm_valid_no_second_round(
     tf = out["test_failures"]
     assert tf["instrumentation_intolerant"] and tf["new"] == []
     assert out["gherkin_comparison"]["green"] == ["k2"]
+    assert out["arm_fail_pairs"] == []
+    assert out["arm_failures"] == []
+    assert out["new_pairs"] == []
 
 
 def test_shared_red_comparison_red_absorbed(tmp_path, monkeypatch):
@@ -254,6 +257,9 @@ def test_shared_red_comparison_red_absorbed(tmp_path, monkeypatch):
     assert out["state"] == "valid"
     tf = out["test_failures"]
     assert tf["pre_existing_failures"] and tf["new"] == []
+    assert out["arm_fail_pairs"] == []
+    assert out["arm_failures"] == []
+    assert out["new_pairs"] == []
 
 
 def test_shared_red_comparison_no_evidence_stays_invalid(
@@ -265,6 +271,8 @@ def test_shared_red_comparison_no_evidence_stays_invalid(
     assert out["state"] == "invalid"
     assert out["invalid_reason"] == "new_failures"
     assert out["process_fallbacks"] == []
+    assert out["arm_failures"] == ["test_k2"] or out["arm_failures"] == ["test_bad"]
+    assert out["arm_fail_pairs"] and len(out["new_pairs"]) == len(out["arm_fail_pairs"])
 
 
 def test_comparison_json_serializable(tmp_path, monkeypatch):

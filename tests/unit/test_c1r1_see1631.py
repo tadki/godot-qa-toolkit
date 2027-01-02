@@ -53,6 +53,9 @@ def test_comparison_green_routes_to_intolerance_lane_and_valid(tmp_path, monkeyp
     assert draft[0]["name"] == "test_s0" and draft[0]["reason"]
     rec = result["reconciliation"]
     assert rec["executed"] is False and rec["ok"] is None
+    assert result["arm_fail_pairs"] == []
+    assert result["arm_failures"] == []
+    assert result["new_pairs"] == []
 
     # 接线守卫：公开入口 runner.run_mutation 经真身变异腿走到 cold.run_once
     from godot_qa_toolkit.mutation import runner as _rmod
@@ -92,6 +95,9 @@ def test_comparison_red_absorbed_as_pre_existing_valid(tmp_path, monkeypatch):
     assert tf["pre_existing_failures"] == [f"{pair_script}::test_s0"]
     assert tf["new"] == []
     assert tf["instrumentation_intolerant"] == []
+    assert result["arm_fail_pairs"] == []
+    assert result["arm_failures"] == []
+    assert result["new_pairs"] == []
 
     # 接线守卫：公开入口 run_mutation 经 runner_plan._run_baseline 真身走到 cold.run_once
     from godot_qa_toolkit.mutation import runner_batch as _rb_mod
@@ -130,6 +136,9 @@ def test_comparison_no_evidence_keeps_arm_invalid(tmp_path, monkeypatch):
     assert result["state"] == "invalid"
     assert result["invalid_reason"] == "new_failures"
     assert result["test_failures"]["new"] == ["test_s0"]
+    assert result["arm_fail_pairs"] == [f"{pair_script}::test_s0"]
+    assert result["arm_failures"] == ["test_s0"]
+    assert result["new_pairs"] == [f"{pair_script}::test_s0"]
 
 
 def test_observed_failed_keys_scoped_to_groups():

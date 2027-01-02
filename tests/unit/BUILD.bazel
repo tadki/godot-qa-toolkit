@@ -455,10 +455,9 @@ pytest_test(
     name = "test_c3_map_contract_see1631",
     srcs = ["test_c3_map_contract_see1631.py"],
     deps = [
-        "//src/godot_qa_toolkit:map_plan",
         "//src/godot_qa_toolkit/attrmap",
-        "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -5346,6 +5345,7 @@ pytest_test(
     name = "test_see1782_hardener_core",
     srcs = ["test_see1782_hardener_core.py"],
     deps = [
+        ":gherkin_fixtures",
         ":map_contract_fixtures",
         "//src/godot_qa_toolkit:map_decision",
         "//src/godot_qa_toolkit:map_errors",
@@ -5354,6 +5354,7 @@ pytest_test(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/coverage:mapping",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )

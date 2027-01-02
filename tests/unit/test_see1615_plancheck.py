@@ -215,7 +215,7 @@ def test_map_preview_fresh_with_cwd_relative_target(tmp_path, monkeypatch):
     from tests.unit.attribution_fixtures import write_map
     # §SPEC-029：宇宙全集绑定（autoload/game.gd 为生产文件）
     write_map(root, {"utils/calc.gd": [], "autoload/game.gd": []},
-              legacy_compat=True)
+              legacy_compat=False)
     monkeypatch.chdir(tmp_path)  # CWD≠root
     st = map_preview_state(str(root), "utils/calc.gd")
     assert st["present"] is True and st["fresh"] is True
@@ -231,7 +231,7 @@ def test_map_preview_stale_reason_prefix_named(tmp_path, monkeypatch):
 
     root = _healthy_project(tmp_path, monkeypatch)
     from tests.unit.attribution_fixtures import write_map
-    write_map(root, {"utils/calc.gd": []}, legacy_compat=True)
+    write_map(root, {"utils/calc.gd": []}, legacy_compat=False)
     _write(root, "utils/calc.gd", "extends RefCounted\n# drift\n")
     monkeypatch.chdir(tmp_path)
     st = map_preview_state(str(root), "utils/calc.gd")

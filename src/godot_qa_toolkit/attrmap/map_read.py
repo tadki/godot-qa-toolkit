@@ -23,60 +23,41 @@ from __future__ import annotations
 from pathlib import Path
 
 from godot_qa_toolkit.map_error_types import MapContractError
-from godot_qa_toolkit.attrmap.map_status import status
 from godot_qa_toolkit.attrmap.map_view import MapView
 
 
 def view_from_doc(project_root: str, doc: dict, map_path: str = "") -> MapView:
-    """用已对齐文档构造薄只读视图（构造期三断言单源；写回收口用）。"""
-    return MapView(str(Path(project_root).resolve()), doc,
-                   map_path=map_path)
+    """B08-3b 兼容壳：`ledger_renew._run_increment` 旧增量路径仍在调用。
+    `doc` 形参保留签名兼容、B08-3a 起不再进入视图（视图零 `doc`），语义
+    改经账本构造校验；旧路径退役时随调用点一并删除（B08-3b）。"""
+    return MapView(str(Path(project_root).resolve()), map_path=map_path)
 
 
 def view(project_root: str) -> MapView:
     """C3-R18（定案 22）：只读取视图的唯一入口（零续新、零写盘）——
-    map 模块之外不得裸读/自行查路径。P3d 起唯一实现在本只读层
-    （`map_contract.view` 为公共门面再导出）。
-
-    fresh 且三断言通过 → MapView（含 map_path 披露）；不新鲜、缺键、
-    视图构造失败 → 具名 `MapContractError`（消费方按不新鲜处理，由
-    prepare 重建）；SEE-1805 起异常附 `mismatches`/`stale_records`。"""
-    # map_path / _load_map_doc 为函数内延迟 import（读侧装载单源在
-    # map_source；装载打桩点在 map_status / map_contract 模块属性）
-    # ——不是冗余绑定。
-    from godot_qa_toolkit.attrmap.map_source import map_path
+    B08-3a 起薄委托 `ledger_entry.freshness_state` 判在场/新鲜，fresh 时
+    产出账本后端 `MapView`（`map_path` 为账本标识展示串，P3：禁
+    open/stat）；无账本或不新鲜抛具名 `MapContractError`，异常携带
+    `mismatches`/`stale_records`（消费方按不新鲜处理，由 prepare 重建）。"""
+    from godot_qa_toolkit.attrmap.ledger_entry import freshness_state
+    from godot_qa_toolkit.attrmap.ledger_store import LEDGER_DIR_REL
 
     root = str(Path(project_root).resolve())
-    st = status(root, [])
-    from godot_qa_toolkit.attrmap.ledger_store import read_heads
-
-    if st.get("fresh") and isinstance(st.get("view"), MapView):
-        return st["view"]
-    path = map_path(Path(root))
-    if not path and read_heads(root) is None:
+    st = freshness_state(root)
+    if not st.get("present"):
         raise MapContractError(
-            "no attribution map at the default location — run any gqt "
-            "command with preparation (e.g. measure coverage) to build it")
+            "no attribution map at the default location (ledger missing) — "
+            "run any gqt command with preparation (e.g. measure coverage) "
+            "to build it")
     if not st.get("fresh"):
         err = MapContractError(
             "attribution map is not fresh: "
             + "; ".join(st.get("factors") or []))
-        err.mismatches = st.get("mismatches") or list(
-            st.get("factors") or [])
-        err.stale_records = st.get("stale_records")
+        err.mismatches = list(st.get("mismatches") or [])
+        err.stale_records = list(st.get("stale_records") or [])
         raise err
-    try:
-        from godot_qa_toolkit.attrmap.map_source import _load_map_doc
-        doc = _load_map_doc(root)
-        return MapView(root, doc, map_path=path)
-    except MapContractError as e:
-        # 契约自洽缺口（R15/定案 22）：判定新鲜但视图构造失败 → 视为
-        # 不新鲜（由 prepare 重建），不要求用户手删地图。
-        from godot_qa_toolkit.map_error_types import carry_failure_attrs
-
-        raise carry_failure_attrs(MapContractError(
-            "attribution map judged fresh but view construction failed "
-            "— treating as stale; prepare will rebuild"), e) from e
+    # P3：`map_path` 仅作展示披露（账本标识），严禁当文件路径使用。
+    return MapView(root, map_path=f"{root}/{LEDGER_DIR_REL}")
 
 
 def line_to_features(project_root: str, rel: str, line: int) -> dict:

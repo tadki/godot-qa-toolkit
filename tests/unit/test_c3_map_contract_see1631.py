@@ -49,48 +49,69 @@ def _doc(**over) -> dict:
 # --------------------------------------------------------------------------
 
 def test_view_spec025_missing_verdict_table_rejected():
+    # B08-3a (b)：构造不再收整图 doc；三断言纯函数单源保留至 B08-3b，断言不变
+    from godot_qa_toolkit.attrmap.map_view import check_view_contract
+
     doc = _doc()
     del doc["test_verdicts"]
     with pytest.raises(MapContractError) as ei:
-        MapView("/p", doc)
+        check_view_contract(doc)
     assert "§SPEC-025" in str(ei.value)
 
 
 def test_view_spec028_dropped_residue_rejected():
+    from godot_qa_toolkit.attrmap.map_view import check_view_contract
+
     doc = _doc(increment={"gherkin_dropped_features": ["qa_gen_07"]},
                test_verdicts={
                    "gherkin://feature/qa_gen_07::s0_01": {"verdict": "green"},
                    "res://tests/unit/test_a.gd::t1": {"verdict": "green"}})
     with pytest.raises(MapContractError) as ei:
-        MapView("/p", doc)
+        check_view_contract(doc)
     assert "§SPEC-028" in str(ei.value)
 
 
 def test_view_spec028_no_residue_accepted():
+    from godot_qa_toolkit.attrmap.map_view import check_view_contract
+
     doc = _doc(increment={"gherkin_dropped_features": ["qa_gen_07"]},
                test_verdicts={
                    "gherkin://feature/keep::s0": {"verdict": "green"}})
-    MapView("/p", doc)  # 不抛 = 无残留
+    check_view_contract(doc)  # 不抛 = 无残留
 
 
 def test_view_spec015_invalid_arm_edges_rejected():
+    from godot_qa_toolkit.attrmap.map_view import check_view_contract
+
     doc = _doc(arms_state={"gut_full": {"state": "valid"},
                            "gherkin": {"state": "invalid"}},
                arms={"gut_full": {"test_to_lines": {}},
                      "gherkin": {"test_to_lines": {"x": {}}}})
     with pytest.raises(MapContractError) as ei:
-        MapView("/p", doc)
+        check_view_contract(doc)
     assert "§SPEC-015" in str(ei.value)
 
 
-def test_view_accessors():
-    view = MapView("/p", _doc())
+def test_view_accessors(tmp_path):
+    # B08-3a (a)：账本种子供面；断言值与原夹具一致（pre_existing 红、可插桩行）
+    from tests.support import ledger_seed as seed
+
+    proj = seed.make_project(tmp_path, "mv_acc", files={
+        "src/calc.gd": "extends RefCounted\nfunc f():\n\treturn 1\n",
+        "tests/unit/test_a.gd": seed.gut_src(["t1"]),
+    }, features=())
+    rec = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                        "res://tests/unit/test_a.gd", {"src/calc.gd": [9]},
+                        verdict="red", classification="pre_existing")
+    seed.seed_ledger(proj, [rec],
+                     instrumentable_lines={"src/calc.gd": [9, 10]})
+    view = MapView(str(proj), map_path="ledger-v1")
     reds = view.executable_reds()
     assert "res://tests/unit/test_a.gd::t1" in reds
     cls, script, name = reds["res://tests/unit/test_a.gd::t1"]
     assert cls == "pre_existing" and script == "res://tests/unit/test_a.gd"
     assert view.projection_inputs("src/calc.gd") == [9, 10]
-    view.gherkin_gate("src/calc.gd")  # invalid 门控不抛即合格（None=缺席）
+    view.gherkin_gate("src/calc.gd")  # 门控查询不抛即合格（None=缺席）
 
 
 
@@ -104,40 +125,44 @@ def test_status_missing_map_create(tmp_path):
     st = status(str(root), [])
     assert st["present"] is False
     assert st["would_refresh"] == "create"
-    assert st["factors"], "缺失因素具名"
+    # B08-3a (b)：缺失具名披露单源在 reason（`map_missing`），账本统一状态
+    # `_status_missing` 的 factors 为失配明细列表（无失配时 []）
+    assert st["fresh"] is False and st["reason"] == "map_missing"
 
 
 def test_status_stale_per_factor_named(tmp_path, monkeypatch):
-    import godot_qa_toolkit.attrmap.map_status as ms
-    root = tmp_path / "p"
-    root.mkdir()
-    doc = _doc()
-    doc["tests_face"]["tests/unit/test_a.gd"] = "deadbeef"
-    monkeypatch.setattr(ms, "_load_map_doc", lambda r: doc)
-    st = status(str(root), ["src/calc.gd"])
+    from tests.support import ledger_seed as seed
+
+    proj = seed.make_project(tmp_path, "st_fac", files={
+        "src/calc.gd": "extends RefCounted\nfunc f():\n\treturn 1\n",
+        "tests/unit/test_a.gd": seed.gut_src(["t1"]),
+    }, features=())
+    rec = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                        "res://tests/unit/test_a.gd", {"src/calc.gd": [2]})
+    seed.seed_ledger(proj, [rec])
+    # B08-3a (b)：过期判据单源在账本记录失配（生产内容漂移）而非旧 tests_face 六面
+    (proj / "src" / "calc.gd").write_text(
+        "extends RefCounted\nfunc f():\n\treturn 2\n", encoding="utf-8")
+    st = status(str(proj), ["src/calc.gd"])
     assert st["present"] is True and st["fresh"] is False
     assert st["would_refresh"] in ("increment", "full")
-    assert any("tests_face" in f for f in st["factors"])
+    assert st["mismatches"] and any("src/calc.gd" in f for f in st["factors"])
     assert st["last_cost"] in ("unknown",) or isinstance(
         st["last_cost"], (int, float))
 
 
-def test_status_last_cost_from_increment(tmp_path, monkeypatch):
-    import godot_qa_toolkit.attrmap.map_status as ms
-    from godot_qa_toolkit.map_plan import FactorReport, PlanInputs
+def test_status_last_cost_from_increment(tmp_path):
+    from tests.support import ledger_seed as seed
 
-    root = tmp_path / "p"
-    root.mkdir()
-    doc = _doc(increment={"arm_exec_s": 12.5})
-    monkeypatch.setattr(ms, "_load_map_doc", lambda r: doc)
-    monkeypatch.setattr(ms, "_assert_map_arm_valid", lambda d: None)
-    monkeypatch.setattr(ms, "_assert_map_schema", lambda d: None)
-    # C3-R32：因素收集器替换 `_factor_report`（收集 + 计划同源）
-    monkeypatch.setattr(ms, "_collect_factors",
-                        lambda r, d, f: ([], [], []))
-    monkeypatch.setattr(ms, "_collect_plan_inputs",
-                        lambda r, d, c, s, due: (PlanInputs(), []))
-    st = status(str(root), ["src/calc.gd"])
+    proj = seed.make_project(tmp_path, "last_cost", files={
+        "src/calc.gd": "extends RefCounted\nfunc f():\n\treturn 1\n",
+        "tests/unit/test_a.gd": seed.gut_src(["t1"]),
+    }, features=())
+    rec = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                        "res://tests/unit/test_a.gd", {"src/calc.gd": [2]})
+    # B08-3a (b)：成本口径 `heads.meta.increment.arm_exec_s` 同旧函数，账本种子供面
+    seed.seed_ledger(proj, [rec], meta_extra={"increment": {"arm_exec_s": 12.5}})
+    st = status(str(proj), ["src/calc.gd"])
     assert st["fresh"] is True and st["would_refresh"] is None
     assert st["last_cost"] == 12.5
 
@@ -148,24 +173,21 @@ def test_status_last_cost_from_increment(tmp_path, monkeypatch):
 
 def test_refresh_already_fresh_merges(tmp_path, monkeypatch):
     import godot_qa_toolkit.attrmap.map_contract as mc
+    from godot_qa_toolkit.attrmap import ledger_entry as le
 
-    doc = _doc()
-    monkeypatch.setattr(mc, "status",
-                        lambda r, f: {"present": True, "fresh": True,
-                                      "factors": [], "would_refresh": None,
-                                      "scope": [], "last_cost": "unknown"})
-    monkeypatch.setattr(mc, "_load_map_doc", lambda r: doc)
-    # C3-R20 迁移（A4）：refresh 的 fresh 分支带 `map_path` 披露构造
-    # 视图——替身接收并回传同 kwargs（map_path 由函数内 import 解析，
-    # 打桩点在 truth_select 模块属性）
-    import godot_qa_toolkit.mutation.truth_select as _ts
-    monkeypatch.setattr(ams, "map_path", lambda p: "/resolved/map.json")
-    monkeypatch.setattr(mc, "MapView",
-                        lambda r, d, map_path="/resolved/map.json":
-                        ("VIEW", map_path))
+    # B08-3a (b)：薄门面 fresh 预检走 `le.freshness_state`；fresh 时不调
+    # `le.refresh_ledger`（零腿零写）且返回 `view(root)` 结果（保护意图不变）
+    monkeypatch.setattr(le, "freshness_state",
+                        lambda r, *a, **k: {"present": True, "fresh": True})
+
+    def _no_refresh(*a, **k):
+        raise AssertionError("already_fresh must not run native legs")
+
+    monkeypatch.setattr(le, "refresh_ledger", _no_refresh)
+    monkeypatch.setattr(mc, "view", lambda r: ("VIEW", "ledger-v1"))
     result = mc.refresh("/p", ["src/calc.gd"])
     assert result["fresh"] is True and result["already_fresh"] is True
-    assert result["view"] == ("VIEW", "/resolved/map.json")
+    assert result["view"] == ("VIEW", "ledger-v1")
 
 
 def test_refresh_failure_leaves_old_bytes(tmp_path, monkeypatch):
@@ -173,19 +195,21 @@ def test_refresh_failure_leaves_old_bytes(tmp_path, monkeypatch):
     旧图字节不变（不装半成品）。"""
     import godot_qa_toolkit.attrmap.map_contract as mc
 
-    monkeypatch.setattr(mc, "status",
-                        lambda r, f: {"present": True, "fresh": False,
-                                      "factors": ["x"], "would_refresh":
-                                      "increment", "scope": ["x"],
-                                      "last_cost": "unknown"})
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+
+    monkeypatch.setattr(le, "freshness_state",
+                        lambda r, *a, **k: {"present": True, "fresh": False,
+                                            "factors": ["x"]})
+
     def boom(*a, **k):
         raise RuntimeError("renewal backend failed")
-    # status 判 stale（increment 范围）→ 阶梯走增量入口（refresh 函数内
-    # 延迟 import verdict_source 符号——patch 源模块属性）
-    import godot_qa_toolkit.attrmap.verdict_source as vs
-    monkeypatch.setattr(vs, "_prepare_increment_renewal", boom)
-    monkeypatch.setattr(vs, "_prepare_full_rebuild", boom)
-    monkeypatch.setattr(vs, "_prepare_build_missing", boom)
-    with pytest.raises((MapContractError, RuntimeError)) as ei:
-        mc.refresh("/p", ["src/calc.gd"])
-    assert "renewal" in str(ei.value) or "still stale" in str(ei.value)
+    # B08-3a (b)：薄门面直接调 `le.refresh_ledger`，非契约异常在门面边界
+    # 转 `MapContractError("renewal pipeline failed (...)")`；既有文件
+    # 字节不变（保护意图与原用例相同）
+    monkeypatch.setattr(le, "refresh_ledger", boom)
+    keep_file = tmp_path / "keep.json"
+    keep_file.write_text('{"old": true}', encoding="utf-8")
+    with pytest.raises(MapContractError) as ei:
+        mc.refresh(str(tmp_path), ["src/calc.gd"])
+    assert "renewal" in str(ei.value) and "renewal backend failed" in str(ei.value)
+    assert keep_file.read_text(encoding="utf-8") == '{"old": true}'

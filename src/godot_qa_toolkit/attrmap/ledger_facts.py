@@ -9,6 +9,44 @@ from pathlib import Path
 from godot_qa_toolkit.attrmap import ledger_store as ls
 
 
+def tests_face_snapshot(project_root) -> dict:
+    """续新前 tests_face 足迹（B08-3a：face-events 对账单源；薄读
+    `heads.meta.tests_face`）。无账本/缺键 `{}`。只读零写盘。"""
+    heads = ls.read_heads(project_root)
+    meta = (heads or {}).get("meta") or {}
+    tf = meta.get("tests_face")
+    return dict(tf) if isinstance(tf, dict) else {}
+
+
+def tests_for_target(project_root, rel) -> "tuple[list[str], list[str]]":
+    """目标 → (test scripts, ambiguous)（B08-3a：`MapView.tests_for` 与
+    旧图 `tests_for_target` 同一中介语义的账本单源）。
+
+    事实包（`target_selection_facts`）行事实候选（line_scripts ∪
+    script_rows）取 basename，经盘上 tests 树注册表（`verdict_facts`
+    的 `scripts_by_name`，与旧 `_test_scripts_by_name` 同一口径）展开：
+    缺失名跳过、多路径记歧义，不猜。只读零写盘。"""
+    facts = target_selection_facts(project_root, rel)
+    pack = facts.get("pack") or {}
+    candidates = ({s for ss in (pack.get("line_scripts") or {}).values()
+                   for s in ss}
+                  | set(pack.get("script_rows") or {}))
+    names = {Path(s.partition("::")[0]).name for s in candidates}
+    from godot_qa_toolkit.attrmap.ledger_entry import verdict_facts
+
+    by_name = verdict_facts(project_root).get("scripts_by_name") or {}
+    scripts: "list[str]" = []
+    ambiguous: "list[str]" = []
+    for name in sorted(names):
+        paths = by_name.get(name)
+        if not paths:
+            continue
+        if len(paths) > 1:
+            ambiguous.append(name)
+        scripts.extend(paths)
+    return scripts, ambiguous
+
+
 def target_selection_facts(project_root, rel) -> dict:
     """单目标选面事实包（SEE-1840 B08-1 查询单源）：一次装载（heads +
     当前指针记录）同时给出统一新鲜状态（R+M+T，全量评估恰一次）与该

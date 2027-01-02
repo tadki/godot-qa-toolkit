@@ -199,6 +199,6 @@ def test_mutation_inputs_line_to_tests_and_functions_probe_only(
     assert arm["test_to_lines"][IDENT] == {"prod.gd": [2]}
     from godot_qa_toolkit.attrmap import map_view
 
-    v = map_view.MapView(str(proj), doc)
+    v = map_view.MapView(str(proj))
     assert v.executable_reds() == {}
     assert v.projection_inputs("prod.gd") == [2, 3, 4]

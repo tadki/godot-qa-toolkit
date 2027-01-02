@@ -131,7 +131,7 @@ class TestSpec007LineToFeatures:
                                        "timeout_s", "renew_budget_s",
                                        "shard_width", "gherkin_shards"]
         assert _params(map_view.MapView.__init__) == \
-            ["self", "project_root", "doc", "map_path"]
+            ["self", "project_root", "map_path"]
         assert _params(map_view.MapView.tests_for) == ["self", "rel"]
         assert _params(map_view.MapView.executable_reds) == ["self"]
         assert _params(map_view.MapView.gherkin_gate) == ["self", "rel"]

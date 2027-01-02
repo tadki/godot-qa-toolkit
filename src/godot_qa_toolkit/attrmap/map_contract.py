@@ -1,42 +1,34 @@
 """SEE-1631 §SPEC-032（D1 定案）：map 模块的使用契约——对外只有两个
-维护动作 `status`（只读）与 `refresh`（prepare 专用），fresh 时返回薄
-只读视图 `MapView`（只作为返回值，消费方不得从裸路径自行构造绕过判定）。
+维护动作 `status`（只读）与 `refresh`（prepare 专用）；B08-3a 起两者
+均薄委托账本统一接口（status → `ledger_entry.freshness_state`；
+refresh → `ledger_entry.refresh_ledger` 原生闭环），`view` 薄委托
+`map_read.view` 的账本后端 `MapView`。
 
-- `status`：零续新、零 GUT、零 import、零写盘；按 map 自身输入全集判
-  新鲜（§SPEC-029 全集对账），逐因素具名漂移与不可定位原因；
-  `would_refresh` 含范围与最近一次实测成本或 "unknown"。
-- `refresh`：prepare 专用——内部决定 create/increment/full；锁内先
-  status 复检 fresh 即合并返回；失败或复检仍 stale 时具名失败且旧图
-  字节不变（原子装填由既有 ensure_map/increment 原子写承担）。
-- `MapView` 构造期三断言（QA 反例转常驻测试）：§SPEC-025 verdict 表
-  在场、§SPEC-028 dropped 无残留、§SPEC-015 invalid 臂边不出场。
-
-运行期唯一门仍是既有 `_assert_fresh` 五查；消费方自行解析裸 map JSON
-属于违反契约（评审面）。"""
+- `status`：薄委托函数（见函数体）；`view`：再导出（唯一实现在 map_read）。
+- `refresh`：prepare 专用——并行度/预算解析与 perf 登记披露在本门面，
+  执行本体是原生闭环；异常契约见 `refresh` docstring。
+- 纯解析函数（`resolve_global_godot_slots`/`resolve_map_shard_width`/
+  `resolve_map_gherkin_shards`/`resolve_renew_budget_s`）与
+  `prepare_map_for_baseline` 薄适配器原位保留（原生闭环与外部模块仍在
+  消费；check_see1654 s7 结构钉要求其薄委托 `refresh`）。
+- `line_to_features`/`select_tests` 薄委托统一选测/行查询单源。
+"""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 from godot_qa_toolkit.map_error_types import MapContractError
-from godot_qa_toolkit.map_plan import RefreshPlan
-from godot_qa_toolkit.attrmap.map_fresh import BaselineSourceError, assert_map_fresh
+from godot_qa_toolkit.map_error_types import BaselineSourceError  # noqa: F401 — prepare_map_for_baseline 兼容出口
 # P3c（r2.5）：status 全文与计划构建迁 `map_status`（只读层）——本门面
-# 只再导出公共 `status` 并消费其 `_build_plan`（refresh 与 status 的
-# 唯一决策来源）；P3d（r2.6）起 `view` 同为再导出（唯一实现在
-# map_read）——公共入口中仅 `refresh` 经本模块全局消费 `status`。
-from godot_qa_toolkit.attrmap.map_status import _build_plan, status
-from godot_qa_toolkit.attrmap.map_source import _load_map_doc
+# B08-3a：`status` 薄委托只读层 `map_status.status`（唯一实现）。
 # P3d（r2.6）：只读视图入口迁 `map_read`（coverage/mutation/risk 等只读
 # 消费方改走 map_read.view）；MapView 过渡子类撤销——map_source 已退出
 # 跨域环，`map_view→map_source` 计划边落图、tests_for/gherkin_gate 并入
 # 基类，本门面只再导出单一 MapView 类（`map_contract.MapView is
 # map_view.MapView`）。
 from godot_qa_toolkit.attrmap.map_read import view  # noqa: F401 — 公共门面再导出（唯一实现在 map_read，P3d r2.6）
-from godot_qa_toolkit.attrmap.map_view import MapView
-from godot_qa_toolkit.map_facts import features_disk_sha256
 from godot_qa_toolkit.map_facts import ATTRIBUTION_SCHEMA  # noqa: F401 — schema 词汇再导出（唯一定义 map_facts，SEE-1771 H2）
-from godot_qa_toolkit.attrmap.map_source import map_path
 # SEE-1805 D11：`line_to_features` 再导出；`select_tests` 按 C1 改为薄委托函数
 # 指向 `ledger_select` 统一选测单源（与其它门面同一实现）。
 from godot_qa_toolkit.attrmap.ledger_query import line_to_features  # noqa: F401
@@ -55,13 +47,7 @@ def select_tests(project_root: str, changed_files=None, *,
         env_subkey_provider=env_subkey_provider)
 
 
-# ─── P3c/P3d（r2.5/r2.6）迁出说明 ───
-# status 全文与随迁 helpers 迁 `attrmap/map_status.py`（P3c）；
-# `view` 迁 `attrmap/map_read.py`（P3d）；`map_preview_state` 同步自
-# map_source 迁入只读层——map_source→map_contract 回接边断开
-# （map_source 出环）。本门面对外入口 `status`/`view`/`refresh` 不变：
-# status/view 为再导出，refresh 保留阶梯本体、只正向调用
-# verdict_source 的 `_prepare_*` 执行函数。
+# B08-3a：旧阶梯已删——`refresh` 薄委托原生闭环，旧注释链随之清理。
 
 
 ENV_MAP_RENEW_BUDGET_S = "GQT_MAP_RENEW_BUDGET_S"
@@ -106,6 +92,10 @@ def _resolve_map_parallel(explicit: "int | str | None", env_name: str,
         return default, (f"explicit env {env_name}={raw} invalid, "
                          f"fallback to default: {default}")
     return default, f"default: {default}"
+
+
+from godot_qa_toolkit.attrmap.map_status import status  # noqa: F401 — 公共门面再导出（唯一实现在 map_status；薄门面无分支）
+from godot_qa_toolkit.attrmap.map_view import MapView  # noqa: F401 — 公共门面再导出（与 map_view.MapView 同一类对象）
 
 
 def resolve_global_godot_slots() -> "tuple[int, str]":
@@ -190,14 +180,6 @@ def prepare_map_for_baseline(project_root: str, files: list[str],
     return _verify_prepared(project_root, files)
 
 
-def _load_map_doc_quiet(root: str) -> "dict | None":
-    """续新前 map 文档只读装载；缺失/损坏 → None（事件面按无证据）。"""
-    try:
-        return _load_map_doc(root)
-    except Exception:  # noqa: BLE001 — 证据缺席即不推断变更
-        return None
-
-
 def _capture_face_events(root: str, files: list, doc: "dict | None") -> None:
     """SEE-1726 §SPEC-002：prepare 段登记 tests-face 变更事件（run-local、
     仅进程内；不落盘、不写 resume verdict/cache）。
@@ -212,524 +194,92 @@ def _capture_face_events(root: str, files: list, doc: "dict | None") -> None:
         return
 
 
-def _verify_loaded_doc(root: str, files: "list[str]") -> dict:
-    """装填后校验单源（SEE-1805 R3：refresh 尾部与全量回退复检共用同一
-    私有校验器）：``assert_map_fresh`` + ``test_verdicts`` 在场；文案与
-    ``BaselineSourceError`` 包装结构不变（复检仍 stale → 具名失败）。"""
-    try:
-        doc = _load_map_doc(root)
-        assert_map_fresh(root, doc, files)
-        if "test_verdicts" not in doc:
-            raise MapContractError(
-                "refresh produced a map without `test_verdicts` "
-                "(§SPEC-025 table conservation violated)")
-    except BaselineSourceError as e:
-        raise MapContractError(
-            f"refresh still stale after renewal (old map bytes "
-            f"unchanged on failure paths): {e}") from e
-    return doc
-
-
-def _get(doc, key):
-    """缺安全读取（不设默认）：``(doc or {}).get(key)``。"""
-    return (doc or {}).get(key)
-
-
-def _of(doc, key) -> dict:
-    """缺安全字典读取：``(doc or {}).get(key) or {}``。"""
-    return _get(doc, key) or {}
-
-
-def _arm_shape_real(doc) -> bool:
-    """``arms.gut_full`` 携带两行事实键（残缺桩不触发收口）。"""
-    arm = (doc or {}).get("arms", {}).get("gut_full")
-    if not isinstance(arm, dict) or "test_to_lines" not in arm \
-            or "script_to_lines" not in arm:
-        return False
-    return True
-
-
-def _faces_are_sha(doc) -> bool:
-    """快照面摘要全部为 sha256 十六进制摘要。"""
-    import re as _re
-
-    hex64 = _re.compile(r"^[0-9a-f]{64}$")
-    for key in ("file_sha256", "tests_face"):
-        face = _get(doc, key)
-        if not isinstance(face, dict) or not face:
-            return False
-        if any(not hex64.match(str(v)) for v in face.values()):
-            return False
-    return True
-
-
-def _is_real_arm_product(doc: dict) -> bool:
-    """settle 的「真实产物」判定（§6 收紧预案）：arms.gut_full 含行事实
-    键且快照面摘要为 sha256 十六进制摘要——既有路由测试的桩/伪造形态
-    （残缺键、占位摘要）不触发账本收口（真实建图/增量写侧一律
-    hexdigest，该口径不可能漏掉真产物）。"""
-    if not _arm_shape_real(doc):
-        return False
-    return _faces_are_sha(doc)
-
-
-def _arms_baseline_absent(before_doc) -> bool:
-    """before_doc 无 ``arms.gut_full`` dict（首轮建图/不可读重建）。"""
-    return not isinstance(_get(before_doc, "arms"), dict) or \
-        not isinstance(_get(_get(before_doc, "arms"),
-                            "gut_full"), dict)
-
-
-def _full_arms_for(root: str, before_doc: "dict | None",
-                   files: "list[str]") -> "set[str]":
-    """settle 的全量臂集合：首轮建图/不可读重建 → 两臂全量；否则按
-    before_doc（续新前基线）取 ``_build_plan`` 预言——``face=universe``
-    或对应臂 ``action=full`` 才算整臂全量（与阶梯实际动作同源）。"""
-    if _arms_baseline_absent(before_doc):
-        return {"gut_full", "gherkin"}
-    plan0 = _build_plan(root, before_doc, files)
-    full: set = set()
-    if plan0.face == "universe" or plan0.gut.action == "full":
-        full.add("gut_full")
-    if plan0.face == "universe" or plan0.feature.action == "full":
-        full.add("gherkin")
-    return full
-
-
-def _settle_ledger_for_refresh(root: str, files: "list[str]",
-                               before_doc: "dict | None", doc: dict,
-                               *, t_start: "float | None", timeout_s: int,
-                               renew_deadline: "float | None",
-                               renew_budget_s, renew_budget_source: str,
-                               shard_width: int,
-                               gherkin_shards: int) -> "tuple[dict, dict]":
-    """无 heads 旧路径首次懒迁移写回（批 3 后不再有全量兜底；复检仍
-    stale 即具名失败）。非真实产物/``mode=off`` 原样返回不建账本。"""
-    from godot_qa_toolkit.attrmap.map_source import mode as _map_mode
-
-    if _map_mode() == "off" or not _is_real_arm_product(doc):
-        return doc, {}
-    from godot_qa_toolkit.attrmap.ledger_ingest import (
-        _memoized_env_subkey_provider, ingest_writeback)
-    from godot_qa_toolkit.attrmap.ledger_projection import export_legacy_map, project_legacy_doc
-    from godot_qa_toolkit.attrmap.ledger_store import merge_heads
-    from godot_qa_toolkit.attrmap.map_status import _evaluate_fresh
-
-    full_arms = _full_arms_for(root, before_doc, files)
-    # SEE-1823 QA HIGH-1（ADR-0031 决策 4「写回同批同口径」）：写回与
-    # 紧接复检共用同一份 env_subkey 求值快照（局部 memo，随本次 settle
-    # 释放，无模块级缓存）——探针瞬态（如 godot --version 首次失败得
-    # unknown、复检成功）不再把刚写回的记录自检误判为 env_changed。
-    env_provider = _memoized_env_subkey_provider(None, root)
-    ingest_writeback(root, before_doc, doc, frozenset(full_arms),
-                     env_subkey_provider=env_provider, t_start=t_start)
-    st1 = _evaluate_fresh(root, [], env_subkey_provider=env_provider)
-    if not st1["fresh"]:
-        _ledger_round_fail(st1)
-    export_legacy_map(root)
-    merge_heads(root, {"meta": {"ledger_fallback": None}})
-    final = project_legacy_doc(root, align=False)
-    return (final if isinstance(final, dict) else doc), {}
-
-
-def _ledger_round_fail(state: dict) -> None:
-    """账本续新轮后仍有失配：具名失败（单源在 ledger_renew）。"""
-    from godot_qa_toolkit.attrmap.ledger_renew import ledger_round_fail
-
-    ledger_round_fail(state)
-
-
-def _refresh_ledger_round(root: str, files: "list[str]", timeout_s: int, *,
-                          renew_deadline: "float | None" = None,
-                          renew_budget_s=None, renew_budget_source: str = "",
-                          shard_width: int = _DEFAULT_MAP_SHARD_WIDTH,
-                          gherkin_shards: int = _DEFAULT_MAP_GHERKIN_SHARDS,
-                          t_start_wall: "float | None" = None) -> dict:
-    """账本路径单轮续新入口（实现单源在 ledger_renew）."""
-    from godot_qa_toolkit.attrmap.ledger_renew import refresh_ledger_round
-
-    return refresh_ledger_round(
-        root, files, timeout_s, renew_deadline=renew_deadline,
-        renew_budget_s=renew_budget_s,
-        renew_budget_source=renew_budget_source,
-        shard_width=shard_width, gherkin_shards=gherkin_shards,
-        t_start_wall=t_start_wall)
-
-
 def refresh(project_root: str, files: "list[str] | None" = None,
             timeout_s: int = 600,
             renew_budget_s: "int | None" = None, *,
             shard_width=None, gherkin_shards=None) -> dict:
-    """prepare 专用维护动作：内部决定 create/increment/full。
+    """prepare 专用维护动作（B08-3a 起薄委托账本原生闭环
+    `ledger_entry.refresh_ledger`）：内部决定 create/increment/full。
 
-    C3-R14（§SPEC-032③）全程持 `<map>.lock`：锁内 status 复检 fresh 即
-    合并返回（并发对端已刷完——零多余增量腿，双方 rc=0、增量台账恰 1
-    条）；否则走既有续新管线（唯一 tmp 原子装填），装填后
-    `assert_map_fresh` 校验——失败或复检仍 stale → 具名
-    `MapContractError`，旧图字节不变。成功返回 {"fresh": True, "view":
-    MapView}。锁可重入（进程内续新腿复用同一把）。
-
-    SEE-1720 §SPEC-003：等锁与续新各有动态总时限——等锁超限抛
-    ``MapLockWaitTimeoutError``（MapContractError 子类）；续新总时限是
-    开工前的约束：入口已耗尽 → 具名 ``MapContractError``（预算与来源
-    随消息披露，零阶段启动）；否则各阶段执行器的 per-leg timeout 钳到
-    剩余预算，超预算由阶段自身的超时语义兜住（成功 outcome 带
-    ``renewal.budget_s/renewal.source/renewal.effective_timeout_s``），
-    已完成的续新不再检查预算。"""
-    files = files or []
+    - 并行度解析保持入口 fail-loud（非法值零阶段启动），生效值随原生
+      outcome 的 `parallelism` 披露。
+    - perf：与旧契约同口径 ask/hold/clamp + §SPEC-023 登记披露
+      （`out["perf"]`）；already_fresh 时零额度申请零新键（下方短路）。
+    - 异常契约：`BudgetWaitTimeoutError`/`BudgetUnavailableError` 原样
+      上抛；契约族原样上抛；原生续新腿抛出的其它异常在本门面边界转
+      `MapContractError("renewal pipeline failed (...)")` ——四个入口
+      具名 JSON、零 traceback。
+    - 成功返回原生 outcome + 兼容键：`view` = `map_read.view` 的账本
+      后端 MapView；`renewal` 兼容块由原生 `executor.limits` 投影。
+    `prepare_map_for_baseline` 薄适配器与纯解析函数原位保留。"""
     root = str(Path(project_root).resolve())
-    from godot_qa_toolkit.attrmap.map_source import (_refresh_lock, map_path,
-                               resolve_map_lock_wait_s)
-
-    budget_s, budget_source = resolve_renew_budget_s(
-        timeout_s, explicit=renew_budget_s)
-    # SEE-1753：并行度在锁内解析（与预算同口径由调用方取值、orchestrator
-    # 只收数值入参）——并发调用同一 root 时各自用各自的解析结果，锁内
-    # 复检不串参数。解析在取锁前 fail-loud（非法值零阶段启动）。
     resolved_shard_width, shard_width_source = resolve_map_shard_width(
         shard_width)
-    resolved_gherkin_shards, gherkin_shards_source = \
-        resolve_map_gherkin_shards(gherkin_shards)
-    lock_wait_s, lock_wait_source = resolve_map_lock_wait_s(timeout_s)
-    lock_path = map_path(Path(root)) or str(
-        Path(root) / ".qa-cache" / "attribution-map.json")
-    # SEE-1802 2B（§2.5 map-update 行）：地图锁外只读新鲜度预检——
-    # already_fresh 时零额度申请、零新键写入（不 ask perf、不进锁、
-    # 返回形状与锁内 fresh 复检分支逐键一致）；未新鲜才问 perf 钳生效
-    # 两臂分片宽再进锁（宽度解析来源字符串不变，钳制只改生效值）。
+    resolved_gherkin_shards, gherkin_shards_source = resolve_map_gherkin_shards(
+        gherkin_shards)
+    from godot_qa_toolkit.attrmap.ledger_entry import (
+        refresh_ledger, tests_face_snapshot)
+    from godot_qa_toolkit.attrmap.map_source import (
+        MutationSelectionError, SelectionError)
+    from godot_qa_toolkit.gutexec.perf import (
+        BudgetUnavailableError, BudgetWaitTimeoutError)
     from godot_qa_toolkit.gutexec import perf as _perf
-    st_pre = status(root, files)
-    if st_pre["fresh"]:
-        from godot_qa_toolkit.attrmap.ledger_projection import export_legacy_map, project_legacy_doc
-        from godot_qa_toolkit.attrmap.ledger_store import read_heads
 
-        if read_heads(root) is not None:
-            # 账本路径 fresh：导出缺席/自检字段落后时零引擎重导出（已对齐
-            # 零写盘）；doc 走账本投影（map 文件只是投影视图，账本判据不
-            # 读它——与锁内 fresh 复检分支同口径）。
-            export_legacy_map(root)
-            doc = project_legacy_doc(root, align=False)
-            if not isinstance(doc, dict):
-                doc = _load_map_doc(root)
-        else:
-            if map_path(Path(root)) is None:
-                # DEF-7（SEE-1810 I2）：读门经账本投影判新鲜而导出文件缺席
-                # （如用户删除导出物）——零引擎补导出落盘（账本是事实来源，
-                # 文件只是投影视图），不是引擎重建；与锁内 fresh 复检分支
-                # 同口径，读门语义不动。
-                export_legacy_map(root)
-            doc = _load_map_doc(root)
-        _capture_face_events(root, files, doc)
+    from godot_qa_toolkit.attrmap.ledger_entry import freshness_state
+    st_pre = freshness_state(root)
+    if st_pre.get("present") and st_pre.get("fresh"):
         return {"fresh": True, "already_fresh": True,
-                "parallelism": {
-                    "shard_width": resolved_shard_width,
-                    "shard_width_source": shard_width_source,
-                    "gherkin_shards": resolved_gherkin_shards,
-                    "gherkin_shards_source": gherkin_shards_source},
-                "view": MapView(root, doc,
-                                map_path=map_path(Path(root)))}
-    perf_request = {"entry": "map_update",
-                    "units": {"gut_shard": max(1, int(resolved_shard_width)),
-                              "gherkin_shard":
-                                  max(1, int(resolved_gherkin_shards))},
-                    "requested_jobs": max(1, int(resolved_shard_width),
-                                          int(resolved_gherkin_shards)),
-                    "timeout_s": int(timeout_s), "project_root": root}
-    # SEE-1802 2B 返修（中 3，设计 v1 可重入）：同进程已持外层租约窗口
-    # （measure run / mutation 等）→ 复用该计划不重复扣账本（外层包价
-    # 已含本窗口分片/引擎资源）；无外层窗口才自己 ask。
-    # SEE-1811 §SPEC-023：登记判定用**进入 hold 之前**的窗口状态——
-    # hold 自身会压入线程窗口，块内查恒非 None（R2 修 H1）。coverage/
-    # risk/map-update 不在入口门预扣 → 无外层窗口 → 续新计划登记给统一
-    # 出口投影；mutation/measure run 等窗口内复用外层计划不登记（外层
-    # 自己的披露已由入口计划兜底）。
+                "parallelism": {"shard_width": resolved_shard_width,
+                "shard_width_source": shard_width_source,
+                "gherkin_shards": resolved_gherkin_shards,
+                "gherkin_shards_source": gherkin_shards_source},
+                "view": view(root)}
+    _capture_face_events(root, files,
+                         {"tests_face": tests_face_snapshot(root)})
+    perf_request = {}
+    perf_request["entry"] = "map_update"
+    perf_request["units"] = {"gut_shard": max(1, int(resolved_shard_width)),
+                             "gherkin_shard": max(1, int(resolved_gherkin_shards))}
+    perf_request["requested_jobs"] = max(1, int(resolved_shard_width),
+                                         int(resolved_gherkin_shards))
+    perf_request["timeout_s"] = int(timeout_s)
+    perf_request["project_root"] = root
     _outer_window = _perf.thread_window_plan()
     perf_plan = _outer_window or _perf.resolve_entry_plan(
         "map_update", perf_request)
-    with _perf.hold(perf_plan) as h:
-        # SEE-1803 W：复用外层计划缺少 map_update 分片键时按外层可供给
-        # 引擎数与同水位独立入口上限钳宽，不回退原始请求宽。
-        eff_shard = _perf.clamp_shards(perf_plan, "gut_shard",
-                                       int(resolved_shard_width),
-                                       entry="map_update")
-        eff_gherkin = _perf.clamp_shards(perf_plan, "gherkin_shard",
-                                         int(resolved_gherkin_shards),
-                                         entry="map_update")
-        with _refresh_lock(lock_path, wait_timeout_s=lock_wait_s,
-                           wait_source=lock_wait_source):
-            out = _refresh_locked(root, files, timeout_s,
-                                  renew_budget_s=budget_s,
-                                  renew_budget_source=budget_source,
-                                  shard_width=eff_shard,
-                                  shard_width_source=shard_width_source,
-                                  gherkin_shards=eff_gherkin,
-                                  gherkin_shards_source=gherkin_shards_source)
-        out["perf"] = h.disclosure()
-        if _outer_window is None:
-            _perf.note_command_perf_block(out["perf"])
-        return out
-
-
-def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
-                    changed: "list[str]", drift: "list[str]",
-                    timeout_s: int, *,
-                    renew_deadline: "float | None" = None,
-                    renew_budget_s: "int | float | None" = None,
-                    renew_budget_source: str = "",
-                    shard_width: int = _DEFAULT_MAP_SHARD_WIDTH,
-                    gherkin_shards: int = _DEFAULT_MAP_GHERKIN_SHARDS) -> None:
-    """续新阶梯（C3-R32/决策表定稿）：预言 = 计划（`_build_plan`——与
-    status 同一来源），动作 = 按二维计划分派执行器（腿不再决策）：
-
-    - 地图缺失 → `_prepare_build_missing`（计划 ① create）
-    - face=universe（结构 / recipe 级 / recipe 不可构建）→
-      `_prepare_full_rebuild`（③④；不可构建在 build_recipe 具名失败）
-    - 其余（GUT 侧回退 face=content、增量、继承、feature 臂级）→
-      `_prepare_increment_renewal(..., plan=plan)`——增量管线按计划
-      执行 GUT 臂与 feature 臂各自的动作
-    （规则表末条为新鲜——阶梯只在 stale 时进入，表是全函数，无兜底。）
-    SEE-1668 §SPEC-003（Owner 2-b）：renew_deadline 三元组透传到插桩
-    制备段的逐文件预算边界；未传时行为与改前一致。"""
-    from godot_qa_toolkit.attrmap.verdict_source import (
-        _prepare_build_missing,
-        _prepare_full_rebuild,
-        _prepare_increment_renewal,
-    )
-
-    plan = _build_plan(root, doc, files)
-    if not plan.present:
-        _prepare_build_missing(root, files, timeout_s,
-                               renew_deadline=renew_deadline,
-                               renew_budget_s=renew_budget_s,
-                               renew_budget_source=renew_budget_source,
-                               shard_width=shard_width,
-                               gherkin_shards=gherkin_shards)
-        return
-    if plan.would_refresh == "error":
-        # §SPEC-046d：真·归不了类的变更 → 具名失败（零 Godot 进程、
-        # 地图字节不变由「未执行任何续新」构造性成立）
-        raise MapContractError(
-            f"refresh refused (unclassifiable changed paths, "
-            f"§SPEC-046d): {plan.reason}")
-    if plan.face == "universe":
-        _prepare_full_rebuild(root, files, path, timeout_s,
-                              renew_deadline=renew_deadline,
-                              renew_budget_s=renew_budget_s,
-                              renew_budget_source=renew_budget_source,
-                              shard_width=shard_width,
-                              gherkin_shards=gherkin_shards)
-        return
-    _prepare_increment_renewal(doc, root, path, sorted(changed), timeout_s,
-                               plan=plan,
-                               renew_deadline=renew_deadline,
-                               renew_budget_s=renew_budget_s,
-                               renew_budget_source=renew_budget_source,
-                               shard_width=shard_width,
-                               gherkin_shards=gherkin_shards)
-
-
-def _refresh_locked(root: str, files: "list[str]",
-                    timeout_s: int,
-                    renew_budget_s: "int | float | None" = None,
-                    renew_budget_source: str = "",
-                    shard_width: int = _DEFAULT_MAP_SHARD_WIDTH,
-                    shard_width_source: str = "",
-                    gherkin_shards: int = _DEFAULT_MAP_GHERKIN_SHARDS,
-                    gherkin_shards_source: str = "") -> dict:
-    """锁内段：复检 + 续新阶梯 + 装填后校验（调用方持 `<map>.lock`）。
-
-    SEE-1720 §SPEC-003/H-2：``renew_budget_s`` 是**开工前**的约束——
-    入口已耗尽 → 具名 ``MapContractError``（preflight，零阶段启动）；
-    否则阶段执行器的 per-leg timeout 钳到剩余预算（超预算由阶段自身
-    超时语义兜住，披露 ``renewal.effective_timeout_s``）。续新一旦完成
-    不再检查预算——完成后翻脸会把成功续新翻成 exit 1 + 虚假的
-    「old map bytes unchanged」（H-2 复核实证）。"""
-    # C3-R19（P1）：import 收敛到函数头——旧写法在分支之后再 import
-    # `map_path`，使它在整个函数域成为局部名，锁内复检 fresh 的早退
-    # 分支触发 UnboundLocalError（已有新鲜地图时四个入口全坏）。
-    import time as _time
-    from godot_qa_toolkit.attrmap.map_source import (
-        MutationSelectionError, SelectionError, load_map, map_path,
-    )
-    from godot_qa_toolkit.attrmap.verdict_source import _prepare_build_missing
-    # P3c（r2.5）：漂移面归类迁 map_fresh（status 只读层与 refresh 阶梯
-    # 的共同来源，pristine 复算直取 toolchain_face 纯实现）。
-    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
-
-    def _budget_deadline() -> "float | None":
-        return (_time.monotonic() + renew_budget_s
-                if renew_budget_s is not None else None)
-
-    def _check_budget(stage: str) -> None:
-        if renew_budget_s is not None and _time.monotonic() >= deadline:
-            raise MapContractError(
-                f"renewal budget exceeded after stage '{stage}': "
-                f"budget={renew_budget_s}s (source: {renew_budget_source}) "
-                f"— refusing to continue; old map bytes unchanged")
-
-    deadline = _budget_deadline()
-
-    # 锁内复检（D1 并发修复：后到者不重复增量）——status 只读探测；
-    # fresh 时 status 已按要点①验证视图可构造（构造失败按不新鲜处理），
-    # 此处按同一 doc 重建视图（含 map_path 披露）。
-    # SEE-1753：生效并行度（含来源）成功 outcome 必披露——already_fresh
-    # 路径同样披露当前生效值（零阶段启动时这也是唯一可核对面）。
-    parallelism = {"shard_width": shard_width,
-                   "shard_width_source": shard_width_source,
-                   "gherkin_shards": gherkin_shards,
-                   "gherkin_shards_source": gherkin_shards_source}
-    st = status(root, files)
-    if st["fresh"]:
-        from godot_qa_toolkit.attrmap.ledger_projection import export_legacy_map, project_legacy_doc
-        from godot_qa_toolkit.attrmap.ledger_store import read_heads
-
-        if read_heads(root) is not None:
-            # 账本路径 fresh：导出缺席/自检字段落后时零引擎重导出（已对齐零写盘）
-            export_legacy_map(root)
-            doc = project_legacy_doc(root, align=False)
-            if not isinstance(doc, dict):
-                doc = _load_map_doc(root)
-        else:
-            if map_path(Path(root)) is None:
-                # DEF-7（SEE-1810 I2）：读门经账本投影判新鲜而导出文件缺席
-                # （如用户删除导出物）——零引擎补导出落盘（账本是事实来源，
-                # 文件只是投影视图），不是引擎重建；读门语义不动。
-                export_legacy_map(root)
-            doc = _load_map_doc(root)
-        _capture_face_events(root, files, doc)
-        return {"fresh": True, "already_fresh": True,
-                "parallelism": parallelism,
-                "view": MapView(root, doc,
-                                map_path=map_path(Path(root)) or
-                                str(Path(root) / ".qa-cache" /
-                                    "attribution-map.json"))}
-    # SEE-1726 §SPEC-002：events 唯一来源 = prepare 续新前的 map 足迹
-    # （prepare 后 tests_face 已被续新覆写，届时再快照必为空）。
-    # SEE-1805 R3：同一快照落局部 ``before_doc``——settle 的 full_arms
-    # 推导与增量迁移初始化共用（续新前基线，只读零写盘）。
-    t_start_wall = _time.time()
-    before_doc = _load_map_doc_quiet(root)
-    _capture_face_events(root, files, before_doc)
-    from godot_qa_toolkit.attrmap.ledger_store import read_heads
-    if read_heads(root) is not None:
-        try:
-            _check_budget("preflight")
-            effective_timeout = timeout_s
-            effective_timeout_s = None
-            if renew_budget_s is not None:
-                remaining = deadline - _time.monotonic()
-                effective_timeout = min(timeout_s, max(remaining, 1e-6))
-                effective_timeout_s = round(effective_timeout, 6)
-            outcome = _refresh_ledger_round(
-                root, files, effective_timeout,
-                renew_deadline=deadline,
-                renew_budget_s=renew_budget_s,
-                renew_budget_source=renew_budget_source,
-                shard_width=shard_width,
-                gherkin_shards=gherkin_shards,
-                t_start_wall=t_start_wall)
-        except (MapContractError, BaselineSourceError, SelectionError,
-                MutationSelectionError):
-            raise
-        except Exception as e:  # noqa: BLE001 — 契约错误统一出口
-            raise MapContractError(
-                f"renewal pipeline failed ({type(e).__name__}): {e}") from e
-        outcome["parallelism"] = parallelism
-        if renew_budget_s is not None:
-            outcome["renewal"] = {
-                "budget_s": renew_budget_s,
-                "source": renew_budget_source,
-                "effective_timeout_s": effective_timeout_s}
-        return outcome
-    # C3-R19（要点②）+ C3-R20（F1）：status 的预言即本函数的实际动作。
-    # 直接全量重建只留给结构性缺失（无可续新内容：缺判定表 / 视图构造
-    # 失败 / schema/arms 失配 / 缺 feature_sha256 键）与 pristine 失配；
-    # 内容面有可续新改动时一律经增量腿——腿的具名全量回退把原因写进
-    # 地图台账（`increment.reason`；不可定位变更另有具名 stderr 说明），
-    # 预言 full 不再绕过它直接重建（C3-R19 曾使具名回退在生产路径不可
-    # 达——Leader 复核退回项）。腿的决策与 status 预言同源
-    # （`_increment_decision`），预言与实际动作保持一致。
-    path = map_path(Path(root))
     try:
-        _check_budget("preflight")
-        # SEE-1720 H-2：预算是开工前的约束——阶段执行器的 per-leg timeout
-        # 钳到剩余预算（超预算由阶段自身的超时语义兜住）；续新一旦完成
-        # 不再翻脸（完成后检查会把成功续新翻成 exit 1 + 虚假的
-        # 「old map bytes unchanged」，复核 H-2 实证）。
-        effective_timeout = timeout_s
-        if renew_budget_s is not None:
-            remaining = deadline - _time.monotonic()
-            effective_timeout = min(timeout_s, max(remaining, 1e-6))
-            effective_timeout_s = round(effective_timeout, 6)
-        if not path or not Path(path).is_file():
-            _prepare_build_missing(root, files, effective_timeout,
-                                   renew_deadline=deadline,
-                                   renew_budget_s=renew_budget_s,
-                                   renew_budget_source=renew_budget_source,
-                                   shard_width=shard_width,
-                                   gherkin_shards=gherkin_shards)
-        else:
-            try:
-                doc = load_map(path)
-            except SelectionError as e:
-                # O-1（决策 27/§SPEC-049）：不可装载的地图（坏 JSON / 旧
-                # schema / 解析失败）→ 按创建原子重建，不留底——ensure_map
-                # 的原子写保证失败路径旧文件字节不变（此前在此具名拒绝，
-                # 与 create 阶梯的语义重复且把坏图留给下一次继续撞）。
-                # L-Q：stderr 写明实际原因（不可装载），不误报缺失。
-                _prepare_build_missing(
-                    root, files, effective_timeout,
-                    reason=f"attribution map unreadable ({e}) — rebuilding",
-                    renew_deadline=deadline,
-                    renew_budget_s=renew_budget_s,
-                    renew_budget_source=renew_budget_source,
-                    shard_width=shard_width,
-                    gherkin_shards=gherkin_shards)
-            else:
-                changed, drift, _pristine_ok = _prepare_drift_state(
-                    doc, root, files)
-                _renewal_ladder(doc, root, path, files, changed, drift,
-                                effective_timeout,
-                                renew_deadline=deadline,
-                                renew_budget_s=renew_budget_s,
-                                renew_budget_source=renew_budget_source,
-                                shard_width=shard_width,
-                                gherkin_shards=gherkin_shards)
-        renewal_meta = ({"budget_s": renew_budget_s,
-                         "source": renew_budget_source,
-                         "effective_timeout_s":
-                             effective_timeout_s}
-                        if renew_budget_s is not None else None)
+        with _perf.hold(perf_plan) as h:
+            eff_shard = _perf.clamp_shards(perf_plan, "gut_shard",
+                                           int(resolved_shard_width),
+                                           entry="map_update")
+            eff_gherkin = _perf.clamp_shards(perf_plan, "gherkin_shard",
+                                             int(resolved_gherkin_shards),
+                                             entry="map_update")
+            outcome = refresh_ledger(
+                root, files if files else None,
+                timeout_s=timeout_s, renew_budget_s=renew_budget_s,
+                shard_width=eff_shard, gherkin_shards=eff_gherkin)
+            out = dict(outcome)
+            out["perf"] = h.disclosure()
+            if _outer_window is None:
+                _perf.note_command_perf_block(out["perf"])
+    except (BudgetUnavailableError, BudgetWaitTimeoutError):
+        raise
     except (MapContractError, BaselineSourceError, SelectionError,
             MutationSelectionError):
         raise
-    except Exception as e:  # noqa: BLE001 — C3-R19（P7/要点⑤）：续新管线
-        # 的任何失败（gherkin 增量腿的 GherkinRunError/SuiteError/
-        # AddonError 一族）都以契约错误类型出 refresh——四个入口才是
-        # 具名 JSON、零 traceback、旧图字节不变。
+    except Exception as e:  # noqa: BLE001 — C3-R19 契约错误统一出口
         raise MapContractError(
             f"renewal pipeline failed ({type(e).__name__}): {e}") from e
-    # 装填后校验（复检仍 stale → 具名失败，不装半成品）；§SPEC-025 表
-    # 守恒：缺 `test_verdicts` 键的产物不许出装填口（增量把缺表基线
-    # 补成空表冒充守恒的通路在入口已断，这里是纵深防御）。
-    # SEE-1805 R3：校验单源抽 ``_verify_loaded_doc``（尾部与全量回退
-    # 复检共用），随后账本收口一次（首轮写回 → 组合复检 → fresh 才
-    # 导出；补不齐一次全量兜底，见 ``_settle_ledger_for_refresh``）。
-    doc = _verify_loaded_doc(root, files)
-    final_doc, extra_outcome = _settle_ledger_for_refresh(
-        root, files, before_doc, doc, t_start=t_start_wall,
-        timeout_s=timeout_s, renew_deadline=deadline,
-        renew_budget_s=renew_budget_s,
-        renew_budget_source=renew_budget_source, shard_width=shard_width,
-        gherkin_shards=gherkin_shards)
-    # C3-R19：create 分支的 path 在建图前解析为 None——装填后按默认位置
-    # 重解析，视图披露不再带 null 路径。
-    path = map_path(Path(root)) or path
-    outcome = {"fresh": True, "already_fresh": False,
-               "parallelism": parallelism,
-               "view": MapView(root, final_doc, map_path=path)}
-    if extra_outcome:
-        outcome.update(extra_outcome)
-    if renewal_meta is not None:
-        outcome["renewal"] = renewal_meta
-    return outcome
+    out.setdefault("parallelism", {
+        "shard_width": resolved_shard_width,
+        "shard_width_source": shard_width_source,
+        "gherkin_shards": resolved_gherkin_shards,
+        "gherkin_shards_source": gherkin_shards_source})
+    limits = ((out.get("executor") or {}).get("limits") or {})
+    if limits:
+        out["renewal"] = {"budget_s": limits.get("renew_budget_s"),
+                          "source": limits.get("budget_source"),
+                          "effective_timeout_s": limits.get("timeout_s")}
+    out["view"] = view(root)
+    return out

@@ -16,6 +16,7 @@ py_library(
         "mutate_worker.py",
         "parser.py",
         "run.py",
+        "runplan_adapter.py",
         "suite.py",
     ],
     imports = ["../.."],
@@ -24,6 +25,7 @@ py_library(
         "//src/godot_qa_toolkit:digest",
         "//src/godot_qa_toolkit:fileops",
         "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/runplan:__init__",
     ],
 )
 

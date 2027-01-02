@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import ast
+import ast  # gazelle:include_dep //:cat_src_all_info
 from pathlib import Path
 
 from tests.unit import lint_rules_runplan_convergence as rules

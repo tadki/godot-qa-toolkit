@@ -7747,6 +7747,7 @@ pytest_test(
     srcs = ["test_runplan_convergence.py"],
     deps = [
         ":lint_rules_runplan_convergence",
+        "//:cat_src_all_info",
         "//tests:conftest",
     ],
 )

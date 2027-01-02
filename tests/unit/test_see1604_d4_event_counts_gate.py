@@ -35,8 +35,7 @@ def _stale_event_map(proj: Path) -> str:
     披露位注入 heads.meta.increment，账本标识路径返回）。"""
     from godot_qa_toolkit.attrmap import ledger_store as ls
 
-    map_path = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]},
-                         legacy_compat=False)
+    map_path = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]},)
     ls.merge_heads(str(proj), {"meta": {"increment": {
         "mode": "incremental", "event_counts_stale": True}}})
     return map_path

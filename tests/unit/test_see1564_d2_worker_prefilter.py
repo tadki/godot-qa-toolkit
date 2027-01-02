@@ -120,8 +120,7 @@ def test_worker_route_prefilter_hits_cold_coverage(tmp_path, monkeypatch,
     _fx.seed_projection(
         proj, target, {"test_forms.gd::t1": {"calc.gd": [2]}},
         scripts=["res://tests/test_forms.gd"],
-        instrumentable={"calc.gd": [2, 5]}, identity=_cold_ident(proj),
-        legacy_compat=True)
+        instrumentable={"calc.gd": [2, 5]}, identity=_cold_ident(proj))
     capsys.readouterr()  # 清掉 seed 期输出
 
     # S2.1：行为钉走 selection 真实解析路径（显式 --tests 不再消费 map 派生层）
@@ -157,8 +156,7 @@ def test_worker_route_prefilter_still_rejects_real_identity_drift(
     _fx.seed_projection(
         proj, target, {"test_forms.gd::t1": {"calc.gd": [2]}},
         scripts=["res://tests/test_forms.gd"],
-        instrumentable={"calc.gd": [2, 5]}, identity=stale,
-        legacy_compat=True)
+        instrumentable={"calc.gd": [2, 5]}, identity=stale)
     capsys.readouterr()
 
     # S2.1：显式 --tests 下盘上漂移条目不参与消费——不过滤全量跑，

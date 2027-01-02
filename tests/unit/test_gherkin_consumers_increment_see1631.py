@@ -62,9 +62,12 @@ def _legacy_doc_with_gherkin(tmp_path: Path, target_rel: str):
     """B08 truth_select 测试专用过渡旧图种子（消费方 B08 才切账本）。"""
     gut_facts = {"test_a.gd::test_x": {target_rel: [5]}}
     gher_facts = {"gherkin://feature/alpha::s0_01": {target_rel: [7]}}
-    map_file = line_facts_map(tmp_path, gut_facts, instrumentable={
-        target_rel: [5, 6, 7, 8]}, legacy_compat=True)
-    doc = json.loads(Path(map_file).read_text(encoding="utf-8"))
+    from godot_qa_toolkit.attrmap import ledger_projection as lp, map_source as ams
+
+    line_facts_map(tmp_path, gut_facts, instrumentable={
+        target_rel: [5, 6, 7, 8]})
+    doc = lp.project_legacy_doc(str(tmp_path))
+    map_file = ams.default_map_path(tmp_path)
     garm = {"arm": "gherkin", "tests": 1, "scripts": 0, "files": 1,
             "pairs": 1, "script_pairs": 0, "function_pairs": 0,
             "line_pairs": 1, "script_line_pairs": 0,

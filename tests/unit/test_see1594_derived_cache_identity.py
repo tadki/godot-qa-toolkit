@@ -621,8 +621,7 @@ class TestS3UnifiedPrefilter:
         fx.seed_projection(
             proj, Path(proj) / TARGET, {UNIT: {TARGET: [2]}},
             scripts=[UNIT], instrumentable={TARGET: [2, 3]},
-            identity=identity_pack(str(proj), detect_binary_kind()),
-            legacy_compat=True)
+            identity=identity_pack(str(proj), detect_binary_kind()))
         return proj
 
     def test_planner_executor_prefilter_parity(self, tmp_path, monkeypatch):
@@ -707,9 +706,9 @@ class TestS3UnifiedPrefilter:
             return (None, None, "projection_store: stale entry — reproject",
                     "projection_store")
 
+        proj = self._seeded(tmp_path)
         monkeypatch.setattr(prefilter, "resolve_coverage_for_prefilter",
                             fixed_resolve)
-        proj = self._seeded(tmp_path)
         target = Path(proj) / TARGET
         mutants = [SimpleNamespace(line=2, stable_id="m1"),
                    SimpleNamespace(line=3, stable_id="m2")]

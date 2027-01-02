@@ -91,7 +91,7 @@ def _fixture_project(tmp_path, with_map=None):
     (root / "src_game" / "cell.gd").write_text(_SRC, encoding="utf-8")
     if with_map is not None:
         from tests.unit.attribution_fixtures import write_map
-        write_map(root, with_map, legacy_compat=True)
+        write_map(root, with_map)
     return root, root / "src_game" / "cell.gd"
 
 

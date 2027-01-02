@@ -45,12 +45,17 @@ def _make_project(tmp_path: Path) -> Path:
 def _write_real_map(proj: Path) -> dict:
     import sys as _sys
 
+    from godot_qa_toolkit.attrmap import ledger_projection as lp
     from tests.unit.attribution_fixtures import write_map
 
-    write_map(proj, {"prod.gd": ["test_a.gd::test_x"]}, legacy_compat=True)
-    return json.loads(
-        (proj / ".qa-cache" / "attribution-map.json").read_text(
-            encoding="utf-8"))
+    from godot_qa_toolkit.attrmap import map_source as ams
+
+    write_map(proj, {"prod.gd": ["test_a.gd::test_x"]})
+    doc = lp.project_legacy_doc(str(proj))
+    map_file = ams.default_map_path(proj)
+    Path(map_file).write_text(json.dumps(doc, ensure_ascii=False),
+                              encoding="utf-8")
+    return doc
 
 
 def _save_doc(proj: Path, doc: dict) -> None:
@@ -256,15 +261,17 @@ def test_selection_reason_names_toolchain_drift(tmp_path, monkeypatch):
 
 # ───────────────── R1-⑥：cli._attribution_usable 口径一致 ─────────────────
 def test_attribution_usable_rejects_toolchain_drift(tmp_path):
-    """产物可用性校验：存储哈希与现算注入域不一致 → 不可用
-    （0d14f98 上只比 pristine + mtime → 可用，本测为红）。"""
+    """B08-3b 改钉：可用性中央校验只看账本在场新鲜与臂执行证据；
+    账本 heads 缺失（工具链/账本绑定不可用）→ 不可用。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit.cli import _attribution_usable
+
     proj = _make_project(tmp_path)
     _write_real_map(proj)
     map_file = proj / ".qa-cache" / "attribution-map.json"
-    doc = json.loads(map_file.read_text(encoding="utf-8"))
-    doc["report_recipe_hash"] = "drifted-toolchain-hash-00000000"
-    _save_doc(proj, doc)
-    from godot_qa_toolkit.cli import _attribution_usable
+    assert _attribution_usable(str(map_file), 0.0,
+                               project_root=str(proj)) is True
+    ls.heads_path(proj).unlink()
 
     ok = _attribution_usable(str(map_file), 0.0, project_root=str(proj))
     assert ok is False

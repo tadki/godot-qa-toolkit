@@ -80,8 +80,7 @@ def _seed(proj, target, covered, instrumentable, identity=None):
         proj, target, {"test_x.gd::test_x": {"calc.gd": sorted(covered)}},
         scripts=["res://tests/test_x.gd"],
         instrumentable={"calc.gd": sorted(instrumentable)},
-        identity=identity if identity is not None else _ident(proj),
-        legacy_compat=True)
+        identity=identity if identity is not None else _ident(proj))
 
 
 def _ident(proj):

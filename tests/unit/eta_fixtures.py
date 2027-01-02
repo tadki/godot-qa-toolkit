@@ -51,8 +51,7 @@ def dry_proj(tmp_path):
     fx.seed_projection(
         proj, target, {IDENT: {"calc.gd": [3]}},
         scripts=["res://tests/test_x.gd"],
-        instrumentable={"calc.gd": [3]}, identity=_ident(proj),
-        legacy_compat=True)
+        instrumentable={"calc.gd": [3]}, identity=_ident(proj))
     return proj, target
 
 

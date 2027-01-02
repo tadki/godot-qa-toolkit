@@ -28,8 +28,7 @@ def _mk_dry_project(tmp_path: Path, name: str = "dp", *, with_ledger: bool = Tru
         "func add(a, b):\n\treturn a + b\n", encoding="utf-8")
     if with_ledger:
         from tests.unit.attribution_fixtures import write_map
-        write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]},
-                  legacy_compat=False)
+        write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]},)
     return proj
 
 
@@ -179,7 +178,9 @@ def test_warm_map_refresh_ledger_outcome_keys_and_sink(monkeypatch, tmp_path):
     sink = []
     md.warm_map_if_enabled(str(tmp_path), ["a.gd"], outcome_sink=sink)
     md.warm_map_if_enabled(str(tmp_path), ["a.gd"], timeout_s=17, outcome_sink=sink)
-    assert len(calls) == 2 and calls[0][1] == {} and calls[1][1] == {"timeout_s": 17}
+    assert len(calls) == 2
+    assert calls[0][1] == {"intolerant_config": None}
+    assert calls[1][1] == {"timeout_s": 17, "intolerant_config": None}
     assert sink == [sentinel, sentinel]
     summary = {}
     md.project_parallelism_keys(summary, sink[0])

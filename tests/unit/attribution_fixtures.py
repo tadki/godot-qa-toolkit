@@ -5,11 +5,7 @@ B07a（SEE-1840）：`write_map`/`line_facts_map`/`seed_projection` 改为经
 与 `heads`（instrumentable_lines/target_files/file_identities/meta.arms_state
 等），返回账本标识路径 `<root>/.qa-cache/ledger-v1`（P3 报告字符串——任何
 代码不得把它当文件路径 open）。对外 helper 函数名与位置参数签名保持兼容；
-新增仅关键字参数 `legacy_compat`（C4 过渡，缺省 False——缺省返回账
-本标识路径且零旧图写出；True 时为完整旧行为：经 `_legacy_doc`/
-`_write_legacy_map` 单点写出 `attribution-map.json` 并返回旧图路径、
-不种账本，供尚未迁移的 B07b/B08 消费方测试过渡使用，最迟 B09 §SPEC-021
-前清零）。
+B08-3b 已清零旧图过渡参数与写出单点，全部调用统一走原生账本种子。
 conftest 已把 `GQT_ATTRIBUTION_MAP_MODE` 置 off（测试面只读），新鲜事实
 仍会被正常消费。
 """
@@ -186,100 +182,20 @@ def _seed_ledger(project_root: Path, facts: "dict[str, dict[str, list[int]]]",
     return str(p_root / ".qa-cache" / "ledger-v1")
 
 
-def _legacy_doc(project_root: Path, facts: "dict[str, dict[str, list[int]]]",
-                *, instrumentable: "dict[str, list[int]]",
-                probes: int, rels_extra: "set[str] | None" = None) -> dict:
-    """C4 过渡期单点（至 B09 §SPEC-021 前清零）：旧 test-attribution/7 doc
-    组装——`legacy_compat=True` 的旧图写出与 `seed_projection` 的内存投影
-    共用本函数。删除本函数即过渡期结束（B07b/B08 消费方迁移后清零）。
-    `rels_extra` 为无身份但登记面的显式 rel（零引用键，保持旧键形）。"""
-    install_recipe(project_root)
-    raw = report_recipe_hash(project_root)
-    rels = sorted({r for by_rel in facts.values() for r in by_rel}
-                  | set(instrumentable or {})
-                  | set(rels_extra or ()))
-    shas = {rel: hashlib.sha256((Path(project_root) / rel).read_bytes())
-            .hexdigest() for rel in rels
-            if (Path(project_root) / rel).is_file()}
-    arm = {"test_to_files": {}, "script_to_files": {}, "tests": 0,
-           "scripts": 0, "files": len(rels), "pairs": 0, "function_pairs": 0,
-           "test_to_functions": {}, "script_to_functions": {},
-           "file_to_tests": {rel: [] for rel in rels},
-           "file_to_scripts": {rel: [] for rel in rels},
-           "line_pairs": 0, "script_line_pairs": 0, "test_to_lines": {},
-           "script_to_lines": {}, "line_to_tests": {}}
-    for ident, by_rel in facts.items():
-        for rel, lines in by_rel.items():
-            arm["test_to_files"].setdefault(ident, []).append(rel)
-            if ident not in arm["file_to_tests"].setdefault(rel, []):
-                arm["file_to_tests"][rel].append(ident)
-            arm["test_to_lines"].setdefault(ident, {})[rel] = list(lines)
-            arm["line_pairs"] += len(lines)
-            for line in lines:
-                bucket = arm["line_to_tests"].setdefault(rel, {}) \
-                    .setdefault(str(line), [])
-                if ident not in bucket:
-                    bucket.append(ident)
-    arm["tests"] = len(arm["test_to_files"])
-    arm["pairs"] = sum(len(v) for v in arm["test_to_files"].values())
-    return {
-        "schema_version": "test-attribution/7",
-        "report_recipe_hash": raw,
-        "recipe_hash_pristine": pristine_recipe_hash(project_root),
-        "project_root": str(project_root),
-        "identity": "res://script::test_name",
-        "causal": {"enabled": False},
-        "file_sha256": shas,
-        "target_files": sorted(shas),
-        "tests_face": _tests_face_of(Path(project_root)),
-        # C3-R16：feature 内容指纹（map 必带——status 的 feature 失效
-        # 面对账源；缺键 = 具名 missing 因素走全量重建的新契约）。
-        "feature_sha256": _feature_sha_of(project_root),
-        "test_verdicts": {},
-        "instrumentable_lines": dict(instrumentable or {}),
-        "arms": {"gut_full": arm},
-        "arms_state": {"gut_full": {"state": "valid", "invalid_reason": None,
-                                    "bundles": 1, "pairs": arm["pairs"],
-                                    "probes_fired": probes, "vacuous": False}},
-        "notes": [],
-    }
-
-
-def _write_legacy_map(project_root: Path, doc: dict,
-                      path: "str | Path | None") -> str:
-    """C4 过渡期旧图写出（唯一集中点，仅 legacy_compat=True 到达）。"""
-    out = Path(path) if path is not None else (
-        Path(project_root) / ".qa-cache" / "attribution-map.json")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-    return str(out)
-
-
 def write_map(project_root: Path,
-              target_tests: dict[str, list[str]], *,
-              legacy_compat: bool = False) -> str:
+              target_tests: dict[str, list[str]]) -> str:
     """target_tests: 目标文件 rel → 触达它的测试身份列表（`脚本名::测试名`）。
 
     空列表 = 干净的"零引用"（映射说无测试 → 零引用短路）。
-    B07a：种子账本探针记录（每条 (identity, rel) 边合成行事实 [2]），
-    返回账本标识路径；`legacy_compat=True` 时经 `_legacy_doc` 单点过渡
-    写出旧图 JSON（C4，B09 前清零）。"""
+    B08-3b 起唯一路径：种子账本探针记录（每条 (identity, rel) 边合成行事实
+    [2]），返回账本标识路径，零旧图写出。"""
     facts: dict[str, dict[str, list[int]]] = {}
     for rel, idents in target_tests.items():
         for ident in idents:
             facts.setdefault(ident, {}).setdefault(rel, []).append(2)
     inst = {rel: [2, 3] for rel in target_tests}
-    if legacy_compat:
-        # C4 过渡期完整旧行为：只写旧图 JSON、不种账本（账本在场会让未迁移
-        # 消费方内部的已切源读门误判新鲜）。B09 §SPEC-021 前清零。
-        return _write_legacy_map(Path(project_root),
-                                 _legacy_doc(Path(project_root), facts,
-                                             instrumentable=inst, probes=640,
-                                             rels_extra=set(target_tests)),
-                                 None)
-    out = _seed_ledger(Path(project_root), facts, instrumentable=inst,
-                       probes=640)
-    return out
+    return _seed_ledger(Path(project_root), facts, instrumentable=inst,
+                        probes=640)
 
 
 def line_facts_map(project_root: Path,
@@ -287,7 +203,6 @@ def line_facts_map(project_root: Path,
                    instrumentable: dict[str, list[int]] | None = None,
                    probes: int = 640,
                    path: str | Path | None = None,
-                   legacy_compat: bool = False,
                    functions: "dict[str, list[str]] | None" = None,
                    script_facts: "dict[str, dict[str, list[int]]] | None" = None,
                    gherkin_facts: "dict[str, dict[str, list[int]]] | None" = None,
@@ -296,19 +211,12 @@ def line_facts_map(project_root: Path,
 
     instrumentable：rel → 可插桩行集（缺省 [2, 3]）；probes：执行证据；
     functions：身份 → 函数面（B08-1 fn 级选面测试供面）。
-    B07a：种子账本探针记录，返回账本标识路径；`legacy_compat=True` 时经
-    `_legacy_doc` 单点过渡写出旧图（`path` 仅影响该过渡写出的目标路径，
-    账本标识路径固定；C4，B09 前清零）。"""
+    B08-3b 起唯一路径：种子账本探针记录，返回账本标识路径，零旧图写出。"""
     project_root = Path(project_root)
     rels = sorted({r for by_rel in facts.values() for r in by_rel}
                   | set(instrumentable or {}))
     inst = dict(instrumentable) if instrumentable else {
         rel: [2, 3] for rel in rels}
-    if legacy_compat:
-        return _write_legacy_map(project_root,
-                                 _legacy_doc(project_root, facts,
-                                             instrumentable=inst, probes=probes),
-                                 path)
     out = _seed_ledger(project_root, facts, instrumentable=inst,
                        probes=probes, functions=functions,
                        script_facts=script_facts,
@@ -345,43 +253,29 @@ def seed_projection(project_root: Path, target: Path,
                     facts: dict[str, dict[str, list[int]]], *,
                     scripts: list[str], instrumentable: dict[str, list[int]],
                     tests_glob: str = "res://tests/",
-                    identity=None, legacy_compat: bool = False) -> str:
+                    identity=None) -> str:
     """SEE-1594 S2：预置 /2 派生缓存条目供 prefilter store 测试读回。
 
-    B07b 窄修（F6/C4 过渡边界）：缺省（`legacy_compat=False`）**零旧图
-    写出**——种账本后经生产解析链（`prefilter.resolve_coverage_for_prefilter`
-    live 层）按账本绑定包（PROJECTION_SOURCE_LEDGER + 账本指纹）落 /2
-    条目，`projection_store` 路径真正可读回；返回账本标识路径（P3）。
-    `legacy_compat=True` 才额外经 `_legacy_doc`/`_write_legacy_map` 单点
-    写出旧图并走旧 `project_coverage_from_map` 落旧绑定缓存，返回旧图
-    路径（C4 过渡，B09 §SPEC-021 前清零；selection 侧 truth_select 属
-    B08 仍读旧图）。"""
+    B08-3b 起唯一路径：种账本后经生产解析链
+    （`prefilter.resolve_coverage_for_prefilter` live 层）按账本绑定包
+    （PROJECTION_SOURCE_LEDGER + 账本指纹）落 /2 条目，
+    `projection_store` 路径真正可读回；返回账本标识路径（P3），零旧图写出。"""
     from godot_qa_toolkit import coverlink
+    from godot_qa_toolkit.coverlink import MAP_PATH_UNRESOLVED
     from godot_qa_toolkit.mutation import truth_select  # noqa: F401 — 保留 BUILD 传递依赖（闭包含 mutation）
+    from godot_qa_toolkit.mutation.prefilter import \
+        resolve_coverage_for_prefilter
     project_root = Path(project_root)
     inst = dict(instrumentable)
     _seed_ledger(project_root, facts, instrumentable=inst, probes=640)
-    if not legacy_compat:
-        from godot_qa_toolkit.coverlink import MAP_PATH_UNRESOLVED
-        from godot_qa_toolkit.mutation.prefilter import \
-            resolve_coverage_for_prefilter
-        cov, _inst, why, _source = resolve_coverage_for_prefilter(
-            str(project_root), str(target), tests_glob, scripts=scripts,
-            binary_kind=None, identity=identity,
-            map_path=MAP_PATH_UNRESOLVED)
-        assert cov is not None, \
-            f"ledger-bound projection seed failed: {why}"
-        raw, load_why = coverlink.load_projection_entry(
-            str(project_root), str(target), tests_glob, None, identity)
-        assert raw is not None, \
-            f"ledger-bound /2 entry not written: {load_why}"
-        return str(project_root / ".qa-cache" / "ledger-v1")
-    map_file = line_facts_map(project_root, facts,
-                              instrumentable=inst, legacy_compat=True)
-    doc = json.loads(Path(map_file).read_text(encoding="utf-8"))
-    pristine = ams._fresh_recipe_hash(str(project_root))
-    covered, why = coverlink.project_coverage_from_map(
-        str(project_root), doc, str(target), scripts, tests_glob,
-        identity=identity, current_recipe_pristine=pristine)
-    assert covered is not None, why
-    return map_file
+    cov, _inst, why, _source = resolve_coverage_for_prefilter(
+        str(project_root), str(target), tests_glob, scripts=scripts,
+        binary_kind=None, identity=identity,
+        map_path=MAP_PATH_UNRESOLVED)
+    assert cov is not None, \
+        f"ledger-bound projection seed failed: {why}"
+    raw, load_why = coverlink.load_projection_entry(
+        str(project_root), str(target), tests_glob, None, identity)
+    assert raw is not None, \
+        f"ledger-bound /2 entry not written: {load_why}"
+    return str(project_root / ".qa-cache" / "ledger-v1")

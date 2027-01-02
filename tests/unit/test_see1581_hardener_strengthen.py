@@ -47,8 +47,9 @@ def _project(tmp_path: Path) -> Path:
 
 
 def _map_doc(proj: Path) -> dict:
-    return ams.load_map(
-        proj / ".qa-cache" / "attribution-map.json")
+    from godot_qa_toolkit.attrmap import ledger_projection as lp
+
+    return lp.project_legacy_doc(str(proj))
 
 
 # ------------------------------------------------------------ truth_select
@@ -57,7 +58,7 @@ def _map_doc(proj: Path) -> dict:
 def test_refresh_allows_dropped_scripts(tmp_path):
     """守恒校验的允许变化面：dropped_scripts 中的脚本消失不算丢身份。"""
     proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]}, legacy_compat=True)
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
     before = _map_doc(proj)
     before["arms"]["gut_full"]["test_to_files"][
         "test_other.gd::test_y"] = ["calc.gd"]
@@ -129,8 +130,13 @@ def test_map_path_decided_by_code_env_ignored(tmp_path, monkeypatch):
     代码决定；遗留 GQT_ATTRIBUTION_MAP 环境变量被无视，不改变默认位置
     的解析。"""
     proj = _project(tmp_path)
-    default_map = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]},
-                            legacy_compat=True)
+    from godot_qa_toolkit.attrmap import ledger_projection as lp
+
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    default_map = ams.default_map_path(proj)
+    Path(default_map).write_text(
+        json.dumps(lp.project_legacy_doc(str(proj)), ensure_ascii=False),
+        encoding="utf-8")
     other = tmp_path / "other.json"
     other.write_text("{}", encoding="utf-8")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP", str(other))
@@ -188,11 +194,10 @@ def test_ownership_returns_none_when_binding_missing(tmp_path, capsys):
     """A09：映射在但缺 file_sha256 绑定 → None（证书不产出，保守重跑）
     + 具名披露；绝不静态兜底。"""
     proj = _project(tmp_path)
-    path = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]},
-                     legacy_compat=True)
-    doc = json.loads(Path(path).read_text(encoding="utf-8"))
-    doc["file_sha256"] = {}
-    Path(path).write_text(json.dumps(doc), encoding="utf-8")
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    ls.heads_path(proj).unlink()  # 账本绑定缺失 → 不签发 kill 证书
     owner = truth_select.ownership_for(str(proj), str(proj / "calc.gd"))
     assert owner is None
     err = capsys.readouterr().err

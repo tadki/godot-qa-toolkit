@@ -138,11 +138,11 @@ def test_refresh_validation_rejects_lost_identities(tmp_path):
     # 本用例钉的是 ams.validate_refresh 的旧图契约（独立于选面切源），
     # 供面仍走 legacy 夹具（B08-3 清零范围内，此处原样保留）。
     from tests.unit.attribution_fixtures import write_map
+    from godot_qa_toolkit.attrmap import ledger_projection as lp
+
     write_map(proj, {"calc.gd": ["test_hit.gd::test_ok",
-                                 "test_other.gd::test_y"]},
-              legacy_compat=True)
-    before = ams.load_map(proj / ".qa-cache" /
-                                   "attribution-map.json")
+                                 "test_other.gd::test_y"]})
+    before = lp.project_legacy_doc(str(proj))
     after = json.loads(json.dumps(before))
     after["increment"] = {"rerun_scripts": ["test_hit.gd"],
                           "dropped_scripts": []}

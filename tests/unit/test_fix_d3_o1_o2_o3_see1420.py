@@ -34,7 +34,7 @@ def _seed(proj, target, covered, instrumentable):
         proj, target, {IDENT: {"calc.gd": sorted(covered)}},
         scripts=["res://tests/test_x.gd"],
         instrumentable={"calc.gd": sorted(instrumentable)},
-        identity=_ident(proj), legacy_compat=True)
+        identity=_ident(proj))
 
 
 def _write_project(tmp_path, src):
@@ -125,7 +125,7 @@ class TestD3NonInstrumentableNotUncovered:
         proj, target = _write_project(tmp_path, INIT_SRC)
         map_file = fx.line_facts_map(
             proj, {IDENT: {"calc.gd": []}},
-            instrumentable={"calc.gd": [7]}, legacy_compat=True)
+            instrumentable={"calc.gd": [7]})
         # B07b 账本绑定口径：/2 条目绑定包 = 账本指纹 + 目标 sha
         fingerprint = _le.ledger_fingerprint(str(proj))
         # 无 instrumentable_lines 键的 /2 条目（绑定仍对当前账本有效）

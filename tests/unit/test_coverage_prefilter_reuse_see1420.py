@@ -60,14 +60,9 @@ def _write_project(tmp_path, src=SRC):
 
 
 def _seed_projection(proj, target, covered, instrumentable, *, identity=True):
-    """B07b 双供面：`run_mutation` 全链同时穿过 selection（truth_select
-    属 B08，仍读旧图 → `legacy_compat=True` 供面）与 prefilter（B07b 账本
-    → 非 legacy 种账本供面）。同身份同行事实两写幂等（create-if-absent）。"""
+    """B08-3b 原生种子：`run_mutation` 全链同时穿过 selection 与 prefilter，
+    同身份同行事实由原生账本种子统一供面（零旧图写出）。"""
     rel = "calc.gd"
-    fx.line_facts_map(
-        proj, {IDENT: {rel: sorted(covered)}},
-        instrumentable={rel: sorted(instrumentable)},
-        legacy_compat=True)
     fx.line_facts_map(
         proj, {IDENT: {rel: sorted(covered)}},
         instrumentable={rel: sorted(instrumentable)})

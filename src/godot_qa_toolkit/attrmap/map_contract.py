@@ -38,7 +38,7 @@ def select_tests(project_root: str, changed_files=None, *,
                  include_declared=True, include_static=True,
                  env_subkey_provider=None) -> dict:
     """选测接口公共门面薄委托（唯一实现 `ledger_select.select_tests`）。"""
-    from godot_qa_toolkit.attrmap import ledger_select as _impl
+    from godot_qa_toolkit.attrmap import ledger_entry as _impl
 
     return _impl.select_tests(
         project_root, changed_files,

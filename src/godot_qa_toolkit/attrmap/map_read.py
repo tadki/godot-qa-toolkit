@@ -45,10 +45,13 @@ def view(project_root: str) -> MapView:
     root = str(Path(project_root).resolve())
     st = freshness_state(root)
     if not st.get("present"):
-        raise MapContractError(
+        err = MapContractError(
             "no attribution map at the default location (ledger missing) — "
             "run any gqt command with preparation (e.g. measure coverage) "
             "to build it")
+        err.mismatches = list(st.get("mismatches") or [])
+        err.stale_records = list(st.get("stale_records") or [])
+        raise err
     if not st.get("fresh"):
         err = MapContractError(
             "attribution map is not fresh: "
@@ -61,21 +64,21 @@ def view(project_root: str) -> MapView:
 
 
 def line_to_features(project_root: str, rel: str, line: int) -> dict:
-    """D11 新增公开查询薄委托（唯一实现 ledger_query）：按行查覆盖它的
-    测试与 feature，过期显式标出。"""
-    from godot_qa_toolkit.attrmap.ledger_query import line_to_features as _impl
+    """D11 新增公开查询薄委托（唯一实现 ledger_query，经 `ledger_entry`
+    公开门面）：按行查覆盖它的测试与 feature，过期显式标出。"""
+    from godot_qa_toolkit.attrmap import ledger_entry as le
 
-    return _impl(project_root, rel, line)
+    return le.line_to_features(project_root, rel, line)
 
 
 def select_tests(project_root: str, changed_files=None, *,
                  include_declared=True, include_static=True,
                  env_subkey_provider=None) -> dict:
-    """选测接口薄委托（唯一实现 `ledger_select.select_tests`）：选中脚本、
+    """选测接口薄委托（`ledger_entry.select_tests` 统一选测单源）：选中脚本、
     过期未补记录、每条选择来源。"""
-    from godot_qa_toolkit.attrmap import ledger_select as _impl
+    from godot_qa_toolkit.attrmap import ledger_entry as le
 
-    return _impl.select_tests(
+    return le.select_tests(
         project_root, changed_files,
         include_declared=include_declared,
         include_static=include_static,

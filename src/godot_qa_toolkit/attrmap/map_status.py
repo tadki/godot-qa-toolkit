@@ -14,9 +14,6 @@ from pathlib import Path
 from godot_qa_toolkit.attrmap.map_view import MapView
 
 
-from godot_qa_toolkit.attrmap.map_view import MapView
-
-
 def status(project_root: str, files: "list[str] | None" = None) -> dict:
     """只读维护动作（B08-3a 起薄委托统一状态单源
     `ledger_entry.freshness_state`）：零续新、零 GUT、零写盘。

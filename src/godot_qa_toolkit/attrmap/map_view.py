@@ -14,6 +14,7 @@ map_generate 或 measurement 执行模块。
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from godot_qa_toolkit.map_error_types import BaselineSourceError, MapContractError
 
@@ -118,9 +119,12 @@ class MapView:
 
         st = freshness_state(str(self.project_root))
         if not st.get("present"):
-            raise MapContractError(
+            err = MapContractError(
                 "no ledger at the default location — run any gqt command "
                 "with preparation (e.g. measure coverage) to build it")
+            err.mismatches = list(st.get("mismatches") or [])
+            err.stale_records = list(st.get("stale_records") or [])
+            raise err
         if not st.get("fresh"):
             err = MapContractError(
                 "ledger is not fresh: "
@@ -129,14 +133,28 @@ class MapView:
             err.stale_records = list(st.get("stale_records") or [])
             raise err
 
-    # ---- 选面查询（薄委托 ledger_facts 单源：行事实候选 basename 经
-    # 盘上注册表展开，缺失跳过、多路径歧义——与旧图 tests_for_target
-    # 同一中介语义）
+    # ---- 选面查询（薄委托 ledger_entry 公开接口：target_selection_facts
+    # 行事实候选 basename 经 verdict_facts.scripts_by_name 盘上注册表展开，
+    # 缺失跳过、多路径歧义——与旧图 tests_for_target 同一中介语义）
     def tests_for(self, rel: str) -> "tuple[list[str], list[str]]":
         """目标 → (test scripts, ambiguous)（gut_full 臂）。"""
-        from godot_qa_toolkit.attrmap.ledger_facts import tests_for_target
+        from godot_qa_toolkit.attrmap import ledger_entry as le
 
-        return tests_for_target(self.project_root, rel)
+        pack = (le.target_selection_facts(self.project_root, rel)
+                .get("pack") or {})
+        candidates = ({s for ss in (pack.get("line_scripts") or {}).values()
+                       for s in ss}
+                      | set(pack.get("script_rows") or {}))
+        names = {Path(s.partition("::")[0]).name for s in candidates}
+        by_name = le.verdict_facts(self.project_root).get("scripts_by_name") or {}
+        scripts: "list[str]" = []
+        ambiguous: "list[str]" = []
+        for name in sorted(names):
+            paths = by_name.get(name) or []
+            if len(paths) > 1:
+                ambiguous.append(name)
+            scripts.extend(paths)
+        return scripts, ambiguous
 
     # ---- 仅可执行 GUT 红集（mutation 判定消费；gherkin 身份不可执行；
     # 薄委托 verdict_facts.red_entries，classification None→"new" 已在

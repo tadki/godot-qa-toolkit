@@ -192,3 +192,93 @@ def seed_from_doc(proj, doc: dict) -> Path:
             (doc.get("instrumentable_lines") or {}).items()}
     seed_ledger(proj, records, instrumentable_lines=inst or None)
     return Path(proj)
+
+
+class FakeLegRunner:
+    """公开契约假执行原语（记录分流参数、可注入异常，零引擎零租约）。"""
+
+    def __init__(self, *, lines=None, verdict="green", raise_exc=None):
+        self.calls = {"inst": [], "uninst": [], "gh": []}
+        self.lines = lines or {}
+        self.verdict = verdict
+        self.raise_exc = raise_exc
+
+    def _gut_payload(self, scripts_res, *, probe_measured):
+        t2l, verdicts, ran_idents = {}, {}, []
+        for s_res in scripts_res:
+            ident = f"{s_res}::test_a"
+            t2l[ident] = {k: list(v) for k, v in self.lines.items()}
+            verdicts[ident] = {"verdict": self.verdict, "classification": None}
+            ran_idents.append(ident)
+        return {
+            "probe_measured": probe_measured, "test_to_lines": t2l,
+            "script_to_lines": {}, "test_to_functions": {},
+            "script_to_functions": {}, "verdicts": verdicts,
+            "ran_idents": ran_idents, "executed_scripts": list(scripts_res),
+            "not_run": [], "timed_out": [], "csv_log_paths": [],
+            "csv_completed_scripts": [], "csv_missing_paths": [],
+            "parallelism": 1,
+        }
+
+    def measure_gut_instrumented(self, project_root, instrument_rels,
+                                 script_names, timeout_s, *, gut_dirs=None,
+                                 run_uuid=None, recipe=None, env_extra=None,
+                                 workers=None, renew_budget_s=None,
+                                 machine_snapshot=None, slot_executor=None):
+        self.calls["inst"].append({
+            "instrument_rels": sorted(instrument_rels),
+            "script_names": sorted(script_names), "timeout_s": timeout_s})
+        if self.raise_exc is not None:
+            raise self.raise_exc
+        all_res = toolchain_face.gut_test_scripts(project_root)
+        wanted = {Path(s).name for s in script_names}
+        scripts_res = sorted({r for r in all_res if Path(r).name in wanted})
+        p = self._gut_payload(scripts_res, probe_measured=True)
+        p["leg_evidence"] = {"bundles": len(instrument_rels) or 1,
+                             "probes_fired": 3, "vacuous": False}
+        return p
+
+    def measure_gut_uninstrumented(self, project_root, script_rels,
+                                   timeout_s, *, csv_log_path=None,
+                                   gut_dirs=None, mark_current_test=True,
+                                   workers=None, renew_budget_s=None,
+                                   machine_snapshot=None):
+        self.calls["uninst"].append({
+            "script_rels": sorted(script_rels),
+            "mark_current_test": mark_current_test})
+        if self.raise_exc is not None:
+            raise self.raise_exc
+        assert mark_current_test is True
+        scripts_res = [s if s.startswith("res://") else "res://" + s
+                       for s in script_rels]
+        return self._gut_payload(scripts_res, probe_measured=False)
+
+    def measure_gherkin(self, project_root, feature_keys, instrument_rels,
+                        timeout_s, *, run_uuid=None, recipe=None, shards=None,
+                        renew_budget_s=None, machine_snapshot=None):
+        self.calls["gh"].append({"feature_keys": sorted(feature_keys),
+                                 "instrument_rels": sorted(instrument_rels),
+                                 "shards": shards})
+        if self.raise_exc is not None:
+            raise self.raise_exc
+        t2l = {f"gherkin://feature/{k}::sc_1": dict(self.lines)
+               for k in feature_keys}
+        return {
+            "test_to_lines": t2l, "test_to_functions": {},
+            "verdicts": {i: {"verdict": "green"} for i in t2l},
+            "feature_keys": list(feature_keys), "not_run": [],
+            "feature_rels": {k: f"addons/gqt_gherkin/features/{k}.feature"
+                             for k in feature_keys},
+        }
+
+
+def install_no_map_perf_wrap(monkeypatch) -> None:
+    """perf 包装直通（仍跑真实 mc.refresh 原生闭环，零机器租约等待）。"""
+    from godot_qa_toolkit.attrmap import map_contract, map_disclosure
+
+    def _wrap(run, project_root, *, shard_width=None, gherkin_shards=None):
+        sw = map_contract.resolve_map_shard_width(shard_width)[0]
+        gs = map_contract.resolve_map_gherkin_shards(gherkin_shards)[0]
+        return dict(run(sw, gs)), None
+
+    monkeypatch.setattr(map_disclosure, "_run_refresh_with_map_perf", _wrap)

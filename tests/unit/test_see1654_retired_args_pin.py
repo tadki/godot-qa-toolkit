@@ -68,30 +68,29 @@ def test_r16_env_map_variable_ignored_uses_project_map(tmp_path,
     唯一地图（mode=fresh / already_fresh / map_path=项目地图）。
     （冒烟 R16 用 measure coverage 证明同一判据；此处用 map-update，
     零 godot 依赖即可区分两种形态。）"""
+    from godot_qa_toolkit.attrmap.ledger_store import LEDGER_DIR_REL
+    from tests.support import ledger_seed as seed
     from tests.support.map_entry import (
         _bypass_entry_helpers,
         _run_cli,
     )
-    from tests.unit.map_contract_fixtures import (
-        _fresh_doc,
-        _make_project,
-        _write_map,
-    )
 
-    proj = _make_project(tmp_path)
-    map_file = _write_map(proj, _fresh_doc(proj))
+    seed.install_fake_env(monkeypatch)
+    monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED", raising=False)
+    proj = seed.seed_gut_ledger(tmp_path, "proj")
     _bypass_entry_helpers(monkeypatch, proj)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP", "/nonexistent/map.json")
     rc, out, err = _run_cli(["measure", "map-update",
                              "--project-root", str(proj)])
-    assert rc == 0, err
+    assert rc == 0, out or err
     assert "Traceback" not in err
     payload = json.loads(out)
     assert payload.get("ok") is True, payload
     summary = payload.get("summary") or {}
     assert summary.get("mode") == "fresh", summary
     assert summary.get("already_fresh") is True, summary
-    assert summary.get("map_path") == str(map_file), summary
+    assert summary.get("map_path") == f"{str(proj.resolve())}/{LEDGER_DIR_REL}", summary
+    assert "/nonexistent" not in summary.get("map_path", "")
 
 
 def test_r17_map_update_rejects_roots_and_legacy_args(tmp_path, capsys):

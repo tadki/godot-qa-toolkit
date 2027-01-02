@@ -135,28 +135,38 @@ class TestHardenRound1:
 
     def test_r3_full_arms_complete_no_second_full_rebuild(
             self, tmp_path, monkeypatch):
-        """SEE-1806：账本逐记录判据下，旧六面缺 feature_sha256 不使账本
-        过期——建图恰一次、无全量兜底、refresh 成功。"""
+        """SEE-1806：原生账本逐记录判据下，mc.refresh 单次建账即 fresh，
+        不走旧 measure_map_doc 兜底、无二次全量兜底重建。"""
+        from godot_qa_toolkit.attrmap import ledger_gate, ledger_writeback as lwb
         from godot_qa_toolkit.attrmap import map_generate
+        from godot_qa_toolkit.measurement import ledger_legs
+        from tests.support import ledger_seed as seed
 
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
-        proj = _proj(tmp_path)
+        seed.install_fake_env(monkeypatch)
+        monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED", raising=False)
+        proj = seed.make_project(tmp_path, "proj", features=())
         calls = {"measure": 0}
 
-        def _stub_measure(root, targets, recipe, *, attribution_out,
-                          timeout_s=None, **kw):
-            calls["measure"] += 1
-            doc = _fresh_doc(proj) | {"feature_sha256": {}}
-            Path(attribution_out).write_text(
-                json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-            return {"mode": "full"}
+        def _no_legacy_measure(*a, **kw):
+            raise AssertionError("不得回退旧 measure_map_doc 建图")
 
-        monkeypatch.setattr(map_generate, "measure_map_doc", _stub_measure)
+        real_wb = lwb.ingest_probe_facts
+
+        def _count_wb(*a, **kw):
+            calls["measure"] += 1
+            return real_wb(*a, **kw)
+
+        fake = seed.FakeLegRunner(lines={"prod.gd": [2]})
+        monkeypatch.setattr(ledger_legs, "LedgerLegRunner", lambda: fake)
+        monkeypatch.setattr(map_generate, "measure_map_doc", _no_legacy_measure)
+        monkeypatch.setattr(lwb, "ingest_probe_facts", _count_wb)
+        seed.install_no_map_perf_wrap(monkeypatch)
         out = mc.refresh(str(proj), [], timeout_s=60)
         assert out["fresh"] is True
         assert "ledger_fallback" not in out
         assert calls["measure"] == 1, calls
+        assert ledger_gate.records_state(str(proj))["fresh"] is True
 
     def test_select_tests_excludes_other_file_mismatches(self, tmp_path):
         """R5：``expired_unfilled`` 只收本次变更文件失配的记录——其它

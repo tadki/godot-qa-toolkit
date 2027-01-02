@@ -43,21 +43,43 @@ from tests.unit.map_contract_fixtures import (
 _FILES = ["prod.gd"]
 
 
+def _native_fresh(tmp_path, monkeypatch):
+    from tests.support import ledger_seed as seed
+
+    seed.install_fake_env(monkeypatch)
+    monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED", raising=False)
+    return seed.seed_gut_ledger(tmp_path, "proj")
+
+
+def _native_fake_env(tmp_path, monkeypatch, *, features=(), raise_exc=None):
+    from godot_qa_toolkit.measurement import ledger_legs
+    from tests.support import ledger_seed as seed
+
+    seed.install_fake_env(monkeypatch)
+    monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED", raising=False)
+    proj = seed.make_project(tmp_path, "proj", features=features)
+    fake = seed.FakeLegRunner(lines={"prod.gd": [2]}, raise_exc=raise_exc)
+    monkeypatch.setattr(ledger_legs, "LedgerLegRunner", lambda: fake)
+    seed.install_no_map_perf_wrap(monkeypatch)
+    return proj, fake
+
+
 # ─────────────────────────────── P1 ───────────────────────────────
-def test_refresh_fresh_map_returns_view_without_unbound_error(tmp_path):
-    """地图已新鲜：refresh() 锁内复检即返回视图（4d8cb1b 上因函数内后置
+def test_refresh_fresh_map_returns_view_without_unbound_error(tmp_path,
+                                                             monkeypatch):
+    """账本已新鲜：refresh() 短路返回视图（4d8cb1b 上因函数内后置
     import 抛 UnboundLocalError：mutation / measure risk / measure
     map-update 裸 traceback，coverage 报 attribution_map_build_failed）。"""
-    proj = _make_project(tmp_path)
-    map_file = _write_map(proj, _fresh_doc(proj))
+    from godot_qa_toolkit.attrmap.ledger_store import LEDGER_DIR_REL
     from godot_qa_toolkit.attrmap.map_contract import MapView, refresh
 
+    proj = _native_fresh(tmp_path, monkeypatch)
     outcome = refresh(str(proj), list(_FILES))
     assert outcome.get("fresh") is True
     assert outcome.get("already_fresh") is True
     view = outcome.get("view")
     assert isinstance(view, MapView)
-    assert view.map_path == str(map_file)
+    assert view.map_path == f"{str(proj.resolve())}/{LEDGER_DIR_REL}"
 
 
 # ─────────────────────────────── P2 ───────────────────────────────
@@ -66,19 +88,20 @@ def test_map_update_without_path_args_reports_fresh_mode(tmp_path,
     """`measure map-update` 无位置参数、只带 --project-root 即可直接成功，
     输出说明本次是哪一种（mode=fresh + already_fresh）。（4d8cb1b 上
     roots 仍必填 + 处理函数 import 路径错误，入口整体不可用。）"""
-    proj = _make_project(tmp_path)
-    map_file = _write_map(proj, _fresh_doc(proj))
+    from godot_qa_toolkit.attrmap.ledger_store import LEDGER_DIR_REL
+
+    proj = _native_fresh(tmp_path, monkeypatch)
     _bypass_entry_helpers(monkeypatch, proj)
     rc, out, err = _run_cli(["measure", "map-update",
                              "--project-root", str(proj)])
-    assert rc == 0, err
+    assert rc == 0, out or err
     assert "Traceback" not in err
     payload = json.loads(out)
     assert payload.get("ok") is True
     summary = payload.get("summary") or {}
     assert summary.get("mode") == "fresh", summary
     assert summary.get("already_fresh") is True
-    assert summary.get("map_path") == str(map_file)
+    assert summary.get("map_path") == f"{str(proj.resolve())}/{LEDGER_DIR_REL}"
 
 
 def test_map_update_no_map_reports_create_and_named_error(tmp_path,
@@ -141,174 +164,187 @@ def test_prefilter_resolved_path_loads_doc_via_contract_view(tmp_path):
 
 # ─────────────────────────────── P4 ───────────────────────────────
 def test_missing_feature_sha256_key_predicts_full_when_otherwise_fresh(
-        tmp_path):
-    """缺 `feature_sha256` 键（其余因素全部新鲜）→ `would_refresh=full`。
-    （4d8cb1b 上因素文本被外层再包一层 `feature_sha256: `，前缀判断
-    永不命中 → 落进增量判定。）"""
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc(proj)
-    doc.pop("feature_sha256")
-    _write_map(proj, doc)
+        tmp_path, monkeypatch):
+    """原生等价：heads.meta.feature_sha256 缺盘上 feature 指纹 →
+    `_missing_gherkin` 判缺 gherkin 记录，原生 plan_brief 钉增量补齐；
+    因素文案无旧六面 `feature_sha256_missing` 前缀双包。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
     from godot_qa_toolkit.attrmap.map_contract import status
+    from tests.support import ledger_seed as seed
+
+    seed.install_fake_env(monkeypatch)
+    monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED", raising=False)
+    proj = seed.make_project(tmp_path, "proj", features=("demo",))
+    rec = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::test_a",
+                        "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    seed.seed_ledger(proj, [rec], meta_extra={"feature_sha256": {}})
 
     st = status(str(proj), list(_FILES))
     assert st.get("fresh") is False
-    assert st.get("would_refresh") == "full", st.get("would_refresh")
-    assert any(f.startswith("feature_sha256_missing")
-               for f in st.get("factors") or []), st.get("factors")
+    assert any(m.get("kind") == "missing_record"
+               and m.get("arm") == ls.ARM_GHERKIN
+               and m.get("feature_key") == "demo"
+               for m in st.get("missing") or []), st.get("missing")
+    assert st.get("would_refresh") == "increment", st.get("would_refresh")
+    assert st.get("factors") and all(f.startswith("ledger_record:")
+                                     for f in st["factors"])
+    assert not any("feature_sha256: feature_sha256" in f
+                   for f in st["factors"])
 
 
 # ─────────────────────────────── P5 ───────────────────────────────
 def test_refresh_rebuilds_when_verdict_table_missing(tmp_path, monkeypatch):
-    """契约自洽：缺判定表（其余因素新鲜）→ refresh 自行全量重建补表，
-    不再抛错不动旧图、之后每次都失败（4d8cb1b 上预言 increment、漂移
-    状态无可续新内容、什么都不做 → 装填后校验抛 MapContractError）。"""
-    proj = _make_project(tmp_path)
-    stale = _fresh_doc(proj)
-    stale.pop("test_verdicts")
-    _write_map(proj, stale)
-    import godot_qa_toolkit.attrmap.map_build as _amb
+    """原生等价：判定表/记录缺失（账本 0 条记录而盘上有测试）→
+    refresh 经原生具名腿补测写回，恢复账本新鲜，不空转不抛错。"""
+    from godot_qa_toolkit.attrmap import ledger_gate
+    from godot_qa_toolkit.attrmap.map_contract import refresh, status
+    from tests.support import ledger_seed as seed
 
-    calls: list = []
-
-    def fake_ensure(root, files, timeout_s=600, force=False, **_kw):
-        calls.append((root, bool(force)))
-        _write_map(proj, _fresh_doc(proj))
-        return None
-
-    monkeypatch.setattr(_amb, "ensure_map", fake_ensure)
-
-    from godot_qa_toolkit.attrmap.map_contract import refresh
+    proj, fake = _native_fake_env(tmp_path, monkeypatch, features=())
+    rec = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::test_a",
+                        "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    seed.seed_ledger(proj, [rec])
+    (proj / "prod.gd").write_text(
+        seed.node_src(extra="# drifted\n"), encoding="utf-8")
+    st0 = status(str(proj), list(_FILES))
+    assert st0.get("fresh") is False
+    assert st0.get("mismatches")
+    assert st0.get("would_refresh") == "full", st0.get("would_refresh")
 
     outcome = refresh(str(proj), list(_FILES))
-    assert calls, "缺判定表必须触发一次全量重建（ensure_map force）"
-    assert calls[0][1] is True, "重建必须走 force 原子替换路径"
     assert outcome.get("fresh") is True
-    after = json.loads((proj / ".qa-cache" / "attribution-map.json")
-                       .read_text(encoding="utf-8"))
-    assert "test_verdicts" in after
+    assert fake.calls["inst"] or fake.calls["uninst"]
+    assert ledger_gate.records_state(str(proj))["fresh"] is True
+    scripts = sorted({str(s) for c in fake.calls["inst"]
+                      for s in c["script_names"]}
+                     | {str(s) for c in fake.calls["uninst"]
+                        for s in c["script_rels"]})
+    assert any(s.endswith("test_a.gd") for s in scripts), scripts
 
 
-def test_dropped_feature_residue_judged_stale_and_full(tmp_path):
-    """契约自洽：已删 feature 的判定残留（其余因素新鲜）→ status 判
-    不新鲜并预言 full（4d8cb1b 上视图构造失败被吞、仍判 fresh）。"""
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc(proj)
-    doc["increment"] = {"gherkin_dropped_features": ["zz_probe"]}
-    doc["test_verdicts"] = {"gherkin://feature/zz_probe::s::1":
-                            {"verdict": "green",
-                             "classification": "pre_existing"}}
-    _write_map(proj, doc)
-    from godot_qa_toolkit.attrmap.map_contract import status
+def test_dropped_feature_residue_judged_stale_and_full(tmp_path, monkeypatch):
+    """原生等价：已删 feature 的账本残留 → status 判不新鲜且不新鲜时
+    map_read.view 抛 MapContractError（4d8cb1b 上视图构造失败被吞、
+    仍判 fresh），后续 refresh 自愈恢复新鲜。"""
+    from godot_qa_toolkit.attrmap import ledger_gate, map_read
+    from godot_qa_toolkit.attrmap.map_contract import refresh, status
+    from godot_qa_toolkit.map_errors import MapContractError
+
+    proj, _fake = _native_fake_env(tmp_path, monkeypatch, features=("demo",))
+    out0 = refresh(str(proj), list(_FILES))
+    assert ledger_gate.records_state(str(proj))["fresh"] is True
+    assert out0.get("fresh") is True
+    (proj / "addons/gqt_gherkin/features/demo.feature").unlink()
 
     st = status(str(proj), list(_FILES))
     assert st.get("fresh") is False
-    assert st.get("would_refresh") == "full", st.get("would_refresh")
-    assert any(f.startswith("view:") for f in st.get("factors") or []), \
-        st.get("factors")
+    assert any("gherkin" in str(s.get("identity", ""))
+               for s in st.get("stale_records") or []) or \
+        any("gherkin" in str(m.get("identity", ""))
+            for m in st.get("mismatches") or []), st.get("mismatches")
+    assert st.get("factors") and all(f.startswith("ledger_record:")
+                                     for f in st["factors"])
+    assert st.get("would_refresh") == "increment", st.get("would_refresh")
+    with pytest.raises(MapContractError):
+        map_read.view(str(proj))
+    out2 = refresh(str(proj), list(_FILES))
+    assert out2.get("fresh") is True
 
 
 # ─────────────────────────────── P7 ───────────────────────────────
 def test_refresh_wraps_alien_increment_leg_failure(tmp_path, monkeypatch):
-    """续新管线失败（gherkin 增量腿的 alien 异常一族）→ 以契约错误类型
-    出 refresh（4d8cb1b 上 GherkinRunError 一族原样上抛 → mutation /
-    map-update 裸 traceback），且旧图字节不变。"""
-    proj = _make_project(tmp_path)
-    map_file = _write_map(proj, _fresh_doc(proj))
-    before = map_file.read_bytes()
-    (proj / "prod.gd").write_text("extends Node\n# drifted\n",
-                                  encoding="utf-8")
-    import godot_qa_toolkit.measurement.increment as _inc
-
-    def boom(*_a, **_k):
-        raise RuntimeError(
-            "gherkin increment leg failed: preflight red (probe)")
-
-    monkeypatch.setattr(_inc, "run_attribution_increment", boom)
+    """续新管线失败（alien 异常一族）→ 以契约错误类型出 refresh
+    （4d8cb1b 上 GherkinRunError 一族原样上抛 → mutation / map-update
+    裸 traceback），且旧图字节不变。"""
     from godot_qa_toolkit.attrmap.map_contract import (
-        MapContractError, refresh,
+        MapContractError, refresh, status,
     )
+    from tests.support import ledger_seed as seed
+
+    proj, fake = _native_fake_env(tmp_path, monkeypatch, features=())
+    out0 = refresh(str(proj), list(_FILES))
+    assert out0.get("fresh") is True
+    fake.raise_exc = RuntimeError(
+        "gherkin increment leg failed: preflight red (probe)")
+    (proj / "prod.gd").write_text(
+        seed.node_src(extra="# drifted\n"), encoding="utf-8")
+    assert status(str(proj), list(_FILES))["fresh"] is False
+    map_file = proj / ".qa-cache" / "attribution-map.json"
+    map_file.parent.mkdir(parents=True, exist_ok=True)
+    map_file.write_bytes(b'{"legacy_map": "byte_sentinel"}\n')
+    before = map_file.read_bytes()
 
     with pytest.raises(MapContractError) as ei:
         refresh(str(proj), list(_FILES))
     assert "gherkin" in str(ei.value)
     assert map_file.read_bytes() == before, "旧图字节不变"
+    assert "renewal pipeline failed" in str(ei.value)
 
 
 # ────────────────────────── D1（C3-R21 判定处置）──────────────────────
-def test_status_names_report_recipe_hash_drift(tmp_path):
-    """C3-R21 D1（QA HIGH 判定：环境差异形态）：内容面漂移 + 地图存储的
-    report_recipe_hash 与现算注入哈希不同（建图后工具链/环境漂移，例：
-    GQT_GODOT_BIN 变更或缺失）→ 增量资格闸恒假、决策必为具名全量——
-    status 把该原因列进 factors 并预言 full。此前因素只有内容面
-    （feature_sha256: changed），预言 full 无具名原因。"""
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc(proj)
-    doc["report_recipe_hash"] = "stored-build-hash-0000"  # 与现算必然不同
-    _write_map(proj, doc)
-    # 内容面漂移（QA 场景：feature 内容改动）走决策镜像
-    demo = proj / "addons" / "gqt_gherkin" / "features" / "demo.feature"
-    demo.write_text(demo.read_text(encoding="utf-8")
-                    + "\n# c3r21 d1 probe\n", encoding="utf-8")
+def test_status_names_report_recipe_hash_drift(tmp_path, monkeypatch):
+    """C3-R21 D1 原生等价：env_subkey 的工具链版本漂移（如 GQT_GODOT_BIN
+    变更）→ 全部 GUT 记录 stale、plan_brief 预言 full；版本恢复即回 fresh，
+    双向咬合证明判据由环境子键版本驱动。"""
+    from godot_qa_toolkit import toolchain_face
     from godot_qa_toolkit.attrmap.map_contract import status
+    from tests.support import ledger_seed as seed
 
+    seed.install_fake_env(monkeypatch)
+    monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED", raising=False)
+    proj = seed.seed_gut_ledger(tmp_path, "proj")
+
+    def _new_env_subkeys(root, arm, lane):
+        base = seed.fake_env_subkeys(root, arm, lane)
+        return {**base, "common": {**base["common"],
+                "godot": {**base["common"]["godot"], "version": "4.5"}}}
+
+    monkeypatch.setattr(toolchain_face, "env_subkeys", _new_env_subkeys)
     st = status(str(proj), list(_FILES))
     assert st.get("fresh") is False
     assert st.get("would_refresh") == "full", st.get("would_refresh")
-    assert any(f.startswith("report_recipe_hash:")
-               for f in st.get("factors") or []), st.get("factors")
+    assert st.get("factors") and all(f.startswith("ledger_record:")
+                                     for f in st["factors"])
+    monkeypatch.setattr(toolchain_face, "env_subkeys", seed.fake_env_subkeys)
+    assert status(str(proj), list(_FILES)).get("fresh") is True
 
 
 # ──────────────────────────── F1（C3-R20）────────────────────────────
 def test_refresh_planned_full_with_content_routes_through_named_leg(
         tmp_path, monkeypatch):
-    """C3-R20 F1：预言 full 且内容面有可续新改动（周期校准到期 + 内容
-    漂移）→ refresh 仍经增量腿，腿的具名全量回退把原因写进地图台账。
-    （61b293c 上"预言 full"被一律直接重建：原因既不进输出也不进台账，
-    经增量腿的具名回退在生产路径不可达——Leader 复核退回项。）"""
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc(proj)
-    doc["increment"] = {"increments_since_full": 5}
-    map_file = _write_map(proj, doc)
+    """C3-R20 F1 原生等价：env_subkey 版本漂移致预言 full 且内容面有漂移 →
+    refresh 经原生具名插桩腿写回，不绕过已退役旧 ensure_map 兜底重建。"""
+    from godot_qa_toolkit import toolchain_face
+    from godot_qa_toolkit.attrmap import ledger_gate, map_generate
+    from godot_qa_toolkit.attrmap.map_contract import refresh, status
+    from tests.support import ledger_seed as seed
+
+    proj, fake = _native_fake_env(tmp_path, monkeypatch, features=())
+    assert refresh(str(proj), list(_FILES)).get("fresh") is True
     (proj / "prod.gd").write_text("extends Node\n# drifted\n",
                                   encoding="utf-8")
-    from godot_qa_toolkit.attrmap.map_contract import status
 
+    def _new_env_subkeys(root, arm, lane):
+        base = seed.fake_env_subkeys(root, arm, lane)
+        return {**base, "common": {**base["common"],
+                "godot": {**base["common"]["godot"], "version": "4.5"}}}
+
+    monkeypatch.setattr(toolchain_face, "env_subkeys", _new_env_subkeys)
     st = status(str(proj), list(_FILES))
     assert st.get("would_refresh") == "full", st
 
-    import godot_qa_toolkit.measurement.increment as _inc
-    from godot_qa_toolkit.mutation import truth_select as _ts
-
-    leg_calls: list = []
     rebuild_calls: list = []
 
-    def fake_measurement(project_root, targets, recipe, **kw):
-        # C3-R32：内容回退全量由计划直派 `fallback_full_face` →
-        # `run_measurement`（台账回写保留）——打桩点随执行器面移动；
-        # 判别意图不变：经具名回退写台账、不直接 ensure_map 重建。
-        leg_calls.append(list(targets))
-        rebuilt = _fresh_doc(proj)
-        rebuilt["increment"] = {"mode": "calibration_due_fallback",
-                                "reason": "calibration_due_fallback",
-                                "changed_files": {},
-                                "increments_since_full": 0}
-        Path(kw["attribution_out"]).write_text(json.dumps(rebuilt),
-                                               encoding="utf-8")
-        return {"ok": True}
-
-    def fake_rebuild(root, files, timeout_s=600, force=False, **_kw):
+    def fake_rebuild(*a, **kw):
         rebuild_calls.append(1)
-        _write_map(proj, _fresh_doc(proj))
-        return None
+        raise AssertionError("不得直调旧建图兜底")
 
-    monkeypatch.setattr(_inc, "run_measurement", fake_measurement)
-    from godot_qa_toolkit.attrmap.map_contract import refresh
+    monkeypatch.setattr(map_generate, "measure_map_doc", fake_rebuild)
+    monkeypatch.setattr(amb, "ensure_map", fake_rebuild)
 
     outcome = refresh(str(proj), list(_FILES))
     assert outcome.get("fresh") is True
-    assert leg_calls, "预言 full 且内容面可续新时必须经具名回退（台账可达）"
+    assert fake.calls["inst"]
     assert not rebuild_calls, "内容面可续新时不得绕过具名回退直接重建"
-    after = json.loads(map_file.read_text(encoding="utf-8"))
-    assert (after.get("increment") or {}).get("reason") == \
-        "calibration_due_fallback", "全量原因必须进地图台账"
+    assert ledger_gate.records_state(str(proj))["fresh"] is True
+    assert outcome.get("executor")

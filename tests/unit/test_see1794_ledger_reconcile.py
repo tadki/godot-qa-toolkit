@@ -568,10 +568,10 @@ class TestH6dReconcile:
         out = mc.refresh(str(proj), [], timeout_s=60)
         assert out["fresh"] is True and out.get("already_fresh") is True
         assert engine_calls == [], "零引擎：导出不是重建"
-        doc_file = load_map(str(proj / ".qa-cache"
-                                 / "attribution-map.json"))
-        proj_doc = lp.project_legacy_doc(str(proj))
-        assert doc_file["test_verdicts"] == proj_doc["test_verdicts"]
+        from godot_qa_toolkit.attrmap import map_read as _mr
+        v_after = _mr.view(str(proj))
+        assert "doc" not in vars(v_after)
+        assert not (proj / ".qa-cache" / "attribution-map.json").is_file(), "原生闭环不补写旧导出 JSON"
         assert map_status.status(str(proj), [])["fresh"] is True
 
 

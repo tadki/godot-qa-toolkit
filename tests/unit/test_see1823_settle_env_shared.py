@@ -21,7 +21,7 @@ from pathlib import Path
 from godot_qa_toolkit import toolchain_face
 from godot_qa_toolkit.attrmap import ledger_gate
 from godot_qa_toolkit.attrmap import ledger_ingest as li
-from godot_qa_toolkit.attrmap import map_contract
+from godot_qa_toolkit.attrmap import map_contract, ledger_renew
 
 from tests.unit.test_see1794_ledger_projection import _doc
 from tests.unit.test_see1794_ledger_read_api import (
@@ -63,29 +63,38 @@ def _transient_writeback_window(monkeypatch, transient: dict) -> None:
 
 def test_settle_writeback_and_recheck_share_env_snapshot(tmp_path,
                                                          monkeypatch):
-    """无 heads 首次懒迁移结算（公开 refresh）：写回批探针瞬态失败得
-    unknown，紧接复检不得因重新求值（得真实版本）把刚写回的记录误判
-    env_changed。"""
-    from godot_qa_toolkit.attrmap import map_generate
-
+    """写回批共享 env 快照（B08-3a 改钉公开 li.ingest_writeback + 读门）：
+    写回时探针瞬态得 unknown 写入记录；同批 memo provider 复检 fresh 不误杀；
+    下一健康轮读门识别 expected=unknown 漂移并可正常续新。"""
     proj = _read_proj(tmp_path)
     doc = _fresh_doc(proj)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
 
-    def _stub_measure(root, targets, recipe, *, attribution_out,
-                      timeout_s=None, **kw):
-        Path(attribution_out).write_text(
-            json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-        return {"mode": "full"}
+    real_env = toolchain_face.env_subkeys
+    counts: dict = {}
+    memo: dict = {}
 
-    monkeypatch.setattr(map_generate, "measure_map_doc", _stub_measure)
-    transient = {"on": False}
-    _transient_env_stub(monkeypatch, transient)
-    _transient_writeback_window(monkeypatch, transient)
-    out = map_contract.refresh(str(proj), [], timeout_s=60)
-    assert out["fresh"] is True
-    assert out.get("already_fresh") is False
+    def _counting_env(root, arm, lane):
+        key = (arm, lane)
+        if key not in counts:
+            counts[key] = 0
+        counts[key] += 1
+        env = real_env(root, arm, lane)
+        env["common"]["godot"]["version"] = "unknown"
+        return env
+
+    def _provider(root, arm, lane):
+        key = (arm, lane)
+        if key not in memo:
+            memo[key] = _counting_env(root, arm, lane)
+        return memo[key]
+
+    li.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}),
+                        env_subkey_provider=_provider)
+    assert counts and all(v == 1 for v in counts.values()), counts
+    state_same = ledger_gate.records_state(str(proj), provider=_provider)
+    assert state_same["fresh"] is True, state_same
     # 共享快照不锁死跨轮：健康环境的下一轮读门把 "unknown" 识别为环境
     # 子键漂移（expected=unknown / actual=真实版本），可正常走续新。
     state, plan = ledger_gate.evaluate_ledger(str(proj))
@@ -143,8 +152,20 @@ def test_ledger_round_writeback_and_recheck_share_env_snapshot(
 
     monkeypatch.setattr(incr_mod, "run_attribution_increment",
                         _stub_increment)
-    out = map_contract.refresh(str(proj), [], timeout_s=60)
+    from godot_qa_toolkit.attrmap import map_read
+    from types import SimpleNamespace
+    monkeypatch.setattr(
+        map_read, "view_from_doc",
+        lambda r, doc, map_path="": SimpleNamespace(project_root=r, map_path=map_path))
+    snap_version = toolchain_face.env_subkeys(
+        str(proj), "gut_full", "test")["common"]["godot"]["version"]
+    out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
     assert out["fresh"] is True
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    heads_now = ls.read_heads(str(proj))
+    ptr0 = next(iter(heads_now["method_heads"].values()))
+    rec0 = ls.read_object(str(proj), ptr0)
+    assert rec0["env_subkey"]["common"]["godot"]["version"] == snap_version, (rec0["env_subkey"], snap_version)
 
 
 def test_round_recheck_shares_batch_env_when_transient_at_round_start(
@@ -192,5 +213,17 @@ def test_round_recheck_shares_batch_env_when_transient_at_round_start(
 
     monkeypatch.setattr(incr_mod, "run_attribution_increment",
                         _stub_increment)
-    out = map_contract.refresh(str(proj), [], timeout_s=60)
+    from godot_qa_toolkit.attrmap import map_read
+    from types import SimpleNamespace
+    monkeypatch.setattr(
+        map_read, "view_from_doc",
+        lambda r, doc, map_path="": SimpleNamespace(project_root=r, map_path=map_path))
+    snap_version = toolchain_face.env_subkeys(
+        str(proj), "gut_full", "test")["common"]["godot"]["version"]
+    out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
     assert out["fresh"] is True
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    heads_now = ls.read_heads(str(proj))
+    ptr0 = next(iter(heads_now["method_heads"].values()))
+    rec0 = ls.read_object(str(proj), ptr0)
+    assert rec0["env_subkey"]["common"]["godot"]["version"] == snap_version, (rec0["env_subkey"], snap_version)

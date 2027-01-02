@@ -213,71 +213,62 @@ def test_n1_upgrade_transition_delete_whole_family_dropped():
     assert LEGACY_IDENT not in merged, sorted(merged)
 
 
-def test_n1_upgrade_transition_delete_via_refresh_flow(tmp_path):
-    """⑤端到端（真实 refresh 流、零 GUT 腿）：真实哈希的旧 basename
-    形态基线 → 删其一 → refresh 增量 → 判定表规范单一形态、幸存者
-    判定保留、dropped 记完整路径、守恒校验随流通过。"""
+def test_n1_upgrade_transition_delete_via_refresh_flow(tmp_path, monkeypatch):
+    """⑤原生 refresh 闭环删除流（B08-3a 公开假腿改钉）：删除同名两脚本之一后，
+    幸存者规范全路径身份与 green 判定保留、被删脚本记录剔除、全部 test 车道
+    记录身份均为规范 `res://...::test` 全路径（不再出现折叠 basename）。"""
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.attrmap import map_contract as mc
+    from godot_qa_toolkit.measurement.ledger_legs import LedgerLegRunner
+    from tests.support import ledger_seed as lseed
 
-    from tests.unit.attribution_fixtures import write_map
-
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    (proj / "prod.gd").write_text(
-        "extends Node\nfunc calc(x: int) -> int:\n\treturn x + 1\n",
-        encoding="utf-8")
-    (proj / "tests" / "a").mkdir(parents=True)
-    (proj / "tests" / "b").mkdir(parents=True)
+    lseed.install_fake_env(monkeypatch)
     body = ('extends GutTest\nconst C = preload("res://prod.gd")\n'
             "func test_sign_positive():\n\tassert_eq(C.calc(1), 2)\n")
-    (proj / "tests" / "a" / "test_green.gd").write_text(body,
-                                                        encoding="utf-8")
-    (proj / "tests" / "b" / "test_green.gd").write_text(body,
-                                                        encoding="utf-8")
-    write_map(proj, {"prod.gd": [A_IDENT, B_IDENT]}, legacy_compat=True)
-    map_file = proj / ".qa-cache" / "attribution-map.json"
-    doc = json.loads(map_file.read_text(encoding="utf-8"))
+    proj = lseed.make_project(tmp_path, "n1_flow", files={
+        "prod.gd": "extends Node\nfunc calc(x: int) -> int:\n\treturn x + 1\n",
+        "tests/a/test_green.gd": body,
+        "tests/b/test_green.gd": body,
+    }, features=())
+    s_a, s_b = "res://tests/a/test_green.gd", "res://tests/b/test_green.gd"
+    ia, ib = s_a + "::test_sign_positive", s_b + "::test_sign_positive"
+    ra = lseed.make_rec(str(proj), ia, s_a, {"prod.gd": [3]})
+    rb = lseed.make_rec(str(proj), ib, s_b, {"prod.gd": [3]})
+    lseed.seed_ledger(proj, [ra, rb])
 
-    # 升级过渡基线：把同名两身份折叠为旧 basename 形态（其余结构不动）
-    def legacy(ident: str) -> str:
-        sc, sep, nm = ident.partition("::")
-        if sep and sc in ("res://tests/a/test_green.gd",
-                          "res://tests/b/test_green.gd"):
-            return LEGACY_IDENT
-        return ident
+    def _fg(scripts):
+        t2l = {s + "::test_sign_positive": {"prod.gd": [3]} for s in scripts}
+        vds = {k: {"verdict": "green", "classification": None} for k in t2l}
+        return {"probe_measured": False, "test_to_lines": t2l, "script_to_lines": {},
+                "test_to_functions": {}, "script_to_functions": {}, "verdicts": vds,
+                "ran_idents": list(t2l), "executed_scripts": list(t2l),
+                "not_run": [], "timed_out": [], "csv_log_paths": []}
 
-    table = {LEGACY_IDENT: {"verdict": "green"}}
-    doc["test_verdicts"] = table
-    arm = doc["arms"]["gut_full"]
-    arm["test_to_files"] = {LEGACY_IDENT: sorted({
-        r for rs in arm["test_to_files"].values() for r in rs})}
-    arm["test_to_lines"] = {LEGACY_IDENT: dict(
-        next(iter(arm["test_to_lines"].values())))}
-    arm["file_to_tests"] = {rel: [LEGACY_IDENT]
-                            for rel in arm["file_to_tests"]}
-    arm["line_to_tests"] = {rel: {ln: [LEGACY_IDENT]
-                                  for ln in buckets}
-                            for rel, buckets in
-                            arm["line_to_tests"].items()}
-    map_file.write_text(json.dumps(doc, ensure_ascii=False),
-                        encoding="utf-8")
+    def _uninst(self, root, scripts, timeout_s, **kw):
+        return _fg(scripts)
 
+    def _inst(self, root, inst, scripts, timeout_s, **kw):
+        p = _fg(scripts)
+        p["probe_measured"] = True
+        return p
+
+    monkeypatch.setattr(LedgerLegRunner, "measure_gut_uninstrumented", _uninst)
+    monkeypatch.setattr(LedgerLegRunner, "measure_gut_instrumented", _inst)
     os.remove(proj / "tests" / "a" / "test_green.gd")
-    from godot_qa_toolkit.attrmap.map_contract import refresh
-
-    out = refresh(str(proj), ["prod.gd"], timeout_s=120)
+    out = mc.refresh(str(proj), None, timeout_s=60, shard_width=1, gherkin_shards=1)
     assert out.get("fresh") is True, out
-    doc2 = json.loads(map_file.read_text(encoding="utf-8"))
-    inc = doc2.get("increment") or {}
-    assert inc.get("mode") == "incremental", inc
-    assert inc.get("dropped_scripts") == ["tests/a/test_green.gd"], inc
-    table2 = doc2.get("test_verdicts") or {}
-    canon = f"res://tests/b/test_green.gd::{TEST_NAME}"
-    assert table2.get(canon, {}).get("verdict") == "green", table2
-    assert LEGACY_IDENT not in table2, sorted(table2)
-    collisions = doc2.get("identity_collisions") or []
-    assert any(c.get("reason") ==
-               "legacy_basename_identity_canonicalized_after_delete"
-               for c in collisions), collisions
+    assert le.freshness_state(str(proj))["fresh"] is True
+    t_recs = [r for r in le.record_query(str(proj)).get("records") or []
+              if r.get("lane") == "test"]
+    ids = [str(r.get("identity")) for r in t_recs]
+    assert ib in ids, ids
+    assert not any("tests/a/test_green.gd" in x for x in ids), ids
+    assert all(x.startswith("res://tests/") and "::" in x for x in ids), ids
+    vb = [r for r in t_recs if r.get("identity") == ib][0]
+    assert vb.get("verdict") == "green", vb
+
+
+
 
 
 # ───────────────── N2：执行账证据在截断前提取（§SPEC-038 ⑥） ─────────────────

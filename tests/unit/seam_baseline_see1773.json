@@ -132,7 +132,7 @@
     "tests/unit/test_c2r4_qa_d7_d11_see1631.py|godot_qa_toolkit.mutation.reporting|_classify_worker_leg_impl": 1,
     "tests/unit/test_c2r4_qa_d7_d11_see1631.py|godot_qa_toolkit.mutation.runner|_BASELINE_RED_MAP": 1,
     "tests/unit/test_c2r4_qa_d7_d11_see1631.py|godot_qa_toolkit.mutation.runner|_FACE_SCRIPT_BY_BASENAME": 1,
-    "tests/unit/test_c3_integration_r2_r4.py|godot_qa_toolkit.attrmap.map_build|_ensure_generate": 2,
+    "tests/unit/test_c3_integration_r2_r4.py|godot_qa_toolkit.attrmap.map_build|_ensure_generate": 1,
     "tests/unit/test_c3_integration_r2_r4.py|godot_qa_toolkit.attrmap.map_fresh|_map_drift": 1,
     "tests/unit/test_c3_integration_r2_r4.py|godot_qa_toolkit.attrmap.map_source|_default_map_reuse": 1,
     "tests/unit/test_c3_integration_r2_r4.py|godot_qa_toolkit.attrmap.verdict_source|_prepare_increment_renewal": 1,

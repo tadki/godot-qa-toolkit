@@ -41,10 +41,12 @@ def test_r2_explicit_map_failure_keeps_user_file(tmp_path, monkeypatch):
     before = _hl.sha256(user_map.read_bytes()).hexdigest()
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP", str(user_map))
-    monkeypatch.setattr(amb, "_ensure_generate",
-                        lambda *a, **k: (_ for _ in ()).throw(
-                            ams.MutationSelectionError(
-                                "attribution_generate_failed: boom")))
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+
+    def _fail_rl(*a, **k):
+        raise ams.MutationSelectionError("attribution_generate_failed: boom")
+
+    monkeypatch.setattr(le, "refresh_ledger", _fail_rl)
     with pytest.raises(Exception):
         mc.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
     assert user_map.is_file(), "用户显式 map 不得被销毁"
@@ -62,10 +64,17 @@ def test_r2_mapview_violation_named_json_all_entries(
     （零 traceback）——不打桩 _prepare_mapping_face 真实路径。"""
     proj, _map_file = _r2_stale_invalid_arm_map(tmp_path)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    from godot_qa_toolkit import cli as cli_mod
-    from godot_qa_toolkit import projectroot as pr_mod
-    monkeypatch.setattr(pr_mod, "ensure_import_cache",
-                        lambda project_root, **_kw: None)
+    from godot_qa_toolkit import cli as cli_mod, projectroot as pr_mod
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.map_errors import MapContractError
+    monkeypatch.setattr(pr_mod, "ensure_import_cache", lambda project_root, **_kw: None)
+    calls = []
+
+    def _fail_warm(*a, **k):
+        calls.append(a)
+        raise MapContractError("attribution_generate_failed: injected renewal failure")
+
+    monkeypatch.setattr(le, "refresh_ledger", _fail_warm)
     args = cli_mod.build_parser().parse_args([
         "mutation", str(proj / "calc.gd"),
         "--project-root", str(proj),
@@ -80,7 +89,6 @@ def test_r2_mapview_violation_named_json_all_entries(
             assert payload.get("summary", {}).get("error") or payload.get(
                 "failures"), "失败必须具名"
     assert rc in (0, 1, 2)
-
 def test_r4_new_test_file_makes_map_stale(tmp_path, monkeypatch):
     """C3-R4 项1：新增测试文件（当前 GUT 面多出）→ map 判过期（新增
     必须续新跑进去，否则 full 面把新测失败当新失败 → 假 kill）。"""

@@ -594,11 +594,12 @@ pytest_test(
     name = "test_c3r24_identity_lanes_see1651",
     srcs = ["test_c3r24_identity_lanes_see1651.py"],
     deps = [
-        ":attribution_fixtures",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/measurement:increment",
         "//src/godot_qa_toolkit/measurement:increment_runner",
+        "//src/godot_qa_toolkit/measurement:ledger_legs",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "//tests/support:map_builders",
         "@pypi//pytest",
     ],
@@ -5781,7 +5782,9 @@ pytest_test(
         ":test_see1794_ledger_projection",
         ":test_see1794_ledger_reconcile",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:ledger_legs",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
     ],
 )
 
@@ -6393,6 +6396,7 @@ pytest_test(
         ":c3_fixtures",
         "//src/godot_qa_toolkit:cli",
         "//src/godot_qa_toolkit:coverlink",
+        "//src/godot_qa_toolkit:map_errors",
         "//src/godot_qa_toolkit:projectroot",
         "//src/godot_qa_toolkit:run_switches",
         "//src/godot_qa_toolkit/attrmap",

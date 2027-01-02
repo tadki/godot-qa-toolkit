@@ -535,6 +535,29 @@ def test_gut_timeout_repair_rerun_unconfirmed_only(gut_proj, tmp_path):
     _mark_route("GUT-PROBE-REPAIR")
 
 
+def test_gut_run_u3_public_entry_real(gut_proj, tmp_path, monkeypatch, capsys):
+    """U3 路线甲：`gqt gut run` 公开入口在真机下仍投影完整 summary 契约。"""
+    import json
+
+    from godot_qa_toolkit import gutrun
+    from godot_qa_toolkit.cli import build_parser
+
+    root, _bin = gut_proj
+    monkeypatch.setenv("GQT_GODOT_BIN", _bin)
+    args = build_parser().parse_args([
+        "gut", "run", "--project-root", str(root), "--jobs", "1",
+        "--tests", "res://tests/unit/test_alpha.gd"])
+    rc = gutrun.cmd_gut_run(args)
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0, out
+    summary = out["summary"]
+    assert len(summary["shards"]) == 1
+    assert len(summary["spawns"]) == 1
+    assert summary["shards"][0]["status"] == "passed"
+    assert "totals" in summary and "plan" in summary
+    assert not (root / "addons" / "gut" / "gqt_cov_flusher.gd").exists()
+
+
 def test_routes_self_certified():
     """T3：路由完备自证——本文件实际验证通过的 route 集合必须覆盖 COVERED_ROUTES。"""
     verify_routes_covered(_OBSERVED_ROUTES, COVERED_ROUTES)

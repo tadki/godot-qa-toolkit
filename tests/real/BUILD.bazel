@@ -256,6 +256,8 @@ pytest_test(
     name = "test_see1794_runplan_e2e_gut",
     srcs = ["test_see1794_runplan_e2e_gut.py"],
     deps = [
+        "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:gutrun",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/runplan:__init__",
         "//tests:conftest",
@@ -285,4 +287,19 @@ filegroup(
         ],
     ),
     visibility = ["//:__subpackages__"],
+)
+
+pytest_test(
+    name = "test_see1794_runplan_e2e_gherkin",
+    srcs = ["test_see1794_runplan_e2e_gherkin.py"],
+    deps = [
+        "//src/godot_qa_toolkit:cli_gherkin",
+        "//src/godot_qa_toolkit/gherkin",
+        "//tests:conftest",
+        "//tests/support:real_godot",
+        "//tests/support:runplan_e2e_verify",
+        "//tests/unit:attribution_fixtures",
+        "//tests/unit:gherkin_fixtures",
+        "@pypi//pytest",
+    ],
 )

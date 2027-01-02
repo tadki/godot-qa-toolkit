@@ -7758,8 +7758,10 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit:gutrun",
         "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/measurement:arms_exec",
         "//src/godot_qa_toolkit/measurement:baseline",
         "//src/godot_qa_toolkit/measurement:diagnose",
+        "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/measurement:runplan_gut",
         "//src/godot_qa_toolkit/runplan:__init__",
         "//tests:conftest",

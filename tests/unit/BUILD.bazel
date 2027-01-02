@@ -5181,6 +5181,7 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit/gherkin",
         "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/runplan:__init__",
         "//tests:conftest",
         "@pypi//pytest",
     ],

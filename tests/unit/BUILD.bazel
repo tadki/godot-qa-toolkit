@@ -7750,3 +7750,13 @@ pytest_test(
         "//tests:conftest",
     ],
 )
+
+pytest_test(
+    name = "test_see1794_runplan_u3_entries",
+    srcs = ["test_see1794_runplan_u3_entries.py"],
+    deps = [
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/runplan:__init__",
+        "//tests:conftest",
+    ],
+)

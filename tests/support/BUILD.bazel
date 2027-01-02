@@ -217,3 +217,10 @@ py_library(
         "//tests/unit:map_contract_fixtures",
     ],
 )
+
+py_library(
+    name = "arm_leg_driver",
+    srcs = ["arm_leg_driver.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [":gut_leg_fake"],
+)

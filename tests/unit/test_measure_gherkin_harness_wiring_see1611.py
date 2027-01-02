@@ -22,6 +22,7 @@ from godot_qa_toolkit.measurement.backup import MeasurementError
 def _proj(tmp_path: Path, *, with_contract: bool = True) -> Path:
     root = tmp_path / "proj"
     root.mkdir()
+    (root / "project.godot").write_text("config_version=5\n", encoding="utf-8")
     (root / "addons" / "gut").mkdir(parents=True)
     (root / "addons" / "gut" / "gut_cmdln.gd").write_text(
         "# gut\n", encoding="utf-8")
@@ -100,22 +101,21 @@ def test_flow_keeps_contract_intact_across_compile_and_run(
     seen: dict = {}
 
     def fake_compile(project_root, keys, suite_dir):
+        from tests.support.arm_leg_driver import write_compiled_suite
         seen["during_compile"] = dest.read_bytes() == before
-        # SEE-1631 sync：_compile_into 读 manifests 捕获身份
-        return {"keys": list(keys), "suite_dir": str(suite_dir),
-                "manifests": {k: {"attribution": []} for k in keys}}
+        return write_compiled_suite(suite_dir, keys)
 
-    def fake_run_arm(name, **kw):
+    def _note_run():
         seen["during_run"] = dest.read_bytes() == before
-        return {"arm": name, "state": "valid"}
 
+    from tests.support.arm_leg_driver import install_arm_legs
+    install_arm_legs(monkeypatch, manifest_root=root, on_shard=_note_run)
     _stub_flow(monkeypatch, tmp_path)
     monkeypatch.setattr(arms, "compile_keys_to_suite", fake_compile)
-    monkeypatch.setattr(arms, "run_arm", fake_run_arm)
     out = arms.run_gherkin_flow(
         root=root, recipe={"gherkin_face": {"features": [{"key": "k1"}]}},
         gherkin_keys=["k1"], gherkin_shards=1,
-        arms_parallel=False, gherkin_adaptive=False, arm_kwargs={})
+        arms_parallel=False, gherkin_adaptive=False, arm_kwargs={"prepared": {}})
     assert out["state"] == "valid"
     assert seen["during_compile"] is True
     assert seen["during_run"] is True
@@ -169,37 +169,25 @@ def test_flow_uses_shared_suite_groups(tmp_path, monkeypatch):
     concurrency_seen: dict = {}
 
     def fake_compile(project_root, keys, suite_dir):
+        from tests.support.arm_leg_driver import write_compiled_suite
         compiles.append((list(keys), Path(suite_dir)))
-        # SEE-1631 sync：_compile_into 读 manifests 捕获身份
-        return {"keys": list(keys), "suite_dir": str(suite_dir),
-                "manifests": {k: {"attribution": []} for k in keys}}
+        return write_compiled_suite(suite_dir, keys)
 
-    def fake_run_arm(name, **kw):
-        concurrency_seen["value"] = kw.get("concurrency")
-        concurrency_seen["groups"] = kw["gherkin"]["groups"]
-        return {"arm": name, "state": "valid", "gut_ok": True,
-                "arm_fail_pairs": set(), "arm_failures": set(),
-                "new_pairs": set(),
-                "test_failures": {"observed": [], "observed_pairs": [],
-                                  "new": [], "new_pairs": [],
-                                  "instrumentation_intolerant": []},
-                "reconciliation": {"ok": True, "shards": []},
-                "wall_s": 0.0}
-
+    from tests.support.arm_leg_driver import install_arm_legs
+    obs = install_arm_legs(monkeypatch, manifest_root=root, sleep_s=0.08)
     _stub_flow(monkeypatch, tmp_path)
     monkeypatch.setattr(arms, "compile_keys_to_suite", fake_compile)
-    monkeypatch.setattr(arms, "run_arm", fake_run_arm)
     out = arms.run_gherkin_flow(
         root=root,
         recipe={"gherkin_face": {"features": [
             {"key": "k1"}, {"key": "k2"}, {"key": "k3"}]}},
         gherkin_keys=None, gherkin_shards=2,
-        arms_parallel=False, gherkin_adaptive=False, arm_kwargs={})
+        arms_parallel=False, gherkin_adaptive=False, arm_kwargs={"prepared": {}})
     assert out["state"] == "valid"
     assert [keys for keys, _ in compiles] == [["k1", "k3"], ["k2"]]
     assert len({str(sd) for _, sd in compiles}) == 2
-    assert concurrency_seen["value"] == 2
-    assert len(concurrency_seen["groups"]) == 2
+    assert obs.max_active == 2
+    assert len(obs.shard_gdirs) == 2
     assert out.get("process_fallbacks") == []
 
 
@@ -211,21 +199,26 @@ def test_run_arm_exception_propagates_with_suite_reclaim(
 
     root = _proj(tmp_path)
 
-    def fake_run_arm(name, **kw):
-        raise RuntimeError("injected from run_arm")
+    def _boom_leg(req):
+        raise RuntimeError("injected from cold.run_once leg")
 
-    suite_root = Path(tmp_path) / "gherkin" / "generated"
-    suite_dir = suite_root / ".gqt-run-deadbeef1234"
+    suite_dir = Path(root) / "gherkin" / "generated" / ".gqt-run-deadbeef1234"
+
+    def _make_suite(r, **k):
+        d = Path(r) / "gherkin" / "generated" / ".gqt-run-deadbeef1234"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / ".gqt-owner").write_text(d.name + "\n", encoding="utf-8")
+        return d
 
     _stub_flow(monkeypatch, tmp_path)
-    monkeypatch.setattr(arms, "create_suite_dir", lambda r: suite_dir)
-    monkeypatch.setattr(arms, "run_arm", fake_run_arm)
+    monkeypatch.setattr(arms, "create_suite_dir", _make_suite)
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once", _boom_leg)
     with _pytest.raises(RuntimeError):
         arms.run_gherkin_flow(
             root=root,
             recipe={"gherkin_face": {"features": [{"key": "k1"}]}},
             gherkin_keys=["k1"], gherkin_shards=1,
-            arms_parallel=False, gherkin_adaptive=False, arm_kwargs={})
+            arms_parallel=False, gherkin_adaptive=False, arm_kwargs={"prepared": {}})
     assert not suite_dir.exists(), "suite dir residue on run_arm exception"
     dest = root / "addons" / "gqt_gherkin" / "harness.gd"
     assert dest.is_file(), "contract file must never be reclaimed"

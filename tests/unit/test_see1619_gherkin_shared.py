@@ -24,6 +24,8 @@ from godot_qa_toolkit.measurement import arms
 
 def _proj(tmp_path: Path) -> Path:
     root = tmp_path / "proj"
+    root.mkdir(parents=True)
+    (root / "project.godot").write_text("config_version=5\n")
     (root / "addons" / "gut").mkdir(parents=True)
     (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n")
     (root / "addons" / "gqt_gherkin").mkdir(parents=True)
@@ -37,74 +39,43 @@ def _script(key: str) -> str:
             f"test_{key}.gd")
 
 
-def _make_fake_run_arm(shared_red: set[str], comparison: str = "green"):
-    """单轮（共享）run_arm 桩：shared_red 里的 key 产出红对；对照腿由
-    调用方另行 stub `_gherkin_uninstrumented_comparison`。comparison 决定
-    桩注入的对照判定（green/red/no_evidence）。"""
-    calls: list[dict] = []
+def _wire(monkeypatch, tmp_path: Path, *, shared_red=(), cmp_kind="green",
+          sleep_s: float = 0.0) -> dict:
+    """外部腿驱动：compile/replay/preflight 保留原夹具桩；run_arm 与未插桩对照
+    均跑真身，由 cold.run_once 腿替身按 pre_run_script 供给插桩/对照输出。"""
+    from tests.support.arm_leg_driver import install_arm_legs, write_compiled_suite
 
-    def fake(name: str, *, gherkin=None, **kw):
-        calls.append({"groups": gherkin["groups"],
-                      "concurrency": kw.get("concurrency")})
-        pairs: list[tuple[str, str]] = []
-        for g in gherkin["groups"]:
-            for k in g["keys"]:
-                if k in shared_red:
-                    pairs.append((_script(k), "test_bad"))
-        ok_pairs = sorted(f"{s}::{t}" for s, t in pairs)
-        rec_shards = [{"ok": True, "keys": list(g["keys"])}
-                      for g in gherkin["groups"]]
-        return {"arm": name,
-                "state": "invalid" if pairs else "valid",
-                "invalid_reason": "new_failures" if pairs else None,
-                "gut_ok": not pairs,
-                "wall_s": 1.0, "run_uuid": "uuid-0",
-                "arm_fail_pairs": set(pairs),
-                "arm_failures": {t for _, t in pairs},
-                "new_pairs": set(pairs),
-                "test_failures": {
-                    "observed": sorted({t for _, t in pairs}),
-                    "observed_pairs": ok_pairs,
-                    "new": sorted({t for _, t in pairs}),
-                    "new_pairs": ok_pairs,
-                    "instrumentation_intolerant": []},
-                "reconciliation": {"ok": True, "shards": rec_shards},
-                "bundles_data": {}}
-
-    return fake, calls
-
-
-def _wire(monkeypatch, tmp_path: Path, fake_run_arm) -> None:
+    compiles: list[list[str]] = []
     counter = {"n": 0}
+    obs = install_arm_legs(monkeypatch,
+                           manifest_root=Path(tmp_path) / "proj",
+                           red_keys=shared_red, cmp_kind=cmp_kind,
+                           sleep_s=sleep_s)
 
     def fake_compile(project_root, keys, suite_dir):
-        # SEE-1631 sync：_compile_into 读 manifests 捕获身份
-        return {"keys": list(keys), "suite_dir": str(suite_dir),
-                "manifests": {k: {"attribution": []} for k in keys}}
+        compiles.append(list(keys))
+        return write_compiled_suite(suite_dir, keys)
 
     def fake_replay(project_root, key, *, suite_dir=None):
         return {}
 
-    def fake_suite_dir(r):
+    def fake_suite_dir(r, **k):
         counter["n"] += 1
         d = (Path(r) / "gherkin" / "generated" /
              f".gqt-run-{counter['n']}")
         d.mkdir(parents=True, exist_ok=True)
-        # 所有权标记内容 = 目录名（绑定身份契约）
         (d / ".gqt-owner").write_text(d.name + "\n", encoding="utf-8")
         return d
 
     monkeypatch.setattr(arms, "compile_keys_to_suite", fake_compile)
     monkeypatch.setattr(arms, "replay_check", fake_replay)
-    monkeypatch.setattr(arms, "run_arm", fake_run_arm)
     monkeypatch.setattr(arms, "snapshot_main", lambda r: {})
     monkeypatch.setattr(arms, "create_suite_dir", fake_suite_dir)
-    # SEE-1624：flow 入口预检不在本组测试语义内（stub 两阶段：夹具无
-    # addon schema、且不得拉真 Godot）；预检语义有专项测试覆盖。
     monkeypatch.setattr(arms, "compile_preflight",
                         lambda root, **k: {"ok": True})
     monkeypatch.setattr(arms, "run_validator_preflight",
                         lambda root, **k: {"ok": True})
+    return {"obs": obs, "compiles": compiles}
 
 
 KEYS = ["k1", "k2", "k3", "k4"]
@@ -116,7 +87,7 @@ def _flow(root: Path, shards: int = 2) -> dict:
         recipe={"gherkin_face": {"features": [
             {"key": k} for k in KEYS]}},
         gherkin_keys=None, gherkin_shards=shards,
-        arms_parallel=False, gherkin_adaptive=False, arm_kwargs={})
+        arms_parallel=False, gherkin_adaptive=False, arm_kwargs={"prepared": {}})
 
 
 # ---------- 共享分片幸存语义 ----------
@@ -124,25 +95,22 @@ def _flow(root: Path, shards: int = 2) -> dict:
 def test_all_atomic_single_shared_round_empty_fallbacks(
         tmp_path, monkeypatch):
     root = _proj(tmp_path)
-    fake, calls = _make_fake_run_arm(set())
-    _wire(monkeypatch, tmp_path, fake)
+    w = _wire(monkeypatch, tmp_path)
     out = _flow(root, shards=2)
+    obs, compiles = w["obs"], w["compiles"]
     assert out["process_fallbacks"] == []
     assert out["state"] == "valid" and out["gut_ok"] is True
-    # 单轮共享：仅一次 run_arm（对照腿仅在红时发生）
-    assert len(calls) == 1
-    # 共享组 keys>1：2 组（k1,k3 / k2,k4）
-    assert [sorted(g["keys"]) for g in calls[0]["groups"]] == [
-        ["k1", "k3"], ["k2", "k4"]]
+    # 单轮共享 2 组分片腿且无对照腿（对照腿仅在红时发生）
+    assert len(obs.shard_reqs) == 2 and not obs.cmp_reqs
+    assert [sorted(k) for k in compiles] == [["k1", "k3"], ["k2", "k4"]]
 
 
 def test_fanout_groups_equal_shards(tmp_path, monkeypatch):
     root = _proj(tmp_path)
-    fake, calls = _make_fake_run_arm(set())
-    _wire(monkeypatch, tmp_path, fake)
+    w = _wire(monkeypatch, tmp_path, sleep_s=0.08)
     _flow(root, shards=4)
-    assert len(calls[0]["groups"]) == 4
-    assert calls[0]["concurrency"] == 4
+    assert len(w["obs"].shard_gdirs) == 4
+    assert w["obs"].max_active == 4
 
 
 def test_flow_never_touches_harness_contract_position(
@@ -150,10 +118,9 @@ def test_flow_never_touches_harness_contract_position(
     """cp 接线退役：flow 全程不得创建/删除 harness 契约位——任何对契约位
     的 unlink 即旧接线回潮，本钉变红。"""
     root = _proj(tmp_path)
-    fake, _calls = _make_fake_run_arm(set())
     dest = root / "addons" / "gqt_gherkin" / "harness.gd"
     before = dest.read_bytes()
-    _wire(monkeypatch, tmp_path, fake)
+    _wire(monkeypatch, tmp_path)
     real_unlink = Path.unlink
     unlink_targets: list[Path] = []
 
@@ -265,20 +232,11 @@ def test_shared_red_comparison_green_arm_valid_no_second_round(
     """§SPEC-017：共享轮红 → 对照绿（疑似插桩不耐受）→ 臂保持 valid、
     无第二轮 run_arm（插桩单例重跑退役）、对账未执行如实标注。"""
     root = _proj(tmp_path)
-    fake, calls = _make_fake_run_arm({"k2"}, comparison="green")
-    _wire(monkeypatch, tmp_path, fake)
-    comparisons: list[tuple[list[str], int]] = []
-    orig_cmp = arms._gherkin_uninstrumented_comparison
-
-    def spy_cmp(root_p, failed, timeout_s):
-        comparisons.append((list(failed), timeout_s))
-        return {"green": set(failed), "red": set(), "no_evidence": set(),
-                "executions": [{"key": k, "rc": 0} for k in failed]}
-
-    monkeypatch.setattr(arms, "_gherkin_uninstrumented_comparison", spy_cmp)
+    w = _wire(monkeypatch, tmp_path, shared_red={"k2"}, cmp_kind="green")
+    obs = w["obs"]
     out = _flow(root, shards=2)
-    assert len(calls) == 1, "不得再有第二轮（插桩单例重跑已退役）"
-    assert comparisons and sorted(comparisons[0][0]) == ["k2"]
+    assert len(obs.shard_reqs) == 2, "不得再有第二轮（插桩单例重跑已退役）"
+    assert len(obs.cmp_reqs) == 1
     assert out["state"] == "valid"
     assert out["process_fallbacks"] == []
     rec = out.get("reconciliation") or {}
@@ -291,13 +249,7 @@ def test_shared_red_comparison_green_arm_valid_no_second_round(
 def test_shared_red_comparison_red_absorbed(tmp_path, monkeypatch):
     """§SPEC-017：对照红 = 既有失败（具名吸收），臂保持 valid。"""
     root = _proj(tmp_path)
-    fake, _calls = _make_fake_run_arm({"k2"}, comparison="red")
-    _wire(monkeypatch, tmp_path, fake)
-    monkeypatch.setattr(
-        arms, "_gherkin_uninstrumented_comparison",
-        lambda root_p, failed, timeout_s: {
-            "green": set(), "red": set(failed), "no_evidence": set(),
-            "executions": [{"key": k, "rc": 1} for k in failed]})
+    _wire(monkeypatch, tmp_path, shared_red={"k2"}, cmp_kind="red")
     out = _flow(root, shards=2)
     assert out["state"] == "valid"
     tf = out["test_failures"]
@@ -308,13 +260,7 @@ def test_shared_red_comparison_no_evidence_stays_invalid(
         tmp_path, monkeypatch):
     """§SPEC-017：对照取不到证据 → 臂保持 invalid（不静默转绿）。"""
     root = _proj(tmp_path)
-    fake, _calls = _make_fake_run_arm({"k2"}, comparison="no_evidence")
-    _wire(monkeypatch, tmp_path, fake)
-    monkeypatch.setattr(
-        arms, "_gherkin_uninstrumented_comparison",
-        lambda root_p, failed, timeout_s: {
-            "green": set(), "red": set(), "no_evidence": set(failed),
-            "executions": [{"key": k, "rc": 3} for k in failed]})
+    _wire(monkeypatch, tmp_path, shared_red={"k2"}, cmp_kind="no_evidence")
     out = _flow(root, shards=2)
     assert out["state"] == "invalid"
     assert out["invalid_reason"] == "new_failures"
@@ -326,13 +272,7 @@ def test_comparison_json_serializable(tmp_path, monkeypatch):
     把 set 形态留在 test_failures/顶层）。"""
     import json as _json
     root = _proj(tmp_path)
-    fake, _calls = _make_fake_run_arm({"k2"}, comparison="green")
-    _wire(monkeypatch, tmp_path, fake)
-    monkeypatch.setattr(
-        arms, "_gherkin_uninstrumented_comparison",
-        lambda root_p, failed, timeout_s: {
-            "green": set(failed), "red": set(), "no_evidence": set(),
-            "executions": [{"key": k, "rc": 0} for k in failed]})
+    _wire(monkeypatch, tmp_path, shared_red={"k2"}, cmp_kind="green")
     out = _flow(root, shards=2)
     dumped = _json.dumps(out, ensure_ascii=False, indent=1)
     assert "instrumentation_intolerant" in dumped

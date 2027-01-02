@@ -338,26 +338,15 @@ def test_measure_arms_flow_preflights_once_and_uses_gherkin_arm(
     calls: list = []
     _install_fake_godot(monkeypatch, calls)
     write_feature(project, "demo")
+    (project / "project.godot").write_text("config_version=5\n", encoding="utf-8")
     recipe = _recipe_of(project)
-    captured: dict = {}
-
-    def fake_run_arm(name, **kwargs):
-        captured["name"] = name
-        return {"arm": name, "run_uuid": "u", "wall_s": 0.0, "gut_ok": True,
-                "timed_out": False, "state": "valid", "invalid_reason": None,
-                "test_failures": {"observed": [], "observed_pairs": [],
-                                  "new": [], "new_pairs": [],
-                                  "instrumentation_intolerant": []},
-                "reconciliation": {"ok": True, "shards": []},
-                "bundles": 0, "bundles_data": {}, "repeats": 1,
-                "shards": 1}
-
-    monkeypatch.setattr(arms, "run_arm", fake_run_arm)
+    from tests.support.arm_leg_driver import install_arm_legs
+    obs = install_arm_legs(monkeypatch, manifest_root=project)
     result = arms.run_gherkin_flow(
         root=project, recipe=recipe, gherkin_keys=["demo"],
         gherkin_shards=1, arms_parallel=False, gherkin_adaptive=False,
-        arm_kwargs={})
-    assert captured["name"] == "gherkin"
+        arm_kwargs={"prepared": {}})
+    assert result["arm"] == "gherkin" and len(obs.shard_reqs) == 1
     assert result["state"] == "valid"
     assert result["process_fallbacks"] == []
     validator_calls = [c for c in calls

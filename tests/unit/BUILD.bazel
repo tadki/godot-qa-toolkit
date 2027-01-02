@@ -1529,6 +1529,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:arms",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
         "@pypi//pytest",
     ],
 )
@@ -1580,6 +1581,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:arms",
         "//src/godot_qa_toolkit/measurement:recipe",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
         "@pypi//pytest",
     ],
 )
@@ -1936,6 +1938,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:arms",
         "//src/godot_qa_toolkit/measurement:backup",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
         "@pypi//pytest",
     ],
 )
@@ -3234,6 +3237,7 @@ pytest_test(
         "//src/godot_qa_toolkit/gherkin",
         "//src/godot_qa_toolkit/measurement:arms",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
     ],
 )
 

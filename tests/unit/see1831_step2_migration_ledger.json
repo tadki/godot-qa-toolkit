@@ -1640,6 +1640,32 @@
    "e4a_total_after": 2141,
    "e4a_keys_before": 1310,
    "e4a_keys_after": 1304
+  },
+  {
+   "batch": "s3_bc_run_arm_flow",
+   "files": [
+    "tests/unit/test_gherkin_hardener_see1624.py",
+    "tests/unit/test_gherkin_preflight_see1624.py",
+    "tests/unit/test_measure_gherkin_harness_wiring_see1611.py",
+    "tests/unit/test_see1619_gherkin_shared.py"
+   ],
+   "removed_keys_in_step": [
+    "defined_public|tests/unit/test_gherkin_hardener_see1624.py|godot_qa_toolkit.measurement.arms|run_arm",
+    "defined_public|tests/unit/test_gherkin_preflight_see1624.py|godot_qa_toolkit.measurement.arms|run_arm",
+    "defined_public|tests/unit/test_measure_gherkin_harness_wiring_see1611.py|godot_qa_toolkit.measurement.arms|run_arm",
+    "defined_public|tests/unit/test_see1619_gherkin_shared.py|godot_qa_toolkit.measurement.arms|run_arm",
+    "private|tests/unit/test_see1619_gherkin_shared.py|godot_qa_toolkit.measurement.arms|_gherkin_uninstrumented_comparison"
+   ],
+   "removed_events": 10,
+   "patch_baseline_total_before": 1791,
+   "patch_baseline_total_after": 1781,
+   "patch_baseline_keys_before": 1116,
+   "patch_baseline_keys_after": 1111,
+   "baseline_total_now": 1781,
+   "e4a_total_before": 2141,
+   "e4a_total_after": 2136,
+   "e4a_keys_before": 1304,
+   "e4a_keys_after": 1303
   }
  ],
  "baseline_after": {
@@ -1690,9 +1716,7 @@
   "defined_public|tests/unit/test_evidence_see1546.py|godot_qa_toolkit.mutation.identity|identity_pack": 1,
   "defined_public|tests/unit/test_fsprobe_see1405.py|godot_qa_toolkit.gutexec.engine|resolved_godot_path": 3,
   "defined_public|tests/unit/test_gdself_stats_see1405.py|godot_qa_toolkit.mutation.gdself_stats|PROVISIONAL_STARTUP_TAX_S": 1,
-  "defined_public|tests/unit/test_gherkin_hardener_see1624.py|godot_qa_toolkit.measurement.arms|run_arm": 1,
   "defined_public|tests/unit/test_gherkin_mutate_see1426.py|godot_qa_toolkit.gherkin.addon|run_validator_preflight": 1,
-  "defined_public|tests/unit/test_gherkin_preflight_see1624.py|godot_qa_toolkit.measurement.arms|run_arm": 1,
   "defined_public|tests/unit/test_gherkin_v2_exempt_flow.py|godot_qa_toolkit.gherkin.addon|run_validator_preflight": 1,
   "defined_public|tests/unit/test_gherkin_v2_see1468.py|godot_qa_toolkit.gherkin.addon|run_validator_preflight": 1,
   "defined_public|tests/unit/test_global_gate.py|godot_qa_toolkit.gutexec.engine|fcntl": 1,
@@ -1718,7 +1742,6 @@
   "defined_public|tests/unit/test_line_increment_see1587.py|godot_qa_toolkit.measurement.prepcache|load_entry": 1,
   "defined_public|tests/unit/test_line_increment_see1587.py|godot_qa_toolkit.measurement.toolchain|inject_toolchain": 3,
   "defined_public|tests/unit/test_line_mutation_cli_see1587.py|godot_qa_toolkit.mutation.executor|run_mutation_files": 1,
-  "defined_public|tests/unit/test_measure_gherkin_harness_wiring_see1611.py|godot_qa_toolkit.measurement.arms|run_arm": 3,
   "defined_public|tests/unit/test_mutate_adversarial_see1426.py|godot_qa_toolkit.gherkin.addon|run_validator_preflight": 1,
   "defined_public|tests/unit/test_mutate_fixround_see1426.py|godot_qa_toolkit.gherkin.addon|run_validator_preflight": 1,
   "defined_public|tests/unit/test_mutation.py|godot_qa_toolkit.mutation.worker_channel|resolve_exec_scheme": 1,
@@ -1804,7 +1827,6 @@
   "defined_public|tests/unit/test_see1615_plan_phase2.py|godot_qa_toolkit.measurement.baseline|acquire_lazy_baseline": 1,
   "defined_public|tests/unit/test_see1615_plan_phase2.py|godot_qa_toolkit.mutation.channel_router|route_project_census": 1,
   "defined_public|tests/unit/test_see1615_plancheck.py|godot_qa_toolkit.attrmap.map_build|ensure_map": 1,
-  "defined_public|tests/unit/test_see1619_gherkin_shared.py|godot_qa_toolkit.measurement.arms|run_arm": 1,
   "defined_public|tests/unit/test_see1623_h2_route_authority.py|godot_qa_toolkit.mutation.worker_channel|resolve_exec_scheme": 1,
   "defined_public|tests/unit/test_see1623_h4a_single_arm_exit.py|godot_qa_toolkit.measurement.orchestrator|run_measurement": 1,
   "defined_public|tests/unit/test_see1623_h4a_single_arm_exit.py|godot_qa_toolkit.measurement.recipe|verify_recipe": 1,
@@ -2272,7 +2294,6 @@
   "private|tests/unit/test_see1615_hang_guard.py|godot_qa_toolkit.mutation.runner|_adaptive_timeout": 2,
   "private|tests/unit/test_see1615_hang_guard.py|godot_qa_toolkit.mutation.runner|_sm_inject": 1,
   "private|tests/unit/test_see1615_plan_phase2.py|godot_qa_toolkit.gutexec._prewarm|_run_import": 1,
-  "private|tests/unit/test_see1619_gherkin_shared.py|godot_qa_toolkit.measurement.arms|_gherkin_uninstrumented_comparison": 4,
   "private|tests/unit/test_see1623_h4_acceptance_pause_contract.py|godot_qa_toolkit.measurement.orchestrator|_build_unions": 1,
   "private|tests/unit/test_see1623_h4_acceptance_pause_contract.py|godot_qa_toolkit.measurement.orchestrator|_gate_comparable": 1,
   "private|tests/unit/test_see1623_h4_acceptance_pause_contract.py|godot_qa_toolkit.measurement.orchestrator|_measure_attribution": 1,

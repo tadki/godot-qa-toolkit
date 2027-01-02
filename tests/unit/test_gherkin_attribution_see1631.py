@@ -337,17 +337,13 @@ def test_gherkin_flow_addon_error_named_not_escaped(tmp_path, monkeypatch):
     root = tmp_path
     (root / "project.godot").write_text("config_version=5\n",
                                         encoding="utf-8")
+    harness = root / "addons" / "gqt_gherkin" / "harness.gd"
+    harness.parent.mkdir(parents=True, exist_ok=True)
+    harness.write_text("extends Node\n", encoding="utf-8")
     monkeypatch.setattr(arms_mod, "compile_preflight",
                         lambda r, **k: None)
-    monkeypatch.setattr(arms_mod, "_ensure_gherkin_harness", lambda r: None)
-    monkeypatch.setattr(arms_mod, "_gherkin_groups",
-                        lambda keys, shards: [["k1"]])
     monkeypatch.setattr(arms_mod, "create_suite_dir",
                         lambda r, **k: root / "suite")
-    def boom(sd, r, chunk):
-        raise AddonError("no .feature discovered at addons/gqt_gherkin/"
-                         "features")
-    monkeypatch.setattr(arms_mod, "_compile_into", boom)
     result = arms_mod.run_gherkin_flow(
         root=root, recipe={"gherkin_face": {"features": [{"key": "k1"}]}},
         gherkin_keys=["k1"], gherkin_shards=1, arms_parallel=False,

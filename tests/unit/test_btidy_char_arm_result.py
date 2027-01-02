@@ -25,32 +25,26 @@ from godot_qa_toolkit.measurement import arms
 def _wire(monkeypatch):
     seen = {}
 
-    def fake_hit(name, prepared, sink_by_rel, manifest_by_rel, xdg_homes,
-                 root, run_uuid, gut_ok, run_error, timed_out, evidence_dir,
-                 shard_log_dir):
-        seen["hit"] = {"xdg": list(xdg_homes), "gut_ok": gut_ok}
-        return {"a.gd": {"bundle": 1}}
-
     def fake_attr(enabled, root, run_uuid, name, sink_by_rel, xdg_homes,
                   prepared=None, identity_rewrite=None):
         seen["attr"] = enabled
         return {"arm_map": True} if enabled else None
 
-    def fake_vac(name, prepared, vacuous_rels, run_uuid, gut_ok, run_error,
-                 timed_out, evidence_dir):
-        return {rel: {"vacuous": True} for rel in vacuous_rels}
-
-    monkeypatch.setattr(arms_exec, "_arm_hit_bundles", fake_hit)
     monkeypatch.setattr(arms, "_collect_attribution", fake_attr)
-    monkeypatch.setattr(arms_exec, "_arm_vacuous_bundles", fake_vac)
     return seen
+
+
+def _prep_item():
+    return {"src": "extends Node\nfunc f():\n\treturn 1\n",
+            "registry": {"entries": []},
+            "probe_manifest": {"per_function": [], "probe_plan": [], "census_gaps": []}}
 
 
 def _call(tmp_path: Path, **over):
     xdg = tmp_path / "xdg1"
     xdg.mkdir()
     kw = dict(
-        name="gut_full", root=tmp_path, prepared={"a.gd": {}},
+        name="gut_full", root=tmp_path, prepared={"a.gd": _prep_item(), "b.gd": _prep_item()},
         gherkin=None,
         arms_parallel=False, evidence_dir=None, shard_log_dir=None,
         timeout_s=10, adaptive_reps=False, test_attribution=True,
@@ -82,7 +76,7 @@ def test_arm_result_valid_shape(tmp_path, monkeypatch):
                                         "dangling_links_removed": 1}
     # xdg 清理
     assert not xdg.exists()
-    assert seen["hit"]["xdg"] == [str(xdg)] or seen["hit"]["xdg"] == []
+    assert seen["attr"] is True
 
 
 def test_arm_result_invalid_reason_timeout(tmp_path, monkeypatch):

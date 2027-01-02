@@ -16,7 +16,7 @@ import tests.unit.attribution_fixtures as attribution_fixtures
 # §SPEC-018：invalid_reason 反映真实首因
 # --------------------------------------------------------------------------
 
-def test_comparison_green_routes_to_intolerance_lane_and_valid():
+def test_comparison_green_routes_to_intolerance_lane_and_valid(tmp_path, monkeypatch):
     """§SPEC-017/018：对照绿 → 疑似插桩不耐受车道 + 声明草稿，臂保持
     valid；对账未执行如实标注（不得虚构 reconciliation_failed）。"""
     from godot_qa_toolkit.measurement import arms as arms_mod
@@ -36,15 +36,11 @@ def test_comparison_green_routes_to_intolerance_lane_and_valid():
                           "instrumentation_intolerant": []},
         "gut_ok": False,
     }
-    orig = arms_mod._gherkin_uninstrumented_comparison
-    arms_mod._gherkin_uninstrumented_comparison = (
-        lambda root, failed, timeout_s: {
-            "green": {"alpha"}, "red": set(), "no_evidence": set(),
-            "executions": [{"key": "alpha", "rc": 0}]})
-    try:
-        arms_mod._apply_gherkin_comparison(result, Path("/p"), ["alpha"], 60)
-    finally:
-        arms_mod._gherkin_uninstrumented_comparison = orig
+    from tests.support.gherkin_cmp_conditions import install_cmp_leg, make_cmp_project
+
+    proj = make_cmp_project(tmp_path, ("alpha",))
+    install_cmp_leg(monkeypatch, "green")
+    arms_mod._apply_gherkin_comparison(result, proj, ["alpha"], 60)
     assert result["state"] == "valid"
     assert result["invalid_reason"] is None
     tf = result["test_failures"]
@@ -59,7 +55,7 @@ def test_comparison_green_routes_to_intolerance_lane_and_valid():
     assert rec["executed"] is False and rec["ok"] is None
 
 
-def test_comparison_red_absorbed_as_pre_existing_valid():
+def test_comparison_red_absorbed_as_pre_existing_valid(tmp_path, monkeypatch):
     """§SPEC-017：对照红 = 既有失败（具名吸收），臂保持 valid。"""
     from godot_qa_toolkit.measurement import arms as arms_mod
 
@@ -77,15 +73,11 @@ def test_comparison_red_absorbed_as_pre_existing_valid():
                           "instrumentation_intolerant": []},
         "gut_ok": False,
     }
-    orig = arms_mod._gherkin_uninstrumented_comparison
-    arms_mod._gherkin_uninstrumented_comparison = (
-        lambda root, failed, timeout_s: {
-            "green": set(), "red": {"alpha"}, "no_evidence": set(),
-            "executions": [{"key": "alpha", "rc": 1, "pairs": 1}]})
-    try:
-        arms_mod._apply_gherkin_comparison(result, Path("/p"), ["alpha"], 60)
-    finally:
-        arms_mod._gherkin_uninstrumented_comparison = orig
+    from tests.support.gherkin_cmp_conditions import install_cmp_leg, make_cmp_project
+
+    proj = make_cmp_project(tmp_path, ("alpha",))
+    install_cmp_leg(monkeypatch, "red")
+    arms_mod._apply_gherkin_comparison(result, proj, ["alpha"], 60)
     assert result["state"] == "valid"
     tf = result["test_failures"]
     assert tf["pre_existing_failures"] == [f"{pair_script}::test_s0"]
@@ -93,7 +85,7 @@ def test_comparison_red_absorbed_as_pre_existing_valid():
     assert tf["instrumentation_intolerant"] == []
 
 
-def test_comparison_no_evidence_keeps_arm_invalid():
+def test_comparison_no_evidence_keeps_arm_invalid(tmp_path, monkeypatch):
     """§SPEC-017：对照取不到证据 → 臂保持 invalid（new_failures），不
     静默转绿。"""
     from godot_qa_toolkit.measurement import arms as arms_mod
@@ -112,15 +104,11 @@ def test_comparison_no_evidence_keeps_arm_invalid():
                           "instrumentation_intolerant": []},
         "gut_ok": False,
     }
-    orig = arms_mod._gherkin_uninstrumented_comparison
-    arms_mod._gherkin_uninstrumented_comparison = (
-        lambda root, failed, timeout_s: {
-            "green": set(), "red": set(), "no_evidence": {"alpha"},
-            "executions": [{"key": "alpha", "rc": 3, "pairs": 0}]})
-    try:
-        arms_mod._apply_gherkin_comparison(result, Path("/p"), ["alpha"], 60)
-    finally:
-        arms_mod._gherkin_uninstrumented_comparison = orig
+    from tests.support.gherkin_cmp_conditions import install_cmp_leg, make_cmp_project
+
+    proj = make_cmp_project(tmp_path, ("alpha",))
+    install_cmp_leg(monkeypatch, "no_evidence")
+    arms_mod._apply_gherkin_comparison(result, proj, ["alpha"], 60)
     assert result["state"] == "invalid"
     assert result["invalid_reason"] == "new_failures"
     assert result["test_failures"]["new"] == ["test_s0"]

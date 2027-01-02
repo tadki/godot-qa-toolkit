@@ -1614,6 +1614,32 @@
    "e4a_total_after": 2155,
    "e4a_keys_before": 1312,
    "e4a_keys_after": 1310
+  },
+  {
+   "batch": "s3_bb_private_stages",
+   "files": [
+    "tests/unit/test_btidy_char_arm_result.py",
+    "tests/unit/test_gherkin_attribution_see1631.py",
+    "tests/unit/test_c1r1_see1631.py"
+   ],
+   "removed_keys_in_step": [
+    "private|tests/unit/test_btidy_char_arm_result.py|godot_qa_toolkit.measurement.arms_exec|_arm_hit_bundles",
+    "private|tests/unit/test_btidy_char_arm_result.py|godot_qa_toolkit.measurement.arms_exec|_arm_vacuous_bundles",
+    "private|tests/unit/test_c1r1_see1631.py|godot_qa_toolkit.measurement.arms|_gherkin_uninstrumented_comparison",
+    "private|tests/unit/test_gherkin_attribution_see1631.py|godot_qa_toolkit.measurement.arms|_compile_into",
+    "private|tests/unit/test_gherkin_attribution_see1631.py|godot_qa_toolkit.measurement.arms|_ensure_gherkin_harness",
+    "private|tests/unit/test_gherkin_attribution_see1631.py|godot_qa_toolkit.measurement.arms|_gherkin_groups"
+   ],
+   "removed_events": 11,
+   "patch_baseline_total_before": 1802,
+   "patch_baseline_total_after": 1791,
+   "patch_baseline_keys_before": 1122,
+   "patch_baseline_keys_after": 1116,
+   "baseline_total_now": 1791,
+   "e4a_total_before": 2155,
+   "e4a_total_after": 2141,
+   "e4a_keys_before": 1310,
+   "e4a_keys_after": 1304
   }
  ],
  "baseline_after": {
@@ -2027,8 +2053,6 @@
   "private|tests/unit/gutrun_exec_fixtures.py|godot_qa_toolkit.cli_preflight|_godot_bin_ready": 1,
   "private|tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms|_arm_inject_root": 1,
   "private|tests/unit/test_btidy_char_arm_execute.py|godot_qa_toolkit.measurement.arms|_arm_restore": 1,
-  "private|tests/unit/test_btidy_char_arm_result.py|godot_qa_toolkit.measurement.arms_exec|_arm_hit_bundles": 1,
-  "private|tests/unit/test_btidy_char_arm_result.py|godot_qa_toolkit.measurement.arms_exec|_arm_vacuous_bundles": 1,
   "private|tests/unit/test_btidy_char_arm_result.py|godot_qa_toolkit.measurement.arms_stage|_gherkin_convergence": 1,
   "private|tests/unit/test_btidy_char_arm_result.py|godot_qa_toolkit.measurement.arms|_collect_attribution": 1,
   "private|tests/unit/test_btidy_char_arm_stage.py|godot_qa_toolkit.measurement.arms|_backup_base": 1,
@@ -2060,7 +2084,6 @@
   "private|tests/unit/test_btidy_char_run_mutation_core.py|godot_qa_toolkit.mutation.runner|_core_caliper": 1,
   "private|tests/unit/test_btidy_char_run_mutation_core.py|godot_qa_toolkit.mutation.runner|_core_dry_run": 1,
   "private|tests/unit/test_btidy_char_run_mutation_core.py|godot_qa_toolkit.mutation.runner|_core_setup": 1,
-  "private|tests/unit/test_c1r1_see1631.py|godot_qa_toolkit.measurement.arms|_gherkin_uninstrumented_comparison": 6,
   "private|tests/unit/test_c2r1_prepare_renewal_see1631.py|godot_qa_toolkit.attrmap.map_contract|_load_map_doc": 2,
   "private|tests/unit/test_c2r1_prepare_renewal_see1631.py|godot_qa_toolkit.attrmap.verdict_source|_verify_prepared": 3,
   "private|tests/unit/test_c2r2_qa_fixes_see1631.py|godot_qa_toolkit.attrmap.verdict_source|_assert_fresh": 2,
@@ -2140,9 +2163,6 @@
   "private|tests/unit/test_fix_d3_o1_o2_o3_see1420.py|godot_qa_toolkit.mutation.reporting|_split_invalid_mutants": 1,
   "private|tests/unit/test_fsprobe_see1405.py|godot_qa_toolkit.fsprobe|_read_mounts": 1,
   "private|tests/unit/test_g6_reconciliation_see1705.py|godot_qa_toolkit.gutexec._launch_ledger|_caller_module": 2,
-  "private|tests/unit/test_gherkin_attribution_see1631.py|godot_qa_toolkit.measurement.arms|_compile_into": 1,
-  "private|tests/unit/test_gherkin_attribution_see1631.py|godot_qa_toolkit.measurement.arms|_ensure_gherkin_harness": 1,
-  "private|tests/unit/test_gherkin_attribution_see1631.py|godot_qa_toolkit.measurement.arms|_gherkin_groups": 1,
   "private|tests/unit/test_gherkin_hardener_r4_see1624.py|godot_qa_toolkit.gherkin.mutate_runner|_run_gut": 1,
   "private|tests/unit/test_gherkin_hardener_see1624.py|godot_qa_toolkit.measurement.recipe|_TOOLCHAIN_CACHE": 1,
   "private|tests/unit/test_global_gate.py|godot_qa_toolkit.gutexec.engine|_acquire": 1,

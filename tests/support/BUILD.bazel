@@ -207,3 +207,13 @@ py_library(
         "//tests/unit:map_contract_fixtures",
     ],
 )
+
+py_library(
+    name = "gherkin_cmp_conditions",
+    srcs = ["gherkin_cmp_conditions.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":gut_leg_fake",
+        "//tests/unit:map_contract_fixtures",
+    ],
+)

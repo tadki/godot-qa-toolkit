@@ -186,28 +186,35 @@ def test_support_run_mutation_engine_policy_is_pinned(
     mutation runner; drift in budget/timeout/tests_glob must RED —
     the launch-guard scenarios fake the GUT layer and cannot observe these
     kwargs, so without this pin the helper policy is mutation-invisible."""
-    import godot_qa_toolkit.mutation.runner as mrunner
-
     from tests.bdd import _support
+    from tests.support.gut_leg_fake import in_baseline_context, make_leg_result
 
-    captured: dict = {}
-
-    def fake_run(target: str, root: str, **kwargs: object) -> dict:
-        captured["target"] = target
-        captured["root"] = root
-        captured.update(kwargs)
-        return {"ok": True, "summary": {"mutants": 1, "killed": 1}}
-
-    monkeypatch.setattr(runner_batch, "run_mutation", fake_run)
     target = _support.make_gut_project(tmp_path)
-    _support.run_mutation({"root": tmp_path, "target": target})
-    assert captured == {
-        "target": str(target),
-        "root": str(tmp_path),
-        "budget": 4,
-        "timeout_s": 60,
-        "tests_glob": "res://tests/",
-    }
+    # 目标写多点源使位点数超过 budget=4，预算上限可从真实变异腿条数观察。
+    target.write_text(
+        "extends Node\n"
+        "func f1(a, b):\n\tif a < b:\n\t\treturn a + b\n\treturn b\n"
+        "func f2(a, b):\n\tif a < b:\n\t\treturn a - b\n\treturn a\n"
+        "func f3(a, b):\n\tif a < b:\n\t\treturn a * b\n\treturn b\n",
+        encoding="utf-8")
+    seen: list = []
+
+    def _leg(req):
+        is_base = in_baseline_context()
+        seen.append((is_base, req))
+        if is_base:
+            return make_leg_result(0, "Run Summary\n")
+        return make_leg_result(1, "* t\n[Failed] t\nRun Summary\n")
+
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once", _leg)
+    result = _support.run_mutation({"root": tmp_path, "target": target})
+    base_reqs = [r for is_base, r in seen if is_base]
+    mut_reqs = [r for is_base, r in seen if not is_base]
+    assert base_reqs and base_reqs[0].timeout_s == 60
+    assert base_reqs[0].selection.tests_glob == "res://tests/"
+    assert base_reqs[0].project_root == str(tmp_path)
+    assert len(mut_reqs) == 4
+    assert isinstance(result, dict) and "summary" in result
 
 
 def test_support_make_gut_project_writes_save_ref_fixture(tmp_path: Path) -> None:

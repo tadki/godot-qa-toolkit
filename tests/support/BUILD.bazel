@@ -197,3 +197,13 @@ py_library(
         "//src/godot_qa_toolkit/mutation",
     ],
 )
+
+py_library(
+    name = "baseline_stage_conditions",
+    srcs = ["baseline_stage_conditions.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":gut_leg_fake",
+        "//tests/unit:map_contract_fixtures",
+    ],
+)

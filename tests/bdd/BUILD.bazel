@@ -57,6 +57,7 @@ pytest_test(
         ":contract",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:gut_leg_fake",
         "@pypi//pytest",
         "@pypi//pytest_bdd",
     ],

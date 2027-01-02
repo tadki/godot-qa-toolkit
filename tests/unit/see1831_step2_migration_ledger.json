@@ -1518,10 +1518,32 @@
    "e4a_total_before": 2179,
    "e4a_total_after": 2176,
    "note": "方案 C 收净时钟 2 键 3 处：自管逻辑钟不自动步进，删 _run_baseline/_run_cold_legs 私有补丁改真身经 cold.run_once 腿驱动，精确 == 与 9 个负控全部验证"
+  },
+  {
+   "batch": "s2_ba_run_mutation",
+   "files": [
+    "tests/bdd/test_migration_contract.py",
+    "tests/unit/test_see1550_dw123_passthrough.py",
+    "tests/unit/test_see1814_serial_entry_equivalence.py"
+   ],
+   "removed_keys_in_step": [
+    "defined_public|tests/bdd/test_migration_contract.py|godot_qa_toolkit.mutation.runner_batch|run_mutation",
+    "defined_public|tests/unit/test_see1550_dw123_passthrough.py|godot_qa_toolkit.mutation.runner_batch|run_mutation",
+    "defined_public|tests/unit/test_see1814_serial_entry_equivalence.py|godot_qa_toolkit.mutation.runner_batch|run_mutation"
+   ],
+   "removed_events": 7,
+   "patch_baseline_total_before": 1833,
+   "patch_baseline_total_after": 1826,
+   "patch_baseline_keys_before": 1138,
+   "patch_baseline_keys_after": 1135,
+   "baseline_total_now": 1826,
+   "e4a_total_before": 2176,
+   "e4a_total_after": 2176,
+   "e4a_keys_before": 1320,
+   "e4a_keys_after": 1320
   }
  ],
  "baseline_after": {
-  "defined_public|tests/bdd/test_migration_contract.py|godot_qa_toolkit.mutation.runner_batch|run_mutation": 1,
   "defined_public|tests/bdd/test_see1400_global_gate.py|godot_qa_toolkit.gutexec.engine|fcntl": 1,
   "defined_public|tests/bdd/test_see1413_default_parallel.py|godot_qa_toolkit.mutation.executor|prewarm_import": 1,
   "defined_public|tests/integration/_see1726_order_arm.py|godot_qa_toolkit.attrmap.map_contract|refresh": 1,
@@ -1618,7 +1640,6 @@
   "defined_public|tests/unit/test_risk_identity_shadow.py|godot_qa_toolkit.coverlink|project_coverage_from_map": 1,
   "defined_public|tests/unit/test_see1550_dw123_passthrough.py|godot_qa_toolkit.mutation.executor|default_jobs": 2,
   "defined_public|tests/unit/test_see1550_dw123_passthrough.py|godot_qa_toolkit.mutation.executor|run_mutation_files": 1,
-  "defined_public|tests/unit/test_see1550_dw123_passthrough.py|godot_qa_toolkit.mutation.runner_batch|run_mutation": 2,
   "defined_public|tests/unit/test_see1550_l1_perf.py|godot_qa_toolkit.mutation.shadow|DEFAULT_POOL_MAX_SLOTS": 2,
   "defined_public|tests/unit/test_see1550_l1_perf.py|godot_qa_toolkit.mutation.worker_channel|resolve_exec_scheme": 1,
   "defined_public|tests/unit/test_see1550_slot_lifecycle.py|godot_qa_toolkit.mutation.shadow|relink_from_repo": 1,
@@ -1880,7 +1901,6 @@
   "defined_public|tests/unit/test_see1814_serial_entry_equivalence.py|godot_qa_toolkit.gutexec.perf|ask": 3,
   "defined_public|tests/unit/test_see1814_serial_entry_equivalence.py|godot_qa_toolkit.mutation.caliper_parallel|run_parallel": 2,
   "defined_public|tests/unit/test_see1814_serial_entry_equivalence.py|godot_qa_toolkit.mutation.run_lifecycle|reset_run_state": 1,
-  "defined_public|tests/unit/test_see1814_serial_entry_equivalence.py|godot_qa_toolkit.mutation.runner_batch|run_mutation": 4,
   "defined_public|tests/unit/test_see1818_harden_gaps.py|godot_qa_toolkit.attrmap.ledger_gate|records_state": 1,
   "defined_public|tests/unit/test_see1818_harden_gaps.py|godot_qa_toolkit.attrmap.ledger_gate|rerun_plan": 1,
   "defined_public|tests/unit/test_see1818_harden_gaps.py|godot_qa_toolkit.attrmap.ledger_renew|FULL_ARM_ALL_EXPIRED_THRESHOLD": 1,
@@ -2110,9 +2130,7 @@
   "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.executor|_baseline_key": 1,
   "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.executor|_run_baseline_snapshot": 5,
   "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.executor|_worker_pool": 3,
-  "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.runner_plan|_run_baseline": 1,
   "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.runner|_auto_scan_tests_glob": 1,
-  "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.runner|_run_cold_legs": 2,
   "private|tests/unit/test_see1564_hardener_strengthen.py|godot_qa_toolkit.mutation.worker_channel|_parity_gate_leg": 1,
   "private|tests/unit/test_see1564_knobs.py|godot_qa_toolkit.mutation.executor|_run_baseline_snapshot": 3,
   "private|tests/unit/test_see1564_knobs.py|godot_qa_toolkit.mutation.shadowpool|_pool_dir": 2,

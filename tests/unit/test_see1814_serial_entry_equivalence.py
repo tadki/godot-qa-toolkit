@@ -84,7 +84,6 @@ def core(monkeypatch):
             s["execution_plan_meta"] = {"plan_id": "stable-id"}
         return {"tool": "mutation", "ok": True, "summary": s, "failures": []}
 
-    monkeypatch.setattr(runner_batch, "run_mutation", _spy)
     monkeypatch.setattr(executor, "run_mutation", _spy)
     return calls
 
@@ -228,7 +227,6 @@ def test_serial_entry_overwrites_core_perf_block(serial_project, monkeypatch,
                             "perf": {"plan": {"entry": "stub_core"}}},
                 "failures": []}
 
-    monkeypatch.setattr(runner_batch, "run_mutation", _core)
     monkeypatch.setattr(executor, "run_mutation", _core)
     rc, doc, _ = _cmd(capsys, _argv(
         target, proj, ["--jobs", "1", "--select", "full"]))
@@ -295,7 +293,6 @@ def test_serial_entry_resets_then_projects(serial_project, monkeypatch, capsys):
                 "failures": []}
 
     monkeypatch.setattr(run_lifecycle, "reset_run_state", _counting_reset)
-    monkeypatch.setattr(runner_batch, "run_mutation", _core)
     monkeypatch.setattr(executor, "run_mutation", _core)
     rc, doc, _ = _run(capsys, _argv(
         target, proj, ["--dry-run", "--jobs", "1", "--select", "full"]))
@@ -325,7 +322,6 @@ def test_serial_entry_projects_hang_events(serial_project, monkeypatch, capsys):
                 "summary": {"file": str(file_path), "mutants": 1},
                 "failures": []}
 
-    monkeypatch.setattr(runner_batch, "run_mutation", _core)
     monkeypatch.setattr(executor, "run_mutation", _core)
     hang_registry.reset_local()
     host_wait.reset_history()

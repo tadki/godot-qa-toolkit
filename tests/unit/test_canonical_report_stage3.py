@@ -77,6 +77,13 @@ func ready_hook() -> void:
 
 
 
+@pytest.fixture(autouse=True)
+def _restore_subprocess():
+    orig_run = sp.run
+    yield
+    sp.run = orig_run
+
+
 def test_undeclared_intolerant_failure_still_gates(project, tmp_path):
     """§SPEC-061b 反向：未具名的插桩新增失败照常门控（旁路仅限具名项）。"""
     recipe, _ = _recipe(project, tmp_path)

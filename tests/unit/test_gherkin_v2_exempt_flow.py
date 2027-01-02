@@ -35,6 +35,23 @@ FEATURE = """Feature: F
       | 10 | 7    |
 """
 
+@pytest.fixture(autouse=True)
+def _restore_subprocess():
+    """fake 直接换全局 subprocess 模块属性——autouse 兜底还原防泄漏
+    （test_accept_mutate_see1426 同款纪律；缺它则污染后续 CLI 测试）。"""
+    import subprocess as sp
+    import godot_qa_toolkit.gherkin.mutate_runner as mr
+    orig_run, orig_popen = sp.run, sp.Popen
+    yield
+    sp.run, sp.Popen = orig_run, orig_popen
+    mr.subprocess.run, mr.subprocess.Popen = orig_run, orig_popen
+
+
+@pytest.fixture(autouse=True)
+def _autouse_stub_preflight(monkeypatch):
+    _stub_preflight(monkeypatch)
+
+
 @pytest.fixture()
 def project(tmp_path: Path) -> Path:
     root = tmp_path / "proj"

@@ -41,6 +41,31 @@ def _exempt_feature() -> str:
         "  Scenario Outline: s",
         "  Scenario Outline: s\n    # mutation: exempt", 1)
 
+@pytest.fixture(autouse=True)
+def _restore_subprocess():
+    """fake 直接换全局 subprocess 模块属性——autouse 兜底还原防泄漏
+    （test_accept_mutate_see1426 同款纪律；缺它则污染后续 CLI 测试）。"""
+    import subprocess as sp
+    import godot_qa_toolkit.gherkin.mutate_runner as mr
+    orig_run, orig_popen = sp.run, sp.Popen
+    yield
+    sp.run, sp.Popen = orig_run, orig_popen
+    mr.subprocess.run, mr.subprocess.Popen = orig_run, orig_popen
+
+
+@pytest.fixture(autouse=True)
+def _stub_preflight(monkeypatch):
+    """SEE-1624：worker 通道测试不涉预检——stub 掉 validator 拉起阶段
+    的 validator 拉起（真实 Godot 进程不进单元测试）。"""
+    import godot_qa_toolkit.gherkin.addon as _addon
+    monkeypatch.setattr(_addon, "run_validator_preflight",
+                        lambda root, **k: {"ok": True})
+    import godot_qa_toolkit.gherkin.mutate_runner as _mr
+    monkeypatch.setattr(_mr, "run_validator_preflight",
+                        lambda root, **k: {"ok": True})
+    yield
+
+
 @pytest.fixture()
 def project(tmp_path: Path) -> Path:
     root = tmp_path / "proj"

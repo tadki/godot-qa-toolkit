@@ -74,6 +74,13 @@ func ready_hook() -> void:
 
 
 
+@pytest.fixture(autouse=True)
+def _restore_subprocess():
+    orig_run = sp.run
+    yield
+    sp.run = orig_run
+
+
 def test_canonical_crap_scores_shape_and_relative_fids(project, tmp_path):
     """§SPEC-053：canonical 输出函数级 CRAP；fid 相对路径（跨 checkout
     稳定）；分数可由 union 行集 + registry CC 重算一致。"""

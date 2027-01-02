@@ -124,3 +124,9 @@ flowchart LR
 - **两套判据并存**：B 类的 `mutation/truth_select.py` 与 `verdict_source` 仍用整图判据判新鲜，与账本路径的 `records_state` 不同源；兼容图只在记录全 fresh 时导出，所以文件被读到的时刻两者结论一致，但 `truth_select` 报出的具名原因来自整图判据的消息文本（SEE-1818 代码审查与 ADR-0031 已知限制条）。
 - **直读文件的三处没有新鲜度保护**：`risk/map_measure.py` 与 `mutation/testscan.py` 不判新鲜，读到什么用什么；`measure risk` 的新鲜度由命令前置的预温与预检保证，`testscan` 的结果只用于警示。
 - **按文件整表反查缺公开查询**：现有公开入口只有按行的 `line_to_features` 与逐记录装载，B 类接入时若需要整表只能取投影视图，接口是否补一个按文件查询待 SEE-1807 定（待裁）。
+
+## 7. B08-3b 收口状态
+
+- 测试夹具 `legacy_compat` 过渡参数与旧图写出单点已清零：`attribution_fixtures.write_map`/`line_facts_map`/`seed_projection` 唯一走原生账本种子，全仓 `legacy_compat=True` 文本出现数 0；12 个外部测试目标与 2 个 ETA 目标原断言不动全绿。
+- `verdict_source` 精简壳已删 `_prepare_build_missing`/`_prepare_full_rebuild`；`map_baseline_snapshots` 仍单行薄委托 `ledger_entry.verdict_baseline_snapshots`，`_prepare_increment_renewal` 过渡保留至 B09/B10 随 `ledger_renew` 退役。
+- D-003 `intolerant_config` 显式参数由 `cli_mutation` 装载校验后经 `_prepare_map_fresh` → `warm_map_if_enabled` → `ledger_entry.refresh_ledger` 透传至 `ledger_cycle` 写回分类（命中红记录标 `suspected_intolerant`、`verdict` 保持 `red`）。

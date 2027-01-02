@@ -217,3 +217,4 @@ L1–L10、D1–D5、E1–E4、S1–S8 判定与守卫测试统一见 [testing-l
 
 - 「入口层只做参数解析」语义残余靠 §2.2、§2.1 与 §3.2 人工核对（无静态 AST 谓词）；L10 域集（`_LAYERING_DOMAIN_DIRS`）与 D3/D3-M1 域清单不同，改域集须同步 lint。
 - 矩阵按顶层单元统计，不含单元内文件互引（如 `truth_select` M 引 `truth_lines`）。跨域 SCC=0 口径见 §3.4 D4，由 `replay_scc.py --require-clean` 核对；单域内部环不属跨域判红、不等于全树无环。
+- **B08-3b `verdict_source` 精简壳**：已删 `_prepare_build_missing`/`_prepare_full_rebuild` 与无引用旧 `_synthesize_tail`/`sys`/`_production_universe`/`_load_map_doc`，硬保留 `baseline_source`、`map_baseline_snapshots`、`BaselineSourceError` 及从 `map_facts` 再导出的 `ATTRIBUTION_SCHEMA`/`features_disk_sha256`；`_prepare_increment_renewal` 与 `_verify_prepared` 过渡保留（仍供 `ledger_renew` 旧单轮与旧复检桩，移交 B09/B10）。`ledger_entry.refresh_ledger` 新增 keyword-only `intolerant_config=None`，经 `ledger_cycle.refresh_cycle` 显式透传至写回分类；`map_disclosure.warm_map_if_enabled` 与 `cli_mutation` 显式传参，底层不读会话全局/环境变量。

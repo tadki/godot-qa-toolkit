@@ -9,6 +9,7 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//src/godot_qa_toolkit/gutexec",
+        "//tests/support:no_legacy_map_io",
         "@pypi//pytest",
     ],
 )

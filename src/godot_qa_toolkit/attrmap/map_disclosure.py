@@ -57,7 +57,8 @@ def warm_map_if_enabled(project_root: str, files: list[str],
                         outcome_sink: "dict | list | None" = None,
                         do_prewarm: bool = False,
                         prewarm_fn=None,
-                        swallow_prewarm_errors: bool = False) -> None:
+                        swallow_prewarm_errors: bool = False,
+                        *, intolerant_config=None) -> None:
     """off 模式跳过（既有语义不变）。刷新走账本原生闭环 `ledger_entry.refresh_ledger`。"""
     from godot_qa_toolkit.attrmap.map_source import mode as _map_mode
     from godot_qa_toolkit.attrmap.ledger_entry import refresh_ledger
@@ -81,9 +82,11 @@ def warm_map_if_enabled(project_root: str, files: list[str],
     try:
         outcome_refresh, perf_block = _run_refresh_with_map_perf(
             lambda _es, _eg: (
-                refresh_ledger(project_root, files)
+                refresh_ledger(project_root, files,
+                               intolerant_config=intolerant_config)
                 if timeout_s is None
-                else refresh_ledger(project_root, files, timeout_s=timeout_s)),
+                else refresh_ledger(project_root, files, timeout_s=timeout_s,
+                                    intolerant_config=intolerant_config)),
             project_root)
     except SlotProvisionError as e:
         # 原生续新前置导入缓存缺失非 MapContractError 族，定点转具名契约错

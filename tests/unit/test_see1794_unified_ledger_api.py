@@ -112,10 +112,11 @@ EXPECTED_SIGNATURES = {
     "gherkin_face_for": (["project_root", "rel"], {}, []),
     "refresh_ledger": (
         ["project_root", "files", "timeout_s", "renew_budget_s",
-         "shard_width", "gherkin_shards"],
+         "shard_width", "gherkin_shards", "intolerant_config"],
         {"files": None, "timeout_s": None, "renew_budget_s": None,
-         "shard_width": None, "gherkin_shards": None},
-        ["shard_width", "gherkin_shards"],
+         "shard_width": None, "gherkin_shards": None,
+         "intolerant_config": None},
+        ["shard_width", "gherkin_shards", "intolerant_config"],
     ),
     "select_and_renew": (
         ["project_root", "changed_files", "timeout_s", "renew_budget_s"],
@@ -671,12 +672,17 @@ def test_refresh_and_select_and_renew_thin_delegate(stub_env, tmp_path, monkeypa
                             renew_budget_s=45, shard_width=8, gherkin_shards=3)
     assert out is sentinel
     assert calls == [(root, ["prod.gd"], 123, 45,
-                      {"shard_width": 8, "gherkin_shards": 3})]
+                      {"shard_width": 8, "gherkin_shards": 3,
+                       "intolerant_config": None})]
     calls.clear()
     assert le.refresh_ledger(root) is sentinel
     # §SPEC-045：refresh_ledger 默认 timeout_s=None（不设默认超时），薄委托原样转发 None
     assert calls == [(root, None, None, None,
-                      {"shard_width": None, "gherkin_shards": None})]
+                      {"shard_width": None, "gherkin_shards": None,
+                       "intolerant_config": None})]
+    calls.clear()
+    le.refresh_ledger(root, intolerant_config={"tests": []})
+    assert calls[0][4]["intolerant_config"] == {"tests": []}
 
     sel_obj = {"scripts": [SCRIPT_A], "expired_unfilled": [], "sources": {}}
     ref_obj = {"fresh": True, "already_fresh": False}

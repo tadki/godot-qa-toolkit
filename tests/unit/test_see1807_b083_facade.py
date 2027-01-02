@@ -11,7 +11,7 @@ import pytest
 from godot_qa_toolkit.attrmap import ledger_entry, map_contract, map_read, map_status
 from godot_qa_toolkit.attrmap.map_view import MapView
 from godot_qa_toolkit.map_error_types import MapContractError
-from tests.support.ledger_seed import install_fake_env, seed_gut_ledger
+from tests.support.ledger_seed import FakeLegRunner, install_fake_env, seed_gut_ledger
 
 _REQUIRED_STATUS_KEYS = {
     "present", "fresh", "factors", "would_refresh", "scope",
@@ -183,3 +183,99 @@ def test_map_contract_select_tests_delegates_ledger_entry_and_pure_helpers_prese
     for helper in ("resolve_global_godot_slots", "resolve_map_shard_width",
                    "resolve_map_gherkin_shards", "resolve_renew_budget_s"):
         assert callable(getattr(map_contract, helper))
+
+
+def _red_test_project(tmp_path, monkeypatch):
+    from godot_qa_toolkit.measurement import ledger_legs
+    from tests.support import ledger_seed as seed
+
+    class _RedRunner(FakeLegRunner):
+        def _gut_payload(self, scripts_res, *, probe_measured):
+            p = super()._gut_payload(scripts_res, probe_measured=probe_measured)
+            p["verdicts"] = {k: {"verdict": "red", "classification": "new"}
+                             for k in p["test_to_lines"]}
+            return p
+
+    seed.install_fake_env(monkeypatch)
+    monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED", raising=False)
+    proj = seed.make_project(tmp_path, "proj", features=(), files={
+        "prod.gd": seed.node_src(),
+        "tests/unit/test_a.gd": seed.gut_src(["test_a"]),
+        "tests/unit/test_b.gd": seed.gut_src(["test_b"])})
+    fake = _RedRunner(lines={"prod.gd": [2]})
+    monkeypatch.setattr(ledger_legs, "LedgerLegRunner", lambda: fake)
+    seed.install_no_map_perf_wrap(monkeypatch)
+    return proj
+
+
+def _red_records(proj):
+    from godot_qa_toolkit.attrmap import ledger_key as lk, ledger_store as ls
+
+    return {str(r.get("identity")): r
+            for r in lk.load_ledger_records(str(proj), ls.read_heads(str(proj)))
+            if r.get("arm") == "gut_full" and r.get("lane") == "test"}
+
+
+def test_refresh_ledger_intolerant_scoped_marks_only_declared_red(tmp_path,
+                                                                 monkeypatch):
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+
+    proj = _red_test_project(tmp_path, monkeypatch)
+    cfg = {"tests": [{"script": "res://tests/unit/test_a.gd", "name": "test_a",
+                      "reason": "probe crash on fault injection"}]}
+    out = le.refresh_ledger(str(proj), ["prod.gd"], intolerant_config=cfg)
+    assert out["fresh"] is True
+    recs = _red_records(proj)
+    assert recs["res://tests/unit/test_a.gd::test_a"]["classification"] == \
+        "suspected_intolerant"
+    assert recs["res://tests/unit/test_a.gd::test_a"]["verdict"] == "red"
+    assert recs["res://tests/unit/test_b.gd::test_a"]["classification"] == "new"
+    assert recs["res://tests/unit/test_b.gd::test_a"]["verdict"] == "red"
+
+
+def test_refresh_ledger_intolerant_defaults_and_bare_guard(tmp_path, monkeypatch):
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+
+    p1 = _red_test_project(tmp_path / "p1", monkeypatch)
+    assert le.refresh_ledger(str(p1), ["prod.gd"])["fresh"] is True
+    r1 = _red_records(p1)
+    assert r1["res://tests/unit/test_a.gd::test_a"]["classification"] == "new"
+    assert r1["res://tests/unit/test_b.gd::test_a"]["classification"] == "new"
+    bare = {"tests": [{"name": "test_a", "reason": "bare unknown script"}]}
+    p2 = _red_test_project(tmp_path / "p2", monkeypatch)
+    assert le.refresh_ledger(str(p2), ["prod.gd"],
+                             intolerant_config=bare)["fresh"] is True
+    r2 = _red_records(p2)
+    assert r2["res://tests/unit/test_a.gd::test_a"]["classification"] == "new"
+    p3 = _red_test_project(tmp_path / "p3", monkeypatch)
+    with pytest.raises(ValueError):
+        le.refresh_ledger(str(p3), ["prod.gd"], intolerant_config="bad")
+
+
+def test_warm_map_if_enabled_passes_loaded_intolerant_config_explicitly(
+        tmp_path, monkeypatch):
+    from godot_qa_toolkit.attrmap import ledger_entry as le, map_disclosure
+    from godot_qa_toolkit.measurement.recipe import load_intolerant_config
+    from tests.support import ledger_seed as seed
+
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    seed.install_no_map_perf_wrap(monkeypatch)
+    proj = seed.make_project(tmp_path, "proj", features=())
+    it_path = tmp_path / "it.json"
+    it_path.write_text(
+        '{"tests": [{"name": "test_a", "script": "tests/unit/test_a.gd", '
+        '"reason": "probe"}]}', encoding="utf-8")
+    err, cfg = load_intolerant_config(str(it_path), tool="mutation")
+    assert err is None and cfg
+    seen = []
+
+    def _spy(*a, **kw):
+        seen.append(kw.get("intolerant_config"))
+        return {"fresh": True, "already_fresh": False}
+
+    monkeypatch.setattr(le, "refresh_ledger", _spy)
+    map_disclosure.warm_map_if_enabled(str(proj), ["prod.gd"],
+                                       intolerant_config=cfg)
+    assert seen == [cfg]
+    map_disclosure.warm_map_if_enabled(str(proj), ["prod.gd"])
+    assert seen == [cfg, None]

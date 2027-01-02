@@ -208,7 +208,8 @@
 
 完整键表、签名、防洗白公式、锁序与 deferred 登记见 **[ledger-renewal.md](ledger-renewal.md)**。门面核心口径：
 
-- **`refresh_ledger` / `select_and_renew`**（签名与默认值不变）：`ledger_entry` 薄委托 `ledger_cycle.refresh_cycle` / `select_and_renew_cycle`。`select_and_renew` 返回 `{selection: <三键>, refresh: outcome}`，`selection` 与实跑选测同源一次 `select_tests_for_changes`。
+- **`refresh_ledger` / `select_and_renew`**：`refresh_ledger(project_root, files=None, timeout_s=None, renew_budget_s=None, *, shard_width=None, gherkin_shards=None, intolerant_config=None)`，`ledger_entry` 薄委托 `ledger_cycle.refresh_cycle`（`intolerant_config` keyword-only 默认 `None` 原样透传至闭环写回前分类），`select_and_renew` 薄委托 `select_and_renew_cycle` 并返回 `{selection: <三键>, refresh: outcome}`，`selection` 与实跑选测同源一次 `select_tests_for_changes`。
+- **`intolerant_config` 显式分类契约（D-003）**：形状由公开 `measurement.recipe.load_intolerant_config` 装载校验；`ledger_cycle` 写回前对命中的 GUT 红记录标 `classification="suspected_intolerant"` 且 `verdict` 保持 `"red"` 不洗绿，未命中保持原分类 `"new"`。scoped 声明按 `(script.removeprefix("res://"), name)` 匹配；bare 声明（无 `script`）仅在记录 script 为空时匹配，不扩大到带脚本名的 GUT 记录。底层严禁隐式读 `run_switches` 会话全局或环境变量，须由调用方经 `warm_map_if_enabled` / `cli_mutation` 显式传入；非 `dict` 传入抛 `ValueError` fail-loud。仅标注 GUT 红记录分类，旧臂门豁免与 `/7` 报告块不搬回。
 - **B05 outcome 键（不含 `view`）**：`{fresh: True, already_fresh, parallelism: <6 键>, executor: {channel, full_arms, threshold}, selected_scripts, instrumented_files}`（`channel` ∈ `noop`/`incremental`/`full_measurement`）。不读写 `attribution-map.json`，不调旧导出/投影/装载函数。
 - **`view` 与 B08**：`view`/`MapView` 在 B08 纯账本化且 `map_contract.refresh`/`map_status` 薄委托本接口时定稿；B08 前旧 `refresh_ledger_round`/`rerun_plan` 代码与外部契约零改动供旧路径用（见第 5 节）。
 - **闭环不变量**：选测（含 CSV D17/声明）→ 单源分流（`.feature`→`feature_key` 不进 GUT）→ 插桩 `.gd` 差集执行 → `ingest_probe_facts` 防洗白写回（只换插桩 `lines`、只刷跑成记录输入/key、死键清理重算 key）→ `records_state` 复检；`not_run` 或非 fresh 抛 `MapContractError` 不救场。

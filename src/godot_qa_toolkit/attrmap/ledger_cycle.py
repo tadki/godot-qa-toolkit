@@ -623,7 +623,8 @@ def _measured_concurrency(root: str, shard_width, gherkin_shards, runner,
 
 def _cycle_run_and_commit(root, sel_full, files, *, timeout_s, renew_budget_s,
                           shard_width, gherkin_shards, runner, env_p,
-                          heads_before, records_before, pre_state: dict) -> dict:
+                          heads_before, records_before, pre_state: dict,
+                          intolerant_config=None) -> dict:
     split = split_selection_for_renew(root, sel_full)
     full_flag = _full_renewal_required(pre_state, heads_before, records_before)
     inst_targets = (_prod_universe(root) if full_flag
@@ -656,7 +657,8 @@ def _cycle_run_and_commit(root, sel_full, files, *, timeout_s, renew_budget_s,
             gut_part_fn=_run_gut_parts, gh_part_fn=_run_gh_part)
         t_wb = time.monotonic()
         removed_ids = _write_and_commit(root, fg, fgh, inst_targets, files, pre_state, heads_before, split, csv_paths, env_p,
-                                        loaded_records=(heads_before, records_before))
+                                        loaded_records=(heads_before, records_before),
+                                        intolerant_config=intolerant_config)
         writeback_s = round(time.monotonic() - t_wb, 3)
         t_re = time.monotonic()
         post = _records_state(root, env_p)
@@ -690,13 +692,14 @@ def _cycle_run_and_commit(root, sel_full, files, *, timeout_s, renew_budget_s,
 
 def _run_cycle(root: str, sel_full: dict, files, *, timeout_s, renew_budget_s,
                shard_width, gherkin_shards, runner, env_p, heads_before,
-               records_before, pre_state: dict, selection_s: float = 0.0) -> dict:
+               records_before, pre_state: dict, selection_s: float = 0.0,
+               intolerant_config=None) -> dict:
     t_start = time.monotonic()
     c = _cycle_run_and_commit(
         root, sel_full, files, timeout_s=timeout_s, renew_budget_s=renew_budget_s,
         shard_width=shard_width, gherkin_shards=gherkin_shards, runner=runner,
         env_p=env_p, heads_before=heads_before, records_before=records_before,
-        pre_state=pre_state)
+        pre_state=pre_state, intolerant_config=intolerant_config)
     total_wall = round(time.monotonic() - t_start, 3)
     at = c["arm_times"]
     stages_s = {"selection": round(selection_s, 3), "templates": c["tpl_s"],
@@ -732,13 +735,47 @@ def _gherkin_keys_allowed(keys: list) -> list:
     return list(keys) if _gherkin_on() else []
 
 
+def _apply_intolerant_classification(fg: "dict | None",
+                                     intolerant_config: "dict | None") -> "dict | None":
+    """按显式声明把命中的 GUT 红记录标 `suspected_intolerant`，verdict 保持 red。"""
+    if fg is None or intolerant_config is None:
+        return fg
+    if not isinstance(intolerant_config, dict):
+        raise ValueError("intolerant_config must be a dict or None")
+    tests = intolerant_config.get("tests") or []
+    if not isinstance(tests, list):
+        raise ValueError("intolerant_config.tests must be a list")
+    scoped_raw = set()
+    bare = set()
+    for t in tests:
+        if not isinstance(t, dict) or not isinstance(t.get("name"), str):
+            raise ValueError("intolerant_config.tests entries require a string name")
+        if t.get("script"):
+            scoped_raw.add((str(t["script"]).removeprefix("res://"), t["name"]))
+        else:
+            bare.add(t["name"])
+    verdicts = fg.get("verdicts") or {}
+    new_verdicts = {}
+    for ident, vdict in verdicts.items():
+        sc, _, tname = str(ident).partition("::")
+        sc_norm = sc.removeprefix("res://")
+        vdict = dict(vdict or {})
+        hit = vdict.get("verdict") == "red" and (
+            (sc_norm, tname) in scoped_raw or (sc_norm == "" and tname in bare))
+        if hit:
+            vdict["classification"] = "suspected_intolerant"
+        new_verdicts[ident] = vdict
+    return {**fg, "verdicts": new_verdicts}
+
+
 def _write_and_commit(root: str, fg, fgh, inst_targets: list, files, pre_state: dict,
                       heads_before: dict, split: dict, csv_log_path, env_p, removed_out=None,
-                      loaded_records=None):
+                      loaded_records=None, intolerant_config=None):
     paths, replace = _csv_harvest_plan(fg, csv_log_path, fgh=fgh)
     removed_out = [] if removed_out is None else removed_out
+    fg_eff = _apply_intolerant_classification(fg, intolerant_config)
     lwb.ingest_probe_facts(
-        root, {"gut": fg, "gherkin": fgh}, instrumented_rels=inst_targets,
+        root, {"gut": fg_eff, "gherkin": fgh}, instrumented_rels=inst_targets,
         removed_rels=_removed_rels_for_cycle(root, files, pre_state, heads_before),
         dropped_scripts=split["removed_test_scripts"],
         csv_log_path=(paths or None),
@@ -754,7 +791,8 @@ def _facts_int(facts, key: str):
 
 def refresh_cycle(project_root, files=None, timeout_s=None, renew_budget_s=None, *,
                   shard_width=None, gherkin_shards=None, selection=None,
-                  runner=None, env_subkey_provider=None) -> dict:
+                  runner=None, env_subkey_provider=None,
+                  intolerant_config=None) -> dict:
     """账本原生续新闭环入口（薄委托实现）。
 
     ``timeout_s=None``（默认）时不施加默认腿墙钟超时与总预算上限（显式传入
@@ -782,7 +820,8 @@ def refresh_cycle(project_root, files=None, timeout_s=None, renew_budget_s=None,
                       renew_budget_s=renew_budget_s, shard_width=shard_width,
                       gherkin_shards=gherkin_shards, runner=runner, env_p=env_p,
                       heads_before=heads_before, records_before=records_before,
-                      pre_state=pre_state, selection_s=selection_s)
+                      pre_state=pre_state, selection_s=selection_s,
+                      intolerant_config=intolerant_config)
 
 
 def select_and_renew_cycle(project_root, changed_files, *, timeout_s=600,

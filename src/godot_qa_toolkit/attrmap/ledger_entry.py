@@ -184,14 +184,17 @@ def gherkin_face_for(project_root, rel) -> "dict | None":
 
 
 def refresh_ledger(project_root, files=None, timeout_s=None, renew_budget_s=None, *,
-                   shard_width=None, gherkin_shards=None) -> dict:
+                   shard_width=None, gherkin_shards=None,
+                   intolerant_config=None) -> dict:
     """账本原生续新闭环入口（薄委托 `ledger_cycle.refresh_cycle`，`MapContractError`
-    族原样上抛不救场）。`timeout_s`/`renew_budget_s` 默认 None（不设默认上限，显式传入才生效）。"""
+    族原样上抛不救场）。`timeout_s`/`renew_budget_s` 默认 None（不设默认上限，显式传入才生效）。
+    `intolerant_config` 由调用方显式装载传入，底层不隐式读取会话开关或环境变量。"""
     from godot_qa_toolkit.attrmap import ledger_cycle
 
+    kw = {"shard_width": shard_width, "gherkin_shards": gherkin_shards}
+    kw["intolerant_config"] = intolerant_config
     return ledger_cycle.refresh_cycle(
-        project_root, files, timeout_s, renew_budget_s=renew_budget_s,
-        shard_width=shard_width, gherkin_shards=gherkin_shards)
+        project_root, files, timeout_s, renew_budget_s=renew_budget_s, **kw)
 
 
 def select_and_renew(project_root, changed_files, *, timeout_s=600,

@@ -190,7 +190,8 @@ def _mutation_numeric_arg_error(args: argparse.Namespace) -> str | None:
 
 def _prepare_map_fresh(project_root: str, files: list[str],
                        timeout_s: int,
-                       outcome_sink: "dict | list | None" = None) -> None:
+                       outcome_sink: "dict | list | None" = None,
+                       intolerant_config=None) -> None:
     """map 续新单点（§SPEC-021）：先引擎导入（prewarm，重生成
     内容指纹内的侧车）、后续新。显式 off（单元面既定形态）不做任何
     map 维护（不 prewarm 不续新）。prewarm 失败不阻断（LOW-5：预热失败
@@ -203,7 +204,8 @@ def _prepare_map_fresh(project_root: str, files: list[str],
     warm_map_if_enabled(project_root, files, timeout_s=timeout_s,
                         outcome_sink=outcome_sink, do_prewarm=True,
                         prewarm_fn=prewarm_import,
-                        swallow_prewarm_errors=True)
+                        swallow_prewarm_errors=True,
+                        intolerant_config=intolerant_config)
 
 def _map_source_prepare_early(args: argparse.Namespace,
                               files_all: list) -> "int | None":
@@ -220,7 +222,8 @@ def _map_source_prepare_early(args: argparse.Namespace,
         _prepare_map_fresh(
             str(Path(args.project_root)), files_all,
             timeout_s=int(getattr(args, "timeout", 600) or 600),
-            outcome_sink=_MUTATION_PREPARE_OUTCOMES)
+            outcome_sink=_MUTATION_PREPARE_OUTCOMES,
+            intolerant_config=getattr(args, "_intolerant_config", None))
     except (MutationSelectionError, SelectionError) as e:
         return _selection_error_payload(args, e)
     except (MapContractError, BaselineSourceError) as e:
@@ -325,7 +328,8 @@ def _prepare_mapping_face(args: argparse.Namespace, _truth) -> "int | None":
             str(Path(args.project_root)),
             [str(f) for f in (getattr(args, "files", None) or [])],
             timeout_s=int(getattr(args, "timeout", 600) or 600),
-            outcome_sink=_MUTATION_PREPARE_OUTCOMES)
+            outcome_sink=_MUTATION_PREPARE_OUTCOMES,
+            intolerant_config=getattr(args, "_intolerant_config", None))
     except MutationSelectionError as e:
         return _selection_error_payload(args, e)
     except MapContractError as e:
@@ -363,6 +367,7 @@ def _mutation_entry_gates(args: argparse.Namespace) -> "int | None":
                                                  tool="mutation")
         if it_err is not None:
             return cli_envelope._emit(it_err)
+        args._intolerant_config = it_cfg
         # 复核第四批顺手项：declared 数全部声明行（tests + gherkin_
         # scenarios + coverage_limitations）——只声明场景/局限时不再显示 0
         args._intolerant_declared = sum(

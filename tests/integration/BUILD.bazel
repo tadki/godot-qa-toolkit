@@ -439,6 +439,7 @@ py_binary(
     visibility = ["//:__subpackages__"],
     deps = [
         "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:cli_measure_map",
         "//src/godot_qa_toolkit:cli_measure_risk",
         "//src/godot_qa_toolkit:coverlink",
         "//src/godot_qa_toolkit:toolchain_face",

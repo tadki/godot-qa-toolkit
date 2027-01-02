@@ -6185,7 +6185,9 @@ pytest_test(
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gherkin",
         "//src/godot_qa_toolkit/measurement:increment",
+        "//src/godot_qa_toolkit/measurement:ledger_legs",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )

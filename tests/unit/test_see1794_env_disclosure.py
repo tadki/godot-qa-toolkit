@@ -110,10 +110,11 @@ def _drifted_line_and_select(proj: Path, identities) -> bool:
 
 def _assert_zero_engine_refresh(proj: Path) -> None:
     map_file = proj / ".qa-cache" / "attribution-map.json"
+    before = map_file.read_bytes() if map_file.is_file() else None
     out = mc.refresh(str(proj), [], timeout_s=60)
     assert out["fresh"] is True and out.get("already_fresh") is True
-    loaded = json.loads(map_file.read_text(encoding="utf-8"))
-    assert loaded["schema_version"] == "test-attribution/7"
+    after = map_file.read_bytes() if map_file.is_file() else None
+    assert after == before
 
 
 def _assert_view_and_queries_agree(proj: Path, identities) -> None:
@@ -187,6 +188,7 @@ class TestSpec004EnvDisclosure:
 
     def test_no_map_expired_record_refresh_round_writeback(
             self, tmp_path, monkeypatch):
+        from godot_qa_toolkit.attrmap import ledger_renew
         from godot_qa_toolkit.measurement import increment as incr_mod
 
         proj = _proj(tmp_path)
@@ -201,7 +203,7 @@ class TestSpec004EnvDisclosure:
         old_keys = _keys(proj)
         monkeypatch.setattr(incr_mod, "run_attribution_increment",
                             _stub_increment)
-        out = mc.refresh(str(proj), [], timeout_s=60)
+        out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out["fresh"] is True and out.get("already_fresh") is False
         assert ledger_gate.records_state(str(proj))["fresh"] is True
         assert map_file.is_file()
@@ -235,11 +237,13 @@ class TestSpec004EnvDisclosure:
         monkeypatch.setattr(map_generate, "measure_map_doc", _no_engine)
         monkeypatch.setattr(incr_mod, "run_attribution_increment",
                             _no_engine)
+        export_before = map_file.read_bytes()
         out = mc.refresh(str(proj), [], timeout_s=60)
         assert out["fresh"] is True and out.get("already_fresh") is True
-        new_doc = json.loads(map_file.read_text(encoding="utf-8"))
-        assert new_doc["recipe_hash_pristine"] == current
-        assert_map_fresh(str(proj), new_doc, [])
+        # mc.refresh fresh 短路不重写旧图；账本新鲜由 status/records_state 判，
+        # assert_map_fresh 仅留作已退役旧六面的过期对照。
+        assert map_file.read_bytes() == export_before, "fresh 短路不改写旧导出文件"
+        assert map_status.status(str(proj), [])["fresh"] is True
         assert _keys(proj) == old_keys
 
     def test_old_two_face_env_mismatch_top_level_grouped_bound(self,
@@ -290,7 +294,10 @@ class TestSpec004EnvDisclosure:
     def test_gherkin_invalid_arm_features_all_missing_refresh_named_no_full(
             self, tmp_path, monkeypatch):
         from godot_qa_toolkit.attrmap import map_generate
+        from godot_qa_toolkit.measurement import ledger_legs
+        from tests.support import ledger_seed as seed
 
+        seed.install_fake_env(monkeypatch)
         monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED",
                            raising=False)
         proj = _proj(tmp_path)
@@ -312,10 +319,20 @@ class TestSpec004EnvDisclosure:
             called["measure"] += 1
             raise AssertionError("不得走全量")
 
+        class _GhNotRunRunner(seed.FakeLegRunner):
+            def measure_gherkin(self, *a, **kw):
+                out = super().measure_gherkin(*a, **kw)
+                out["not_run"] = list(out.get("feature_keys") or ["demo"])
+                return out
+
         monkeypatch.setattr(map_generate, "measure_map_doc", _no_full)
-        with pytest.raises(MapContractError):
+        monkeypatch.setattr(ledger_legs, "LedgerLegRunner",
+                            lambda: _GhNotRunRunner(lines={"prod.gd": [2]}))
+        seed.install_no_map_perf_wrap(monkeypatch)
+        with pytest.raises(MapContractError) as ei:
             mc.refresh(str(proj), [], timeout_s=60)
         assert called["measure"] == 0
+        assert "gherkin" in str(ei.value)
 
     def test_gherkin_disabled_state_with_switch_on_is_missing(
             self, tmp_path, monkeypatch):
@@ -517,10 +534,12 @@ class TestSpec004EnvDisclosure:
             raise AssertionError("不得走全量测量通道")
 
         monkeypatch.setattr(map_generate, "measure_map_doc", _no_full)
+        from godot_qa_toolkit.attrmap import ledger_renew
+
         monkeypatch.setattr(incr_mod, "run_attribution_increment",
                             _noop_increment)
         with pytest.raises(MapContractError) as ei:
-            mc.refresh(str(proj), [], timeout_s=60)
+            ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert "refresh still stale after ledger renewal" in str(ei.value)
         assert any(m.get("identity") == idb
                    for m in (ei.value.mismatches or []))
@@ -597,9 +616,11 @@ class TestSpec004EnvDisclosure:
         monkeypatch.setattr(map_generate, "measure_map_doc",
                             lambda *a, **k: (_ for _ in ()).throw(
                                 AssertionError("不得走全量")))
+        from godot_qa_toolkit.attrmap import ledger_renew
+
         monkeypatch.setattr(incr_mod, "run_attribution_increment",
                             _stub_retest)
-        out = mc.refresh(str(proj), [], timeout_s=60)
+        out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out["fresh"] is True
         main = lp.project_legacy_doc(str(proj))
         for key in ("test_to_lines", "script_to_lines", "line_to_tests",

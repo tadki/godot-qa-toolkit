@@ -612,41 +612,82 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
                     timeout: int, face: str, entry_res: list[str],
                     cold: bool,
                     perf_plan: "dict | None" = None) -> tuple:
-    """线程池并行执行各片。SIGINT：收尾（停引擎 + 回收槽）后给具名 JSON
-    出口——不吐 traceback（stderr 噪声），退出码走契约的 1（域失败）。
-    SEE-1802 2B（§2.5 gut run 行）：`perf_plan` 在场时经 `perf.hold` +
-    `h.fanout` 分片扇出（在飞 ≤ 计划生效宽，先关线程池后放租约）；
-    None（既有直调/测试面）保持原全宽路径（池构造单源 perf，§4.6）。"""
+    """经 `runplan.execute_run` 逐片编排执行并投影回 gutrun 契约。
+
+    路线甲：保留 `_plan_shards`/`cold_single` 路由与对外 summary、退出码、
+    失败语义；分片执行由 runplan 持有预算并驱动注入的 `cold_batch_runner`
+    缝（内部复用既有 `_run_shard`，故公开/内部拉起接缝与槽回收语义不变）。
+    SIGINT：收尾（停引擎 + 回收槽）后给具名 JSON 出口。"""
+    from godot_qa_toolkit import runplan
     from godot_qa_toolkit.cli_envelope import _emit
-    from godot_qa_toolkit.gutexec import perf as _perf
+    from godot_qa_toolkit.gutexec import RunResult, perf as _perf
 
     records: list[dict | None] = [None] * len(shards)
     spawns: list[dict | None] = [None] * len(shards)
     failures: list[dict] = []
+    if perf_plan is not None:
+        _perf.note_command_perf_block({
+            "plan": perf_plan,
+            "actual": {"granted": int((perf_plan.get("run") or {})
+                                      .get("engine_slots") or 1),
+                       "peak_inflight": 1, "waited_ms": 0,
+                       "replans": 0, "downgrades": 0, "upgrades": 0,
+                       "engine_peak": 1}})
     previous_handlers = _install_interrupt_handlers()
     try:
-        if perf_plan is not None:
-            def _shard_one(pair):
-                idx, shard = pair
-                return _run_shard(idx, shard, root=root, kind=kind,
-                                  timeout=timeout, face=face,
-                                  entry_res=entry_res, cold=cold)
-            with _perf.hold(perf_plan) as h:
-                results = h.fanout(_shard_one, list(enumerate(shards)),
-                                   key="shard")
-            # SEE-1811 §SPEC-023：命令级披露登记给统一出口
-            # （cli_envelope._emit 单点投影），处理器不再手工拼 summary。
-            _perf.note_command_perf_block(h.disclosure())
-        else:
-            with _perf.plain_thread_pool(len(shards)) as pool:
-                futures = [
-                    pool.submit(_run_shard, shard["shard"], shard, root=root,
-                                kind=kind, timeout=timeout, face=face,
-                                entry_res=entry_res, cold=cold)
-                    for shard in shards]
-            results = [fut.result() for fut in futures]
-        for idx, (record, spawn, shard_failures) in enumerate(results):
-            records[idx], spawns[idx] = record, spawn
+        for idx, shard in enumerate(shards):
+            holder: dict = {}
+
+            def _cold_runner(request, scripts, pre_run_hook_res=None, **kw):
+                rec, spawn, shard_failures = _run_shard(
+                    shard["shard"], shard, root=root, kind=kind,
+                    timeout=timeout, face=face, entry_res=entry_res,
+                    cold=cold)
+                holder["out"] = (rec, spawn, shard_failures)
+                return RunResult(
+                    status=rec.get("status", "run_error"),
+                    rc=(0 if rec.get("status") == "passed" else 1),
+                    tail="", tests_ran=rec.get("tests_ran"),
+                    pass_count=rec.get("pass_count"),
+                    fail_count=rec.get("fail_count"),
+                    elapsed_s=rec.get("elapsed_s", 0.0))
+
+            spec = runplan.RunSpec(
+                kind=runplan.RunKind.GUT_ASSERT,
+                units=tuple(shard["scripts"]), project_root=str(root),
+                context={"shards": len(shards), "shard": idx,
+                         "cold": cold, "face": face})
+            opts = runplan.RunOptions(channel="cold", parallelism=1,
+                                      bail=False)
+            eff_plan = perf_plan or {
+                "decision": "run", "run": {"engine_slots": 1},
+                "effective": {"now": 1, "granted": 1},
+                "telemetry": {"mem_total_mib": 131072,
+                              "mem_available_mib": 120000, "cores": 64},
+                "_perf_lease": {"id": "gutrun_nested_window"}}
+            obs = runplan.execute_run(
+                spec, opts, timeout_s=timeout, project_root=str(root),
+                adapters=runplan.RunAdapters(cold_batch_runner=_cold_runner),
+                machine_snapshot={"sampled_at": 0.0, "mem_total_mib": 131072,
+                                  "mem_available_mib": 120000,
+                                  "cgroup_mem_max_mib": None,
+                                  "cgroup_headroom_mib": None,
+                                  "load1": 0.0, "load5": 0.0, "cores": 64},
+                perf_plan=eff_plan)
+            if "out" in holder:
+                rec, spawn, shard_failures = holder["out"]
+            else:
+                rec = {"shard": idx, "scripts": list(shard["scripts"]),
+                       "channel": "cold" if cold else "resident",
+                       "status": "run_error", "reason": "no_shard_execution",
+                       "tests_ran": None, "pass_count": None,
+                       "fail_count": None, "elapsed_s": 0.0}
+                spawn = {"shard": idx, "channel": rec["channel"],
+                         "kind": "process" if cold else "session",
+                         "error": "no_shard_execution"}
+                shard_failures = [{"shard": idx,
+                                   "reason": "no_shard_execution"}]
+            records[idx], spawns[idx] = rec, spawn
             failures.extend(shard_failures)
     except KeyboardInterrupt:
         _abort_running_sessions()

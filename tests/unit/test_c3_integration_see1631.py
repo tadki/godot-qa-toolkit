@@ -39,28 +39,27 @@ def test_run_side_resolve_selection_zero_renewal(monkeypatch, tmp_path):
 
 
 def test_plan_map_section_calls_status(monkeypatch, tmp_path):
-    """plan 的 map 段改调契约 status（不进 resolve/preview 旧路径）。"""
+    """plan 的 map 段改调账本统一 freshness_state（B08-2 D18；不进 preview 旧路径）。"""
     from godot_qa_toolkit.mutation import plancheck
+    from godot_qa_toolkit.attrmap import ledger_entry as _le
     from pathlib import Path
 
-    called = {"status": 0, "preview": 0}
+    called = {"freshness": 0, "preview": 0}
 
-    def fake_status(root, files=None):
-        called["status"] += 1
+    def fake_freshness(root, files=None, **kw):
+        called["freshness"] += 1
         return {"present": False, "fresh": False,
                 "factors": ["no attribution map"],
                 "would_refresh": "create", "scope": ["missing"],
                 "last_cost": "unknown"}
-    from godot_qa_toolkit.attrmap import map_contract as _mcp
-    monkeypatch.setattr(_mcp, "status", fake_status)
-    # P3c（r2.5）：map_preview_state 迁 map_status 只读层（断
-    # map_source→map_contract 回接），preview 打桩点随迁。
+
+    monkeypatch.setattr(_le, "freshness_state", fake_freshness)
     import godot_qa_toolkit.attrmap.map_status as _msp
     monkeypatch.setattr(_msp, "map_preview_state",
                         lambda r, t: called.__setitem__(
                             "preview", called["preview"] + 1) or {})
     probs = plancheck._map_problem(Path(tmp_path), str(tmp_path / "c.gd"))
-    assert called["status"] == 1 and called["preview"] == 0
+    assert called["freshness"] == 1 and called["preview"] == 0
     codes = [p["code"] for p in probs]
     assert "attribution_map_missing_or_stale" in codes
     ev = probs[0]["evidence"]
@@ -72,20 +71,18 @@ def test_refresh_lock_recheck_merges(monkeypatch, tmp_path):
     经 refresh 锁内复检仍 stale → 走续新阶梯（唯一执行链），选面侧零
     续新入口。"""
     from godot_qa_toolkit.attrmap import map_contract as mc
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+
     calls = {"renewal": 0}
-    monkeypatch.setattr(mc, "_renewal_ladder",
-                        lambda *a, **k: calls.__setitem__(
-                            "renewal", calls["renewal"] + 1))
-    import godot_qa_toolkit.map_errors as _me
-    MapContractError = _me.MapContractError
-    def stub_build_missing(*a, **k):
+    def _boom_refresh(*a, **k):
         calls["renewal"] += 1
-        raise MapContractError("build-missing stub stop")
-    # _prepare_build_missing 由 _refresh_locked 函数级导入自 verdict_source——
-    # 源模块打桩即可拦截
-    monkeypatch.setattr("godot_qa_toolkit.attrmap.verdict_source."
-                        "_prepare_build_missing", stub_build_missing)
-    with pytest.raises(MapContractError, match="build-missing stub stop"):
+        raise mc.MapContractError("native refresh stub stop")
+    # B08-3a (b)：唯一执行链入口现为 `le.refresh_ledger`；「无图 → 唯一续新
+    # 链恰一入口」断言逐字保留。
+    monkeypatch.setattr(le, "freshness_state",
+                        lambda r, *a, **k: {"present": False, "fresh": False})
+    monkeypatch.setattr(le, "refresh_ledger", _boom_refresh)
+    with pytest.raises(mc.MapContractError, match="native refresh stub stop"):
         mc.refresh(str(tmp_path), [])
     assert calls["renewal"] == 1, "无图 → 唯一续新链恰一入口"
 
@@ -226,46 +223,60 @@ def test_f4_default_map_unreadable_named_json(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.delenv("GQT_MUTATION_BASELINE_SOURCE", raising=False)
     from godot_qa_toolkit import cli as cli_mod
-    from godot_qa_toolkit.attrmap import map_contract as mc
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.map_errors import MapContractError
 
-    def fake_rm(root, targets, recipe, *, attribution_out, **_kw):
-        doc = {"schema_version": "test-attribution/7",
-               "report_recipe_hash": "r", "recipe_hash_pristine":
-               mc.__dict__.get("_x", None) or None,
-               "project_root": str(root), "identity": "i",
-               "causal": {"enabled": False},
-               "file_sha256": {Path(t).name: "x" for t in targets},
-               "target_files": [Path(t).name for t in targets],
-               "tests_face": {}, "instrumentable_lines": {},
-               "arms": {"gut_full": {"test_to_lines": {}}},
-               "arms_state": {"gut_full": {"state": "valid",
-                                           "bundles": 1, "pairs": 2,
-                                           "probes_fired": 2,
-                                           "vacuous": False}},
-               "test_verdicts": {}}
-        Path(attribution_out).write_text(json.dumps(doc))
-        return None
-    import godot_qa_toolkit.measurement.orchestrator as orch_mod
-    monkeypatch.setattr(orch_mod, "run_measurement", fake_rm)
-    from godot_qa_toolkit import projectroot as pr_mod
-    monkeypatch.setattr(pr_mod, "ensure_import_cache",
-                        lambda project_root, **_kw: None)
-    args = cli_mod.build_parser().parse_args([
-        "mutation", str(tmp_path / "calc.gd"),
-        "--project-root", str(tmp_path),
-        "--budget", "2", "--auto-prepare"])
-    rc = cli_mod.cmd_mutation(args)
-    captured = capsys.readouterr()
-    assert "Traceback" not in captured.err, "零 traceback"
-    assert rc in (0, 1, 2)
-    if captured.out.strip():
+    def _native_renew_fail(*a, **kw):
+        # B08-2 (b)：warm 改原生账本续新后，坏 JSON 旧图在盘上不再被读取；
+        # 本用例改钉「原生续新失败 MapContractError → CLI 具名 JSON 出口、零 traceback」。
+        raise MapContractError("ledger renewal probe: native renewal failed")
+
+    with monkeypatch.context() as m:
+        m.setattr(le, "refresh_ledger", _native_renew_fail)
+        args = cli_mod.build_parser().parse_args([
+            "mutation", str(tmp_path / "calc.gd"),
+            "--project-root", str(tmp_path),
+            "--budget", "2", "--auto-prepare"])
+        rc = cli_mod.cmd_mutation(args)
+        captured = capsys.readouterr()
+        assert "Traceback" not in captured.err, "零 traceback"
+        assert rc in (0, 1, 2)
         payload = json.loads(captured.out)
         assert payload.get("tool") == "mutation"
-        # 具名形态：要么 map 不可用重建成功，要么具名 JSON 失败——不得裸异常
+        assert payload.get("ok") is False
         summary = payload.get("summary") or {}
-        assert payload.get("ok") in (True, False)
-        if payload.get("ok") is False:
-            assert summary.get("error") or payload.get("failures")
+        assert "ledger renewal probe" in str(summary.get("error")
+                                             or payload.get("failures"))
+
+    # 未打桩真实路径：带 project.godot 但缺 .godot 导入产物 → 原生续新前
+    # SlotProvisionError 定点转 MapContractError，CLI 具名 JSON 出口零 traceback。
+    raw = tmp_path / "raw_import_cache"
+    raw.mkdir(parents=True)
+    (raw / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+    (raw / "calc.gd").write_text(
+        "extends RefCounted\nfunc f(a):\n\treturn a\n", encoding="utf-8")
+    (raw / "tests" / "unit").mkdir(parents=True)
+    (raw / "tests" / "unit" / "test_a.gd").write_text(
+        "extends GutTest\nfunc test_a():\n\tpass\n", encoding="utf-8")
+    (raw / ".gutconfig.json").write_text(json.dumps(
+        {"dirs": ["res://tests/unit"], "include_subdirs": True,
+         "prefix": "test_"}), encoding="utf-8")
+    monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    monkeypatch.setenv("GQT_PERF_SCHEDULER", "legacy_cpu_only")
+    args_raw = cli_mod.build_parser().parse_args([
+        "mutation", str(raw / "calc.gd"),
+        "--project-root", str(raw),
+        "--budget", "2", "--auto-prepare"])
+    rc_raw = cli_mod.cmd_mutation(args_raw)
+    cap_raw = capsys.readouterr()
+    assert "Traceback" not in cap_raw.err, cap_raw.err[-500:]
+    assert rc_raw in (1, 2), rc_raw
+    raw_payload = json.loads(cap_raw.out)
+    assert raw_payload.get("tool") == "mutation" and raw_payload.get("ok") is False
+    raw_err = str((raw_payload.get("summary") or {}).get("error")
+                  or raw_payload.get("failures"))
+    assert "godot --headless --import" in raw_err, raw_err
 
 
 def test_r2_mapview_violation_named_json(tmp_path, monkeypatch, capsys):
@@ -303,9 +314,15 @@ def test_r2_mapview_violation_named_json(tmp_path, monkeypatch, capsys):
     map_file.write_text(json.dumps(doc), encoding="utf-8")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     from godot_qa_toolkit import cli as cli_mod
-    from godot_qa_toolkit import projectroot as pr_mod
-    monkeypatch.setattr(pr_mod, "ensure_import_cache",
-                        lambda project_root, **_kw: None)
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.map_errors import MapContractError
+
+    def _contract_fail_renew(*a, **kw):
+        # B08-2 (b)：原生账本续新契约违反（MapContractError）→ CLI 具名 JSON 出口。
+        # 原旧 JSON 图 invalid 臂 MapView 构造断言由 test_c3_map_contract_see1631.py 直接单测保留覆盖。
+        raise MapContractError("native ledger renewal violation probe")
+
+    monkeypatch.setattr(le, "refresh_ledger", _contract_fail_renew)
     args = cli_mod.build_parser().parse_args([
         "mutation", str(tmp_path / "calc.gd"),
         "--project-root", str(tmp_path),
@@ -317,8 +334,7 @@ def test_r2_mapview_violation_named_json(tmp_path, monkeypatch, capsys):
     payload = json.loads(captured.out)
     assert payload.get("ok") is False
     summary = payload.get("summary") or {}
-    assert "§SPEC-015" in str(summary.get("error")) or payload.get(
-        "failures"), "MapView 断言触发必须具名"
+    assert "native ledger renewal violation probe" in str(summary.get("error")), summary
     assert rc in (1, 2)
 
 
@@ -347,17 +363,14 @@ def test_r2_refresh_still_stale_named_json(tmp_path, monkeypatch, capsys):
     map_file.write_text(json.dumps(doc), encoding="utf-8")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     from godot_qa_toolkit import cli as cli_mod
-    from godot_qa_toolkit.attrmap import verdict_source as vs
+    from godot_qa_toolkit.attrmap import ledger_entry as le
 
-    def boom(root, files, timeout_s=600):
+    def boom(root, files, timeout_s=600, **kw):
         from godot_qa_toolkit.map_errors import MapContractError
         raise MapContractError(
-            "refresh still stale after renewal (old map bytes unchanged)")
-    # refresh 内延迟 import verdict_source 符号——patch 源模块属性
-    monkeypatch.setattr(vs, "_prepare_build_missing", boom)
-    from godot_qa_toolkit import projectroot as pr_mod
-    monkeypatch.setattr(pr_mod, "ensure_import_cache",
-                        lambda project_root, **_kw: None)
+            "refresh still stale after native renewal (ledger not fresh)")
+    # B08-2：warm 改走原生 refresh_ledger，打桩缝改到公开入口 le.refresh_ledger
+    monkeypatch.setattr(le, "refresh_ledger", boom)
     args = cli_mod.build_parser().parse_args([
         "mutation", str(tmp_path / "calc.gd"),
         "--project-root", str(tmp_path),

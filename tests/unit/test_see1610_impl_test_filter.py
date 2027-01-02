@@ -51,7 +51,7 @@ def test_resolve_test_filter_flag_wins(monkeypatch):
 def test_parse_test_face_marker():
     tail = "noise\nGQT_TEST_FACE requested=52 kept=31 removed=21 whole=1\ntail"
     d = killbail.parse_test_face_marker(tail)
-    assert d == {"requested": 52, "kept": 31, "removed": 21,
+    assert d == {"requested": 52, "kept": 31, "removed": 21,  # pin: implementation-behavior: test_face 标记解析请求 52 保留 31 剔除 21
                  "whole_script_fallback": 1}
     assert killbail.parse_test_face_marker("no marker here") is None
     assert killbail.parse_test_face_marker("") is None
@@ -61,20 +61,26 @@ def test_parse_test_face_marker():
 
 
 def _doc(**kw):
-    base = {"line_to_tests": {"src/x.gd": {
-                "10": ["test_a.gd::t1", "test_b.gd::t2"],
-                "12": ["test_a.gd::t1"]}},
-            "script_to_lines": {"test_c.gd": {"src/x.gd": [10]}},
-            "test_to_functions": {},
-            "test_to_lines": {"test_a.gd::t1": {"src/x.gd": [10]},
-                              "test_b.gd::t2": {"src/x.gd": [10]}},
-            "unattributed_files": []}
+    """B08-1 等价适配：行事实改账本覆盖包形态（pack，键面与
+    ledger-interface.md §11.3 file_probe_coverage 13 键契约一致）——
+    test_rows = {identity: [行]}、script_rows = {脚本: [行]}、
+    line_scripts = {行: [res:// 脚本]}。旧 doc 特有键
+    （unattributed_files/test_to_functions）以惰性键保留——语义 =
+    无整文件面/无 fn 扩面。"""
+    base = {"line_scripts": {"10": ["res://tests/test_a.gd",
+                                    "res://tests/test_b.gd"],
+                             "12": ["res://tests/test_a.gd"]},
+            "script_rows": {"test_c.gd": [10]},
+            "test_rows": {"test_a.gd::t1": [10, 12],
+                          "test_b.gd::t2": [10]},
+            "unattributed_files": [],
+            "test_to_functions": {}}
     base.update(kw)
-    return {"arms": {"gut_full": base}}
+    return base
 
 
 def test_line_identity_sets_split_lanes():
-    idents, lane = line_identity_sets(_doc(), "src/x.gd", {10, 12})
+    idents, lane = line_identity_sets(_doc(), {10, 12})
     assert idents[10] == ["test_a.gd::t1", "test_b.gd::t2"]
     assert idents[12] == ["test_a.gd::t1"]
     assert lane == {"test_c.gd"}
@@ -82,12 +88,13 @@ def test_line_identity_sets_split_lanes():
 
 def test_unattributed_listing_does_not_change_selection():
     """D1 回退：unattributed_files 命中目标不再改变选面——稀疏行无整文件
-    面，有行事实的行照常严格行级（正例 + 反例）。"""
+    面，有行事实的行照常严格行级（正例 + 反例）。B08-1 等价适配：pack
+    形态无整文件面概念，惰性键断言不扩面语义不变。"""
     doc = _doc(unattributed_files=["src/x.gd"])
-    idents, lane = line_identity_sets(doc, "src/x.gd", {99})
+    idents, lane = line_identity_sets(doc, {99})
     assert 99 not in idents
     assert lane == set()
-    idents_dense, lane_dense = line_identity_sets(doc, "src/x.gd", {10})
+    idents_dense, lane_dense = line_identity_sets(doc, {10})
     assert idents_dense == {10: ["test_a.gd::t1", "test_b.gd::t2"]}
     assert lane_dense == {"test_c.gd"}
 
@@ -95,8 +102,8 @@ def test_unattributed_listing_does_not_change_selection():
 def test_legacy_map_without_list_keeps_strict_lines():
     """名单键缺失（legacy/增量产物）同语义：行级身份照常，无整文件面。"""
     doc = _doc()
-    doc["arms"]["gut_full"].pop("unattributed_files")
-    idents, lane = line_identity_sets(doc, "src/x.gd", {10})
+    doc.pop("unattributed_files")
+    idents, lane = line_identity_sets(doc, {10})
     assert idents == {10: ["test_a.gd::t1", "test_b.gd::t2"]}
     assert lane == {"test_c.gd"}
 
@@ -104,7 +111,7 @@ def test_legacy_map_without_list_keeps_strict_lines():
 def test_sparse_lines_get_no_fn_or_file_widening():
     """D1 回退：稀疏行不再 fn→file 扩面——test_to_functions 在册也不回退。"""
     doc = _doc(test_to_functions={"test_fn.gd::t9": ["src/x.gd::work"]})
-    idents, lane = line_identity_sets(doc, "src/x.gd", {77, 78})
+    idents, lane = line_identity_sets(doc, {77, 78})
     assert 77 not in idents and 78 not in idents
     assert lane == set()
 
@@ -129,7 +136,7 @@ def test_cold_verdict_discloses_test_face():
             "whole=0\n* test_ok\n  [Passed]\n")
     verdict = runhelp._sm_classify(_M(), 0, tail, set(), False, "src", None,
                                    ".")
-    assert verdict["test_face"] == {"requested": 4, "kept": 2, "removed": 2,
+    assert verdict["test_face"] == {"requested": 4, "kept": 2, "removed": 2,  # pin: implementation-behavior: verdict 冷跑测试面披露请求 4 保留 2 剔除 2
                                     "whole_script_fallback": 0}
 
 
@@ -152,10 +159,10 @@ def test_worker_leg_allow_info_becomes_test_face():
             return None
 
     leg = WorkerLegResult(leg=1, ok=True, gut_ran=True, fail_count=0)
-    leg.allow_info = {"requested": 6, "kept": 6, "removed": 0, "whole": 2}
+    leg.allow_info = {"requested": 6, "kept": 6, "removed": 0, "whole": 2}  # pin: implementation-behavior: allow_info 赋值样本请求保留均 6 整脚本回退 2
     verdict = classify_worker_leg(_M(), leg, set(), False,
                                   lambda: None, ".", "src")
-    assert verdict["test_face"] == {"requested": 6, "kept": 6, "removed": 0,
+    assert verdict["test_face"] == {"requested": 6, "kept": 6, "removed": 0,  # pin: implementation-behavior: verdict test_face 期望请求 6 整脚本回退 2 重叠红 0
                                     "whole_script_fallback": 2,
                                     "overlap_red": 0}
 
@@ -204,7 +211,7 @@ def test_test_face_marker_v2_parses_accounting():
     tail = ("GQT_TEST_FACE requested=39 kept=38 removed=95 whole=2 "
             "matched=36 overlap_red=3")
     d = killbail.parse_test_face_marker(tail)
-    assert d == {"requested": 39, "kept": 38, "removed": 95,
+    assert d == {"requested": 39, "kept": 38, "removed": 95,  # pin: implementation-behavior: v2 标记账目字段请求 39 匹配对 36 重叠红 3
                  "whole_script_fallback": 2, "matched_pairs": 36,
                  "overlap_red": 3}
     old = killbail.parse_test_face_marker(
@@ -218,17 +225,17 @@ def test_test_face_aggregate_all_verdict_classes():
 
     results = [
         {"verdict": "killed", "id": "a", "killed_by": ["t"],
-         "test_face": {"requested": 4, "kept": 3, "removed": 1,
+         "test_face": {"requested": 4, "kept": 3, "removed": 1,  # pin: implementation-behavior: 聚合第一类用例输入请求 4 保留 3 剔除 1
                        "whole_script_fallback": 0, "overlap_red": 0}},
         {"verdict": "survived",
-         "test_face": {"requested": 4, "kept": 4, "removed": 0,
+         "test_face": {"requested": 4, "kept": 4, "removed": 0,  # pin: implementation-behavior: 聚合第二类全保留场景请求与保留都是 4 条
                        "whole_script_fallback": 0, "overlap_red": 0}},
         {"verdict": "timeout",
          "test_face": {"marker_missing": True}},
         {"verdict": "run_error",
          "test_face": {"marker_missing": True}},
         {"verdict": "suspect",
-         "test_face": {"requested": 4, "kept": 4, "removed": 0,
+         "test_face": {"requested": 4, "kept": 4, "removed": 0,  # pin: implementation-behavior: 聚合第三类含整脚本回退 1 与重叠红 2 的输入
                        "whole_script_fallback": 1, "overlap_red": 2}},
     ]
     summary = {}
@@ -237,7 +244,7 @@ def test_test_face_aggregate_all_verdict_classes():
     assert tf["applied_legs"] == 5 and tf["marker_missing_legs"] == 2
     assert tf["kept"] == 11 and tf["removed"] == 1
     assert tf["whole_script_fallback"] == 1 and tf["overlap_red"] == 2
-    assert tf["by_verdict"] == {"killed": 1, "survived": 1, "timeout": 1,
+    assert tf["by_verdict"] == {"killed": 1, "survived": 1, "timeout": 1,  # pin: implementation-behavior: by_verdict 按结局分类计数五类各 1 条合计
                                 "run_error": 1, "suspect": 1}
 
 
@@ -246,7 +253,7 @@ def test_killed_certificate_and_store_carry_test_face():
     from godot_qa_toolkit.mutation.reporting import _emit_killed_certificates
     from godot_qa_toolkit.mutation.diffengine import make_entry
 
-    tf = {"requested": 4, "kept": 3, "removed": 1,
+    tf = {"requested": 4, "kept": 3, "removed": 1,  # pin: implementation-behavior: 击杀证书携带测试面请求 4 保留 3 回退 0
           "whole_script_fallback": 0, "overlap_red": 0}
     results = [{"verdict": "killed", "id": "a", "killed_by": ["t"],
                 "test_face": tf}]
@@ -347,14 +354,14 @@ def test_worker_session_sends_and_reads_allow_tests(tmp_path, monkeypatch):
             (slot / ws.WORKER_DIRNAME / "req.json").read_text(encoding="utf-8"))
         return {"leg": leg, "hash_ok": True, "gut_ran": True, "fail": 0,
                 "pass": 1, "reload": {},
-                "allow": {"requested": 6, "kept": 6, "removed": 0, "whole": 2,
+                "allow": {"requested": 6, "kept": 6, "removed": 0, "whole": 2,  # pin: implementation-behavior: fake_await 会话模拟应答测试面含匹配对 6 条
                           "matched_pairs": 6, "overlap_red": 0}}
 
     monkeypatch.setattr(sess, "_await_resp", fake_await)
     allow = [["a.gd", "t1"], ["b.gd", "*"]]
     r = sess.run_leg(1, "res://x.gd", "sha", [], None, allow_tests=allow)
     assert captured["req"]["allow_tests"] == allow
-    assert r.allow_info == {"requested": 6, "kept": 6, "removed": 0,
+    assert r.allow_info == {"requested": 6, "kept": 6, "removed": 0,  # pin: implementation-behavior: r 会话收发后 allow_info 与请求往返完全一致 6 项
                             "whole": 2, "matched_pairs": 6, "overlap_red": 0}
 
 
@@ -363,6 +370,7 @@ def test_worker_session_sends_and_reads_allow_tests(tmp_path, monkeypatch):
 from tests.support.impl_test_filter import (  # SEE-1658 S4 单源
     _fixture_project,
     _feature_sha_1610,
+    _seed_line_ledger_1610,
     _write_line_map_1610,
 )
 
@@ -370,14 +378,16 @@ from tests.support.impl_test_filter import (  # SEE-1658 S4 单源
 def test_line_selection_and_chunk_carry_tests_allow(tmp_path):
     """resolve（--lines 串行）与 planning chunk 同源组装 tests_allow：
     identities 并集、script 车道整脚本保留；严格行级——unattributed
-    名单在场不改变选面、稀疏行只具名披露（D1 回退后无 scope 键）。"""
+    名单在场不改变选面、稀疏行只具名披露（D1 回退后无 scope 键）。
+    B08-1 等价适配：供面改账本种子；script 车道 lane 值随数据源为
+    res:// 脚本路径（消费端 runner_support 归一 basename）。"""
     from godot_qa_toolkit.mutation import truth_select
     from godot_qa_toolkit.mutation.executor import _line_group_chunks
     from godot_qa_toolkit.mutation.ops import _collect_mutations
     from godot_qa_toolkit.mutation.scopemanifest import build_manifest
 
     proj, target = _fixture_project(tmp_path)
-    map_path = _write_line_map_1610(proj, target)
+    map_path = _seed_line_ledger_1610(proj, target)
     # 1) resolve 侧：请求含稀疏行 5（无行事实）
     sel = truth_select.resolve_line_group_selection(
         proj, str(target), [4, 7, 10, 5])

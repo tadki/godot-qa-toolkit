@@ -10,7 +10,7 @@
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info,//:cat_tests_all_info
 
 import json
 import sys
@@ -203,8 +203,30 @@ class TestA22CentralFreshness:
         import tests.unit.attribution_fixtures as _fx
         _fx.install_recipe(root)
         map_file = self._write_map(root)
+        # B07b 账本口径：种 fresh 账本（臂有效 + target_files 登记）
+        from godot_qa_toolkit.attrmap import ledger_store as ls
+        from godot_qa_toolkit import toolchain_face
+        from godot_qa_toolkit.digest import sha256_file
+        root_s = str(root)
+        universe = toolchain_face.production_gd_universe(root_s)
+        ls.put_records(root_s, [], meta_updates={
+            "arms_state": {"gut_full": {"state": "valid", "bundles": 1,
+                                        "pairs": 12, "probes_fired": 12,
+                                        "vacuous": False},
+                           "gherkin": {"state": "valid", "bundles": 1,
+                                       "pairs": 0, "probes_fired": 0,
+                                       "vacuous": False}},
+            "file_sha256": {rel: sha256_file(root / rel) for rel in universe
+                            if (root / rel).is_file()},
+            "tests_face": {},
+            "feature_sha256": {"demo": sha256_file(
+                root / "addons/gqt_gherkin/features/demo.feature")}})
+        ls.merge_heads(root_s, {"target_files": universe,
+                                "instrumentable_lines": {},
+                                "file_identities": {}})
         import time
-        assert _attribution_usable(str(map_file), time.time() - 60) is True
+        assert _attribution_usable(str(map_file), time.time() - 60,
+                                   root_s) is True
 
 
 class TestS6HarnessSampleSelection:

@@ -4,6 +4,13 @@
 只哈希一次（局部 ``sha_cache``，无模块级可变缓存）。排除项 ``reason``、
 原始 gutconfig 字典、显示计数、输出路径与 ``project.godot`` 非运行字段
 不进输出（范围 4）。
+
+D-013（Owner 2026-12-30 答卡裁决 D）：公共层**不再含工具代码摘要**
+（原 ``instrumentation_sha256``，对 ``measurement``/``coverage``/``registry``
+三包内容的哈希已删除）——工具变化只看 ``gqt_version``（包元数据版本号）。
+已知边界（契约如实写明）：同一版本号下改量法账本不察觉；``gqt_version``
+取不到时为 ``unknown``（Bazel 测试沙箱注入 ``PYTHONNOUSERSITE=1``、未安装
+元数据的源码直跑均取不到；editable 安装重装后才刷新）。
 """
 
 from __future__ import annotations
@@ -23,7 +30,6 @@ _GHERKIN_ARM = "gherkin"
 _GUT_ADDON_REL = "addons/gut"
 _GHERKIN_ADDON_REL = "addons/gqt_gherkin"
 _GUT_PLUGIN_VERSION_RE = re.compile(r'version\s*=\s*"([^"]+)"')
-_INSTRUMENTATION_PACKAGES = ("measurement", "coverage", "registry")
 _PLUGIN_EXCLUDED_SUFFIXES = (".uid", ".import")
 
 
@@ -45,17 +51,6 @@ def _iter_files(directory: Path):
         if "__pycache__" in path.parts or path.suffix == ".pyc":
             continue
         yield path
-
-
-def _instrumentation_sha256(cache: dict) -> str:
-    """插桩与归属代码摘要：measurement/、coverage/、registry/ 三包内容。"""
-    pkg_root = Path(__file__).resolve().parent.parent
-    entries: list = []
-    for pkg in _INSTRUMENTATION_PACKAGES:
-        for path in _iter_files(pkg_root / pkg):
-            rel = path.relative_to(pkg_root).as_posix()
-            entries.append([rel, _cached_sha256(path, cache)])
-    return digest.canonical_sha256(entries)
 
 
 def _unquote(value: str) -> str:
@@ -128,10 +123,11 @@ def _gqt_version() -> str:
 
 
 def _common_layer(root: Path, cache: dict) -> dict:
+    # D-013（Owner 裁决 D）：公共层只含 godot、gqt_version、autoloads——
+    # 不再读 measurement/coverage/registry 三目录，工具变化只看版本号。
     return {
         "godot": _godot_face(cache),
         "gqt_version": _gqt_version(),
-        "instrumentation_sha256": _instrumentation_sha256(cache),
         "autoloads": _autoloads(root),
     }
 

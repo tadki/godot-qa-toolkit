@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from godot_qa_toolkit.mutation import equivalent as EQ
+from godot_qa_toolkit.attrmap import ledger_store as ls
 from godot_qa_toolkit.mutation.equivalent import (
     EquivalenceLedgerError,
     load_project_ledger,
@@ -147,11 +148,10 @@ class TestEffectiveness:
 
 
 class TestGuardVerdictsEndToEnd:
-    """B6 守护判定的**真实路径**（HIGH-1 回归钉，R8）：经
-    `_fresh_verdict_table` 消费真实 /7 归属图——红集 = 快照 `red_pairs`
-    （map `test_verdicts` 派生），身份集 = `arms.gut_full.test_to_files`。
-    不再喂自带 `{"…": "passed"}` 表（R6 首版读快照不存在的 passing/
-    failing 键、判定表恒空，自带表钉恰是这条断路没被发现的原因）。
+    """B6 守护判定的**真实路径**（HIGH-1 回归钉，B08-2 切账本）：经
+    `_fresh_verdict_table` 消费账本判定事实 `ledger_entry.verdict_facts`——
+    红集 = 账本红对 `reds`（GUT 判定记录 `verdict=="red"`），身份集 =
+    当前 GUT 判定记录全集（含零归属行绿测，不含 gherkin）。
 
     守护路径写法归一：条目用项目内相对路径、身份是 `res://` 全路径，
     两种写法都必须命中。"""
@@ -166,17 +166,18 @@ class TestGuardVerdictsEndToEnd:
         from tests.unit.attribution_fixtures import write_map
         green_id = "res://tests/test_guard.gd::test_guard_green"
         red_id = "res://tests/test_guard.gd::test_guard_red"
-        write_map(root, {"calc.gd": [green_id, red_id]})
+        # 先种绿测账本记录（零旧图写出）；红测由 _inject_red 经账本接口写入
+        # 独立新身份指针（避开同 key 对象 create-if-absent 不覆盖语义）。
+        write_map(root, {"calc.gd": [green_id]})
         return root, green_id, red_id
 
     @staticmethod
     def _inject_red(root, red_id):
-        mp = root / ".qa-cache" / "attribution-map.json"
-        doc = json.loads(mp.read_text(encoding="utf-8"))
-        doc["test_verdicts"][red_id] = {"verdict": "red",
-                                        "classification": "new"}
-        mp.write_text(json.dumps(doc, ensure_ascii=False),
-                      encoding="utf-8")
+        rec = ls.make_record(
+            str(root), lane="test", arm="gut_full", identity=red_id,
+            script="res://tests/test_guard.gd", lines={"calc.gd": [2]},
+            verdict="red", classification="new")
+        ls.put_records(str(root), [rec])
 
     def test_verdict_table_built_from_real_map(self, tmp_path, monkeypatch):
         """`_fresh_verdict_table` 直接钉：绿守护 = passed（身份在归属图）、
@@ -233,17 +234,15 @@ class TestGuardVerdictsEndToEnd:
     def test_guard_green_without_attribution_files_effective(
             self, tmp_path, monkeypatch):
         """MEDIUM-1（R9）：跑过且绿的守护测试但没有归属生产文件
-        （test_to_files 缺席，只读数据表/断言约定的典型形态）——存在性
-        以判定表 `test_verdicts` 全集为准，条目仍生效（不得误判
-        guard_test_missing）。"""
+        （账本 `lines={}` 零行记录）——存在性以账本判定记录全集为准，
+        条目仍生效（不得误判 guard_test_missing）。"""
         root, green_id, red_id = self._map_project(tmp_path, monkeypatch)
-        # guard_green2 在 verdicts 里（跑过、绿）但不在 test_to_files
+        # green2 在账本判定记录里（跑过、绿、lines={} 零归属行）但不在覆盖行表里
         green2 = "res://tests/test_guard.gd::test_guard_green2"
-        mp = root / ".qa-cache" / "attribution-map.json"
-        doc = json.loads(mp.read_text(encoding="utf-8"))
-        doc["test_verdicts"][green2] = {"verdict": "green"}
-        mp.write_text(json.dumps(doc, ensure_ascii=False),
-                      encoding="utf-8")
+        rec = ls.make_record(
+            str(root), lane="test", arm="gut_full", identity=green2,
+            script="res://tests/test_guard.gd", lines={}, verdict="green")
+        ls.put_records(str(root), [rec])
         e = _entry(category="data_convention",
                    guard_tests=["tests/test_guard.gd::test_guard_green2"])
         (root / EQ.PROJECT_LEDGER_NAME).write_text(

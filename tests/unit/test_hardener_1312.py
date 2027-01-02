@@ -143,40 +143,9 @@ class TestH3BranchLineMapping:
         pristine = fx.pristine_recipe_hash(proj)
         rel = "target.gd"  # _write_project 的目标名
         covered = [5]  # false 路径：else 头行 4 + else 体行 5 覆盖；行 3 未覆盖
-        doc = {
-            "schema_version": "test-attribution/7",
-            "report_recipe_hash": raw, "recipe_hash_pristine": pristine,
-            "project_root": str(proj), "identity": "test_x.gd::test_a",
-            "causal": {"enabled": False},
-            "file_sha256": {rel: hashlib.sha256(
-                target.read_bytes()).hexdigest()},
-            "target_files": [rel],
-            "tests_face": {"tests/test_x.gd": hashlib.sha256(
-                (proj / "tests" / "test_x.gd").read_bytes()).hexdigest()},
-            "instrumentable_lines": {rel: [2, 3, 4, 5]},
-            "arms": {"gut_full": {
-                "test_to_files": {"test_x.gd::test_a": [rel]},
-                "script_to_files": {}, "tests": 1, "scripts": 1, "files": 1,
-                "pairs": 1, "function_pairs": 0, "test_to_functions": {},
-                "script_to_functions": {},
-                "file_to_tests": {rel: ["test_x.gd::test_a"]},
-                "file_to_scripts": {rel: ["test_x.gd"]},
-                "line_pairs": 1, "script_line_pairs": 1,
-                "test_to_lines": {"test_x.gd::test_a": {rel: covered}},
-                "script_to_lines": {},
-                "line_to_tests": {rel: {str(covered[0]): ["test_x.gd::test_a"]}}},
-            },
-            "arms_state": {"gut_full": {"state": "valid",
-                                        "invalid_reason": None, "bundles": 1,
-                                        "pairs": 1, "probes_fired": 2,
-                                        "vacuous": False}},
-            "notes": [],
-            "test_verdicts": {"test_x.gd::test_a": {
-                "verdict": "green", "classification": "pre_existing"}},
-            "feature_sha256": fx._feature_sha_of(proj)}
-        (proj / ".qa-cache").mkdir()
-        (proj / ".qa-cache" / "attribution-map.json").write_text(
-            json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        # B07a 等价适配：行事实种账本探针记录（不再写旧图 JSON）。
+        fx.line_facts_map(proj, {"test_x.gd::test_a": {rel: covered}},
+                          instrumentable={rel: [2, 3, 4, 5]}, probes=2)
 
         monkeypatch.setattr(
             "godot_qa_toolkit.gutexec.engine.detect_binary_kind",

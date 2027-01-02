@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-import json
+import json  # gazelle:include_dep //:cli_subproc_py_info
 import subprocess
 
 import pytest
@@ -90,7 +90,8 @@ def _map_fixture(tmp_path, monkeypatch):
     data/bulk.gd。src/a.gd：宇宙内未绑定（refresh 可救）；
     tests/test_x.gd：宇宙外非生产文件（refresh 按构造不可能救）。"""
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    from tests.unit.attribution_fixtures import write_map
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit.digest import sha256_file
 
     root = tmp_path / "proj"
     (root / "src").mkdir(parents=True)
@@ -109,8 +110,24 @@ def _map_fixture(tmp_path, monkeypatch):
             {"kind": "dir", "value": "src"},
             {"kind": "file", "value": "data/bulk.gd"},
         ]}}), encoding="utf-8")
-    write_map(root, {"src/other.gd": []})
+    # B08-1 等价适配：账本供面（target_files 仅注册 other.gd——与旧 doc
+    # target_files 语义同构；tests_face 注册 test_x 但零记录，
+    # _missing_gut 的「注册 sha==盘上 sha」分支豁免 → fresh 不破）。
+    root_s = str(root)
+    ls.put_records(root_s, [], meta_updates={
+        "arms_state": {"gut_full": {"state": "valid",
+                                    "invalid_reason": None,
+                                    "bundles": 1, "pairs": 0,
+                                    "probes_fired": 12, "vacuous": False}},
+        "file_sha256": {"src/other.gd": sha256_file(root / "src/other.gd")},
+        "tests_face": {"tests/test_x.gd": sha256_file(
+            root / "tests/test_x.gd")},
+        "feature_sha256": {}})
+    ls.merge_heads(root_s, {"target_files": ["src/other.gd"],
+                            "instrumentable_lines": {"src/other.gd": [2, 3]},
+                            "file_identities": {}})
     from godot_qa_toolkit.mutation import truth_select as ts
+    del ts
     ams._fresh_recipe_hash.cache_clear()
     return root
 

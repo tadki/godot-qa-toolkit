@@ -147,6 +147,10 @@ class RunRequest:
     command: Callable | None = None
     project_path: Callable | None = None
     gate: type | None = None
+    # B06c U1 独立冷批精确面与结构化单 pre-hook：默认空值与 Selection 27 格
+    # 投影零交集；非空时走 -gdir= -gtest=<完整 res:// 路径列表> 精确批通道。
+    script_batch: tuple[str, ...] = ()
+    pre_run_hook_res: str | None = None
 
 
 @dataclass

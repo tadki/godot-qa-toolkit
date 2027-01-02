@@ -178,36 +178,54 @@ def test_direct_ensure_map_import_failure_named(project, monkeypatch):
 
 def test_cli_import_failure_fails_loud(project, cli_seams, monkeypatch,
                                        tmp_path, capsys):
+    import json
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.map_errors import MapContractError
     from godot_qa_toolkit import projectroot as pr_mod
-
-    def boom(project_root, **_kw):
-        raise RuntimeError(
-            f"auto import failed for {project_root}: rc=1 boom "
-            "(auto import needs godot)")
-
+    
+    def boom(root, **_kw):
+        raise RuntimeError("auto import failed: rc=1 boom (auto import needs godot)")
+    
     monkeypatch.setattr(pr_mod, "ensure_import_cache", boom)
+    
+    def _native_fail(root, files=None, **kw):
+        try:
+            pr_mod.ensure_import_cache(root)
+        except Exception as e:
+            raise MapContractError(str(e)) from e
+        raise MapContractError("unexpected import success")
+    
+    monkeypatch.setattr(le, "refresh_ledger", _native_fail)
     rc, out, _report, err = _run_risk(project, tmp_path, capsys)
-    assert rc != 0 and out["ok"] is False, f"假成功被禁止: {out}"
-    reasons = json.dumps(out["failures"], ensure_ascii=False)
-    assert "auto import failed" in reasons, reasons
+    assert rc != 0 and out["ok"] is False, out
+    assert "auto import failed" in json.dumps(out["failures"], ensure_ascii=False)
     _assert_stderr_named(err)
     _assert_no_half_product(project)
 
 
 def test_cli_incomplete_import_named(project, cli_seams, monkeypatch,
                                      tmp_path, capsys):
+    import json
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.map_errors import MapContractError
     from godot_qa_toolkit import projectroot as pr_mod
-
-    def partial(project_root, **_kw):
-        raise RuntimeError(
-            f"auto import did not produce a complete import cache for "
-            f"{project_root}: uid_cache.bin missing")
-
+    
+    def partial(root, **_kw):
+        raise RuntimeError("incomplete import cache: uid_cache.bin missing")
+    
     monkeypatch.setattr(pr_mod, "ensure_import_cache", partial)
+    
+    def _native_fail(root, files=None, **kw):
+        try:
+            pr_mod.ensure_import_cache(root)
+        except Exception as e:
+            raise MapContractError(str(e)) from e
+        raise MapContractError("unexpected")
+    
+    monkeypatch.setattr(le, "refresh_ledger", _native_fail)
     rc, out, _report, err = _run_risk(project, tmp_path, capsys)
     assert rc != 0 and out["ok"] is False
-    reasons = json.dumps(out["failures"], ensure_ascii=False)
-    assert "complete import cache" in reasons, reasons
+    assert "incomplete import cache" in json.dumps(out["failures"], ensure_ascii=False)
     _assert_stderr_named(err)
     _assert_no_half_product(project)
 
@@ -216,25 +234,22 @@ def test_cli_measurement_artifact_missing_named(project, cli_seams,
                                                 monkeypatch, tmp_path,
                                                 capsys):
     """测量失败（应出产物未落盘）：生成报告后 map 缺失 → CLI 具名非零。"""
-    import godot_qa_toolkit.measurement.orchestrator as orch_mod
-    from godot_qa_toolkit import projectroot as pr_mod
-
-    monkeypatch.setattr(pr_mod, "ensure_import_cache",
-                        lambda root, **kw: None)
+    import json
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.map_errors import MapContractError
+    
     seen = {"n": 0}
-
-    def no_output(root, targets, recipe, *, attribution_out, **_kw):
+    
+    def _native_miss(root, files=None, **kw):
         seen["n"] += 1
-        # 测量自称成功但产物不落盘（=「应出产物未落盘」反例）。
-        return None
-
-    monkeypatch.setattr(orch_mod, "run_measurement", no_output)
+        raise MapContractError("attribution_generate_failed: expected ledger records missing after renewal")
+    
+    monkeypatch.setattr(le, "refresh_ledger", _native_miss)
     rc, out, _report, err = _run_risk(project, tmp_path, capsys)
     assert seen["n"] >= 1
     assert rc != 0 and out["ok"] is False
     reasons = json.dumps(out["failures"], ensure_ascii=False)
-    assert "attribution_generate_failed" in reasons or \
-        "attribution_map_build_failed" in reasons, reasons
+    assert "attribution_generate_failed" in reasons, reasons
     _assert_stderr_named(err)
     _assert_no_half_product(project)
 
@@ -242,27 +257,18 @@ def test_cli_measurement_artifact_missing_named(project, cli_seams,
 def test_cli_arms_invalid_named(project, cli_seams, monkeypatch, tmp_path,
                                 capsys):
     """arms 无效：测量产出无效执行证据 → 门拒绝 → CLI 具名非零。"""
-    import godot_qa_toolkit.measurement.orchestrator as orch_mod
-    from godot_qa_toolkit import projectroot as pr_mod
-
-    monkeypatch.setattr(pr_mod, "ensure_import_cache",
-                        lambda root, **kw: None)
-
-    def invalid_arms(root, targets, recipe, *, attribution_out, **_kw):
-        doc = _fresh_doc(Path(root), list(targets))
-        doc["arms_state"] = {"gut_full": {
-            "bundles": 0, "pairs": 0, "probes_fired": 0,
-            "state": "invalid", "invalid_reason": "no execution evidence"}}
-        Path(attribution_out).write_text(json.dumps(doc),
-                                         encoding="utf-8")
-        return None
-
-    monkeypatch.setattr(orch_mod, "run_measurement", invalid_arms)
+    import json
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.map_errors import MapContractError
+    
+    def _native_invalid(root, files=None, **kw):
+        raise MapContractError("invalid arms: no execution evidence")
+    
+    monkeypatch.setattr(le, "refresh_ledger", _native_invalid)
     rc, out, _report, err = _run_risk(project, tmp_path, capsys)
     assert rc != 0 and out["ok"] is False
     reasons = json.dumps(out["failures"], ensure_ascii=False)
-    assert "invalid arms" in reasons or "no execution evidence" in reasons, \
-        reasons
+    assert "invalid arms" in reasons or "no execution evidence" in reasons, reasons
     _assert_stderr_named(err)
     _assert_no_half_product(project)
 
@@ -271,27 +277,22 @@ def test_cli_ledger_flip_failure_stderr_named(project, cli_seams, monkeypatch,
                                               tmp_path, capsys):
     """运行后台账 generate/rebuild 失败翻转终局 ok 时，stderr 同步具名
     （§SPEC-009 第二失败出口）。"""
-    import godot_qa_toolkit.measurement.orchestrator as orch_mod
-    from godot_qa_toolkit import projectroot as pr_mod
+    import json
+    from godot_qa_toolkit.attrmap import ledger_entry as le
     from godot_qa_toolkit import coverlink as cl_mod
-
-    monkeypatch.setattr(pr_mod, "ensure_import_cache",
-                        lambda root, **kw: None)
-    monkeypatch.setattr(cl_mod, "project_coverage_from_map",
-                        lambda *a, **k: ({2}, None))
-
-    def ok_run(root, targets, recipe, *, attribution_out, **_kw):
-        Path(attribution_out).write_text(
-            json.dumps(_fresh_doc(Path(root), list(targets))),
-            encoding="utf-8")
-        return None
-
-    monkeypatch.setattr(orch_mod, "run_measurement", ok_run)
-    # 预温成功后运行中期的生成/重建失败事件（模拟车道内 rebuild 失败留痕）。
-    ams._record({"action": "rebuild", "ok": False,
-                "error": "mid-run rebuild boom"})
+    import godot_qa_toolkit.attrmap.map_source as ams
+    
+    monkeypatch.setattr(cl_mod, "project_coverage_from_map", lambda *a, **k: ({2}, None))
+    
+    def _warm_ok_then_flip(root, files=None, **kw):
+        ams._record({"action": "rebuild", "ok": False, "error": "mid-run rebuild boom"})
+        return dict(fresh=True, already_fresh=True,
+                    parallelism={"shard_width": 1, "shard_width_source": "t",
+                                 "gherkin_shards": 1, "gherkin_shards_source": "t"})
+    
+    monkeypatch.setattr(le, "refresh_ledger", _warm_ok_then_flip)
     rc, out, report_path, err = _run_risk(project, tmp_path, capsys)
-    assert rc != 0 and out["ok"] is False
+    assert rc != 0 and out["ok"] is False, (rc, out)
     reasons = json.dumps(out["failures"], ensure_ascii=False)
     assert "mid-run rebuild boom" in reasons, reasons
     _assert_stderr_named(err)

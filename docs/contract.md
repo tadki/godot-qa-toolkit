@@ -40,6 +40,8 @@ gqt
 | `gqt measure suite` / `run` / `diagnose` | [measure-run.md](contracts/measure-run.md) | 套件定义、双臂编排、union 有效性、性能门、行级归属与增量 |
 | `gqt measure scope` / `map-update` | [measure-map.md](contracts/measure-map.md) | 测试地图与范围规则契约、账本读门与账本路径的 `refresh`、`line_to_features`/`select_tests` 查询与账本 schema |
 | 账本统一接口（Python 公开入口；CLI 侧只有 `gqt measure map-update`） | [ledger-interface.md](contracts/ledger-interface.md) | 判据单源 `records_state`、补跑计划、只读入口 `status`/`view`、`refresh` 的账本单轮与 `executor`/`scope_diff`、投影导出、三层环境子键、指针短锁、Gherkin 臂停用与退役开关 |
+| 账本原生续新闭环、facts 写回与读表收割（`ledger_entry` `refresh_ledger`/`select_and_renew` 薄委托 `ledger_cycle`） | [ledger-renewal.md](contracts/ledger-renewal.md) | 原生闭环单次选测、分流原语 `split_selection_for_renew`、B05 outcome 键与 B08 `view` 安排、`ingest_probe_facts` 防洗白写回、CSV 精确 `input_files` 与 JSONL 收割、`merge_heads(remove_files)`、非插桩 `mark_current_test=True` 与 `read_probe_facts`、§SPEC-010 回放脚本接口与守卫 |
+| 账本统一选测与插桩差集（`ledger_entry`/`map_read`/`map_contract`/`ledger_query` 的 `select_tests` 薄委托） | [ledger-selection.md](contracts/ledger-selection.md) | 非 CSV 与 CSV D17 选测公式与优先级、P8 新增 `.gd` 全部 GUT ∪ Gherkin、声明并集不截断、`expired_unfilled` I-A、插桩差集公式、`csv_reads.json` 存取契约、§SPEC-009 扰动回放脚本契约 |
 | `gqt measure risk` | [measure-risk.md](contracts/measure-risk.md) | `--performance-file` 校验、资格披露、地图宇宙预检、单次装载 |
 | `gqt gut run` / `gqt doctor` | [gut-and-doctor.md](contracts/gut-and-doctor.md) | 选面、分片与通道路由、诊断透传、失败明细；editable 安装自检 |
 
@@ -74,6 +76,7 @@ gqt
 | `fsprobe.py`（`FsBaselineStore` / `probe_environment` / `recommend_projection`） | 没有任何子命令调用它：`probe_environment` 只读零写入，`FsBaselineStore.record` 会写 `<project>/.qa-cache/gqt-fsprobe/`，两条路径都不被触达。保留裁决见 [ADR-0027](adr/0027-reset-gates-removal-and-g3-deferred.md)；行为由 `tests/unit/test_fsprobe_see1405.py` 钉住 | mutation 报告链决定采用 fs 启动税投影时接线：把 `recommend_projection` 的输出并入报告的 `summary.fs_projection`，在 cli/collector 层落地，配套基线 store 与运行期探测 | 接线后本条移除，`fs_projection` 键在对应分册登记 |
 | `mutation/gdself_stats.py` | 只能经 `python -m godot_qa_toolkit.mutation.gdself_stats --project-root <KOL>` 主动执行的一次性诊断脚本；行为由 `tests/unit/test_gdself_stats_see1405.py` 钉住 | 无日常接线义务；gdself 正向索引立项且需要定期量化收益时重估为周期工具 | 接线为周期工具后本条移除 |
 | G3 静态重放门（设计稿，非模块） | 无生产实现。判定语义、所需输入与未接线原因见 [ADR-0027](adr/0027-reset-gates-removal-and-g3-deferred.md)；其余重置门的生产钉子见 [mutation-pipeline.md](architecture/mutation-pipeline.md) 第 3 节 | 宿主 worker 协议新增逐成员静态值回报字段，且 Owner 批准把它升级为事前门（行为变更，另行立项） | 按设计稿实现后本条移除 |
+| `runplan/` 包（`plan_run`/`execute_run`/`RunSpec`/`RunOptions`/`ExecutionPlan`/`RunObservation`） | 仅 Python API 可导入（`godot_qa_toolkit.runplan`），**未接线**任何旧 CLI 子命令或业务调用方，`src/` 内零业务 importer；契约见 [gut-and-doctor.md](contracts/gut-and-doctor.md) §4，行为由 `tests/unit/test_runplan_policy_core.py` 与 `test_runplan_policy_guards.py`（§SPEC-027）钉住 | B06d(U2) 起账本建账/续新调用方迁移接入，后续 U3/U4 接 GUT/Gherkin/mutation 入口并改钉对应契约 | 接线后在对应命令分册登记生效跑法参数并删除本条 deferred 登记 |
 
 `fs_projection` 键不属于任何子命令的 `summary`；该接口属后续演进，不属于当前契约。
 
@@ -86,7 +89,7 @@ gqt
 | 测试引用 `src` 的私有名 | 只减不增。先改走公开入口（`<域>_entry.py` 门面、公开函数、`tests/support/` 夹具）；确需直接引用时登记基线，在交付说明里逐条列出，经 Leader 复核 | `tests/unit/seam_baseline_see1773.json`（E4a；键 = 测试文件、src 模块、符号，值 = 引用处数） |
 | unit 引用 integration 车道的驱动内部 | 只减不增，不得新增；跨文件共享的夹具放 `tests/support/` | `tests/unit/lint_rules_see1773_seam.py` 的 `_LANE_ISOLATION_ALLOW`（E4b） |
 | pytest 收集面内插入 `sys.path` | 不得新增：`tests/conftest.py` 已全局插入 `tests/unit` | 同文件的 `_LANE_SYSPATH_ALLOW`（E4c，空集） |
-| 公开门面的命名 | 放 `<域>_entry.py`，函数体运行时委托到定义模块（调用时才读模块属性），测试照旧在定义模块的私有名上打补丁。现有 `mutation/runner_entry.py` | 入口层不得导入业务域私有名（L9，基线为空） |
+| 公开门面的命名 | 放 `<域>_entry.py`，函数体运行时委托到定义模块（调用时才读模块属性），测试照旧在定义模块的私有名上打补丁。现有 `mutation/runner_entry.py`、`attrmap/ledger_entry.py`（后者补丁缝在 `ledger_*` 底层公开函数） | 入口层不得导入业务域私有名（L9，基线为空） |
 | 旧位置的同名再导出 | 与定义模块是同一对象；补丁点迁走后再考虑删除 | `tests/unit/test_see1772_cli_split_pins.py`（`CLI_SPLIT_MAP`）与 L7 |
 
 **退役别名与墓碑的保留条件。** 退役别名同时满足四条才保留，最后一条不再成立时同一提交删除名字并摘登记：

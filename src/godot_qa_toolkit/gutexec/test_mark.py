@@ -72,6 +72,17 @@ func run() -> void:
 	Engine.set_meta("gqt_cov_ctx_registry", _gqt_reg)
 	Engine.set_meta("gqt_cov_slot", 0)
 	Engine.set_meta("gqt_cov_phase", 0)
+	var _hb_log := OS.get_environment("GQT_CSV_READ_LOG")
+	if not _hb_log.is_empty():
+		var _hb_f := FileAccess.open(_hb_log, FileAccess.READ_WRITE)
+		if _hb_f == null:
+			_hb_f = FileAccess.open(_hb_log, FileAccess.WRITE)
+		else:
+			_hb_f.seek_end()
+		if _hb_f != null:
+			_hb_f.store_line(JSON.stringify(
+					{"heartbeat": "test_mark", "pid": OS.get_process_id()}))
+			_hb_f.close()
 	if gut != null:
 		gut.start_script.connect(_on_start_script)
 		gut.start_test.connect(_on_start_test)

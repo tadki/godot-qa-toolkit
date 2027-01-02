@@ -29,7 +29,7 @@ from godot_qa_toolkit.mutation.reporting import (SURVIVOR_DETAIL_KEYS, SURVIVORS
                         _valid_mutants, reused_nontermination_killed_ids)
 from godot_qa_toolkit.coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         COVERAGE_PREFILTER_SOURCES, MAP_PATH_UNRESOLVED,
-                        coverage_prefilter_summary, selection_map_path)
+                        coverage_prefilter_summary)
 from godot_qa_toolkit.mutation.prefilter import apply_coverage_prefilter
 from godot_qa_toolkit.mutation.identity import certificate_valid, identity_pack
 from godot_qa_toolkit.mutation.baseline import (_BASELINE_FAILURE_REASONS, _baseline_key,

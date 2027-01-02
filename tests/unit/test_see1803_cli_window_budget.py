@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-import io
+import io  # gazelle:include_dep //:cli_subproc_py_info
 import json
 import os
 import sys
@@ -374,9 +374,23 @@ class TestInnerWidthClampUnderForeignWindow:
         (proj / ".qa-cache" / "attribution-map.json").write_text("{}")
         monkeypatch.setattr(map_source, "load_map",
                             lambda p: {"test_verdicts": {}, "arms": {}})
-        states = iter([{"fresh": False}, {"fresh": True}])
-        monkeypatch.setattr(map_contract, "status",
-                            lambda root, files: next(states))
+        from godot_qa_toolkit.attrmap import ledger_entry as le
+        st_n = {"n": 0}
+
+        def _fs(r, *a, **k):
+            st_n["n"] += 1
+            fresh = st_n["n"] > 2
+            return {"present": True, "fresh": fresh, "factors": []}
+
+        def _rl(r, files=None, timeout_s=None, renew_budget_s=None, **kw):
+            return {"fresh": True, "already_fresh": True,
+                    "parallelism": {"shard_width": kw.get("shard_width"),
+                                    "shard_width_source": "window_clamped",
+                                    "gherkin_shards": kw.get("gherkin_shards"),
+                                    "gherkin_shards_source": "window_clamped"}}
+
+        monkeypatch.setattr(le, "freshness_state", _fs)
+        monkeypatch.setattr(le, "refresh_ledger", _rl)
         outer = self._gate_window(monkeypatch)
         try:
             assert outer is not None

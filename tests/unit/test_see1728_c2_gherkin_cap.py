@@ -29,7 +29,7 @@ class TestSpec006GherkinDetailBounded:
                   + "z" * 400)
         det = _failure_details(out, stderr)
         d = det["test_long"]
-        assert len(d) <= 400, f"拼接后整体必须 ≤400，实得 {len(d)}"
+        assert len(d) <= 400, f"拼接后整体必须 ≤400，实得 {len(d)}"  # pin: implementation-behavior: gherkin 披露截断后文本长度不超过 400 字
         assert d.startswith(msg[:20]), "断言消息在前"
         assert "engine:" in d
 

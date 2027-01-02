@@ -18,8 +18,8 @@ from godot_qa_toolkit.map_errors import MapLockWaitTimeoutError
 
 from tests.unit.attribution_fixtures import install_recipe
 
-PROCS = 8
-PER_CHILD = 25
+PROCS = 8  # pin: implementation-behavior: PROCS 并发压力用例同时运行子进程数 8
+PER_CHILD = 25  # pin: implementation-behavior: PER_CHILD 每个并发子进程写入账本条数 25
 
 
 def _proj(tmp_path: Path) -> Path:

@@ -55,6 +55,8 @@ pytest_test(
         ":collection",
         ":conftest",
         ":contract",
+        "//:cat_features_all_info",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "@pypi//pytest",
@@ -225,6 +227,7 @@ pytest_test(
     srcs = ["test_see1550_forms.py"],
     deps = [
         ":conftest",
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "//tests/support:real_godot",
@@ -233,6 +236,7 @@ pytest_test(
     ],
 )
 
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "py_tree",
@@ -249,4 +253,26 @@ py_library(
     srcs = ["conftest.py"],
     visibility = ["//:__subpackages__"],
     deps = [":plugin"],
+)
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
 )

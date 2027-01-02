@@ -534,7 +534,7 @@ class TestPriorStorage:
         assert merged >= base
         priors = list((tmp_path / "b" / "priors").glob("*.json"))
         doc = json.loads(priors[0].read_text(encoding="utf-8"))
-        assert len(doc["samples"]) == 8  # 最近 8 样本窗口
+        assert len(doc["samples"]) == 8  # 最近 8 样本窗口  # pin: implementation-behavior: doc 动态预算样本窗口最近 8 条且不低于静态
         # 窗口内容 = 4 高 + 4 低（旧样本被挤出/高低均在窗口内）
         assert sorted(doc["samples"]) == sorted(
             [base + 1024] * 4 + [base // 4] * 4)

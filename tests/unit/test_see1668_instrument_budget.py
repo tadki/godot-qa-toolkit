@@ -127,35 +127,33 @@ class TestPrepareTargetsBudgetBoundary:
 class TestDeadlineThreading:
     def test_refresh_ladder_forwards_to_prepare_build_missing(
             self, tmp_path, monkeypatch):
-        """refresh → ladder → 阶梯第一级：deadline 三元组随链穿线。"""
-        from godot_qa_toolkit.attrmap import verdict_source as vs_mod
+        """B08-3a 原生穿线：refresh 将 timeout_s 与 renew_budget_s 传至账本续新边界且只调一次。"""
+        from godot_qa_toolkit.attrmap import ledger_entry as le
         from types import SimpleNamespace
 
         proj = tmp_path / "proj"
         proj.mkdir()
         (proj / "project.godot").write_text("config_version=5\n")
-        captured = {}
+        captured = {"n": 0}
 
-        def fake_build_missing(root, files, timeout_s, **kwargs):
-            captured.update(kwargs)
-            raise SystemExit("stop")  # 到达即停（穿线验证目标）
-
-        monkeypatch.setattr(vs_mod, "_prepare_build_missing",
-                            fake_build_missing)
-        # 计划直接钉成「地图缺失」（present=False → 阶梯第一级），不依赖
-        # _build_plan 对最小 doc 的判定细节。
         monkeypatch.setattr(
-            mc_mod, "_build_plan",
-            lambda root, doc, files: SimpleNamespace(present=False))
-        with pytest.raises(SystemExit):
-            mc_mod._renewal_ladder(
-                {"target_files": []}, str(proj), None, [], [], [], 10,
-                renew_deadline=123.5, renew_budget_s=60,
-                renew_budget_source="derived")
-        assert captured["renew_deadline"] == pytest.approx(123.5)
-        assert captured["renew_budget_s"] == 60
-        assert captured["renew_budget_source"] == "derived"
+            le, "freshness_state",
+            lambda r, *a, **k: {"present": True, "fresh": False, "factors": []})
+        monkeypatch.setattr(mc_mod, "view",
+                            lambda r: SimpleNamespace(project_root=r, map_path="ledger-v1"))
 
+        def fake_refresh_ledger(root, files=None, timeout_s=None, renew_budget_s=None, **kw):
+            captured["n"] += 1
+            captured["timeout_s"] = timeout_s
+            captured["renew_budget_s"] = renew_budget_s
+            captured["files"] = files
+            return {"fresh": True, "already_fresh": False, "parallelism": {}}
+
+        monkeypatch.setattr(le, "refresh_ledger", fake_refresh_ledger)
+        out = mc_mod.refresh(str(proj), None, timeout_s=10, renew_budget_s=60)
+        assert out["fresh"] is True, out
+        assert captured["timeout_s"] == 10 and captured["renew_budget_s"] == 60
+        assert captured["n"] == 1 and captured["files"] is None, captured
     def test_fallback_full_face_forwards_to_run_measurement(
             self, tmp_path, monkeypatch):
         """回退全量（R-027b 实测路径）→ run_measurement：三元组透传。"""

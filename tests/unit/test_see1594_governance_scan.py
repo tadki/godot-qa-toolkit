@@ -5,7 +5,7 @@
 实现，此处以合成树直接驱动其函数）。"""
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_docs_all_info,//:cat_scripts_all_info,//:cat_src_all_info,//:cat_tests_all_info
 
 import importlib.util
 import sys

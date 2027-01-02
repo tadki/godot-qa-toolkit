@@ -80,13 +80,23 @@ def batch_env_subkey(project_root):
 def collect_input_digests(root: str, rels, sha_cache: "dict | None" = None
                           ) -> dict:
     """创建或复用调用方传入的局部 ``sha_cache``：同一文件（含
-    ``missing`` 结果）一次求值内只查盘一次、只算一次 sha256（S1）。"""
+    ``missing`` 结果）一次求值内只查盘一次、只算一次 sha256（S1）。
+    B06d-2：``sha_cache`` 也可以是 ``ledger_cache.ShaCache``（duck-type，
+    按 ``mtime_ns`` 与大小判跨调用有效——文件未变复用、变化重算；同批
+    内仍是单次查盘）。B06d-2 窄修二（K5/L2）：``ShaCache`` 的读经
+    ``digest()`` 收进缓存——读前、读后各取一次状态，不一致不登记，
+    「读内容后被改写仍把旧摘要钉在新状态上」的窗口关闭。plain-dict
+    缓存行为不变（一次求值内 memoize）。"""
     cache = {} if sha_cache is None else sha_cache
+    getter = getattr(cache, "digest", None)
     out: dict = {}
     for raw in rels:
         rel = str(raw)
         if rel in cache:
             out[rel] = cache[rel]
+            continue
+        if getter is not None:
+            out[rel] = getter(rel)
             continue
         p = Path(root) / rel
         val = digest.sha256_file(p) if p.is_file() else MISSING
@@ -182,12 +192,22 @@ def production_content_rels(root, sha_cache=None) -> set:
     return cache[key]
 
 
-def _csv_content_rels(root, sha_cache=None) -> list:
-    """生产 CSV 内容文件（SEE-1823 D-001：CSV 读表记录缺席期间按记录
-    输入超集保守覆盖）。"""
-    return sorted(
-        r for r in production_content_rels(root, sha_cache)
-        if r.lower().endswith(".csv"))
+def _clean_rel_set(items) -> set:
+    return {norm_rel(r) for r in (items or ()) if str(r or "").strip()}
+
+
+def _csv_input_rels(root, script_rel: str, csv_read_rels) -> set:
+    """该测试 CSV 读表记录精确集（替代 SEE-1823 全表 CSV 无差别窄口径）。
+
+    ``csv_read_rels`` 显式传入（含空列表）时直接用传入值（批量写回共享内存视图）；
+    缺省 ``None`` 时按 ``script_rel`` 查 ``csv_reads.json`` 的 `by_script` 项。
+    """
+    if csv_read_rels is not None:
+        return _clean_rel_set(csv_read_rels)
+    from godot_qa_toolkit.attrmap import ledger_csv as lcsv
+
+    by_script = lcsv.load_csv_reads(root).get("by_script") or {}
+    return {norm_rel(k) for k in (by_script.get(script_rel) or {})}
 
 
 def _preload_targets_of(root, rel, content_rels, index) -> set:
@@ -204,9 +224,15 @@ def _preload_targets_of(root, rel, content_rels, index) -> set:
 
 
 def _prod_preload_rels(root, lines, prod_fold, content_rels,
-                       gd_index) -> set:
+                       gd_index, batch_cache=None) -> set:
     """生产代码 preload/load 的一层内容资源（SEE-1823 D-001 窄口径：
-    仅 records ``lines`` 内生产 .gd 的直接静态引用，不继续下钻）。"""
+    仅 records ``lines`` 内生产 .gd 的直接静态引用，不继续下钻）。
+    §SPEC-074②（迁移派单补充约束二）：按被扫描生产文件路径做批内缓存
+    ——同一批写回里同一生产文件的 preload 目标扫描只做一次，每条记录
+    再按自己的 ``lines`` 键汇总是各自并集；键 ``(preload, rel)`` 覆盖该
+    结果实际依赖的全部输入（content_rels 与索引批内恒定），同一脚本
+    两条记录命中不同生产文件时结果各自正确，绝不按脚本键共用。默认
+    ``batch_cache=None`` 行为与历史逐字一致。"""
     from godot_qa_toolkit import gdself
 
     if not lines or not prod_fold:
@@ -215,7 +241,15 @@ def _prod_preload_rels(root, lines, prod_fold, content_rels,
     out: set = set()
     for raw in lines or {}:
         rel = norm_rel(raw)
-        if rel.casefold() in prod_fold:
+        if rel.casefold() not in prod_fold:
+            continue
+        if isinstance(batch_cache, dict):
+            key = ("preload", rel)
+            if key not in batch_cache:
+                batch_cache[key] = _preload_targets_of(root, rel,
+                                                       content_rels, index)
+            out |= batch_cache[key]
+        else:
             out |= _preload_targets_of(root, rel, content_rels, index)
     return out
 
@@ -275,37 +309,104 @@ def _declared_rels_of(identity, rel, decl_deps) -> list:
     return declared_rels
 
 
+def _gut_extra_assets(root, rel, lines, prod_fold, gd_index, sha_cache,
+                      csv_read_rels, batch_cache=None,
+                      bfs_assets=None) -> set:
+    """GUT 记录输入超集资产面：helper BFS 资产 ∪ 该脚本 CSV ∪ 生产
+    preload 一层内容资源。§SPEC-074②：``bfs_assets`` 传入调用方已算好
+    的 BFS 资产集时不再重跑 BFS（消除批内同脚本双算；调用方交副本，
+    本函数复制后合并、不改写来件）；``batch_cache`` 下沉到按生产文件
+    的 preload 缓存（见 ``_prod_preload_rels``）。两参缺省（默认）时与
+    历史行为逐字一致。"""
+    if bfs_assets is not None:
+        assets = set(bfs_assets)
+    else:
+        assets = _bfs_helpers_assets(root, rel, prod_fold, gd_index)[1]
+    assets |= _csv_input_rels(root, rel, csv_read_rels)
+    assets |= _prod_preload_rels(root, lines, prod_fold,
+                                 production_content_rels(root, sha_cache),
+                                 gd_index, batch_cache=batch_cache)
+    return assets
+
+
+def _gherkin_csv_superset(identity, csv_read_rels) -> "set[str]":
+    """§SPEC-060④/D-008：Gherkin 记录输入含该 feature 读过的 CSV（调用方按
+    合并 by_script 给 csv_read_rels）——CSV 内容变 → 输入变 → 记录过期。"""
+    if not str(identity).startswith("gherkin://"):
+        return set()
+    return {norm_rel(str(r)) for r in (csv_read_rels or ()) if str(r).strip()}
+
+
+
+def _build_prod_fold(production_rels, cache=None):
+    """§SPEC-074①：prod_fold 集合构造（可批内缓存——同一批写回里
+    production_rels 恒定，集合只构造一次）。"""
+    if isinstance(cache, dict):
+        key = ("prod_fold", tuple(sorted(production_rels or ())))
+        if key not in cache:
+            cache[key] = {norm_rel(p).casefold() for p in (production_rels or ())}
+        return cache[key]
+    return {norm_rel(p).casefold() for p in (production_rels or ())}
+
+
 def collect_record_inputs(root, identity, lane, lines, *,
                           script_rel=None, feature_path=None,
                           production_rels=(), gd_index=None,
-                          decl_deps=None, sha_cache=None) -> dict:
+                          decl_deps=None, sha_cache=None,
+                          csv_read_rels=None, batch_cache=None) -> dict:
     """R1 收紧超集 → {rel: sha}（+ ``\\u0000decl_deps`` 保留键）。
 
     五类来源（定案 4.1 精确定义）：测试脚本本身、helper/mock BFS
-    （非生产、非 GUT 可执行、深度 ≤2、生产不收集不穿透）、上次跑到的
-    生产文件（``lines`` 键）、声明依赖文件、测试与第 1 层 helper 的
-    静态资源引用；SEE-1823 D-001 窄口径对 GUT 记录追加生产 CSV 内容
-    文件与生产代码 preload/load 的一层内容资源（如 ``data.tres``）。
-    Gherkin 记录不做 suite BFS、不加上述内容超集，只取 feature 文件 +
-    声明 + 行覆盖。"""
+    （非生产、非 GUT 可执行、深度 ≤2、生产不收集不穿透）、上次真实跑
+    到的生产文件（``lines`` **非空命中**键，空列表 ``[]`` 未命中不计入）、声明依赖文件、测试与第 1 层 helper 的
+    静态资源引用；另含生产代码 preload/load 的一层内容资源（如 ``data.tres``）
+    与 **csv_reads 中该测试读过的 CSV**（SEE-1807 D17 精确口径，取代
+    SEE-1823 把全部生产 CSV 塞入每条 GUT 记录的过渡窄口径，经
+    ``csv_read_rels`` 或 ``csv_reads.json`` 按脚本给出）。
+    Gherkin 记录不做 suite BFS，取 feature 文件 + 声明 + 行覆盖 + 该 feature
+    读过的 CSV（``csv_read_rels``，§SPEC-060④/D-008：调用方按合并 ``by_script``
+    给出，CSV 内容变 → 记录过期）。"""
     root = str(Path(root).resolve())
     rel = _record_script_rel(identity, script_rel, feature_path)
-    helpers: set = set()
-    assets: set = set()
-    prod_fold = {norm_rel(p).casefold() for p in (production_rels or ())}
+    # 定案 4.1「上次跑到的生产文件」= lines 非空命中键：lines 表给全部插桩
+    # 文件建键、未命中的值为 []（空列表零命中）；空键若进输入会让改任一
+    # 生产文件同时失效全部记录、选择性续新无法收敛。
+    hit_lines = {str(k): v for k, v in (lines or {}).items() if v}
+    helpers, assets = set(), set()
+    cache = batch_cache if isinstance(batch_cache, dict) else None
+    prod_fold = _build_prod_fold(production_rels, cache)
+
+    def _cached(key, compute):
+        """§SPEC-074②（停点 B 二审第 4 项）：批内缓存——同一批写回里
+        同一脚本/同一输入集合的重复计算只算一次；``batch_cache=None``
+        （默认）行为与历史逐字一致。键为纯函数的完整输入元组。"""
+        if cache is None:
+            return compute()
+        if key not in cache:
+            cache[key] = compute()
+        return cache[key]
+
     if not str(identity).startswith("gherkin://"):
-        helpers, assets = _bfs_helpers_assets(root, rel, prod_fold,
-                                              gd_index)
-        content_rels = production_content_rels(root, sha_cache)
-        assets |= set(_csv_content_rels(root, sha_cache))
-        assets |= _prod_preload_rels(root, lines or {}, prod_fold,
-                                     content_rels, gd_index)
+        helpers, assets = _cached(("bfs", rel), lambda: _bfs_helpers_assets(
+            root, rel, prod_fold, gd_index))
+        extra = _cached(("extra", rel, tuple(sorted(hit_lines)),
+                         tuple(sorted(csv_read_rels or ()))),
+                        lambda: _gut_extra_assets(root, rel, hit_lines,
+                                                  prod_fold, gd_index,
+                                                  sha_cache, csv_read_rels,
+                                                  batch_cache=cache,
+                                                  bfs_assets=assets))
+        # 缓存返回的 BFS 资产集不得原地并改：同脚本下一条记录还要用
+        # 原集，污染会让不同 hit_lines 的记录串入彼此的 extra 资产。
+        assets = set(assets) | extra
     declared_rels = _declared_rels_of(identity, rel, decl_deps)
-    all_rels = ({rel} | helpers | {str(k) for k in (lines or {})}
-                | set(declared_rels) | assets)
+    csv_superset = _gherkin_csv_superset(identity, csv_read_rels)
+    all_rels = ({rel} | helpers | set(hit_lines)
+                | set(declared_rels) | assets | csv_superset)
     inputs = collect_input_digests(root, sorted(all_rels),
                                    sha_cache=sha_cache)
-    inputs[DECL_RESERVED_KEY] = decl_deps_digest(sorted(declared_rels))
+    dd_key = ("decl_digest", tuple(sorted(declared_rels)))
+    inputs[DECL_RESERVED_KEY] = _cached(dd_key, lambda: decl_deps_digest(sorted(declared_rels)))
     return inputs
 
 

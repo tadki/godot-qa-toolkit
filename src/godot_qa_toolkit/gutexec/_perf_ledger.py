@@ -361,8 +361,11 @@ def _acquire_second_scan(root, now_fn, u_mib):
 def _acquire_maybe_grant(request, plan, tickets, ticket_id, committed, now,
                          root, pid, now_fn, deadline, wait_s, started):
     k = int(plan["effective"]["granted"])
-    if k < 1 or not _fair_to_grant(tickets, ticket_id, committed, now,
-                                   _ticket_need_mem(request)):
+    # 带实测预算 params 的补额（续新/建账实测预算链路）由参数构造已预留额度，不排普通大租约队首；
+    # 无 params 请求（D-002 静态与所有普通请求）的公平队列规则原样不变。
+    is_measured_topup = request.get("entry") == "extra_engine" and bool(request.get("measured_budget_params"))
+    if k < 1 or (not is_measured_topup and not _fair_to_grant(
+            tickets, ticket_id, committed, now, _ticket_need_mem(request))):
         return None, ticket_id
     # ④ 批准临界区内复查期限（复核 N5：票可能停在查完期限之后被对端清理，绝不越过期限成交）
     if now_fn() >= deadline:

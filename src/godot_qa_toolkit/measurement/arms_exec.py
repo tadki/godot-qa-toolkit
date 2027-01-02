@@ -43,8 +43,13 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
             xdg_homes.append(xdg)
         try:
             from godot_qa_toolkit.measurement.shadowio import _run_one_gut as _run_gut
-            r, _w = _run_gut(shadow, args, timeout_s,
-                             env=env, gate_root=root)
+            from godot_qa_toolkit.measurement.runplan_gut import (
+                run_gut_via_runplan)
+
+            r, _w = run_gut_via_runplan(
+                shadow, args, timeout_s, _run_gut,
+                env=env, gate_root=root,
+                execute_via_runplan=False)
             out = (r.stdout or "") + "\n" + (r.stderr or "")
             rc = r.returncode
             rep_timed_out = False
@@ -393,34 +398,52 @@ def _arm_fanout(name: str, *, root: Path, run_uuid: str, plans: list,
                 shadow_hook_files: list, shard_log_dir: str | None,
                 xdg_homes: list[str],
                 concurrency: int | None = None) -> list[dict]:
-    """分片并行扇出（ThreadPoolExecutor：每分片独立进程 + XDG 隔离）。
+    """分片扇出：一次 `runplan.execute_run` 按生效 `concurrency` 并发调度各分片腿。
 
     §SPEC-060e：worker 生命周期异常终止（如 shadow 构建失败）→ 已创建的
-    XDG 立即清理；with-block 退出已等待全部在飞分片，闭包注册表在此刻
-    已完整。"""
-    _arms_mod = __import__("godot_qa_toolkit.measurement.arms", fromlist=["x"])  # noqa: PLC0415
-    Path = _arms_mod.Path
-    ThreadPoolExecutor = _arms_mod.ThreadPoolExecutor
-    results: list[dict] = []
+    XDG 立即清理；全部在飞分片结束后闭包注册表完整。"""
+    from godot_qa_toolkit import runplan
+    from godot_qa_toolkit.measurement.runplan_arms import (
+        ArmShardMap, arm_fanout_run_options)
+
+    if not plans:
+        return []
+    eff_width = (max(1, min(int(concurrency), len(plans)))
+                 if concurrency else max(1, len(plans)))
+    units = tuple(f"arm_shard_{i}" for i in range(len(plans)))
+    unit_to_idx = {u: i for i, u in enumerate(units)}
+
+    def _run_by_unit(scripts, t_eff):
+        idx = unit_to_idx.get(str(scripts[0]))
+        if idx is None:
+            raise RuntimeError(f"unknown shard unit: {scripts}")
+        return _run_shard_leg(
+            (idx, plans[idx]), name=name, plans=plans,
+            root=root, run_uuid=run_uuid,
+            reps=reps, timeout_s=max(int(timeout_s), 1),
+            adaptive_reps=adaptive_reps, prev_union=None,
+            sink_by_rel=sink_by_rel,
+            manifest_by_rel=manifest_by_rel,
+            shadow_instrument=shadow_instrument,
+            inst_by_rel=inst_by_rel,
+            shadow_hook_files=shadow_hook_files,
+            shard_log_dir=shard_log_dir,
+            xdg_homes=xdg_homes)
+
+    collector = ArmShardMap(_run_by_unit)
+    spec = runplan.RunSpec(
+        kind=runplan.RunKind.GUT_ASSERT, units=units,
+        data_needs=runplan.DataNeeds(probe_mode="none"),
+        project_root=str(root))
+    opts = arm_fanout_run_options(eff_width, len(units), timeout_s, reps)
     try:
-        # concurrency（gherkin per-feature 进程上限）；缺省全并行
-        workers = (max(1, min(int(concurrency), len(plans)))
-                   if concurrency else max(1, len(plans)))
-        with ThreadPoolExecutor(max_workers=workers) as ex:
-            results = list(ex.map(
-                lambda ip: _run_shard_leg(
-                    ip, name=name, plans=plans,
-                    root=root, run_uuid=run_uuid,
-                    reps=reps, timeout_s=timeout_s,
-                    adaptive_reps=adaptive_reps, prev_union=None,
-                    sink_by_rel=sink_by_rel,
-                    manifest_by_rel=manifest_by_rel,
-                    shadow_instrument=shadow_instrument,
-                    inst_by_rel=inst_by_rel,
-                    shadow_hook_files=shadow_hook_files,
-                    shard_log_dir=shard_log_dir,
-                    xdg_homes=xdg_homes),
-                enumerate(plans)))
+        runplan.execute_run(
+            spec, opts, timeout_s=timeout_s, project_root=str(root),
+            adapters=runplan.RunAdapters(
+                cold_batch_runner=collector.cold_batch_runner))
+        results = [collector.results.get((u,)) for u in units]
+        if any(r is None for r in results):
+            raise RuntimeError("arm shard execution produced incomplete results")
     except BaseException:
         cleanup_xdg_homes(xdg_homes, f"{name} shard xdg")
         xdg_homes.clear()

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.util  # gazelle:include_dep //tests/support:no_legacy_map_io
 import sys
 from pathlib import Path
 
@@ -139,9 +140,25 @@ def _see1820_resolve_real_input_paths() -> None:
                 break
 
 
+def _load_no_legacy_map_io_if_enabled() -> None:
+    """§SPEC-021（D-004 接线）：仅 `GQT_NO_LEGACY_MAP_IO=1` 时按路径条件加载测试拦截器。
+
+    不静态 import `tests.support` 或 `src` 模块（0 静态闭包边、不触 conftest
+    依赖 lint），runfiles 由上方 `include_dep` 经 Gazelle 自动写入 `deps`。
+    """
+    if os.environ.get("GQT_NO_LEGACY_MAP_IO") != "1":
+        return
+    target = Path(__file__).resolve().parent / "support" / "no_legacy_map_io.py"
+    spec = importlib.util.spec_from_file_location("no_legacy_map_io", target)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.install()
+
+
 _see1819_propagate_bazel_syspath_to_subprocesses()
 _see1819_bazel_lane_defaults()
 _see1820_resolve_real_input_paths()
+_load_no_legacy_map_io_if_enabled()
 
 
 def _clear_lru_on_module(mod) -> None:

@@ -9,10 +9,12 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//src/godot_qa_toolkit/gutexec",
+        "//tests/support:no_legacy_map_io",
         "@pypi//pytest",
     ],
 )
 
+# keep_reason: 固定文件聚合包 gqt_gate_fixture 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "gqt_gate_fixture",
@@ -20,6 +22,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "py_tree",
@@ -30,6 +33,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 固定文件聚合包 fixtures_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "fixtures_tree",
@@ -37,8 +41,31 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 手写规则 exports_files 属性由维护者显式固定
 # keep
 exports_files(
     ["test_count_baseline_see1819.txt"],
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
+    ),
     visibility = ["//:__subpackages__"],
 )

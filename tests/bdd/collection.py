@@ -16,7 +16,7 @@ from pytest_bdd.scenario import (
 )
 from pytest_bdd.steps import step_function_context_registry
 
-SCENARIO_TIMEOUT_S = 60
+SCENARIO_TIMEOUT_S = 60  # pin: implementation-behavior: SCENARIO_TIMEOUT_S 控制单条 BDD 场景超时秒数 60
 
 
 @dataclass(frozen=True)

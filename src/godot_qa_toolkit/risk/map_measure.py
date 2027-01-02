@@ -2,9 +2,16 @@
 
 自 `risk/shadow.py` 物理迁移（该文件越过 800 行线）；`shadow.py` 经
 `from .map_measure import map_scan_measure` 原路径再导出，测试与调用方
-的导入面零变化。函数体逐语句原样迁移；`_read_latest_map_doc` 的
-docstring 按 T-5 改为与实际行为一致（不可读 = 闭包具名 run_error，
-不落 0% 覆盖）。
+的导入面零变化。B07a 切源（SEE-1840）：图数据改自账本统一公开接口
+一次批量装载（`ledger_entry.file_probe_coverage_batch` 取各目标 GUT 覆盖
+行集、可插桩行集与 face_dirs，`execution_evidence` 取 probes_fired/臂
+状态），不再直读 `.qa-cache/attribution-map.json`、不再设
+`map_fp_for_doc` 旧 recipe 指纹校验门（改判账本新鲜/统一接口 `stale`），
+按 P6 在输出披露 `stale`/`expired_tests`（完全无未过期记录的文件按既有
+无覆盖语义处理）；`target_sha256` 按 P10 取批量包值（记录 `input_files`
+优先、无记录回落当前盘上 sha），`recipe_hash` 兼容键按 P10 填账本摘要
+（保持键存在且契约注明不用于判新鲜）。地图不可读（无账本）→ 闭包具名
+run_error，不落 0% 覆盖。
 """
 
 from __future__ import annotations
@@ -14,25 +21,10 @@ from pathlib import Path
 from godot_qa_toolkit.digest import sha256_text
 
 
-def _read_latest_map_doc(map_path: Path) -> "tuple":
-    """一次读入最新地图 doc（SEE-1717 GQT-017 单次装载点；测试以此为
-    装载计数锚）。不可读返回 (None, 0.0)——闭包按具名 run_error 拒绝
-    出分（"attribution map unavailable"），不伪造覆盖、不落 0%。"""
-    import json as _json
-    import time as _time
-
-    t0 = _time.monotonic()
-    try:
-        doc = _json.loads(map_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        doc = None
-    return doc, round(_time.monotonic() - t0, 3)
-
-
 def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
     """SEE-1717 GQT-017/§SPEC-023：单次装载的覆盖查找闭包——`measure
-    risk` 不再对每个（文件 × 测试面）各自走一轮 `run_coverage`（其内含图
-    的契约校验/选面/证据编排，目标数增长时线性放大）。
+    risk` 不再对每个（文件 × 测试面）各自走一轮 `run_coverage`（其内含
+    契约校验/选面/证据编排，目标数增长时线性放大）。
 
     两车道（`measure(label, source, tests_glob, lane=...)`）：
 
@@ -45,103 +37,118 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
       占位）→ 具名 `union_invalid:` 不出分——与 `measure run` 的无分
       口径一致（D-013 Owner 裁决）。
 
-    §SPEC-023（D-012 默认）：两车道都 `write_cache=False`——`measure
-    risk` 不写覆盖缓存条目；mutation 预筛不受影响（仍带身份包先读缓存、
-    未命中再从图投影）。同配方复跑已删除（每文件恰好两次查询）。
+    §SPEC-023（D-012 默认）：两车道都不写覆盖派生缓存。
 
-    S-1（Leader 复核）：覆盖行集仍由 coverage 模块的既有投影给出（单源
-    ——`coverlink.project_coverage_from_map` 承接身份归属、拒绝门、
-    instrumentable 交集、face 过滤等全部既有行为），本闭包只把**图的
-    装载降为一次**（doc 一次读入，逐文件查询零二次装载）。
+    S-1（Leader 复核）：覆盖行集仍由行事实单源给出（B07a 起为账本批量
+    探针覆盖；face 过滤/身份归属见 `_face_scripts` 与 `_face_covered`），
+    本闭包只把**数据装载降为一次**（一次批量取逐文件包，逐文件查询零
+    二次装载）。
 
-    并集判定的身份替身：地图不存 run_uuid / probe manifest 摘要，故以
-    「臂名 + 行事实」摘要作 run_uuid 替身（同图两臂必异，保留
-    run_uuid_reuse 判定）、以图级探针面摘要作 probe manifest 替身（同图
-    两臂必同；跨图拼接必失配）。S-4：`arms_state.probes_fired` 非数字时
-    按 0 处理（具名不抛）。地图不可读 → 具名 run_error（不伪造覆盖）。"""
+    并集判定的身份替身：账本不存 run_uuid / probe manifest 摘要，故以
+    「臂名 + 行事实」摘要作 run_uuid 替身（同账本两臂必异，保留
+    run_uuid_reuse 判定）、以账本级探针面摘要作 probe manifest 替身
+    （同账本两臂必同；跨账本拼接必失配）。S-4：`probes_fired` 非数字时
+    按 0 处理（具名不抛）。无账本 → 具名 run_error（不伪造覆盖）。"""
     from pathlib import Path as _P
 
-    from godot_qa_toolkit.coverage.mapping import (filter_selection_face,
-                                    gherkin_projection_lines)
+    from godot_qa_toolkit.attrmap import ledger_entry as _le
     from godot_qa_toolkit.coverage.union import UNION_VERSION, union_file
     from godot_qa_toolkit.digest import canonical_json
-    from godot_qa_toolkit.coverlink import (map_fp_for_doc,
-                                      project_coverage_from_map)
 
     root = _P(project_root)
-    map_path = root / ".qa-cache" / "attribution-map.json"
-    doc, scan_wall = _read_latest_map_doc(map_path)
-    rows_all = {}
-    tests_face_all: dict = {}
+    root_s = str(root)
+    import time as _time
+
+    t0 = _time.monotonic()
+    try:
+        st = _le.freshness_state(root_s)
+    except Exception:  # noqa: BLE001 — 账本读门异常与无账本同径（run_error）
+        st = {"present": False}
+    scan_wall = round(_time.monotonic() - t0, 3)
+    packs: "dict | None" = None
+    if st.get("present"):
+        try:
+            universe = _le.target_universe(root_s)
+            packs = _le.file_probe_coverage_batch(root_s, universe)
+        except Exception:  # noqa: BLE001 — 装载失败同旧图不可读形态
+            packs = None
+    ev = _le.execution_evidence(root_s)
     probes_fired = 0
     probes_error: "str | None" = None
-    map_fp: "dict | None" = None
-    garm: dict = {}
-    gherkin_state: dict = {}
-    arm_states: dict = {}
+    try:
+        probes_fired = int(ev.get("probes_fired") or 0)
+    except (TypeError, ValueError):
+        # S-4：非数字执行证据 = 具名 malformed（与旧路径
+        # _cov_probes_evidence 的失败语义一致），不抛裸 ValueError。
+        probes_error = ("attribution map execution evidence malformed "
+                        "(probes_fired not numeric)")
+    gut_state = ev.get("gut_state") or {}
+    gherkin_state = ev.get("gherkin_state") or {}
+    # 账本级探针面摘要（union 臂记录的 probe manifest 替身；同账本两臂
+    # 必同，跨账本拼接必失配）——universe 全表可插桩行一次算齐。
     manifest_sha = ""
-    if isinstance(doc, dict):
-        arms = doc.get("arms") or {}
-        rows_all = (arms.get("gut_full") or {}).get("line_to_tests") or {}
-        garm = arms.get("gherkin") or {}
-        tests_face_all = doc.get("tests_face") or {}
-        arm_states = doc.get("arms_state") or {}
-        gherkin_state = arm_states.get("gherkin") or {}
-        try:
-            probes_fired = int(
-                (arm_states.get("gut_full") or {}).get("probes_fired") or 0)
-        except (TypeError, ValueError):
-            # S-4：非数字执行证据 = 具名 malformed（与旧路径
-            # _cov_probes_evidence 的失败语义一致），不抛裸 ValueError。
-            probes_error = ("attribution map execution evidence malformed "
-                            "(probes_fired not numeric)")
-        # 图级探针面摘要（union 臂记录的 probe manifest 替身；同图两臂
-        # 必同，跨图拼接必失配）。
+    recipe_hash = ""
+    if packs is not None:
         manifest_sha = sha256_text(canonical_json(
-            doc.get("instrumentable_lines") or {}))
-        # SEE-1717 S-10：地图级指纹一次算齐（地图内容/执行证据/测试面
-        # 三族摘要），逐文件投影复用——不再逐文件复算整图摘要。
-        map_fp = map_fp_for_doc(str(root), doc, tests_face_all)
+            {r: packs[r]["instrumentable_lines"] for r in sorted(packs)}))
+        # P10：`recipe_hash` 兼容键填账本摘要（freshness_state 组装单源的
+        # 确定性投影）；契约注明该字段在账本来源下不用于判新鲜。
+        recipe_hash = sha256_text(canonical_json(st))
+
+    def _empty_pack() -> dict:
+        return {"covered_lines": [], "instrumentable_lines": [],
+                "line_scripts": {}, "test_rows": {}, "script_rows": {},
+                "face_dirs": {}, "stale": True, "expired_tests": [],
+                "gherkin_lines": [],
+                "execution": {"arms_valid": bool(ev.get("arms_valid")),
+                              "probes_fired": probes_fired,
+                              "state": gut_state.get("state")}}
 
     def _gut_projection(rel: str, tests_glob: "str | None") -> tuple:
-        """GUT 臂 face 过滤投影（两车道共用；write_cache=False）。"""
-        rows = rows_all.get(rel) or {}
-        # 行事实身份是 `script.gd::test`——投影缝按脚本段归属（见
-        # _projection_matcher），这里归一到脚本路径。
-        identities = sorted({str(t).split("::", 1)[0]
-                             for tests in rows.values() for t in tests},
-                            key=str)
-        if not identities:
-            # 无行事实的合成/新图（virgin 首触等）——候选身份回落地图
-            # tests_face（selection 面 = 映射中的测试脚本集；键为仓内相对
-            # 路径，补 res:// 前缀与行事实身份同口径）。
-            identities = sorted(
-                {(k if k.startswith("res://") else f"res://{k}")
-                 for k in tests_face_all.keys()}, key=str)
-        try:
-            sel = (list(filter_selection_face(identities, tests_glob))
-                   if tests_glob else identities)
-        except Exception as e:  # noqa: BLE001 — 旧 _cov_fail 形态：单文件
-            # 具名 run_error（如 empty selection face 哨兵），不炸整批。
-            return None, None, f"projection_failed: {e}"
-        covered, why = project_coverage_from_map(
-            str(root), doc, str(root / rel), sel, tests_glob,
-            current_recipe_pristine=doc.get("recipe_hash_pristine"),
-            tests_face=doc.get("tests_face"), map_fp=map_fp,
-            write_cache=False)
-        if covered is None:
-            return None, None, f"projection_failed: {why}"
-        try:
-            inst = {int(x) for x in
-                    ((doc.get("instrumentable_lines") or {}).get(rel) or [])}
-        except (TypeError, ValueError):
-            inst = set()
-        return (covered & inst if inst else covered), inst, None
+        """GUT 臂 face 过滤投影（两车道共用；不写覆盖缓存）。B07b：选面
+        推导走账本统一门面 `ledger_entry.select_face_covered_lines(_from_pack)`
+        单源（与 `measure coverage`、mutation 预筛同一实体，本文件不再有
+        第二份）；窄修 F3：投影吃闭包一次批量装载的覆盖包，经纯推导层
+        `select_face_covered_lines_from_pack` 零二次装载（装载/记录过期
+        判定不随目标数与车道数增长）。"""
+        pack = (packs or {}).get(rel)
+        from_pack = pack is not None
+        if pack is None and packs:
+            # 宇宙外 rel：face_dirs/execution 为 heads 级常量（任一已装载
+            # 包同值），行事实与可插桩面为空、无记录（stale=False）——
+            # 与单文件接口零行事实语义相同，零二次装载。
+            any_pack = next(iter(packs.values()))
+            pack = {"covered_lines": [], "instrumentable_lines": [],
+                    "line_scripts": {}, "test_rows": {}, "script_rows": {},
+                    "face_dirs": any_pack.get("face_dirs") or {},
+                    "stale": False, "expired_tests": [],
+                    "execution": any_pack.get("execution") or {}}
+            from_pack = True
+        if pack is None:
+            # 宇宙为空（无目标可装载）：保留单文件接口路径（旧行为同径）。
+            pack = _empty_pack()
+        if not (pack.get("execution") or {}).get("arms_valid"):
+            # 原投影链 arms_valid 拒绝门保留（臂无效 → 具名 run_error）。
+            return None, None, "projection_failed: attribution map arms invalid"
+        res = (_le.select_face_covered_lines_from_pack(
+                   pack, tests_glob=tests_glob)
+               if from_pack else
+               _le.select_face_covered_lines(root_s, rel,
+                                             tests_glob=tests_glob))
+        if res["empty_face"]:
+            # SEE-1623 M9：空选择面具名哨兵（文案单源 map_facts，F7）。
+            from godot_qa_toolkit.map_facts import \
+                empty_selection_face_message
+
+            return None, None, (
+                "projection_failed: "
+                + empty_selection_face_message(tests_glob))
+        return set(res["covered_lines"]), set(res["instrumentable_lines"]), None
 
     def _arm_record(arm: str, rel: str, lines: set, inst: set,
                     state_rec: dict) -> dict:
-        """地图事实 → union_file 臂记录（run_uuid/probe manifest 为
-        图内确定性替身，见函数 docstring）。"""
+        """账本事实 → union_file 臂记录（run_uuid/probe manifest 为账本内
+        确定性替身，见函数 docstring）。"""
         state = state_rec.get("state") or "disabled"
         reason = state_rec.get("invalid_reason")
         if reason is None and state != "valid":
@@ -152,9 +159,9 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
             "arm": arm,
             "run_uuid": sha256_text(facts),
             "file": rel,
-            "target_sha256": (doc.get("file_sha256") or {}).get(rel, ""),
+            "target_sha256": (packs or {}).get(rel, {}).get("target_sha256", ""),
             "probe_manifest_sha256": manifest_sha,
-            "recipe_hash": doc.get("recipe_hash_pristine"),
+            "recipe_hash": recipe_hash,
             "state": state,
             "state_reason": reason,
             "C": {rel: sorted(lines)},
@@ -165,7 +172,7 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
 
     def measure(label: str, source: str, tests_glob: "str | None",
                 lane: str = "core") -> dict:
-        if doc is None:
+        if packs is None:
             return {"ok": False,
                     "summary": {"run_error": True,
                                 "error": "attribution map unavailable"}}
@@ -180,12 +187,17 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
             return {"ok": False,
                     "summary": {"run_error": True, "error": why}}
         inst = inst or set()
+        pack = (packs or {}).get(rel) or _empty_pack()
         base_summary = {
             "total_lines": len(inst) if inst else len(gut_covered),
-            # 执行证据哨兵：来自地图 arms_state（建图时探针确实点火）
+            # 执行证据哨兵：来自账本 arms_state（建账时探针确实点火）
             # ——投影的执行证据单源。
             "probes_fired": probes_fired,
             "probes_source": "map_arms_state",
+            # P6：过期未补记录不得静默当完整覆盖——逐文件披露 stale 与
+            # 过期测试身份（完全无未过期记录按既有无覆盖语义处理）。
+            "stale": bool(pack.get("stale")),
+            "expired_tests": list(pack.get("expired_tests") or []),
             "wall_s": scan_wall,
         }
         if lane != "score":
@@ -193,10 +205,9 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
                     "summary": {**base_summary,
                                 "hits_lines": sorted(gut_covered),
                                 "covered_lines": len(gut_covered)}}
-        gh_lines = gherkin_projection_lines(garm, rel)
+        gh_lines = set(pack.get("gherkin_lines") or [])
         gh_lines = gh_lines & inst if inst else gh_lines
-        gut_rec = _arm_record("gut_full", rel, gut_covered, inst,
-                              arm_states.get("gut_full") or {})
+        gut_rec = _arm_record("gut_full", rel, gut_covered, inst, gut_state)
         gh_rec = _arm_record("gherkin", rel, gh_lines, inst, gherkin_state)
         verdict = union_file(gut_rec, gh_rec)
         if not verdict.get("valid"):

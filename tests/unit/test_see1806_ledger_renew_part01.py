@@ -119,7 +119,7 @@ class TestLedgerRenewRound:
                             _stub_full(calls))
         monkeypatch.setattr(incr_mod, "run_attribution_increment",
                             _stub_increment(calls))
-        out = mc.refresh(str(proj), [], timeout_s=60)
+        out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out["fresh"] is True
         assert "ledger_fallback" not in out
         assert calls.get("incr") == 1 and calls.get("measure", 0) == 0
@@ -159,7 +159,7 @@ class TestLedgerRenewRound:
                             _stub_full(calls))
         monkeypatch.setattr(incr_mod, "run_attribution_increment",
                             _stub_increment(calls))
-        out = mc.refresh(str(proj), [], timeout_s=60)
+        out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out["fresh"] is True
         heads1 = ls.read_heads(str(proj))
         assert heads1["method_heads"][IDA] == ptr_a
@@ -203,7 +203,7 @@ class TestLedgerRenewRound:
         monkeypatch.setattr(incr_mod, "run_attribution_increment",
                             _stub_increment(calls, mutate=_mutate))
         with pytest.raises(MapContractError) as ei:
-            mc.refresh(str(proj), [], timeout_s=60)
+            ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert "refresh still stale after ledger renewal" in str(ei.value)
         assert any(m.get("identity") == GH
                    for m in (ei.value.mismatches or []))
@@ -240,7 +240,7 @@ class TestLedgerRenewRound:
                             _stub_full({}))
         monkeypatch.setattr(incr_mod, "run_attribution_increment", _boom)
         with pytest.raises(MapContractError) as ei:
-            mc.refresh(str(proj), [], timeout_s=60)
+            ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert "engine exploded" in str(ei.value)
         assert any(m.get("identity") == IDB
                    for m in (ei.value.mismatches or []))
@@ -282,10 +282,13 @@ class TestLedgerRenewRound:
         state = ledger_gate.records_state(str(proj))
         plan = ledger_gate.rerun_plan(str(proj), state=state)
         st = map_status.status(str(proj), [])
+        # status 薄委托原生 plan_brief，对此臂判增量续新；旧 rerun_plan 仍判全量。
+        # 用字面量钉住两套口径差异，避免拿 status 自身委托的函数做自证断言；
+        # reason 走 plan_brief 展示兜底 ledger_records_stale（旧 rerun_plan 原因文案不同）。
         assert st["fresh"] is False
-        assert st["would_refresh"] == plan.would_refresh == "full"
-        assert st["reason"] == plan.reason
-        assert st["reason"] != "ledger_records_stale"
+        assert st["would_refresh"] == "increment"
+        assert plan.would_refresh == "full"
+        assert st["reason"] == "ledger_records_stale"
 
     def test_new_production_file_and_expired_record_no_legacy_content_block(
             self, tmp_path, monkeypatch):
@@ -317,7 +320,7 @@ class TestLedgerRenewRound:
                             _stub_full(calls))
         monkeypatch.setattr(incr_mod, "run_attribution_increment",
                             _stub_increment(calls, mutate=_mutate))
-        out = mc.refresh(str(proj), [], timeout_s=60)
+        out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out["fresh"] is True
         assert calls.get("measure") == 1, \
             "T added 补测一次 + 记录过期增量腿一次（测量不再全量）"
@@ -355,7 +358,7 @@ class TestLedgerRenewRound:
             raise AssertionError("全臂过期达阈值不得走增量腿")
 
         monkeypatch.setattr(incr_mod, "run_attribution_increment", _no_incr)
-        out = mc.refresh(str(proj), [], timeout_s=60)
+        out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out["fresh"] is True
         assert out["executor"]["channel"] == "full_measurement"
         assert "gut_full" in out["executor"]["full_arms"]
@@ -384,7 +387,7 @@ class TestLedgerRenewRound:
                             _stub_full(calls))
         monkeypatch.setattr(incr_mod, "run_attribution_increment",
                             _stub_increment(calls))
-        out = mc.refresh(str(proj), [], timeout_s=60)
+        out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out["fresh"] is True
         assert out["executor"]["channel"] == "incremental"
         assert out["executor"]["full_arms"] == {}
@@ -429,7 +432,7 @@ class TestLedgerRenewRound:
 
         monkeypatch.setattr(incr_mod, "run_attribution_increment", _no_incr)
         with pytest.raises(MapContractError) as ei:
-            mc.refresh(str(proj), [], timeout_s=60)
+            ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert "refresh still stale after ledger renewal" in str(ei.value)
         assert any(m.get("identity") in (IDA, IDB)
                    for m in (ei.value.mismatches or []))
@@ -508,7 +511,7 @@ class TestLedgerRenewRound:
                             lambda *a, **k: (_ for _ in ()).throw(
                                 AssertionError("不得走增量")))
         with pytest.raises(MapContractError) as ei:
-            mc.refresh(str(proj), [], timeout_s=60)
+            ledger_renew.refresh_ledger_round(str(proj), [], 60)
         msg = str(ei.value)
         assert "arm=gut_full" in msg and "state='invalid'" in msg
         assert "gut arm failed: V2 red" in msg
@@ -563,7 +566,7 @@ class TestLedgerRenewRound:
                             lambda *a, **k: (_ for _ in ()).throw(
                                 AssertionError("不得走增量")))
         with pytest.raises(MapContractError) as ei:
-            mc.refresh(str(proj), [], timeout_s=60)
+            ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert seen["inc"]["rerun_scripts"] == ["test_a.gd"], \
             "无证据身份不得进 rerun_scripts"
         assert "refresh still stale after ledger renewal" in str(ei.value)
@@ -640,7 +643,7 @@ class TestLedgerRenewRound:
                             _stub_full(calls))
         monkeypatch.setattr(incr_mod, "run_attribution_increment",
                             _stub_increment(calls))
-        out = mc.refresh(str(proj), [], timeout_s=60)
+        out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out["fresh"] is True
         heads1 = ls.read_heads(str(proj))
         assert heads1["method_heads"][GH] == gh_ptr
@@ -662,7 +665,7 @@ class TestLedgerRenewRound:
                             _stub_full(calls2))
         monkeypatch.setattr(incr_mod, "run_attribution_increment",
                             _stub_increment(calls2))
-        out2 = mc.refresh(str(proj), [], timeout_s=60)
+        out2 = ledger_renew.refresh_ledger_round(str(proj), [], 60)
         assert out2["fresh"] is True
         assert ledger_gate.records_state(str(proj))["fresh"] is True
 

@@ -173,7 +173,7 @@ class TestSpec003EquivalenceCliBehavior:
         assert s0["status"] == "not_run"
         assert s0["scripts_dropped"] == ["res://tests/u/test_a.gd",
                                          "res://tests/u/test_b.gd"]
-        assert out["summary"]["totals"] == {"tests_ran": 2,
+        assert out["summary"]["totals"] == {"tests_ran": 2,  # pin: implementation-behavior: 部分丢弃分片仍判 ok 的 totals 跑 2 过 2
                                             "pass_count": 2,
                                             "fail_count": 0}
 

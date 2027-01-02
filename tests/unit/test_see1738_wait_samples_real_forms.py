@@ -16,7 +16,7 @@ Owner 2026-12-12 裁决：样本落盘在项目 `.qa-cache` 下、按选面键�
 
 from __future__ import annotations
 
-import contextlib
+import contextlib  # gazelle:include_dep //:cli_subproc_py_info
 import io
 import json
 import shutil

@@ -122,7 +122,7 @@ class TestGR2ParallelTransferAndLanding:
         profile = {"file": "src/x.gd", "ok": True, "mutants": 0, "jobs": 0,
                    "killed": 0, "survived": 0, "timeout": 0, "run_errors": 0,
                    "suspect": 0, "invalid_mutants": 0, "kill_rate": 0.0,
-                   "summary": {"mutants": 0, "killed": 0, "survived": 0}}
+                   "summary": {"mutants": 0, "killed": 0, "survived": 0}}  # pin: implementation-behavior: 父层合并落点单文件摘要初始三项结局计数全 0
         results = [dict(profile)]
         envelope = {"ok": True, "results": results,
                     "disk_delta_bytes": 0, "knobs": {}, "prewarm": {},
@@ -137,7 +137,7 @@ class TestGR2ParallelTransferAndLanding:
         def _fresh_result(f):
             r = dict(profile)
             r["file"] = f
-            r["summary"] = {"mutants": 0, "killed": 0, "survived": 0}
+            r["summary"] = {"mutants": 0, "killed": 0, "survived": 0}  # pin: implementation-behavior: _fresh_result 返回新结果 summary 计数重置全为 0
             return r
 
         multi = {"ok": True, "results": [_fresh_result("a.gd"),

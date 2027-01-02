@@ -241,6 +241,7 @@ def engine_gate(kind: str, inner_gate_cls):
             self._hold = None
             self._credit = False
             self._resident_handle = None
+            self._gate_plan = thread_window_plan() or top_plan()
 
         def _make_inner(self):
             # 等槽上限 kwarg 是否可下发由**内闸**签名决定（与改前业务侧
@@ -274,7 +275,10 @@ def engine_gate(kind: str, inner_gate_cls):
                 elif _ledger.take_engine_credit():
                     self._credit = True
                 else:
-                    self._slot, self._hold = _extra_slot_for(top_plan())
+                    # 门实例显式携带创建线程的本线程 window plan（跨 fanout 子线程可靠传参，
+                    # 不读进程级共享 PLAN_STACK 防止跨线程错配拿到无 params 计划）
+                    gp = self._gate_plan if self._gate_plan is not None else (thread_window_plan() or top_plan())
+                    self._slot, self._hold = _extra_slot_for(gp)
                     self._slot.__enter__()
                 self._inner = self._make_inner()
                 return self._inner.__enter__()

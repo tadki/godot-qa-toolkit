@@ -31,18 +31,35 @@ from godot_qa_toolkit.mutation.truth_select import resolve_selection
 class TestTargetNotInMapUniverse:
     def test_unbound_target_named_before_any_arms(self, tmp_path,
                                                   monkeypatch):
-        """预存映射 universe 不含目标 → 具名 MutationSelectionError 且
-        零测量臂（不白跑）；重建指引随 detail 出信封。"""
-        from tests.unit.attribution_fixtures import write_map
+        """预存账本 target_files 不含目标 → 具名 MutationSelectionError 且
+        零测量臂（不白跑）；重建指引随 detail 出信封。B08-1 等价适配：
+        账本供面（target_files 仅注册 a.gd——与旧 doc target_files 语义
+        同构；fx 的 universe=生产全集不适配「部分绑定」场景，故手动
+        put_records/merge_heads，不做 fresh 断言——gate 在 fresh 评估前
+        触发，M/T 差集不参与判定）。"""
+        from godot_qa_toolkit.attrmap import ledger_store as ls
+        from godot_qa_toolkit.digest import sha256_file
 
         root = tmp_path / "proj"
         root.mkdir()
         (root / "src").mkdir()
         (root / "src" / "a.gd").write_text("extends RefCounted\n")
         (root / "src" / "other.gd").write_text("extends RefCounted\n")
-        write_map(root, {"src/a.gd": []})
+        root_s = str(root)
+        ls.put_records(root_s, [], meta_updates={
+            "arms_state": {"gut_full": {"state": "valid",
+                                        "invalid_reason": None,
+                                        "bundles": 1, "pairs": 0,
+                                        "probes_fired": 12,
+                                        "vacuous": False}},
+            "file_sha256": {"src/a.gd": sha256_file(root / "src/a.gd")},
+            "tests_face": {}, "feature_sha256": {}})
+        ls.merge_heads(root_s, {"target_files": ["src/a.gd"],
+                                "instrumentable_lines": {"src/a.gd": [2, 3]},
+                                "file_identities": {}})
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
         from godot_qa_toolkit.mutation import truth_select as ts
+        del ts
         ams._fresh_recipe_hash.cache_clear()
 
         def _boom(*a, **k):

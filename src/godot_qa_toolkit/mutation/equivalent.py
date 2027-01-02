@@ -493,11 +493,11 @@ def _match_empty_string_order(m, lkind, lval, rkind,
 
 @dataclass
 class GuardVerdicts:
-    """新鲜归属图的守护判定面（`_fresh_verdict_table` 产物）。
+    """新鲜账本判定的守护判定面（`_fresh_verdict_table` 产物）。
 
     table: 归一键 → 'passed' | 'failed'（红集覆盖绿集，红权威）；
-    identities: 归属图 `arms.gut_full` 的全部身份键（存在性判定）；
-    reds: map 基线快照 `red_pairs` 的红集。"""
+    identities: 账本当前 GUT 判定记录的全部身份键（非 gherkin，存在性判定）；
+    reds: 账本判定红集（与 `verdict_facts` 红对同源）。"""
     table: dict
     identities: set
     reds: set
@@ -517,31 +517,31 @@ _verdict_table_warned = False
 
 
 def _fresh_verdict_table(project_root: str) -> "GuardVerdicts | None":
-    """新鲜归属图的守护判定面（guard 校验用，HIGH-1 修复后的真实路径）。
+    """新鲜账本的守护判定面（guard 校验用，统一经 `ledger_entry` 公开查询）。
 
-    红集 = map 源基线快照的 `red_pairs`（快照只产出 rc/tail/elapsed/
-    source/red_names/red_pairs——R6 首版读的 passing/failing 键不存在，
-    判定表恒空）；身份集 = 归属图 `arms.gut_full.test_to_files` 的身份
-    （存在性判定）。两种键形（`res://` 全路径 / 项目内相对）都进表。
+    判定数据取 `ledger_entry.verdict_facts`（`identities` 为当前 GUT 判定
+    记录全集含零归属行绿测，`reds` 为红对），在场与新鲜由
+    `ledger_entry.freshness_state` 与 `verdict_facts.fresh` 双重核对；
+    `baseline_source() != "map"` 早退返回 None。
 
-    拿不到新鲜映射（map 缺失/不新鲜/快照不可得）→ None
-    （guard_test_unverified——登记不生效，位点照跑）。不可得的原因
-    stderr 具名披露一次（不静默吞）。"""
+    拿不到账本或不新鲜 → None（guard_test_unverified——登记不生效，位点照跑）。
+    不可得的原因 stderr 具名披露一次（不静默吞）。"""
     global _verdict_table_warned
     try:
-        from godot_qa_toolkit.attrmap.map_read import view as _mc_view
-        from godot_qa_toolkit.attrmap.verdict_source import map_baseline_snapshots, baseline_source
+        from godot_qa_toolkit.attrmap.verdict_source import baseline_source
+        from godot_qa_toolkit.attrmap.ledger_entry import (
+            freshness_state, verdict_facts)
 
         if baseline_source() != "map":
             return None
-        # freshness 由 map_baseline_snapshots（五查门）与 map_contract 视图
-        # 内部判定——这里不再另发选面解析（空目标在严格模式必抛
-        # target_outside_project，只会把整条路径打成 unverified）。
-        snaps, _fail = map_baseline_snapshots([], project_root, None)
-        doc = _mc_view(project_root).doc
-        arm = (doc.get("arms") or {}).get("gut_full") or {}
-        snap = (snaps or {}).get(None) or {}
-        return _build_guard_verdicts(doc, arm, snap)
+        st = freshness_state(project_root)
+        vf = verdict_facts(project_root)
+        if not st.get("present") or not st.get("fresh") or not vf.get("fresh"):
+            raise RuntimeError(
+                "ledger verdict facts missing or stale "
+                f"(present={st.get('present')}, reason={st.get('reason')}, "
+                f"mismatches={len(vf.get('mismatches') or ())})")
+        return _build_guard_verdicts(vf)
     except Exception as e:  # noqa: BLE001 — 判定表不可得 = unverified
         if not _verdict_table_warned:
             _verdict_table_warned = True
@@ -551,31 +551,23 @@ def _fresh_verdict_table(project_root: str) -> "GuardVerdicts | None":
         return None
 
 
-def _build_guard_verdicts(doc: dict, arm: dict, snap: dict) -> GuardVerdicts:
-    """守护判定面组装（_fresh_verdict_table 机械抽取，判定序与键形不变）。
-    红集 = map 源基线快照的 `red_pairs`（快照只产出 rc/tail/elapsed/
-    source/red_names/red_pairs——R6 首版读的 passing/failing 键不存在，
-    判定表恒空）；身份集 = 归属图 `arms.gut_full.test_to_files` 的身份
-    （存在性判定）。两种键形（`res://` 全路径 / 项目内相对）都进表。"""
+def _build_guard_verdicts(facts: dict) -> GuardVerdicts:
+    """守护判定面组装（吃 `ledger_entry.verdict_facts` 形状的字典，判定序不变）。
+    存在性取账本 GUT 判定记录全集（含跑过但零归属行的绿测，防误判
+    `guard_test_missing`；跳过 `gherkin://`）；红集以 `facts["reds"]` 红对
+    为准并覆盖 `table` 为 failed。`_guard_variants` 归一两种路径写法。"""
     table: dict = {}
     identities: set = set()
-    # MEDIUM-1（R9）：存在性数据源取**全集**——test_to_files 只含命中
-    # 生产文件探针行的测试；跑过且绿的守护测试（如只读数据表/断言约定
-    # 的典型形态）没有归属文件也会缺席，被误判 guard_test_missing。
-    # test_verdicts 是地图契约要求守恒的全集（§SPEC-025），键（跳过
-    # gherkin://）并入身份集。红对仍以快照 red_pairs 为准（表内红条
-    # 目经 red_pairs 同源派生）。
-    for ident in (doc.get("test_verdicts") or {}):
-        if str(ident).startswith("gherkin://"):
+    for ident in (facts.get("identities") or ()):
+        s = str(ident)
+        if s.startswith("gherkin://"):
             continue
-        for key in _guard_variants(str(ident)):
-            identities.add(key)
-    for ident in (arm.get("test_to_files") or {}):
-        for key in _guard_variants(str(ident)):
+        for key in _guard_variants(s):
             identities.add(key)
             table.setdefault(key, "passed")
     reds: set = set()
-    for sr, t in (snap.get("red_pairs") or []):
+    for pair in (facts.get("reds") or ()):
+        sr, t = pair[0], pair[1]
         for key in _guard_variants(f"{sr}::{t}"):
             reds.add(key)
             table[key] = "failed"

@@ -13,7 +13,7 @@ Revy QA FAIL 的三项缺陷与逐条对抗判据（正反两向，旧路径注�
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info,//:cat_tests_all_info
 
 import hashlib
 import importlib.util
@@ -297,13 +297,16 @@ def _resolve_project(tmp_path: Path) -> tuple[Path, Path]:
 
 
 def test_d3_zero_test_map_fails_resolve_selection_loud(tmp_path, monkeypatch):
-    """零测试映射不得产出假绿 ok:true/mutants:0——选面阶段 fail-loud。"""
+    """零测试映射不得产出假绿 ok:true/mutants:0——选面阶段 fail-loud。
+    B08-1 等价适配：账本供面（probes_fired=0 且非 vacuous → arms_valid
+    False → measurement_invalid）。"""
     proj, target = _resolve_project(tmp_path)
-    _write_map_file(proj, _map_doc(
-        {"a.gd": hashlib.sha256(target.read_bytes()).hexdigest()},
-        _zero_test_arms()))
-    # C3-R20 迁移（定案 20）：地图唯一、位置由代码决定——地图写默认
-    # 位置即可，GQT_ATTRIBUTION_MAP 环境变量通道退役。
+    from tests.unit.attribution_fixtures import line_facts_map
+    from godot_qa_toolkit.attrmap import ledger_store as _ls
+    rel = str(target.resolve().relative_to(Path(proj).resolve()))
+    line_facts_map(proj, {}, instrumentable={rel: [2, 3]})
+    _ls.merge_heads(str(proj), {"meta": {"arms_state": {"gut_full":
+        dict(_zero_test_arms()["gut_full"])}}})
     monkeypatch.setenv(ams.ENV_MODE, "off")
     with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(str(proj), str(target))
@@ -320,16 +323,24 @@ def test_d3_legit_empty_map_keeps_zero_ref_short_circuit(tmp_path,
     recipe, err = build_recipe(proj)
     assert err is None, err
     # C3-R22（D3）：pristine 面 = 磁盘树 raw hash **不含 toolchain**——
-    # 与 `_fresh_recipe_hash` 的剥离口径一致（含 toolchain 的旧形态在
-    # 无 bin 环境会结构性失配）。
-    raw = recipe_hash({k: v for k, v in recipe.items()
-                       if k not in ("recipe_hash", "toolchain")})
+    # 与 `_fresh_recipe_hash` 的剥离口径一致。B08-1：账本判新鲜不读
+    # pristine/raw 面，保留构建断言为 recipe 可构建性护栏。
+    recipe_hash({k: v for k, v in recipe.items()
+                 if k not in ("recipe_hash", "toolchain")})
     legit = {"gut_full": {"state": "valid", "bundles": 1, "pairs": 0,
                           "probes_fired": 12, "vacuous": False}}
-    doc = _map_doc({"a.gd": hashlib.sha256(
-        target.read_bytes()).hexdigest()}, legit)
-    doc["recipe_hash_pristine"] = raw
-    _write_map_file(proj, doc)
+    # B08-1 等价适配：账本供面（零行事实 + 合法空面执行证据 → 零引用
+    # 短路合法终态）。demo.feature 在种子后移除：line_facts_map 内部
+    # install_recipe 会重建 feature 文件（gherkin 臂进 R+M+T →
+    # missing_record，与「合法空面」场景冲突）；移除后零 gherkin 记录
+    # 且面检查不激活。
+    from tests.unit.attribution_fixtures import line_facts_map
+    from godot_qa_toolkit.attrmap import ledger_store as _ls
+    rel = str(target.resolve().relative_to(Path(proj).resolve()))
+    line_facts_map(proj, {}, instrumentable={rel: [2, 3]})
+    (proj / "addons" / "gqt_gherkin" / "features" / "demo.feature").unlink()
+    _ls.merge_heads(str(proj), {"meta": {"arms_state": {"gut_full":
+        dict(legit["gut_full"])}}})
     monkeypatch.setenv(ams.ENV_MODE, "off")
     sel = truth_select.resolve_selection(str(proj), str(target))
     assert sel["source"] == "runtime_mapping" and sel["zero_ref"] is True

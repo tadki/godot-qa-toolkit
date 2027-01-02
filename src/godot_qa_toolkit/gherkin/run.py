@@ -288,9 +288,16 @@ def gherkin_error_envelope(error_msg: str, flag: str) -> dict:
 def gherkin_result_envelope(record: dict,
                             ok_field: str = "ok") -> dict:
     summary = {k: v for k, v in record.items() if k != "gut_diagnostics"}
+    failures = list(record.get("failures") or [])
+    if not failures and ok_field == "ok" and not record.get("reconcile_ok", True):
+        for rule, passed in (record.get("rules") or {}).items():
+            if not passed:
+                failures.append({
+                    "test": None, "scenario": None, "line": 0,
+                    "reason": f"suite reconciliation rule failed: {rule}"})
     return with_gut_diagnostics(
         {"tool": "gherkin", "ok": record[ok_field],
-         "summary": summary, "failures": []},
+         "summary": summary, "failures": failures},
         record.get("gut_diagnostics"))
 
 
@@ -358,24 +365,54 @@ def run_suite(project_root: str | Path, feature_key: str,
         run_validator_preflight(root)
     except AddonError as e:
         raise GherkinRunError(f"gherkin preflight failed: {e}") from e
-    sel_args, precise, selection_disc = plan_key_selection(root, feature_key)
+    _, precise, selection_disc = plan_key_selection(root, feature_key)
     if precise:
         print_key_selection_notice(selection_disc)
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行零写真实用户目录。
         # SEE-1806 批 6：用户发起的 gherkin run 带当前测试标记（唯一钩子
         # 文件 stage 挂载，finally 只删自己；mutate/validator 不带键）。
-        with test_mark.stage(str(root)) as _mres:
-            r = _spawn_headless_once(
-                root, timeout_s,
-                test_mark.argv_with_hook(
-                    ["res://addons/gut/gut_cmdln.gd", *sel_args], _mres),
-                # SEE-1811 §SPEC-023：perf 引擎门下沉共享拉起原语（四消费方
-                # 统一），此处不再单独传 engine_gate。
-                iso=isolated_godot_env,
-                gate=GlobalGodotGate,
-                spawn=spawn_godot,
-                cmd=godot_command, gate_wait=resolve_gate_wait_s)
+        from godot_qa_toolkit import runplan
+        from godot_qa_toolkit.gherkin.runplan_adapter import (
+            GherkinHeadlessAdapter, leg_infos_from_obs)
+
+        key = normalize_feature_key(feature_key)
+        key_scripts = {
+            key: f"res://{GENERATED_DIR}/test_{key}.gd"}
+        with isolated_godot_env() as iso_env:
+            adapter = GherkinHeadlessAdapter(
+                root, key_scripts, env_extra=dict(iso_env))
+            spec = runplan.RunSpec(
+                kind=runplan.RunKind.GHERKIN_ASSERT,
+                units=(key,), project_root=str(root))
+            obs = runplan.execute_run(
+                spec, runplan.RunOptions(channel="cold", parallelism=1,
+                                         num_batches=1,
+                                         perf_entry="gherkin_run"),
+                timeout_s=timeout_s, project_root=str(root),
+                adapters=runplan.RunAdapters(gherkin_suite=adapter))
+        infos = leg_infos_from_obs(obs)
+        gw = next((i for i in infos
+                   if i.get("status") == "gate_wait_timeout"), None)
+        if gw is not None:
+            ev = gw.get("evidence") or {}
+            cap = ev.get("gate_wait_timeout_s")
+            src = ev.get("gate_wait_source")
+            raise GateWaitTimeoutError(
+                f"godot gate wait exceeded ({cap}s, {src})",
+                cap_s=cap, source=src)
+        if any(i.get("status") == "engine_slot_denied" for i in infos):
+            raise GateWaitTimeoutError(
+                "perf engine gate denied (engine slot denied)", cap_s=None,
+                source="perf engine gate: credit/slot")
+        if any(i.get("status") == "timeout" for i in infos):
+            raise subprocess.TimeoutExpired("gherkin suite", timeout_s)
+        stdout = "\n".join((i.get("stdout") or "") for i in infos)
+        stderr = "\n".join((i.get("stderr") or "") for i in infos)
+        rcs = [i.get("rc") for i in infos if i.get("rc") is not None]
+        rc = next((x for x in rcs if x != 0), (rcs[0] if rcs else 1))
+        r = type("HeadlessResult", (), {
+            "stdout": stdout, "stderr": stderr, "returncode": rc})()
     except subprocess.TimeoutExpired as e:
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on generated suite") from e

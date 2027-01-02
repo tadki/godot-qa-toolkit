@@ -7,15 +7,25 @@ py_library(
     srcs = [
         "__init__.py",
         "face_events.py",
+        "ledger_cache.py",
+        "ledger_csv.py",
+        "ledger_cycle.py",
+        "ledger_entry.py",
         "ledger_evidence.py",
+        "ledger_facts.py",
         "ledger_gate.py",
+        "ledger_identity_refresh.py",
         "ledger_ingest.py",
         "ledger_key.py",
+        "ledger_perturb.py",
         "ledger_projection.py",
         "ledger_query.py",
         "ledger_renew.py",
+        "ledger_replay.py",
         "ledger_scope.py",
+        "ledger_select.py",
         "ledger_store.py",
+        "ledger_writeback.py",
         "map_build.py",
         "map_contract.py",
         "map_disclosure.py",
@@ -25,6 +35,7 @@ py_library(
         "map_source.py",
         "map_status.py",
         "map_view.py",
+        "measured_plan.py",
         "verdict_source.py",
     ],
     imports = ["../.."],
@@ -32,10 +43,11 @@ py_library(
     deps = [
         "//src/godot_qa_toolkit:coverlink",
         "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:gdscan",
         "//src/godot_qa_toolkit:gdself",
         "//src/godot_qa_toolkit:grammar_override",
-        "//src/godot_qa_toolkit:map_decision",
         "//src/godot_qa_toolkit:map_error_types",
+        "//src/godot_qa_toolkit:map_errors",
         "//src/godot_qa_toolkit:map_facts",
         "//src/godot_qa_toolkit:map_plan",
         "//src/godot_qa_toolkit:projectroot",
@@ -45,17 +57,44 @@ py_library(
         "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/measurement:increment",
-        "//src/godot_qa_toolkit/measurement:recipe",
-        "//src/godot_qa_toolkit/measurement:toolchain",
+        "//src/godot_qa_toolkit/measurement:ledger_legs",
+        "//src/godot_qa_toolkit/measurement:renew_exec",
+        "//src/godot_qa_toolkit/measurement:renew_runtime",
+        "//src/godot_qa_toolkit/runplan:batch_policy",
+        "//src/godot_qa_toolkit/runplan:budget",
+        "//src/godot_qa_toolkit/runplan:measured_capacity",
     ],
 )
 
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "py_tree",
     srcs = glob(
         ["*.py"],
         allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
     ),
     visibility = ["//:__subpackages__"],
 )

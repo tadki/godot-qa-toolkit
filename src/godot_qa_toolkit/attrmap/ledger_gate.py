@@ -543,3 +543,73 @@ def evaluate_ledger(project_root, *, provider=None, sha_cache=None
     plan = rerun_plan(root, state=state, provider=provider,
                       sha_cache=sha_cache, heads=heads, records=records)
     return state, plan
+
+
+# ───────────────── D18 统一新鲜状态字典组装（SEE-1807 B02） ─────────────────
+
+
+def _status_missing() -> dict:
+    return {
+        "present": False, "fresh": False, "factors": [],
+        "would_refresh": "create", "scope": [], "reason": "map_missing",
+        "last_cost": "unknown", "mismatches": [], "stale_records": [],
+        "missing": [], "targets": _empty_targets(),
+    }
+
+
+def _status_list(value) -> list:
+    return list(value) if value is not None else []
+
+
+def _status_targets(value) -> dict:
+    return dict(value) if isinstance(value, dict) else _empty_targets()
+
+
+def _status_scope(mismatches: list) -> list:
+    """失配维度集合：`mismatches` 各条目 `kind` 非空去重排序（具真实区分度）。"""
+    return sorted({str(m["kind"]) for m in mismatches if m.get("kind")})
+
+
+def _status_last_cost(heads: dict) -> "float | str":
+    inc = (heads.get("meta") or {}).get("increment") or {}
+    vals = [v for v in (inc.get("arm_exec_s"), inc.get("gherkin_leg_exec_s"))
+            if isinstance(v, (int, float))]
+    if not vals:
+        return "unknown"
+    return round(sum(vals), 3)
+
+
+def _assemble_status(heads: dict, state: dict, would, reason) -> dict:
+    fresh = bool(state.get("fresh"))
+    mismatches = _status_list(state.get("mismatches"))
+    factors = [_factor_text(m) for m in mismatches]
+    if fresh:
+        would, reason = None, None
+    return {
+        "present": True, "fresh": fresh, "factors": factors,
+        "would_refresh": would, "scope": _status_scope(mismatches),
+        "reason": reason, "last_cost": _status_last_cost(heads),
+        "mismatches": mismatches,
+        "stale_records": _status_list(state.get("stale_records")),
+        "missing": _status_list(state.get("missing")),
+        "targets": _status_targets(state.get("targets")),
+    }
+
+
+def ledger_status_dict(project_root, files=None, provider=None,
+                       sha_cache=None) -> dict:
+    """统一账本新鲜状态字典组装单源（D18）：`records_state` + 新闭环同源计划摘要。
+
+    `ledger_entry.freshness_state` 直接薄委托本函数（B08 `map_status.status` 切源时共用）。
+    `would_refresh`/`reason` 取 `ledger_cycle.plan_brief(state, heads, records)`
+    （与原生闭环共用全量/增量判定原语，不跑 `select_tests_for_changes` 也不调旧
+    `rerun_plan`）。`scope` 为失配 `mismatches.kind` 非空去重排序集合；`files` 为兼容保留参数。"""
+    heads, records = load_inputs(project_root)
+    state = records_state(project_root, provider=provider, sha_cache=sha_cache,
+                          heads=heads, records=records)
+    if heads is None:
+        return _status_missing()
+    from godot_qa_toolkit.attrmap import ledger_cycle as lcyc
+
+    would, reason = lcyc.plan_brief(state, heads, records)
+    return _assemble_status(heads, state, would, reason)

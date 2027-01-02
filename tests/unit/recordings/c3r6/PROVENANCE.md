@@ -298,3 +298,42 @@ GUT 的 MIT 全文见 KOL `addons/gut/LICENSE.md`；Anonymous Pro 的 OFL 1.1
     `addons/gut/` 输入，全部输入 ∈ 快照键集。
   - `provenance`：godot/gut 版本与 `binary_kind` 不变；`gqt_commit`
     `9dbc4041` → `06ec82ee`。
+
+## SEE-1807 B08-3a（2027-01-02）：门面切原生闭环后的原生腿正式重录
+
+- **重录依据**：`map_contract.refresh` 本批由旧建图阶梯改为薄委托账本原生
+  续新闭环（`ledger_entry.refresh_ledger`），暖图测量腿改走
+  `LedgerLegRunner.measure_gut_instrumented` / `measure_gut_uninstrumented` /
+  `measure_gherkin`，不再经旧 `shadowio._run_one_gut` 与 `attr_merged`/
+  `registries` 内层读接口。按 Leader 与 Owner 裁定原则（真实账本单一事实源、
+  回放不空转、重录仅限测试回放 manifest 且完整性断言不放宽），在隔离环境
+  用仓内官方录制工具正式录制一次（1 次，未超 2 次上限）。
+- **录制命令**（隔离 hermetic Python 3.12 与真实引擎 `GQT_GODOT_BIN`，输出到
+  `/tmp` 全新目录后复制 manifest/template 入本目录）：
+  `python3 tests/integration/record_c3r6_replay.py --case all --out /tmp/b083a_rec_r1 --diff-account /tmp/b083a_rec_r1_diff.md`
+  （退出码 `0`，耗时 `262.1s`，录制日期 `2027-01-02`）。
+- **接缝扩展与匹配方式**：`tests/support/replay_seam.py` 新增
+  `LedgerLegRunner` 三个公开方法拦截站点 `ledger_gut_inst` /
+  `ledger_gut_uninst` / `ledger_gh`；腿内 shadowio 内层读调用不重复入清单
+  （线程局部深度防并发腿互抑）；CSV 日志文件内容随腿条目落盘并在消费时还原。
+  回放沿用并实测 `site` 内按归一 `sig` 的多重集匹配（并发宽度 `workers`/`shards`
+  对称剔除出匹配键，目标脚本/feature/插桩文件集与 `timeout_s` 全保留）；
+  `__exit__` 零未消费完整性断言与 `data == manifest["case_data"]` 原断言逐字未改。
+- **前后条目数与站点差量**（`case_b` 27→23、`case_d` 46→45、`case_e` 37→39）：
+  - `case_b`：旧 `measurement_gut` 4、`attr_merged` 1、`registries` 1 退场；
+    新 `ledger_gut_uninst` 1 + `ledger_gut_inst` 1 进场；`worker_leg` 20、
+    `mutation_cold_gut` 1 不变。
+  - `case_d`：旧 `measurement_gut` 2、`attr_merged` 1、`registries` 1 退场；
+    新 `ledger_gut_inst` 2 + `ledger_gut_uninst` 1 进场；`worker_leg` 40、
+    `mutation_cold_gut` 2 不变。
+  - `case_e`：新增 `ledger_gut_inst` 2（两次 mutation 各自原生暖腿）；
+    `worker_leg` 35、`mutation_cold_gut` 2 不变，其余站点 0。
+  - `semantic_digest`：case_b `91b23c440c96` → `2f7d3feaefcb`、case_d
+    `496c7151f5f5` → `dbb901c04df2`、case_e `c14e1837980c` → `589ef377ac7d`。
+- **判定与原业务断言核对（原生录制侧实测）**：引擎 `4.6.2.stable.official.71f334935`
+  与 `binary_kind` 不变；`case_b` `entry.verdict=red`、`script` 完整
+  `res://tests/test_new_red_cov.gd`、`counts == base_counts`（19/12/7/0）、
+  `marked="3/3"`；`case_d` `mixed_pass={"verdict":"green"}`、`mixed_fail.verdict=red`
+  且 `inc_counts == full_counts`（19/15/4/0，`killed`/`survived` 双侧在场）；
+  `case_e` `line_counts.mutants=14 <= 19`、`killed=12 == 12 > 0`、两 mismatch
+  旗标均 `False`。回放完整性负控见 `tests/unit/test_see1807_b083_replay.py`。

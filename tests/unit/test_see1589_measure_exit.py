@@ -38,13 +38,34 @@ def _map_doc(pairs: int) -> dict:
     }
 
 
-def _run(tmp_path, monkeypatch, *, ok: bool, pairs: int):
+def _run(tmp_path, monkeypatch, *, ok: bool, pairs: int,
+         ledger_fresh: bool = False):
     proj, recipe = _project(tmp_path)
     out = tmp_path / "report.json"
     # C3-R20 迁移（定案 20 / A2）：--test-attribution-out 退役——归属
     # 产物随报告落盘，路径由代码推导为 <out>.attribution.json
     amap = Path(str(out) + ".attribution.json")
     amap.write_text(json.dumps(_map_doc(pairs)), encoding="utf-8")
+    # B07b 账本口径适配（窄修 P11 收敛）：attribution_usable 判「账本在场
+    # fresh + 臂有效」，导出文件与 mtime 时间锚不参与判定——usable 用例
+    # 种 fresh 账本，无可用映射用例保持账本缺席（present=False → False）。
+    if ledger_fresh:
+        from godot_qa_toolkit import toolchain_face
+        from godot_qa_toolkit.attrmap import ledger_store as ls
+        from godot_qa_toolkit.digest import sha256_file
+        root_s = str(proj)
+        universe = toolchain_face.production_gd_universe(root_s)
+        ls.put_records(root_s, [], meta_updates={
+            "arms_state": {"gut_full": {"state": "valid", "bundles": 3,
+                                        "pairs": pairs,
+                                        "probes_fired": pairs,
+                                        "vacuous": False}},
+            "file_sha256": {rel: sha256_file(proj / rel) for rel in universe
+                            if (proj / rel).is_file()},
+            "tests_face": {}, "feature_sha256": {}})
+        ls.merge_heads(root_s, {"target_files": universe,
+                                "instrumentable_lines": {},
+                                "file_identities": {}})
     report = {"report_version": "measurement-report/3", "ok": ok,
               "project_root": str(proj), "arms": []}
     monkeypatch.setattr(cli_preflight, "_apply_godot_bin_or_contract",
@@ -68,7 +89,8 @@ def _run(tmp_path, monkeypatch, *, ok: bool, pairs: int):
 
 def test_usable_map_with_uncertified_union_is_not_discarded(tmp_path,
                                                             monkeypatch):
-    code, payload, amap = _run(tmp_path, monkeypatch, ok=False, pairs=12)
+    code, payload, amap = _run(tmp_path, monkeypatch, ok=False, pairs=12,
+                               ledger_fresh=True)
     assert code == 0, "可用映射不得被失败退出码误导丢弃"
     assert payload["ok"] is True
     summary = payload["summary"]

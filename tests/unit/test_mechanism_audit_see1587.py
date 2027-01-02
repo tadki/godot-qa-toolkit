@@ -19,7 +19,7 @@
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info,//:cat_tests_all_info
 
 import json
 import sys
@@ -199,16 +199,16 @@ def test_prefilter_consumers_go_through_the_single_chain():
 
 def test_measure_coverage_manual_entry_is_the_only_store1_writer():
     """SEE-1594 §SPEC-027 A04：`/1` 独立覆盖真源写者已退役——`measure
-    coverage` 不再写 `/1`；唯一 `save_coverage(` 调用在 `mutation/coverlink`
-    的**行事实投影**路径（`projection=` → `/2` 派生缓存），不是第二真源。"""
+    coverage` 不再写 `/1`；`save_coverage(` 的调用方只有 `mutation/coverlink`
+    （定义）与 `mutation/prefilter`（B07b 账本绑定口径：live 投影显式落盘
+    `/2` 派生缓存），均写 `/2` 派生缓存、不是第二真源。"""
     writers = [path for path, text in _src_texts().items()
                if "save_coverage(" in text and "def save_coverage" not in text]
-    # A04：`coverage/runner.py` 不再写 `/1`；唯一 `save_coverage(` 仅存于其
-    # 定义文件 `mutation/coverlink.py`（投影路径写 `/2` 派生缓存，非第二真源），
-    # 故外部写者列表为空。
+    # A04：`coverage/runner.py` 不再写 `/1`；`save_coverage(` 调用方 =
+    # coverlink（定义）+ prefilter（B07b live 投影写 /2 派生缓存）。
     assert "coverage/runner.py" in _src_texts(), "runner module should remain"
     assert "coverage/runner.py" not in writers, writers
-    assert writers == [], writers
+    assert writers == ["mutation/prefilter.py"], writers
 
 
 # ------------------------------------------------------------ 消费面迁移
@@ -226,9 +226,10 @@ def test_test_side_fixtures_and_constants_migrated_to_schema6():
 
 
 def test_write_map_fixture_produces_line_primary_doc(tmp_path):
-    """行为级复核：共享 fixture write_map 产出 /6 行级主真值文档（含行事实
-    与反查），消费面（ams.load_map）可装载。"""
-    from godot_qa_toolkit.mutation import truth_select
+    """行为级复核：共享 fixture write_map 产出行级主真值行事实（含覆盖行
+    与脚本反查）。B07a 等价适配：数据源改为账本行事实查询
+    （`ledger_entry.file_probe_coverage`），不再读旧图 JSON。"""
+    from godot_qa_toolkit.attrmap import ledger_entry as le
     from tests.unit.attribution_fixtures import write_map
 
     proj = tmp_path / "proj"
@@ -237,11 +238,10 @@ def test_write_map_fixture_produces_line_primary_doc(tmp_path):
     (proj / "src").mkdir()
     (proj / "src" / "a.gd").write_text("func f():\n\treturn 1\n")
     write_map(proj, {"src/a.gd": ["test_a.gd::t1"]})
-    doc = ams.load_map(proj / ".qa-cache" / "attribution-map.json")
-    assert doc["schema_version"] == "test-attribution/7"
-    arm = doc["arms"]["gut_full"]
-    assert arm["test_to_lines"]["test_a.gd::t1"]["src/a.gd"] == [2]
-    assert arm["line_to_tests"]["src/a.gd"]["2"] == ["test_a.gd::t1"]
+    cov = le.file_probe_coverage(str(proj), "src/a.gd")
+    assert cov["covered_lines"] == [2]
+    assert cov["test_rows"]["test_a.gd::t1"] == [2]
+    assert cov["line_scripts"]["2"] == ["res://tests/test_a.gd"]
 
 
 def test_line_primary_arm_shape_is_not_the_fn_shape():

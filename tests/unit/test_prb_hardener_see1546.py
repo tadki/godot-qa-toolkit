@@ -11,7 +11,7 @@ coverage 答案与 bundle 由**行级映射投影**生成（无第二次 GUT）�
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import json
 import os
@@ -26,6 +26,7 @@ from lark import Tree
 from lark.lexer import Token
 
 from godot_qa_toolkit.cli import build_parser
+from tests.support.lint_tree_guard import require_tree_dir_has_sentinels
 from godot_qa_toolkit.coverage.evidence import (
     build_run_record,
     evidence_dir_for,
@@ -121,56 +122,15 @@ def test_prune_sinks_survives_stat_errors(tmp_path, monkeypatch):
 
 
 def _write_raw_map(project_root, instrumentable, covered_lines, probes_fired):
-    """Raw test-attribution/6 doc with full control (probes_fired /
-    instrumentable surface) for sentinel/lane tests."""
-    import hashlib
-
+    """行事实与执行证据种子的全控制封装（probes_fired / instrumentable
+    surface 哨兵与车道测试用；B07a 账本种子）。"""
     import tests.unit.attribution_fixtures as fx
-    from godot_qa_toolkit.measurement.recipe import build_recipe
 
-    fx.install_recipe(project_root)
-    recipe, error = build_recipe(project_root)
-    assert error is None, error
-    # C3-R23（R1）：夹具携带真实注入域存储哈希（工具链面进新鲜判定）
-    raw = attribution_fixtures.report_recipe_hash(project_root)
-    pristine = attribution_fixtures.pristine_recipe_hash(project_root)
-    rel = "utils/calc.gd"
     ident = "test_x.gd::test_a"
-    arm = {"test_to_files": {ident: [rel]}, "script_to_files": {},
-           "tests": 1, "scripts": 1, "files": 1, "pairs": 1,
-           "function_pairs": 0, "test_to_functions": {},
-           "script_to_functions": {}, "file_to_tests": {rel: [ident]},
-           "file_to_scripts": {rel: ["test_x.gd"]},
-           "line_pairs": len(covered_lines),
-           "script_line_pairs": len(covered_lines),
-           "test_to_lines": {ident: {rel: list(covered_lines)}},
-           "script_to_lines": {},
-           "line_to_tests": {rel: {str(covered_lines[0]): [ident]}}}
-    doc = {
-        "schema_version": "test-attribution/7",
-        "report_recipe_hash": raw, "recipe_hash_pristine": pristine,
-        "project_root": str(project_root), "identity": ident,
-        "causal": {"enabled": False},
-        "file_sha256": {rel: hashlib.sha256(
-            (Path(project_root) / rel).read_bytes()).hexdigest()},
-        "target_files": [rel],
-        "tests_face": {"tests/test_x.gd": hashlib.sha256(
-            (project_root / "tests" / "test_x.gd").read_bytes()).hexdigest()},
-        "instrumentable_lines": {rel: list(instrumentable)},
-        "arms": {"gut_full": arm},
-        "arms_state": {"gut_full": {"state": "valid", "invalid_reason": None,
-                                    "bundles": 1, "pairs": 1,
-                                    "probes_fired": probes_fired,
-                                    "vacuous": False}},
-        "notes": [],
-        "test_verdicts": {ident: {"verdict": "green",
-                                  "classification": "pre_existing"}},
-        "feature_sha256": fx._feature_sha_of(project_root),
-    }
-    out = Path(project_root) / ".qa-cache" / "attribution-map.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-    return str(out)
+    return fx.line_facts_map(
+        Path(project_root), {ident: {"utils/calc.gd": list(covered_lines)}},
+        instrumentable={"utils/calc.gd": list(instrumentable)},
+        probes=probes_fired)
 
 
 def _coverage_via_cli(tmp_path, monkeypatch, gd_text, evidence_out,
@@ -479,29 +439,35 @@ def test_build_bundle_uses_injected_registry_and_manifest(monkeypatch):
 def test_spec029_registry_private_runner_import_gate():
     """D1 anchor: registry/ must not import private coverage.runner symbols
     (`_node_line` et al.) — public registry.lines names replaced them."""
-    import subprocess
+    import os
+    from tests.support.pin_scan import scan_dir_for_pattern
 
     repo = Path(__file__).parent.parent.parent
-    proc = subprocess.run(
-        ["grep", "-rnE", r"from ..coverage.runner import _",
-         "src/godot_qa_toolkit/registry/"],
-        cwd=str(repo), capture_output=True,
-    )
-    assert proc.returncode == 1, proc.stdout.decode()
+    require_tree_dir_has_sentinels(
+        repo / "src/godot_qa_toolkit/registry", ["functions.py"])
+    rf = os.environ.get("RUNFILES_DIR") or os.environ.get("TEST_SRCDIR")
+    base_dir = Path(rf) / "_main" if rf else repo
+    hits = scan_dir_for_pattern(
+        base_dir, "src/godot_qa_toolkit/registry",
+        r"from ..coverage.runner import _")
+    assert not hits, "\n".join(hits)
 
 
 def test_spec029_risk_private_scopemanifest_import_gate():
     """D2 anchor: risk/ must not import private mutation.scopemanifest
     symbols (`_max_leaf_line` et al.) — gd_ast_utils is the neutral home."""
-    import subprocess
+    import os
+    from tests.support.pin_scan import scan_dir_for_pattern
 
     repo = Path(__file__).parent.parent.parent
-    proc = subprocess.run(
-        ["grep", "-rnE", r"from ..mutation.scopemanifest import _",
-         "src/godot_qa_toolkit/risk/"],
-        cwd=str(repo), capture_output=True,
-    )
-    assert proc.returncode == 1, proc.stdout.decode()
+    require_tree_dir_has_sentinels(
+        repo / "src/godot_qa_toolkit/risk", ["shadow.py"])
+    rf = os.environ.get("RUNFILES_DIR") or os.environ.get("TEST_SRCDIR")
+    base_dir = Path(rf) / "_main" if rf else repo
+    hits = scan_dir_for_pattern(
+        base_dir, "src/godot_qa_toolkit/risk",
+        r"from ..mutation.scopemanifest import _")
+    assert not hits, "\n".join(hits)
 
 
 # --------------------------------------------------------------------------

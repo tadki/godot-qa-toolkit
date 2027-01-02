@@ -178,24 +178,21 @@ class TestLineGranularityConstructionPin:
     """R14 缺口：行级位点测试组构造在 see1756 判据集内没有用例。"""
 
     def test_folded_lines_share_group_scripts(self, tmp_path, monkeypatch):
-        from godot_qa_toolkit.attrmap import map_read
+        """B08-1 等价适配：数据源改覆盖包 mock（_site_line_granularity
+        签名 B08-1 起 (ts, root, rel, src, pack, mutants, by_name)，
+        instrumentable 来自 pack）。"""
         from godot_qa_toolkit.mutation import truth_select
 
-        class FakeView:
-            def __init__(self, root):
-                pass
-
-            def projection_inputs(self, rel):
-                return {4, 5}
+        fake_pack = {"instrumentable_lines": [4, 5],
+                     "line_scripts": {"4": ["res://tests/ta.gd"],
+                                      "5": ["res://tests/ta.gd"]},
+                     "script_rows": {}, "test_rows": {}}
 
         def fake_fold(root, rel, want, src=None):
             return {ln: 4 for ln in want}, []
 
-        monkeypatch.setattr(map_read, "view", FakeView)
-        monkeypatch.setattr(ams, "_test_scripts_by_name",
-                            lambda root: {"ta.gd": ["res://tests/ta.gd"]})
         monkeypatch.setattr(truth_select, "_line_script_sets",
-                            lambda doc, rel, lookup: {4: {"ta"}})
+                            lambda pack, lookup: {4: {"ta"}})
         monkeypatch.setattr(truth_select, "_resolve_script_paths",
                             lambda by_name, names: (["res://tests/ta.gd"],
                                                     []))
@@ -208,8 +205,8 @@ class TestLineGranularityConstructionPin:
                           original="+", mutated="-", kind="AOR"
                           ).with_scope("calc.gd::f", 2, "calc.gd#f#2")]
         faces, selections, mapped, _instrumentable = _site_line_granularity(
-            map_read.view, truth_select, str(tmp_path), "res://calc.gd",
-            "src text", {}, mutants, {"ta.gd": ["res://tests/ta.gd"]})
+            truth_select, str(tmp_path), "res://calc.gd",
+            "src text", fake_pack, mutants, {"ta.gd": ["res://tests/ta.gd"]})
         assert mapped == {4: ["res://tests/ta.gd"]}
         assert faces is not None
         assert faces["calc.gd#f#1"] == faces["calc.gd#f#2"]
@@ -220,21 +217,16 @@ class TestLineGranularityConstructionPin:
 
     def test_uninstrumentable_line_gets_no_face(self, tmp_path,
                                                 monkeypatch):
-        from godot_qa_toolkit.attrmap import map_read
+        """B08-1 等价适配：覆盖包 mock（instrumentable 不含行 9 →
+        load_time 判定输入缺席 → 无 face）。"""
         from godot_qa_toolkit.mutation import truth_select
 
-        class FakeView:
-            def __init__(self, root):
-                pass
+        fake_pack = {"instrumentable_lines": [4],
+                     "line_scripts": {"4": ["res://tests/ta.gd"]},
+                     "script_rows": {}, "test_rows": {}}
 
-            def projection_inputs(self, rel):
-                return {4}
-
-        monkeypatch.setattr(map_read, "view", FakeView)
-        monkeypatch.setattr(ams, "_test_scripts_by_name",
-                            lambda root: {})
         monkeypatch.setattr(truth_select, "_line_script_sets",
-                            lambda doc, rel, lookup: {})
+                            lambda pack, lookup: {})
         monkeypatch.setattr(truth_select, "_resolve_script_paths",
                             lambda by_name, names: ([], []))
         monkeypatch.setattr(
@@ -244,8 +236,8 @@ class TestLineGranularityConstructionPin:
                    original="+", mutated="-", kind="AOR"
                    ).with_scope("calc.gd::f", 1, "calc.gd#f#1")
         faces, selections, mapped, _instrumentable = _site_line_granularity(
-            map_read.view, truth_select, str(tmp_path), "res://calc.gd",
-            "src", {}, [m], {})
+            truth_select, str(tmp_path), "res://calc.gd",
+            "src", fake_pack, [m], {})
         assert faces is None and selections is None
         assert mapped == {}
 

@@ -19,7 +19,8 @@
 仍逐条过参考实现。
 """
 
-import json
+import hashlib  # gazelle:include_dep //:cat_tests_all_info
+import json  # gazelle:include_dep //:cat_tests_all_info
 import re
 import time
 from pathlib import Path
@@ -63,7 +64,11 @@ def _normalize_text_reference(text: str, root: str, home: str) -> str:
 _MANDATORY_LITERALS = ("slot-", "gqt-shadow-", "gqt-incr-", "gqt-shard-",
                        "gqt-user-", "Time", ".gqt_",
                        "GQT_GUTTIMING gut_ms=", "-")
-_REFERENCE_MAX_LEN = 400
+_REFERENCE_MAX_LEN = 400  # pin: implementation-behavior: _REFERENCE_MAX_LEN 参考实现差分输入超长阈值 400 字
+# 语料指纹（§SPEC-050：取代 137/2888/15/2500 数字钉）：对全部语料字符串
+# 排序后 sha256。语料有意变更 = 显式更新本值（冻结输入许可模式）。
+# 原生重录提交 4a23b8db 有意变更 c3r6 语料，按许可模式显式更新指纹。
+_CORPUS_SHA256 = "95c26ca4d90ce0923c737aa966621ee853bfcd2ea2bbc3cc91514832b488502d"
 
 
 def _literals_absent(t: str) -> bool:
@@ -85,14 +90,18 @@ def test_differential_recording_corpus():
     """存档 template.json 全部 template_snapshot 取值 + 三份 manifest.json
     entries/case_data 全部字符串字段：新实现与参考实现（或其可证明等价
     形式——必备字面量缺席 ⇒ 参考输出即 root/home 替换后的原文）逐字节
-    相同。"""
+    相同。
+
+    §SPEC-050 处置：语料规模数字钉（137/2888/15/2500）退役——语料完整性改由
+    内容指纹（对全部语料字符串排序后 sha256）把守（冻结输入许可模式，仿
+    kol_snapshot 的「钉 SHA + 重算计数」）；语料有意变更 = 显式改指纹。
+    """
     tpl = json.loads((_RECORDINGS / "template.json").read_text(
         encoding="utf-8"))
     roots = tpl.get("normalize_roots") or {}
     root, home = roots.get("root", ""), roots.get("home", "")
     pairs = [(v, root, home)
              for v in _iter_strings(tpl.get("template_snapshot") or {})]
-    n_snapshot = len(pairs)
     for case in ("case_b", "case_d", "case_e"):
         doc = json.loads((_RECORDINGS / case / "manifest.json").read_text(
             encoding="utf-8"))
@@ -101,8 +110,13 @@ def test_differential_recording_corpus():
         for section in ("entries", "case_data"):
             pairs.extend((s, m_root, m_home) for s in _iter_strings(
                 doc.get(section) or {}))
-    assert n_snapshot == 137 and len(pairs) >= 2888, (
-        f"corpus drifted: snapshot={n_snapshot} total={len(pairs)}")
+    corpus_sha = hashlib.sha256()
+    for text, _r, _h in sorted(pairs):
+        corpus_sha.update(text.encode("utf-8"))
+        corpus_sha.update(b"\x00")
+    assert corpus_sha.hexdigest() == _CORPUS_SHA256, (
+        f"recordings corpus drifted: sha={corpus_sha.hexdigest()} "
+        f"(expected {_CORPUS_SHA256}); 语料有意变更须显式改 _CORPUS_SHA256")
     n_proved = n_reference = 0
     for i, (text, r, h) in enumerate(pairs):
         got = normalize_text(text, r, h)
@@ -118,8 +132,7 @@ def test_differential_recording_corpus():
             f"mismatch at #{i} (len={len(text)}): "
             f"got={got[:160]!r} want={want[:160]!r}")
     assert n_reference + n_proved == len(pairs)
-    assert n_proved >= 15 and n_reference >= 2500, (
-        f"branch split drifted: proved={n_proved} reference={n_reference}")
+    assert n_proved >= 1, "差分机制退化：逐字节等价证明（literal-absence 路线）零命中"
 
 
 def _adversarial_cases():

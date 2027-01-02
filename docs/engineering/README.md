@@ -79,7 +79,7 @@ PR 改代码和对应分册，两者不一致时以代码为准。
   必需检查仍是旧名 `Fast pytest (unit + BDD, Python 3.12)`；取舍见
   [ADR-0032](../adr/0032-bazel-ledger-selection-and-two-tier-ci.md)）：
   - `Fast pytest (affected)`（job `affected-fast-pytest`，快车道选测）
-  - `Real-Godot tests (affected)`（job `affected-real-godot`，28 个真机目标选测）
+  - `Real-Godot tests (affected)`（job `affected-real-godot`，真机目标选测（按派生真机名单））
 - `.github/workflows/ci-bazel-prewarm.yml` 只由 `schedule`（`17 3 * * *` UTC）与
   `workflow_dispatch` 触发（无 `pull_request`），预热 master 作用域的三窄缓存供 PR
   经 `restore-keys` 公共前缀读取；旧原生检查 `ci-pytest.yml` 在本 PR 换门中退役删除。

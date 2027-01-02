@@ -520,11 +520,11 @@ def test_qa1_worker_request_line_under_line_buffer(tmp_path: Path) -> None:
         ir_file = tmp_path / f"mutant_{idx:04d}.json"
         mutated = _mutated_ir(ir, m)
         payload = json.dumps(mutated, ensure_ascii=False)
-        assert len(payload.encode()) > 1024, "fixture must exceed line buffer"
+        assert len(payload.encode()) > 1024, "fixture must exceed line buffer"  # pin: implementation-behavior: payload 字节长度必须超过行缓冲 1024 以触发边界
         request = json.dumps({"mutant_id": m.mutant_id,
                               "ir_file": "res://.qa-cache/gqt-accept-worker/"
                                          f"mutant_{idx:04d}.json"})
-        assert len(request.encode()) < 1024, request
+        assert len(request.encode()) < 1024, request  # pin: implementation-behavior: request 单行请求字节总长须小于 1024 缓冲上限
         # 文件通道可读回（FileAccess 语义：Python 侧 json 等价读）。
         ir_file.write_text(payload, encoding="utf-8")
         assert json.loads(ir_file.read_text(encoding="utf-8")) == mutated

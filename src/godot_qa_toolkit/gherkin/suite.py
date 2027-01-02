@@ -24,7 +24,7 @@ SEE-1624：features 只从 `addons/gqt_gherkin/features` 单根解析（缺根/
 
 from __future__ import annotations
 from godot_qa_toolkit.digest import sha256_file
-from godot_qa_toolkit.gutexec import test_mark
+from godot_qa_toolkit.gutexec import parse as _gparse, test_mark
 
 import hashlib
 import json
@@ -40,7 +40,7 @@ from godot_qa_toolkit.gherkin.addon import (SUITE_OWNER_MARKER, AddonError, comp
                     resolve_feature, run_validator_preflight)
 from godot_qa_toolkit.gutexec.engine import isolated_godot_env
 from godot_qa_toolkit.gherkin.compile import compile_feature, out_dir_error
-from godot_qa_toolkit.gherkin.run import (GherkinRunError, _spawn_headless_once, _strip_ansi,
+from godot_qa_toolkit.gherkin.run import (GherkinRunError, _strip_ansi,
                   gherkin_perf_entry, attach_perf_block,
                   replay_check)
 from godot_qa_toolkit.gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
@@ -275,6 +275,7 @@ def reconcile(project_root: str | Path, suite_dir: str | Path,
             "unselected_absent": r4,
             "replay_checked": bool(replay_ok),
         },
+        "reconcile_ok": r1 and r2 and r3 and r4 and bool(replay_ok),
         "ok": r1 and r2 and r3 and r4 and bool(replay_ok),
         "generated_files": sorted(actual_files),
         "executed_scripts": executed_scripts,
@@ -328,6 +329,44 @@ def cleanup_suite_dir(suite_dir: Path, project_root: str | Path) -> str:
     return "removed"
 
 
+def _suite_test_failures(suite_dir: Path, keys: list[str],
+                         gut_output: str, returncode: int) -> tuple[bool, list[dict]]:
+    """D-007：从完整 GUT 输出解析失败对并按 (脚本, 测试名) 回译 manifest 归因。"""
+    evidence = _gparse.script_evidence(gut_output)
+    failing = evidence["failing"]
+    pairs = {(s, n) for s, n in evidence["pairs"]}
+    by_pair: dict[tuple[str, str], dict] = {}
+    for k in keys:
+        man_p = suite_dir / "generated" / f"{k}.manifest.json"
+        if not man_p.is_file():
+            continue
+        man = json.loads(man_p.read_text(encoding="utf-8"))
+        script = next((s for s in evidence["executed"]
+                       if Path(s).name == f"test_{k}.gd"),
+                      f"res://gherkin/generated/test_{k}.gd")
+        for a in man.get("attribution") or []:
+            by_pair[(script, a["test_name"])] = {
+                "test": a["test_name"], "scenario": a["scenario"],
+                "line": a["scenario_line"], "feature_key": k,
+                "reason": "generated gherkin test failed"}
+    failures: list[dict] = []
+    for t in failing:
+        key = next((pair for pair in sorted(pairs) if pair[1] == t
+                    and pair in by_pair), None)
+        if key is None and (f"res://gherkin/generated/test_{keys[0]}.gd", t) in by_pair:
+            key = (f"res://gherkin/generated/test_{keys[0]}.gd", t)
+        if key is not None and key in by_pair:
+            failures.append(dict(by_pair[key]))
+        else:
+            failures.append({"test": t, "scenario": None, "line": 0,
+                             "reason": "failing test not attributable via manifest"})
+    if returncode != 0 and not failing:
+        failures.append({
+            "test": None, "scenario": None, "line": 0,
+            "reason": f"GUT exited {returncode} with no parseable failing tests"})
+    return (returncode == 0 and not failing), failures
+
+
 @gherkin_perf_entry("gherkin_run")
 def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
                   timeout_s: int = 120) -> dict:
@@ -360,20 +399,48 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
         run_validator_preflight(root)
     except AddonError as e:
         raise GherkinRunError(f"gherkin preflight failed: {e}") from e
-    rel = suite_dir.relative_to(root).as_posix()
     try:
-        # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行不得写真实用户目录。
-        # SEE-1806 批 6：按目录跑 suite 带当前测试标记（stage 挂载，finally
-        # 只删自己；mutate/validator 不带键）。
-        with test_mark.stage(str(root)) as _mres:
-            r = _spawn_headless_once(
-                root, timeout_s,
-                test_mark.argv_with_hook(
-                    ["res://addons/gut/gut_cmdln.gd",
-                     "-gdir=res://" + rel + "/generated", "-gexit"], _mres),
-                iso=isolated_godot_env, gate=GlobalGodotGate,
-                spawn=spawn_godot,
-                cmd=godot_command, gate_wait=resolve_gate_wait_s)
+        from godot_qa_toolkit import runplan
+        from godot_qa_toolkit.gherkin.runplan_adapter import (
+            GherkinHeadlessAdapter, leg_infos_from_obs)
+
+        rel = suite_dir.relative_to(root).as_posix()
+        key_scripts = {
+            k: f"res://{rel}/generated/test_{k}.gd" for k in keys}
+        with isolated_godot_env() as iso_env:
+            adapter = GherkinHeadlessAdapter(
+                root, key_scripts, env_extra=dict(iso_env))
+            spec = runplan.RunSpec(
+                kind=runplan.RunKind.GHERKIN_ASSERT, units=tuple(keys),
+                project_root=str(root))
+            obs = runplan.execute_run(
+                spec, runplan.RunOptions(channel="cold", parallelism=1,
+                                         num_batches=1,
+                                         perf_entry="gherkin_run"),
+                timeout_s=timeout_s, project_root=str(root),
+                adapters=runplan.RunAdapters(gherkin_suite=adapter))
+        infos = leg_infos_from_obs(obs)
+        gw = next((i for i in infos
+                   if i.get("status") == "gate_wait_timeout"), None)
+        if gw is not None:
+            ev = gw.get("evidence") or {}
+            cap = ev.get("gate_wait_timeout_s")
+            src = ev.get("gate_wait_source")
+            raise GateWaitTimeoutError(
+                f"godot gate wait exceeded ({cap}s, {src})",
+                cap_s=cap, source=src)
+        if any(i.get("status") == "engine_slot_denied" for i in infos):
+            raise GateWaitTimeoutError(
+                "perf engine gate denied (engine slot denied)", cap_s=None,
+                source="perf engine gate: credit/slot")
+        if any(i.get("status") == "timeout" for i in infos):
+            raise subprocess.TimeoutExpired("gherkin suite", timeout_s)
+        stdout = "\n".join((i.get("stdout") or "") for i in infos)
+        stderr = "\n".join((i.get("stderr") or "") for i in infos)
+        rcs = [i.get("rc") for i in infos if i.get("rc") is not None]
+        rc = next((x for x in rcs if x != 0), (rcs[0] if rcs else 1))
+        r = type("HeadlessResult", (), {
+            "stdout": stdout, "stderr": stderr, "returncode": rc})()
     except subprocess.TimeoutExpired as e:
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on private suite dir") from e
@@ -389,6 +456,11 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
             f"godot launch failed on private suite dir: {tail}")
     record = reconcile(root, suite_dir, keys, output,
                        replay_ok=True, main_snapshot=snapshot)
+    tests_green, failures = _suite_test_failures(
+        suite_dir, keys, output, r.returncode)
+    record["tests_green"] = tests_green
+    record["failures"] = failures
+    record["ok"] = record["reconcile_ok"] and tests_green
     if record["ok"]:
         record["cleanup"] = cleanup_suite_dir(suite_dir, root)
     else:
@@ -469,7 +541,7 @@ def _gherkin_probe_body(root: Path, selected: list[str],
         "compile_s": round(compile_s, 3),
         "run_s": round(run_s, 3),
         "extrapolation_assumption": EXTRAPOLATION_ASSUMPTION,
-        "suite_ok": record["ok"],
+        "suite_ok": record.get("reconcile_ok", record["ok"]),
         "reconciliation": record,
     }
     # §SPEC-009（工作项 G / QA DEF-3）：`--gherkin-probe-keys` 形态经

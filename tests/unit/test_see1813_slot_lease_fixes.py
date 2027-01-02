@@ -81,7 +81,7 @@ def test_acquire_synced_exec_slot_reports_sync_disclosure(tmp_path,
     (proj / "src" / "calc.gd").write_text("extends Node\n", encoding="utf-8")
     (proj / "project.godot").write_text("config_version=5\n",
                                         encoding="utf-8")
-    disclosure = {"copied": 3, "skipped": 0, "removed": 0, "deleted": 0,
+    disclosure = {"copied": 3, "skipped": 0, "removed": 0, "deleted": 0,  # pin: implementation-behavior: disclosure 同步槽位披露复制 3 解链 2 删悬空 1
                   "symlinks_dereferenced": 2, "dangling_links_removed": 1}
     seen = {}
 

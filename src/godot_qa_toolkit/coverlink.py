@@ -32,6 +32,9 @@ from godot_qa_toolkit.timing import binary_kind_tag, project_relative, store_key
 SCHEMA_COVERAGE = "see1420-coverage/1"
 SCHEMA_COVERAGE_PROJECTION = "see1420-coverage/2"
 PROJECTION_SOURCE = "attribution_line_facts"
+# B07b：账本绑定口径的派生缓存条目来源（绑定包 = 账本指纹 + 目标 sha，
+# 见 mutation/prefilter 的 `_ledger_binding`/`_ledger_binding_reject`）。
+PROJECTION_SOURCE_LEDGER = "ledger_line_facts"
 
 COVERAGE_CACHE_DIRNAME = "gqt-coverage"
 
@@ -509,6 +512,35 @@ def _projection_binding_reject(
     return None
 
 
+def load_projection_entry(
+        project_root: str, file_path: str, tests_glob: str,
+        binary_kind=None, identity: "dict | None" = None,
+        ) -> "tuple[dict | None, str | None]":
+    """投影条目读取 + 基础 provenance 校验（B07b 账本绑定口径的读入口）。
+
+    只做缓存条目自身的基础校验（schema 分流 / rel / glob / kind / 身份包 /
+    源码 sha1）；绑定包校验由调用方按其数据源（账本指纹）执行——与旧图
+    绑定校验（`load_projection_raw`）解耦，旧入口保留至 B10 随旧图机退役。"""
+    kind = binary_kind_tag(binary_kind)
+    path = coverage_cache_path(project_root, file_path, tests_glob,
+                               binary_kind=kind)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, "no projected coverage for this (file, tests_glob)"
+    if not isinstance(raw, dict):
+        return None, "coverage cache malformed"
+    reason = _projection_cache_basic_reject(raw, project_root, file_path,
+                                            tests_glob, kind, identity)
+    if reason is not None:
+        return None, reason
+    binding = raw.get("projection")
+    if not isinstance(binding, dict) \
+            or binding.get("source") != PROJECTION_SOURCE_LEDGER:
+        return None, "coverage cache lacks ledger projection binding"
+    return raw, None
+
+
 def load_projection_raw(
         project_root: str, file_path: str, tests_glob: str,
         binary_kind=None, identity: dict | None = None, *,
@@ -567,23 +599,6 @@ def load_projected_coverage(
         return None, "coverage cache malformed (covered_lines missing)"
     return ({int(l) for l in lines if isinstance(l, (int, float))}, None)
 
-
-
-
-def selection_map_path(selection_meta: dict) -> "str | None | object":
-    """selection_meta → prefilter map_path（S2.2/S2.3/S3 单一出处）。
-
-    - source=runtime_mapping 但无 resolved map path（mapping 为 None 或
-      无 path 的 dict 均算）→ MAP_PATH_METADATA_INCONSISTENT（元数据不一致
-      哨兵：消费侧以具名不一致原因披露，绝不误报 explicit --tests、绝不
-      默认重猜）；
-    - 其余按既有语义返回 path 或 None（显式 tests/全脸 = selection 无映射，
-      explicit-None 披露归其专属）。"""
-    sel_mapping = selection_meta.get("mapping")
-    map_path = (sel_mapping or {}).get("path")
-    if not map_path and selection_meta.get("source") == "runtime_mapping":
-        return MAP_PATH_METADATA_INCONSISTENT
-    return map_path
 
 
 

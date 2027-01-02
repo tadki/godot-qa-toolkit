@@ -28,12 +28,10 @@ def _ownership_fixture(tmp_path):
     script = tmp_path / "tests" / "test_calc.gd"
     script.write_text("extends GutTest\n\n\nfunc test_add() -> void:\n"
                       "\tassert_eq(1, 1)\n", encoding="utf-8")
-    doc = {"arms": {"gut_full": {
-        # 真建图身份形态（measurement/attribution._ATTRIBUTION_IDENTITY）
-        "test_to_files": {"res://tests/test_calc.gd::test_add": []},
-        "script_to_files": {},
-    }}}
-    return RuntimeOwnership(str(tmp_path), doc)
+    # B08-1 等价适配：账本身份集构造（真建图身份形态
+    # measurement/attribution._ATTRIBUTION_IDENTITY）。
+    identities = ["res://tests/test_calc.gd::test_add"]
+    return RuntimeOwnership(str(tmp_path), identities)
 
 
 def test_owner_of_resolves_real_map_identity(tmp_path):
@@ -52,11 +50,9 @@ def test_certificate_issued_for_real_map_identity(tmp_path):
 
 def test_owner_of_basename_identity_unchanged(tmp_path):
     _ownership_fixture(tmp_path)
-    doc2 = {"arms": {"gut_full": {
-        "test_to_files": {"test_calc.gd::test_add": []},
-        "script_to_files": {},
-    }}}
-    owner2 = RuntimeOwnership(str(tmp_path), doc2)
+    # B08-1 等价适配：裸名身份形态（账本身份集构造）。
+    identities = ["test_calc.gd::test_add"]
+    owner2 = RuntimeOwnership(str(tmp_path), identities)
     assert owner2.owner_of("test_add") == "res://tests/test_calc.gd"
 
 
@@ -68,11 +64,9 @@ def test_owner_of_ambiguous_basename_conservative(tmp_path):
                                                         encoding="utf-8")
     (tmp_path / "tests" / "b" / "test_x.gd").write_text("extends GutTest\n",
                                                         encoding="utf-8")
-    doc = {"arms": {"gut_full": {
-        "test_to_files": {"res://tests/a/test_x.gd::test_add": []},
-        "script_to_files": {},
-    }}}
-    owner = RuntimeOwnership(str(tmp_path), doc)
+    # B08-1 等价适配：账本身份集构造。
+    identities = ["res://tests/a/test_x.gd::test_add"]
+    owner = RuntimeOwnership(str(tmp_path), identities)
     assert owner.owner_of("test_add") is None
 
 
@@ -108,7 +102,7 @@ def test_worker_inject_reused_carries_certificate():
              "killed_by": [{"test_name": "test_add"}]}
     ctx = {"plan": type("P", (), {"reused": {"calc.gd#func:add#3": entry}})(),
            "mutants": [m], "src": "func add():\n\tpass\n"}
-    r = {"summary": {"mutants": 0, "killed": 0, "survived": 0, "timeout": 0,
+    r = {"summary": {"mutants": 0, "killed": 0, "survived": 0, "timeout": 0,  # pin: implementation-behavior: 带证书复用分支合成 summary 初始变异计数为 0 条
                      "run_errors": 0, "suspect": 0},
          "failures": []}
     _inject_reused(r, ctx)
@@ -130,7 +124,7 @@ def test_worker_inject_reused_without_certificate_counts_omitted():
     entry = {"verdict": "killed", "reason": "new failures"}
     ctx = {"plan": type("P", (), {"reused": {"calc.gd#func:add#3": entry}})(),
            "mutants": [m], "src": "func add():\n\tpass\n"}
-    r = {"summary": {"mutants": 0, "killed": 0, "survived": 0, "timeout": 0,
+    r = {"summary": {"mutants": 0, "killed": 0, "survived": 0, "timeout": 0,  # pin: implementation-behavior: 无证书计数省略分支合成结果计数全为 0 值
                      "run_errors": 0, "suspect": 0},
          "failures": []}
     _inject_reused(r, ctx)

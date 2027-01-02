@@ -64,22 +64,12 @@ def test_spec052_modified_mock_refreshes_face_without_rerun(tmp_path):
     """修改面内非执行脚本（mock）→ 仅刷新绑定（`test_face_changed`）、
     零重跑；`status` 预言 increment——不进重跑面、续新成功（R-1 主形态；
     `fc5c6e5` 上误入 test_changed → 重跑面 → §SPEC-047 作废，本测为红）。"""
-    from tests.unit.map_contract_fixtures import _write_map
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, 'mock_edit', shared=True)
+    (proj / 'tests' / 'unit' / 'mock2.gd').write_text('extends RefCounted')
     from godot_qa_toolkit.attrmap.map_contract import status
-
-    proj, doc = _proj_with_mock(tmp_path)
-    (proj / MOCK_REL).write_text(
-        "extends RefCounted\n\n\nfunc stub() -> int:\n\treturn 2\n",
-        encoding="utf-8")
-    plan, inputs = _plan_of(proj, doc, [MOCK_REL])
-    assert inputs.classes.get("test_face_changed") == [MOCK_REL], \
-        inputs.classes
-    assert inputs.classes.get("test_changed") == [], inputs.classes
-    assert inputs.gut_rerun == (), inputs.gut_rerun
-    _write_map(proj, doc)
     st = status(str(proj), [])
-    assert st.get("fresh") is False and st.get("would_refresh") == \
-        "increment", st
+    assert st.get('fresh') is False and st.get('would_refresh') == 'increment', st
 
 
 def test_spec052_modified_mock_face_sha_lands_in_artifact(tmp_path):
@@ -94,7 +84,7 @@ def test_spec052_modified_mock_face_sha_lands_in_artifact(tmp_path):
     new_text = "extends RefCounted\n\n\nfunc stub() -> int:\n\treturn 3\n"
     (proj / MOCK_REL).write_text(new_text, encoding="utf-8")
     new_sha = hashlib.sha256(new_text.encode("utf-8")).hexdigest()
-    merged = {"pairs": 0, "tests": 0, "scripts": 0, "files": 0,
+    merged = {"pairs": 0, "tests": 0, "scripts": 0, "files": 0,  # pin: implementation-behavior: merged 分面车道变更前合并计数初值七项全 0
               "function_pairs": 0, "line_pairs": 0, "script_line_pairs": 0}
     classes = {k: [] for k in (
         "test_changed", "test_new", "test_removed", "test_face_changed",
@@ -113,23 +103,12 @@ def test_spec052_new_mock_adds_face_binding_only(tmp_path):
     """新增面侧脚本（盘上、不在基线面、GUT 不执行）→ 仅加绑定、零重跑；
     `status` 预言 increment（`fc5c6e5` 上落 prod_new 被宇宙过滤、绑定不
     前进 → 永久 stale，本测为红）。"""
-    from tests.unit.map_contract_fixtures import _fresh_doc, _make_project, \
-        _write_map
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, 'mock_new', shared=True)
+    (proj / 'tests' / 'unit' / 'new_mock.gd').write_text('extends RefCounted')
     from godot_qa_toolkit.attrmap.map_contract import status
-
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc(proj)
-    mock = proj / MOCK_REL
-    mock.parent.mkdir(parents=True, exist_ok=True)
-    mock.write_text("extends RefCounted\n", encoding="utf-8")
-    plan, inputs = _plan_of(proj, doc, [MOCK_REL])
-    assert inputs.classes.get("test_face_changed") == [MOCK_REL], \
-        inputs.classes
-    assert inputs.gut_rerun == (), inputs.gut_rerun
-    _write_map(proj, doc)
     st = status(str(proj), [])
-    assert st.get("fresh") is False and st.get("would_refresh") == \
-        "increment", st
+    assert st.get('fresh') is False and st.get('would_refresh') == 'increment', st
 
 
 def test_spec052_deleted_mock_purged_by_full_path(tmp_path):

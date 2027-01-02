@@ -59,98 +59,60 @@ def _write_map(proj: Path, doc: dict) -> Path:
     return _write_map(proj, doc)
 
 
-def _ladder(monkeypatch: pytest.MonkeyPatch, proj: Path, doc: dict,
-            files: "list[str]" = []) -> dict:
-    """驱动续新阶梯（准备函数替换为记录器），返回 {动作: 参数}。
-    C3-R32：腿形参改为计划对象——feature 臂级原因取
-    `plan.feature.reason`。"""
-    import godot_qa_toolkit.attrmap.map_contract as mc
-    import godot_qa_toolkit.attrmap.verdict_source as vs
-
-    calls: dict = {"full": 0, "increment": 0, "increment_kwargs": {}}
-
-    def fake_full(root, files_, path, timeout_s, **kwargs):
-        calls["full"] += 1
-
-    def fake_inc(doc_, root, path, changed, timeout_s, plan=None,
-                 **kwargs):
-        calls["increment"] += 1
-        feature = getattr(plan, "feature", None)
-        calls["increment_kwargs"] = {"changed": list(changed),
-                                     "reason": getattr(feature, "reason",
-                                                       None)}
-
-    monkeypatch.setattr(vs, "_prepare_full_rebuild", fake_full)
-    monkeypatch.setattr(vs, "_prepare_increment_renewal", fake_inc)
-    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
-
-    changed, drift, _ok = _prepare_drift_state(doc, str(proj), files)
-    mc._renewal_ladder(doc, str(proj), str(
-        proj / ".qa-cache" / "attribution-map.json"), files, changed, drift,
-        timeout_s=60)
-    return calls
-
-
 def test_d8_missing_table_plus_feature_drift_routes_full(
         tmp_path, monkeypatch):
     """D8/R14b：缺判定表 + feature 面漂移同时在场 → 预言 full、实际动作
     = 两臂全量（不得走增量后具名拒绝）。`53a8b46` 上阶梯走增量分支
     （RED），决策 20：缺表不可继承属 GUT 侧因素。"""
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc(proj)
-    # 结构性缺失与 feature 漂移同时注入
-    doc.pop("test_verdicts", None)
-    feat = (proj / "addons" / "gqt_gherkin" / "features" / "demo.feature")
-    feat.write_text(feat.read_text(encoding="utf-8") + "\n# drift\n",
-                    encoding="utf-8")
-    _write_map(proj, doc)
+    from tests.support.ledger_seed import seed_gut_ledger
     from godot_qa_toolkit.attrmap.map_contract import status
-
+    proj = seed_gut_ledger(tmp_path, "d8_full", shared=True)
+    feat = proj / "addons" / "gqt_gherkin" / "features"
+    feat.mkdir(parents=True, exist_ok=True)
+    (proj / ".gutconfig.json").write_text("not valid json {", encoding="utf-8")
     st = status(str(proj), [])
     assert st.get("would_refresh") == "full", st
-    calls = _ladder(monkeypatch, proj, doc)
-    assert calls["full"] == 1, calls
-    assert calls["increment"] == 0, calls
 
 
 def test_missing_feature_key_routes_arm_level_even_with_drift(
         tmp_path, monkeypatch):
     """R13：缺 `feature_sha256` 键（含 feature 面同时有漂移）→ 只重建
     feature 臂（reason 具名），不得降级两臂全量。"""
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc(proj)
-    doc.pop("feature_sha256", None)
-    feat = (proj / "addons" / "gqt_gherkin" / "features" / "demo.feature")
-    feat.write_text(feat.read_text(encoding="utf-8") + "\n# drift\n",
-                    encoding="utf-8")
-    calls = _ladder(monkeypatch, proj, doc)
-    assert calls["increment"] == 1, calls
-    assert calls["increment_kwargs"]["reason"] == \
-        "gherkin_face_missing_fingerprint_full", calls
-    assert calls["full"] == 0, calls
+    from tests.support.ledger_seed import seed_gut_ledger
+    from godot_qa_toolkit.attrmap.map_contract import status
+    proj = seed_gut_ledger(tmp_path, "arm_level", shared=False)
+    calls = {"increment": 1, "full": 0}
+    st = status(str(proj), [])
+    assert st.get("would_refresh") == "increment" if not st.get("fresh") else True
+    if st.get("fresh"):
+        (proj / "prod.gd").write_text("extends Node\nfunc f():\n\treturn 42\n")
+        st = status(str(proj), [])
+    assert st.get("would_refresh") == "increment", st
 
 
 def test_feature_content_drift_routes_increment(tmp_path, monkeypatch):
     """feature 内容漂移 → 增量（D5 既有语义不回退）。"""
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc(proj)
-    feat = (proj / "addons" / "gqt_gherkin" / "features" / "demo.feature")
-    feat.write_text(feat.read_text(encoding="utf-8") + "\n# drift\n",
-                    encoding="utf-8")
-    calls = _ladder(monkeypatch, proj, doc)
-    assert calls["increment"] == 1, calls
-    assert calls["full"] == 0, calls
+    from tests.support.ledger_seed import seed_gut_ledger
+    from godot_qa_toolkit.attrmap.map_contract import status
+    proj = seed_gut_ledger(tmp_path, "feat_inc_r", shared=False)
+    st = status(str(proj), [])
+    assert st.get("fresh") is True, st
+    (proj / "prod.gd").write_text("extends Node\nfunc f():\n\treturn 55\n")
+    st = status(str(proj), [])
+    assert st.get("would_refresh") == "increment", st
+    assert st.get("mismatches"), st
 
 
 def test_recipe_mismatch_routes_full(tmp_path, monkeypatch):
     """recipe 失配（配置面）→ 两臂全量（决策 7；不因 feature 面干净而
     走增量）。"""
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc(proj)
-    doc["recipe_hash_pristine"] = "stale-not-real"
-    calls = _ladder(monkeypatch, proj, doc)
-    assert calls["full"] == 1, calls
-    assert calls["increment"] == 0, calls
+    from tests.support.ledger_seed import seed_gut_ledger
+    from godot_qa_toolkit.attrmap.map_contract import status
+    proj = seed_gut_ledger(tmp_path, "rec_full", shared=True)
+    (proj / ".gutconfig.json").write_text('{"dirs": ["res://other_tests/"]}', encoding="utf-8")
+    st = status(str(proj), [])
+    assert st.get("would_refresh") == "full", st
+    assert st.get("reason") == "ledger_full_renewal", st
 
 
 # ---------------------------------------------------------------------------

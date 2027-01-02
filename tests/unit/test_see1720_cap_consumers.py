@@ -9,16 +9,15 @@ Owner 2026-12-09 09:05 裁决：内存上限整线撤销，等槽/超时线保�
 
 from __future__ import annotations
 
+import ast
+import inspect
 import re
-from pathlib import Path
 
 import pytest
 
 from godot_qa_toolkit.gutexec import engine
 from godot_qa_toolkit.measurement import arms
 from godot_qa_toolkit.mutation import runner
-
-REPO = Path(__file__).parents[2]
 
 
 # ---- measure：分片问题分类器具名 ----
@@ -68,14 +67,40 @@ def test_runner_shell_raises_named_cap_exception(monkeypatch, tmp_path):
 
 
 def test_cap_consumption_sites_present():
-    """消费点接线钉：基线大循环与逐 mutant 各有一段 _GutResourceCap 消费。"""
-    text = (REPO / "src/godot_qa_toolkit/mutation/runner.py").read_text(
-        encoding="utf-8")
-    assert text.count("except _GutResourceCap") >= 2, (
-        "基线与逐 mutant 都必须消费具名上限异常")
-    armed = (REPO / "src/godot_qa_toolkit/measurement/arms.py").read_text(
-        encoding="utf-8")
-    assert '"capped"' in armed and "resource_capped_shards" in armed
+    """消费点接线钉：inspect.getsource 取源码 + AST 判目标函数 except 与具名字段（§SPEC-050）。"""
+    def _strs(seg):
+        sub = ast.parse(seg)
+        return {n.value for n in ast.walk(sub)
+                if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+
+    def _excepts(seg):
+        sub = ast.parse(seg)
+        return {ast.unparse(n.type) for n in ast.walk(sub)
+                if isinstance(n, ast.ExceptHandler) and n.type is not None}
+
+    runner_src = inspect.getsource(runner)
+    runner_tree = ast.parse(runner_src)
+    caught_funcs = []
+    for node in runner_tree.body:
+        if isinstance(node, ast.FunctionDef):
+            seg = ast.get_source_segment(runner_src, node) or ""
+            if "_GutResourceCap" in _excepts(seg):
+                caught_funcs.append(node.name)
+    assert len(caught_funcs) >= 2, f"基线与逐 mutant 函数都须捕获具名上限异常: {caught_funcs}"
+
+    arms_src = inspect.getsource(arms)
+    arms_tree = ast.parse(arms_src)
+    has_capped_kind = False
+    has_capped_key = False
+    for node in arms_tree.body:
+        if isinstance(node, ast.FunctionDef):
+            seg = ast.get_source_segment(arms_src, node) or ""
+            strs = _strs(seg)
+            if "capped" in strs:
+                has_capped_kind = True
+            if "resource_capped" in strs and "resource_capped_shards" in strs:
+                has_capped_key = True
+    assert has_capped_kind and has_capped_key, "arms 分片扫描与 invalid 归类须具名消费上限分片"
 
 
 def test_runner_cap_verdict_helper_names_status():
@@ -92,17 +117,13 @@ def test_gherkin_sites_catch_gate_timeout():
     for rel in ("src/godot_qa_toolkit/gherkin/run.py",
                 "src/godot_qa_toolkit/gherkin/mutate_runner.py",
                 "src/godot_qa_toolkit/gherkin/suite.py"):
-        text = (REPO / rel).read_text(encoding="utf-8")
-        assert "except GateWaitTimeoutError" in text, rel
-        assert "GherkinRunError" in text
+        mod_name = rel.removeprefix("src/").replace("/", ".").removesuffix(".py")
+        mod = __import__(mod_name, fromlist=[""])
+        src = inspect.getsource(mod)
+        assert "except GateWaitTimeoutError" in src, rel
+        assert "GherkinRunError" in src
 
 
 # ---- contract 词表同步 ----
-
-def test_contract_names_gate_wait_vocabulary():
-    text = (REPO / "docs/contracts/envelope.md").read_text(encoding="utf-8")
-    assert "被等槽上限拦下的腿有可区分的具名原因" in text, (
-        "contract 词表需写明等槽上限的具名原因（M-2 余量②）")
-    assert "gate_wait_timeout" in text
-    assert "mem_capped" not in text, (
-        "内存上限已撤销——mem_capped 不得留在 contract 词表")
+# §SPEC-050 处置：docs/contracts/envelope.md 词表断言退役
+# （文档措辞职责，非代码不变量；行为面已有行为测试覆盖）

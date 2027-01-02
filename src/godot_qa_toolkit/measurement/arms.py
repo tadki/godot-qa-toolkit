@@ -13,7 +13,6 @@ import sys
 import tempfile
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from godot_qa_toolkit.coverage.evidence import (
     build_bundle,
@@ -552,19 +551,27 @@ def execute_arms(*, root: Path, recipe: dict, arms_parallel: bool,
     if gh_shadow:
         kw["shadow_instrument"] = True
     if arms_parallel:
-        with ThreadPoolExecutor(max_workers=2) as pex:
-            fut_a = pex.submit(run_arm, "gut_full", root=root,
-                               recipe=recipe, **kw)
-            fut_b = pex.submit(run_gherkin_flow, root=root,
-                               recipe=recipe,
-                               gherkin_keys=gherkin_keys,
-                               gherkin_shards=gherkin_shards,
-                               arms_parallel=arms_parallel,
-                               gherkin_adaptive=gherkin_adaptive,
-                               shadow_instrument=gh_shadow,
-                               arm_kwargs=arm_kwargs)
-            arm_a = fut_a.result()
-            arm_b = fut_b.result()
+        from godot_qa_toolkit import runplan
+        from godot_qa_toolkit.measurement.runplan_arms import (
+            ArmsParallelAdapter, arms_parallel_run_options)
+
+        adapter = ArmsParallelAdapter(
+            run_arm, run_gherkin_flow, root=root, recipe=recipe,
+            arm_kw=kw, gherkin_keys=gherkin_keys,
+            gherkin_shards=gherkin_shards,
+            gherkin_adaptive=gherkin_adaptive, gh_shadow=gh_shadow,
+            arm_kwargs=arm_kwargs)
+        spec = runplan.RunSpec(
+            kind=runplan.RunKind.GUT_ASSERT,
+            units=("gut_full_arm", "gherkin_arm"),
+            data_needs=runplan.DataNeeds(probe_mode="flags"),
+            project_root=str(root))
+        opts = arms_parallel_run_options()
+        obs = runplan.execute_run(
+            spec, opts, project_root=str(root),
+            adapters=runplan.RunAdapters(probe_sink=adapter))
+        arms_map = (obs.domain_evidence or {}).get("arms") or {}
+        arm_a, arm_b = arms_map["gut_full_arm"], arms_map["gherkin_arm"]
     else:
         # 臂 gut_full：.gutconfig 面（无 -gdir——GUT 缺省读配置）
         arm_a = run_arm("gut_full", root=root, recipe=recipe, **kw)

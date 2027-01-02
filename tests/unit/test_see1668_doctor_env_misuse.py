@@ -9,7 +9,7 @@
 自包含：快车道（stub pip / monkeypatch editable），无真机依赖。
 """
 
-import json
+import json  # gazelle:include_dep //:cli_subproc_py_info
 import os
 import subprocess
 import sys

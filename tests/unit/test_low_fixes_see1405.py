@@ -8,7 +8,7 @@ LOW-2：`testscan._target_identities` 死代码删除——全仓零引用（红
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import json
 import subprocess
@@ -19,6 +19,7 @@ import pytest
 
 from godot_qa_toolkit.gutexec import engine as inject
 from godot_qa_toolkit.mutation import testscan
+from tests.support.lint_tree_guard import require_tree_dir_has_sentinels
 
 
 @pytest.fixture(autouse=True)
@@ -101,6 +102,7 @@ class TestLow2DeadCode:
     def test_no_reference_residue_in_source(self):
         """src 树零引用（docs/hardener evidence 的历史披露记录不算引用）。"""
         src_root = Path(__file__).parents[2] / "src"
+        require_tree_dir_has_sentinels(src_root, ["godot_qa_toolkit/digest.py"])
         for py in src_root.rglob("*.py"):
             assert "_target_identities" not in py.read_text(
                 encoding="utf-8"), py

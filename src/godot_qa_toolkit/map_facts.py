@@ -27,6 +27,11 @@ ATTRIBUTION_SCHEMA = "test-attribution/7"
 GHERKIN_IDENTITY_PREFIX = "gherkin://feature/"
 FEATURES_REL_PREFIX = "addons/gqt_gherkin/features/"
 
+# 账本标识字符串（SEE-1840 P3 报告口径，B08-1 中立化）：选面/规划信封
+# `mapping.path` 填的非空账本标识（与 attrmap.ledger_store.LEDGER_DIR_REL
+# 同值）。任何代码不得把它当文件路径 open。
+LEDGER_IDENTITY_REL = ".qa-cache/ledger-v1"
+
 
 def current_tests_face(project_root) -> dict[str, str]:
     """tests/ 树全部 .gd 的 rel→sha256 现算（A11 单一实现）。"""
@@ -102,3 +107,21 @@ def arms_valid(states: dict) -> bool:
     # 无边场景：仅"探针确已点火"或 vacuous（零可执行行）可视为合法空面；
     # 零测试/无执行证据（含缺字段旧产物）→ False（fail-loud）
     return bool(vacuous or probes > 0)
+
+
+def in_selection_face(s, face) -> bool:
+    """选面边界匹配（SEE-1623 M9 口径单源，F7 下沉中立叶）：目录以
+    `face/` 为前缀或单文件精确相等。原 `coverage.mapping.filter_selection_face`
+    内嵌闭包与账本查询层同名内部函数的唯一定义点。"""
+    s = str(s)
+    prefix = face if face.endswith("/") else face + "/"
+    return s == face or s.startswith(prefix)
+
+
+def empty_selection_face_message(tests_glob) -> str:
+    """空选择面具名哨兵文案单源（F7）：mapping 的具名拒绝与 map_measure
+    的 `projection_failed` 具名 run_error 共用，杜绝第二份字面量。"""
+    return (f"empty selection face: tests_glob {tests_glob!r} matched no "
+            "test scripts in the mapping selection — refusing "
+            "authoritative 0.0% (named sentinel; check the glob or "
+            "omit --tests to cover the mapped face)")

@@ -20,7 +20,7 @@ cli.py 只含入口名与再导出、两个共享模块驻留名字钉死、入�
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info,//:cat_tests_all_info
 
 import ast
 

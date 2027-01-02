@@ -117,19 +117,25 @@ class TestD3NonInstrumentableNotUncovered:
         （宁多跑不假阴性；face 缺失降级路径保留；S2.1 起解析链单点钉）。"""
         import json as _json
 
-        
+
         from godot_qa_toolkit import coverlink
+        from godot_qa_toolkit.attrmap import ledger_entry as _le
+        from godot_qa_toolkit.digest import sha256_file
         from godot_qa_toolkit.mutation import prefilter
         proj, target = _write_project(tmp_path, INIT_SRC)
         map_file = fx.line_facts_map(
             proj, {IDENT: {"calc.gd": []}},
             instrumentable={"calc.gd": [7]})
-        doc = _json.loads(Path(map_file).read_text(encoding="utf-8"))
-        # 无 instrumentable_lines 键的 /2 条目（绑定仍对当前映射有效）
+        # B07b 账本绑定口径：/2 条目绑定包 = 账本指纹 + 目标 sha
+        fingerprint = _le.ledger_fingerprint(str(proj))
+        # 无 instrumentable_lines 键的 /2 条目（绑定仍对当前账本有效）
         assert save_coverage(set(), 6, str(proj), str(target), "res://tests/",
                              identity=_ident(proj),
-                             projection=coverlink._projection_binding(
-                                 doc, "calc.gd")) is True
+                             projection={"source": coverlink.PROJECTION_SOURCE_LEDGER,
+                                         "ledger_fingerprint": fingerprint,
+                                         "tests_glob": "res://tests/",
+                                         "target_file_sha256": sha256_file(
+                                             target)}) is True
         cov, inst, reason, state = prefilter.resolve_coverage_for_prefilter(
             str(proj), str(target), "res://tests/",
             scripts=None, identity=_ident(proj),

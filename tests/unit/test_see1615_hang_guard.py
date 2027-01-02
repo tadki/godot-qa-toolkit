@@ -72,7 +72,7 @@ def test_parse_scripts_fail_marker():
 def test_parse_host_hung_marker():
     tail = "GQT_HOST_HUNG waited_ms=120000 scripts_run=8/24"
     d = killbail.parse_host_hung_marker(tail)
-    assert d == {"waited_ms": 120000, "scripts_run": 8, "scripts_total": 24}
+    assert d == {"waited_ms": 120000, "scripts_run": 8, "scripts_total": 24}  # pin: implementation-behavior: 宿主挂死标记解析等待 120000 毫秒已跑 8 共 24
     assert killbail.parse_host_hung_marker("clean") is None
 
 

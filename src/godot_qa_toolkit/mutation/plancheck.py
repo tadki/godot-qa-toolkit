@@ -189,10 +189,9 @@ def _map_problem(root: Path, target_file: str | None) -> list[dict]:
     if not target_file:
         return []
     try:
-        # §SPEC-032/D1：plan 的 map 段改调契约 status（只读、全集判、
-        # would_refresh 含范围与成本）——其余探测面逐位不动
-        from godot_qa_toolkit.attrmap.map_contract import status
-        st = status(str(root), [])
+        # B08-2 D18：plan 的 map 段改调账本统一只读查询 freshness_state（零续新、零旧图）
+        from godot_qa_toolkit.attrmap.ledger_entry import freshness_state
+        st = freshness_state(str(root))
     except Exception as e:  # noqa: BLE001 — 探测失败如实落 warning
         return [_problem("warning", "map_state_unknown",
                          {"error": f"{type(e).__name__}: {e}"},
@@ -214,7 +213,7 @@ def _map_problem(root: Path, target_file: str | None) -> list[dict]:
         "to let prepare renew the map automatically, or --select full "
         "to skip the map",
         level="P1",
-        source=".qa-cache/attribution-map.json (conventional)",
+        source=".qa-cache/ledger-v1 (ledger)",
         auto_prepare_covered=True)]
 
 

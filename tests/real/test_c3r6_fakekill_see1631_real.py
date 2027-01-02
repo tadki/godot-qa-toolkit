@@ -1,6 +1,6 @@
 """真机车道：由 tests/unit/test_c3r6_fakekill_see1631.py 搬入的真机用例。"""
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_tests_all_info,//:cli_subproc_py_info
 
 import json
 import os

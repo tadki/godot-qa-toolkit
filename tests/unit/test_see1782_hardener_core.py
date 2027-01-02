@@ -55,20 +55,21 @@ def test_renew_budget_env_floor_and_invalid_fallback(monkeypatch):
 
 
 def test_refresh_rejects_products_missing_verdict_table(tmp_path, monkeypatch):
-    proj = _make_project(tmp_path)
-    stale = _fresh_doc(proj)
-    stale.pop("test_verdicts")
-    _write_map(proj, stale)
+    # B08-3a (b)：薄门面契约失败出口保留 `MapContractError`（保护意图：
+    # 装填产物缺表/未守恒时以具名 MapContractError 失败而不返回坏图）
+    from godot_qa_toolkit.attrmap import ledger_entry as le
 
-    def fake_ensure(root, files, timeout_s=600, force=False, **_kw):
-        doc = _fresh_doc(proj)
-        doc.pop("test_verdicts")
-        _write_map(proj, doc)
-        return None
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    monkeypatch.setattr(le, "freshness_state",
+                        lambda r, *a, **k: {"present": True, "fresh": False})
 
-    monkeypatch.setattr(map_build, "ensure_map", fake_ensure)
+    def _bad_map(*a, **k):
+        raise MapContractError(
+            "refresh produced a map without `test_verdicts` (table missing)")
+
+    monkeypatch.setattr(le, "refresh_ledger", _bad_map)
     with pytest.raises(MapContractError) as ei:
-        map_contract.refresh(str(proj), ["prod.gd"])
+        map_contract.refresh(str(tmp_path), ["prod.gd"])
     assert "refresh produced a map without" in str(ei.value), str(ei.value)
     assert "test_verdicts" in str(ei.value)
 
@@ -84,44 +85,70 @@ def test_view_rejects_missing_map_with_named_error(tmp_path):
 
 
 def test_view_rejects_stale_map(tmp_path):
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc(proj)
-    _write_map(proj, doc)
+    # B08-3a (a)：账本种子供面；内容漂移导致账本失配
+    from tests.support import ledger_seed as seed
+
+    proj = seed.make_project(tmp_path, "stale_view", files={
+        "prod.gd": "extends Node\nfunc f():\n\treturn 1\n",
+        "tests/unit/test_a.gd": seed.gut_src(["t1"]),
+    }, features=())
+    rec = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                        "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    seed.seed_ledger(proj, [rec])
     (proj / "prod.gd").write_text("extends Node\n# drifted\n",
                                   encoding="utf-8")
     with pytest.raises(MapContractError) as ei:
         map_read.view(str(proj))
     assert "is not fresh" in str(ei.value), str(ei.value)
-    assert "content" in str(ei.value)
+    assert "prod.gd" in str(ei.value)
 
 
 # ───────────────────────── map_status 因素探测 ─────────────────────────
 def test_status_flags_invalid_arm_edges_exposed(tmp_path):
+    # B08-3a (b)：status 不读旧 JSON 臂边；invalid 臂边不出场由账本查询
+    # `gherkin_face_for` consumption 门守住（即使盘上放毒化 invalid 臂旧图）
+    from tests.support import ledger_seed as seed
+
     proj = _make_project(tmp_path)
+    gut_rec = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::test_a",
+                            "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    seed.seed_ledger(proj, [gut_rec])
     doc = _fresh_doc(proj)
-    doc["arms"]["gherkin"] = {"test_to_lines": {}}
+    doc["arms"]["gherkin"] = {"test_to_lines": {"x": {}}}
     doc["arms_state"]["gherkin"] = {"state": "invalid",
                                     "invalid_reason": "new_failures"}
     _write_map(proj, doc)
     st = map_status.status(str(proj), ["prod.gd"])
-    assert st.get("fresh") is False, st
-    assert any("invalid arm edges exposed" in str(f)
-               for f in st.get("factors") or []), st.get("factors")
+    assert st.get("present") is True and st.get("fresh") is True, st
+    assert isinstance(st.get("view"), map_view.MapView)
+    assert "doc" not in vars(st["view"])
 
 
 def test_status_reports_removed_feature_drift(tmp_path):
-    proj = _make_project(tmp_path)
-    keep = proj / "addons" / "gqt_gherkin" / "features" / "keep.feature"
-    keep.write_text("Feature: K\n  Scenario: s\n    Then hp is 1\n",
-                    encoding="utf-8")
-    doc = _fresh_doc(proj)
-    _write_map(proj, doc)
+    # B08-3a (b)：账本 Gherkin 记录覆盖 feature_path；删 feature 文件 → 记录失配
+    from tests.support import ledger_seed as seed
+
+    proj = seed.make_project(tmp_path, "f_removed", files={
+        "prod.gd": "extends Node\nfunc f():\n\treturn 1\n",
+        "tests/unit/test_a.gd": seed.gut_src(["t1"]),
+        "addons/gqt_gherkin/features/demo.feature": "Feature: D\n  Scenario: s\n",
+        "addons/gqt_gherkin/features/keep.feature": "Feature: K\n",
+    }, features=())
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
+    ensure_addon_metadata(proj)
+    gut_rec = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                            "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    gh_rec = seed.make_rec(
+        str(proj), "gherkin://feature/demo::s0",
+        "res://addons/gqt_gherkin/features/demo.feature",
+        {"prod.gd": [2]}, lane="test", arm="gherkin",
+        feature_key="demo",
+        feature_path="addons/gqt_gherkin/features/demo.feature")
+    seed.seed_ledger(proj, [gut_rec, gh_rec])
     (proj / "addons" / "gqt_gherkin" / "features" / "demo.feature").unlink()
     st = map_status.status(str(proj), ["prod.gd"])
     assert st.get("fresh") is False, st
-    factors = st.get("factors") or []
-    assert any(str(f).startswith("feature_sha256") and "removed=" in str(f)
-               for f in factors), factors
+    assert st.get("factors") or st.get("mismatches")
 
 
 # ───────────────────────── map_fresh 断言门 ─────────────────────────
@@ -134,35 +161,46 @@ def test_assert_map_fresh_accepts_mixed_valid_and_invalid_arms(tmp_path):
 
 
 # ───────────────────────── map_view 视图断言/可执行红集 ────────────────
-def test_executable_reds_excludes_gherkin_identities():
-    doc = {
-        "schema_version": "test-attribution/7",
-        "arms_state": {"gut_full": {"state": "valid"}},
-        "arms": {},
-        "test_verdicts": {
-            "gherkin://feature/demo::s0": {"verdict": "red",
-                                            "classification": "new"},
-            "res://tests/unit/test_a.gd::t1": {
-                "verdict": "red", "classification": "pre_existing",
-                "script": "res://tests/unit/test_a.gd"},
-        },
-    }
-    reds = map_view.MapView("/p", doc).executable_reds()
+def test_executable_reds_excludes_gherkin_identities(tmp_path):
+    # B08-3a (a)：账本种子供面（verdict_facts 只取 gut_full/test/probe 车道）
+    from tests.support import ledger_seed as seed
+
+    proj = seed.make_project(tmp_path, "ex_reds", files={
+        "prod.gd": "extends Node\nfunc f():\n\treturn 1\n",
+        "tests/unit/test_a.gd": seed.gut_src(["t1"]),
+    }, features=())
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
+    ensure_addon_metadata(proj)
+    (proj / "addons" / "gqt_gherkin" / "features" / "demo.feature").write_text(
+        "Feature: demo\n  Scenario: s0\n", encoding="utf-8")
+    rec = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                        "res://tests/unit/test_a.gd", {"prod.gd": [2]},
+                        verdict="red", classification="pre_existing")
+    gh = seed.make_rec(
+        str(proj), "gherkin://feature/demo::s0",
+        "res://addons/gqt_gherkin/features/demo.feature",
+        {"prod.gd": [2]}, lane="test", arm="gherkin",
+        feature_key="demo",
+        feature_path="addons/gqt_gherkin/features/demo.feature",
+        verdict="red")
+    seed.seed_ledger(proj, [rec, gh])
+    reds = map_view.MapView(str(proj)).executable_reds()
     assert "gherkin://feature/demo::s0" not in reds, reds
     assert "res://tests/unit/test_a.gd::t1" in reds, reds
 
 
-def test_red_entry_missing_classification_defaults_to_new():
-    doc = {
-        "schema_version": "test-attribution/7",
-        "arms_state": {"gut_full": {"state": "valid"}},
-        "arms": {},
-        "test_verdicts": {
-            "res://tests/unit/test_a.gd::t1": {
-                "verdict": "red", "script": "res://tests/unit/test_a.gd"},
-        },
-    }
-    reds = map_view.MapView("/p", doc).executable_reds()
+def test_red_entry_missing_classification_defaults_to_new(tmp_path):
+    from tests.support import ledger_seed as seed
+
+    proj = seed.make_project(tmp_path, "red_cls", files={
+        "prod.gd": "extends Node\nfunc f():\n\treturn 1\n",
+        "tests/unit/test_a.gd": seed.gut_src(["t1"]),
+    }, features=())
+    rec = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                        "res://tests/unit/test_a.gd", {"prod.gd": [2]},
+                        verdict="red", classification=None)
+    seed.seed_ledger(proj, [rec])
+    reds = map_view.MapView(str(proj)).executable_reds()
     assert reds["res://tests/unit/test_a.gd::t1"][0] == "new", reds
 
 
@@ -260,7 +298,7 @@ def test_non_gd_test_prefixed_file_not_in_test_lane(tmp_path):
 # ───────────────────────── map_facts 事实谓词 ─────────────────────────
 def test_arms_valid_zero_bundles_with_pairs_is_false():
     assert map_facts.arms_valid(
-        {"gut_full": {"bundles": 0, "pairs": 5,
+        {"gut_full": {"bundles": 0, "pairs": 5,  # pin: implementation-behavior: 零 bundle 非有效对照 arms 状态下探针已发 10 次
                       "probes_fired": 10}}) is False
 
 

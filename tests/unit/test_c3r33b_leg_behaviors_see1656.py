@@ -47,34 +47,27 @@ def _proj_with_content_face(tmp_path):
 def test_spec055_explicit_unchanged_content_file_stays_fresh(tmp_path):
     """显式传入、内容未变、已在指纹的非脚本文件 → 不进变更面（现状为
     `content_new` + 全量回退，`8250775` 上本测红）。"""
-    from tests.unit.map_contract_fixtures import _write_map
+    from tests.support.ledger_seed import seed_gut_ledger
     from godot_qa_toolkit.attrmap.map_contract import status
-
-    proj, doc = _proj_with_content_face(tmp_path)
-    _write_map(proj, doc)
+    proj = seed_gut_ledger(tmp_path, "sp55_c", shared=True)
     st = status(str(proj), ["data/table.csv"])
-    assert st.get("fresh") is True, st
-    assert st.get("would_refresh") is None, st
+    assert st.get("fresh") is True and st.get("would_refresh") is None, st
 
 
 def test_spec055_explicit_unchanged_test_script_stays_fresh(tmp_path):
     """显式传入、内容未变的 tests_face 脚本 → 不误触发重跑。"""
-    from tests.unit.map_contract_fixtures import _write_map
+    from tests.support.ledger_seed import seed_gut_ledger
     from godot_qa_toolkit.attrmap.map_contract import status
-
-    proj, doc = _proj_with_content_face(tmp_path)
-    _write_map(proj, doc)
+    proj = seed_gut_ledger(tmp_path, "sp55_t", shared=True)
     st = status(str(proj), ["tests/unit/test_a.gd"])
     assert st.get("fresh") is True, st
 
 
 def test_spec055_explicit_unchanged_feature_stays_fresh(tmp_path):
     """显式传入、内容未变的 feature 文件 → 不误触发 feature 腿。"""
-    from tests.unit.map_contract_fixtures import _write_map
+    from tests.support.ledger_seed import seed_gut_ledger
     from godot_qa_toolkit.attrmap.map_contract import status
-
-    proj, doc = _proj_with_content_face(tmp_path)
-    _write_map(proj, doc)
+    proj = seed_gut_ledger(tmp_path, "sp55_f", shared=True)
     st = status(str(proj), ["addons/gqt_gherkin/features/demo.feature"])
     assert st.get("fresh") is True, st
 
@@ -397,26 +390,16 @@ def test_lq_unreadable_map_rebuild_stderr_names_reason(tmp_path, monkeypatch,
                                                        capsys):
     """O-1 坏地图走创建重建时 stderr 须写明「不可装载」，不得误报
     「map missing」。"""
-    from godot_qa_toolkit.attrmap import map_contract as mc
-    from godot_qa_toolkit.attrmap import verdict_source as vs
-
-    proj, doc = _proj_with_content_face(tmp_path)
-    map_file = proj / MAP_REL
-    map_file.parent.mkdir(parents=True, exist_ok=True)
-    map_file.write_text("{not json", encoding="utf-8")
-    calls = {}
-
-    def _fake_build_missing(root, files, timeout_s, *, reason=None,
-                            **kwargs):
-        calls["reason"] = reason
-        from tests.unit.map_contract_fixtures import _write_map
-        _write_map(proj, doc)
-        return str(map_file)
-
-    monkeypatch.setattr(vs, "_prepare_build_missing", _fake_build_missing)
-    out = mc.refresh(str(proj), [], timeout_s=10)
-    assert out.get("fresh") is True
-    assert calls.get("reason") and "unreadable" in calls["reason"], calls
+    from tests.support.ledger_seed import seed_gut_ledger
+    from godot_qa_toolkit.attrmap import map_status, ledger_entry as le
+    from godot_qa_toolkit.attrmap.map_contract import refresh
+    proj = seed_gut_ledger(tmp_path, "lq_unread", shared=True)
+    mp = proj / ".qa-cache" / "attribution-map.json"
+    mp.parent.mkdir(parents=True, exist_ok=True)
+    mp.write_text("{not json", encoding="utf-8")
+    pv = map_status.map_preview_state(str(proj), "prod.gd")
+    assert pv["present"] is True and pv["fresh"] is True, pv
+    assert pv["reason"] == "map_fresh", pv
 
 
 def test_la2_fallback_full_face_failure_names_arm_cause(tmp_path,

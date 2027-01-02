@@ -77,8 +77,8 @@ class TestHostWaitSamplePersistence:
         doc = json.loads((tmp_path / ".qa-cache" / "host-wait-samples.json")
                          .read_text(encoding="utf-8"))
         vals = doc[key]
-        assert len(vals) == 8, \
-            f"并发写不丢样本（窗口上限 8、锁内读改写）：{vals}"
+        assert (  # pin: implementation-behavior: vals 并发记录窗口样本数量不丢恒为 8 个
+            len(vals) == 8), f'并发写不丢样本（窗口上限 8、锁内读改写）：{vals}'
         assert all(isinstance(v, int) and v > 0 for v in vals), \
             "落盘文件必须是合法 JSON 的整数值"
         host_wait.reset_history()

@@ -90,7 +90,7 @@ def test_renewal_failure_named_json_all_entries(
         raise BaselineSourceError(
             f"prepare renewal failed ({exc_name}): injected")
 
-    monkeypatch.setattr(mc, "refresh", failing_refresh)
+    monkeypatch.setattr("godot_qa_toolkit.attrmap.ledger_entry.refresh_ledger", failing_refresh)
     rc, out, err = _run_entry(proj, extra, monkeypatch)
     _assert_named_json(rc, out, err, entry)
 

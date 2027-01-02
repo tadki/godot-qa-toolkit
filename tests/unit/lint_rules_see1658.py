@@ -32,6 +32,7 @@ import ast
 import re
 from pathlib import Path
 
+from tests.support.lint_tree_guard import require_tree_sentinels
 from tests.unit import lint_parse_cache as _CACHE
 
 TESTS_DIR = Path(__file__).parents[1]
@@ -41,6 +42,7 @@ _LINT_FILE = "tests/unit/test_atomization_lint_see1658.py"
 
 
 def _iter_test_py():
+    pairs = []
     for p in sorted(TESTS_DIR.rglob("*.py")):
         # §SPEC-023：rel 带全仓前缀。裸 relative_to(TESTS_DIR) 产出
         # 「unit/…」形态，而 S2/S7 的白名单与 S7 的 marked 扫描门都以
@@ -49,7 +51,10 @@ def _iter_test_py():
         rel = "tests/" + p.relative_to(TESTS_DIR).as_posix()
         if rel == _LINT_FILE:
             continue  # 规则文件自身不进扫描（规则字符串含被禁字面量）
-        yield rel, p
+        pairs.append((rel, p))
+    # 共享真树迭代器单点自守：runfiles 缺 tests 树时禁止 0 文件静默通过。
+    require_tree_sentinels(pairs, ["tests/conftest.py"])
+    yield from pairs
 
 
 # ─────────────────────────────── S2 ───────────────────────────────

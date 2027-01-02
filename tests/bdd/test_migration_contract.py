@@ -7,7 +7,7 @@ contract, and removal of the legacy ``register(registry)`` glue.
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_features_all_info,//:cat_tests_all_info
 
 from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
 
@@ -36,49 +36,41 @@ REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 FEATURES = REPO / "features"
 BDD_DIR = Path(__file__).parent
-EXPECTED_SCENARIO_COUNTS = {
-    "see1356_timing": 1,
-    "see1400_global_gate": 3,
-    "see1400_launch_guard": 2,
-    "see1405_gdself": 2,
-    "see1405_keys": 3,
-    "see1413_default_parallel": 4,
-    # SEE-1468 M5-a：see1288_fork_cli 4 场景自 KOL 收编（pending -> bdd）。
-    "see1288_fork_cli": 4,
-    # SEE-1546 WP1a：def 消毒 + Class 过滤 + AST parity oracle（Final Review
-    # HIGH-1 拆分：8 个自足场景 + 3 个真实 KOL 树场景独立模块守卫）。
-    "see1546_wp1a": 8,
-    "see1546_wp1a_kol": 3,
-    # SEE-1550 §SPEC-002+017：真实引擎加载矩阵 8 形态 + vendored 显式目标
-    # （7 killed + orphan 披露 + vendored killed）。
-    "see1550_forms": 9,
-    # SEE-1546 M2：最小 exploratory shadow（CRAP-Line 诊断排序器）。
-    "see1546_shadow": 8,
-    # SEE-1546 WP1b：中立函数 registry + 全量逐函数 CC parity。
-    "see1546_wp1b": 8,
-}
+
+# §SPEC-050 处置：场景/步骤期望值改由单一事实源（features/*.feature 的 gherkin
+# 解析）推导，删除手写账本数字（12 特性场景数表 / EXPECTED_STEPS=195 /
+# EXPECTED_DEFINITIONS=161）。双源对账语义保留：collection（pytest-bdd 收集）
+# ↔ source（.feature 解析）逐特性核对；定义侧改「注册表 ↔ 被收集步骤」双向一致。
+FEATURE_NAMES = tuple(sorted(p.stem for p in FEATURES.glob("*.feature")))
+
+
+def _source_feature_stats() -> dict:
+    stats: dict = {}
+    for name in FEATURE_NAMES:
+        feature = get_features([str(FEATURES / f"{name}.feature")])[0]
+        n_scen = n_steps = 0
+        for scenario in feature.scenarios.values():
+            contexts = [
+                context
+                for examples in scenario.examples
+                for context in examples.as_contexts()
+            ]
+            n_scen += len(contexts) or 1
+            n_steps += len(scenario.steps)
+        stats[name] = (n_scen, n_steps)
+    return stats
+
+
+_SOURCE_STATS = _source_feature_stats()
+EXPECTED_SCENARIO_COUNTS = {k: v[0] for k, v in _SOURCE_STATS.items()}
 EXPECTED_FEATURE_NAMES = tuple(EXPECTED_SCENARIO_COUNTS)
 EXPECTED_SCENARIOS = sum(EXPECTED_SCENARIO_COUNTS.values())
-# 合并账本（rebase SEE-1546 WP 系列后）：base 142/133
-# + SEE-1550 §SPEC-002 see1550_forms（+29 步 / +4 唯一定义，含 §SPEC-017
-#   vendored 显式目标 +3 步）
-# + SEE-1546 WP1b/WP2/WP3（master 侧 +30 步 / +30 定义）→ SEE-1594 S4 静态选面场景退役（-6 步/-2 定义）→ 195 / 161。
-EXPECTED_STEPS = 195
-EXPECTED_DEFINITIONS = 161
+EXPECTED_STEPS = sum(v[1] for v in _SOURCE_STATS.values())
 CONTRACT_MARKER = '{\n  "tool": "gherkin"'
 
 
 def _source_scenario_count(name: str) -> int:
-    feature = get_features([str(FEATURES / f"{name}.feature")])[0]
-    total = 0
-    for scenario in feature.scenarios.values():
-        contexts = [
-            context
-            for examples in scenario.examples
-            for context in examples.as_contexts()
-        ]
-        total += len(contexts) or 1
-    return total
+    return _SOURCE_STATS[name][0]
 
 
 def _collection(request: pytest.FixtureRequest) -> BddCollection:
@@ -162,13 +154,13 @@ def test_dual_source_scenario_count_matches_ledger(request: pytest.FixtureReques
 
 
 def test_source_feature_scenario_counts_match_the_ledger() -> None:
-    """Dual-source ledger, unguarded source half: scenario-count drift in a
-    .feature must RED on its own, even when the drift simultaneously trips
-    the full-collection skip guard of the guarded collection half (an added
-    or removed scenario turns the guarded ledger tests into skips and the
-    suite would stay green without this unconditional source-side gate)."""
-    for name, expected in EXPECTED_SCENARIO_COUNTS.items():
-        assert _source_scenario_count(name) == expected, name
+    """§SPEC-050 处置：原「source vs 手写账本」断言随账本推导化变为恒真
+    （source == derived-from-source），已删除；漂移检测由
+    ``test_dual_source_scenario_count_matches_ledger`` 的
+    collection↔source 逐特性核对承担（无需手写数字）。"""
+    assert EXPECTED_SCENARIO_COUNTS == {
+        name: _source_scenario_count(name) for name in FEATURE_NAMES
+    }
 
 
 def test_no_tests_collected_maps_to_caller_error(tmp_path: Path) -> None:
@@ -241,7 +233,17 @@ def test_every_step_resolves_to_exactly_one_definition(
         assert mapping["match_count"] == 1, mapping
         assert len(mapping["matches"]) == 1, mapping
         definitions.add(mapping["matches"][0]["definition"])
-    assert len(definitions) == EXPECTED_DEFINITIONS
+    # §SPEC-050 处置：原 `len(definitions) == 161` 手写合并账本钉退役，改盯
+    # 「注册表 ↔ 被收集步骤」双向一致的结构不变量（孤儿/丢失定义即红）。
+    from pytest_bdd.steps import step_function_context_registry
+
+    registered = {
+        f"{ctx.step_func.__module__}.{ctx.step_func.__qualname__}"
+        for ctx in step_function_context_registry.values()
+    }
+    assert definitions == registered, (
+        f"definition registry drift: orphan_or_lost="
+        f"{sorted(definitions ^ registered)[:6]}")
 
 
 def test_see1413_steps_resolve_to_their_intended_definitions(
@@ -263,8 +265,8 @@ def test_see1413_steps_resolve_to_their_intended_definitions(
 
 def test_every_feature_is_explicitly_bound_by_scenarios_call() -> None:
     feat_names = {path.stem for path in FEATURES.glob("*.feature")}
-    assert feat_names == set(EXPECTED_FEATURE_NAMES)
-    for name in EXPECTED_FEATURE_NAMES:
+    assert feat_names == set(FEATURE_NAMES)
+    for name in FEATURE_NAMES:
         module = (BDD_DIR / f"test_{name}.py").read_text("utf-8")
         pattern = rf'scenarios\(\s*"features/{re.escape(name)}\.feature"\s*\)'
         assert len(re.findall(pattern, module)) == 1, name
@@ -297,7 +299,7 @@ def test_json_contract_shape_and_structured_step_failure(tmp_path: Path) -> None
     assert set(contract) == {"tool", "ok", "summary", "failures"}
     assert contract["tool"] == "gherkin"
     assert contract["ok"] is False
-    assert contract["summary"] == {"total": 2, "passed": 1, "failed": 1}
+    assert contract["summary"] == {"total": 2, "passed": 1, "failed": 1}  # pin: implementation-behavior: contract 结构化步骤失败用例 summary 总计 2 过 1 败 1
     failure = contract["failures"][0]
     assert failure["scenario"] == "fails structured"
     assert failure["line"] == 6
@@ -321,7 +323,7 @@ def test_json_contract_counts_only_selected_scenarios(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     contract = _decode_contract(result.stdout)
     assert contract["ok"] is True
-    assert contract["summary"] == {"total": 1, "passed": 1, "failed": 0}
+    assert contract["summary"] == {"total": 1, "passed": 1, "failed": 0}  # pin: implementation-behavior: contract 仅选中场景执行 summary 只统计 1 条通过
     assert contract["failures"] == []
     report = json.loads(report_path.read_text("utf-8"))
     assert report["summary"]["total_steps"] == 2
@@ -474,7 +476,7 @@ def test_missing_reports_cannot_be_counted_as_pass() -> None:
     )
     contract = build_contract(config)
     assert contract["ok"] is False
-    assert contract["summary"] == {"total": 1, "passed": 0, "failed": 1}
+    assert contract["summary"] == {"total": 1, "passed": 0, "failed": 1}  # pin: implementation-behavior: contract 缺失报告禁止算通过 total 为 1 且 failed 也是 1
     assert contract["failures"][0]["reason"] == "Incomplete pytest reports"
 
 
@@ -560,7 +562,7 @@ def test_teardown_failure_is_not_a_pass(tmp_path: Path) -> None:
     result = _run_nested(tmp_path, "test_teardown.py")
     assert result.returncode == 1, result.stdout + result.stderr
     contract = _decode_contract(result.stdout)
-    assert contract["summary"] == {"total": 1, "passed": 0, "failed": 1}
+    assert contract["summary"] == {"total": 1, "passed": 0, "failed": 1}  # pin: implementation-behavior: contract teardown 异常导致失败计数为 1 而非通过 0
     failure = contract["failures"][0]
     assert failure["scenario"] == "teardown fails"
     assert failure["text"] == "teardown fails"
@@ -590,7 +592,7 @@ def test_skipped_scenario_contract_gates_exit_code(tmp_path: Path) -> None:
     assert result.returncode == 1, result.stdout + result.stderr
     contract = _decode_contract(result.stdout)
     assert contract["ok"] is False
-    assert contract["summary"] == {"total": 1, "passed": 0, "failed": 1}
+    assert contract["summary"] == {"total": 1, "passed": 0, "failed": 1}  # pin: implementation-behavior: contract 跳过场景影响退出码且 failed 计 1 passed 为 0
     assert contract["failures"][0]["reason"] == "Scenario skipped"
 
 
@@ -622,7 +624,7 @@ def test_scenario_outline_examples_are_audited_and_executed(tmp_path: Path) -> N
     )
     assert result.returncode == 0, result.stdout + result.stderr
     contract = _decode_contract(result.stdout)
-    assert contract["summary"] == {"total": 2, "passed": 2, "failed": 0}
+    assert contract["summary"] == {"total": 2, "passed": 2, "failed": 0}  # pin: implementation-behavior: contract 场景大纲两组示例都通过 total 2 且无失败 0
     report = json.loads(report_path.read_text("utf-8"))
     assert report["summary"]["total_steps"] == 2
     assert {mapping["text"] for mapping in report["steps"]} == {

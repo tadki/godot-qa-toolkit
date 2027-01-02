@@ -111,7 +111,8 @@ class TestSpec010RecipeDedup:
 
         monkeypatch.setattr(recipe, "build_recipe", _counting_build)
         out = toolchain_face.env_subkeys(str(proj), arm, "test")
-        assert out["common"]["instrumentation_sha256"]
+        # D-013（Owner 裁决 D）：公共层键集恰为三项（键集收紧同批改钉）
+        assert set(out["common"]) == {"godot", "gqt_version", "autoloads"}
         assert build_calls == []
         per = _per_path(calls)
         assert per and max(per.values()) == 1, per
@@ -187,7 +188,8 @@ class TestSpec010RecipeDedup:
         per = _per_path(calls)
         assert per and max(per.values()) == 1, per
         assert build_calls == []
-        assert any(p.endswith("/measurement/env_subkey.py") for p in per), per
+        # D-013：公共层不再读工具代码，env_subkey.py 不在被哈希文件之列
+        assert not any(p.endswith("/measurement/env_subkey.py") for p in per)
         heads = ls.read_heads(str(proj))
         assert len(heads["method_heads"]) == 1
         assert len(heads["script_heads"]) == 1

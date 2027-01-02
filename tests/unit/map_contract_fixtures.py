@@ -89,3 +89,13 @@ def _write_map(proj: Path, doc: dict) -> Path:
     map_file.write_text(json.dumps(doc, ensure_ascii=False),
                         encoding="utf-8")
     return map_file
+
+
+def write_map_with_ledger(proj, doc: dict):
+    """B08-3a 测试供面：旧 JSON 照写（测试读文件断言不受影响）+ 同步种账本。
+
+    账本判新鲜不再读旧 JSON，种账本让旧夹具在切源后仍从新鲜基线起步。"""
+    out = _write_map(proj, doc)
+    from tests.support.ledger_seed import seed_from_doc
+    seed_from_doc(proj, doc)
+    return out

@@ -23,13 +23,13 @@ def _risk_targets_outside_map_universe(project_root: str,
     返回 (outside, non_production)——non_production ⊆ outside，按
     classify.gd_universe 分类（重建不可能纳入的目标，指引必须直说）。
 
-    地图读取走契约只读视图（定案 22：map 模块之外不裸读/自行查路径；
-    SEE-1654 S6 结构钉）；无图 / 不新鲜 → 宇宙 = classify.gd_universe
-    （即建图/续新将纳入的生产面），不抢在既有 warm-up 具名链之前下判。
-    范围规则不可读时返回空（同上）。"""
+    B07a 切源：宇宙取自账本统一接口（`freshness_state` 判 fresh 后用
+    `ledger_entry.target_universe` = heads.target_files）；无账本 / 不新鲜
+    → 宇宙 = classify.gd_universe（即建图/续新将纳入的生产面，保持
+    「无图/不新鲜退 gd_universe」原语义），不抢在既有 warm-up 具名链
+    之前下判。范围规则不可读时返回空（同上）。"""
     from godot_qa_toolkit.measurement.classify import ScopeError, gd_universe
     from godot_qa_toolkit.map_error_types import MapContractError
-    from godot_qa_toolkit.attrmap.map_read import view as _map_view
     from godot_qa_toolkit.mutation.truth_select import outside_production_universe
 
     root = Path(project_root).resolve()
@@ -40,10 +40,15 @@ def _risk_targets_outside_map_universe(project_root: str,
             rels.append(ap.relative_to(root).as_posix())
         except ValueError:
             rels.append(ap.as_posix())
+    from godot_qa_toolkit.attrmap import ledger_entry as _le
+    universe: "set[str] | None" = None
     try:
-        mv = _map_view(str(root))
-        universe = set(mv.doc.get("file_sha256") or {})
+        st = _le.freshness_state(str(root))
+        if st.get("present") and st.get("fresh"):
+            universe = set(_le.target_universe(str(root)))
     except MapContractError:
+        universe = None
+    if universe is None:
         try:
             universe = {u.removeprefix("res://")
                         for u in gd_universe(root)}

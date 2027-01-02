@@ -5,7 +5,7 @@ from __future__ import annotations
 from godot_qa_toolkit.grammar_override import GrammarDriftError
 from godot_qa_toolkit.coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         COVERAGE_PREFILTER_SOURCES, MAP_PATH_UNRESOLVED,
-                        coverage_prefilter_summary, selection_map_path)
+                        coverage_prefilter_summary)
 from godot_qa_toolkit.mutation.prefilter import apply_coverage_prefilter
 from godot_qa_toolkit.mutation.runner import (_auto_scan_tests_glob_meta, _resolve_auto_glob,
                      _res_path_of, DEFAULT_BASELINE_DIRTY_TRIGGER,
@@ -197,39 +197,18 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
     # 冷启动路径。map 缺失/过期/与树不一致 → BaselineSourceError 具名
     # fail-loud（不静默退化全脸）。
     from godot_qa_toolkit.attrmap.verdict_source import baseline_source
-    from godot_qa_toolkit.mutation.runner import _synthesized_map_baseline
+    from godot_qa_toolkit.attrmap.ledger_entry import verdict_baseline_snapshots
 
     if baseline_source() == "map":
-        # §SPEC-032/D1：基线合成单点（runner._synthesized_map_baseline；
-        # 防线保留：chunk 红集合填充仍在此处）——scoped glob 逐文件合成
-        # 同源快照池（files 多文件 = 多 glob 键共享同一 map）。
-        baselines: dict = {}
-        if tests_glob:
-            for f in files:
-                syn = _synthesized_map_baseline(
-                    Path(project_root) / f, project_root, tests_glob)
-                if syn is not None:
-                    baselines[tests_glob] = syn
-        else:
-            # §SPEC-059d（FR-4）：无 scoped glob（--select full 全脸）——
-            # 以 None 为键从地图合成一次，键与红集过滤同改：此前目标路径
-            # 被当 glob 键与过滤前缀，消费方按 None 取不到 → 冷跑一次全脸
-            # 未插桩基线（与同分支 "cold start skipped" 自相矛盾），红集
-            # 被目录前缀滤空后空快照还会真正喂给 worker。
-            from godot_qa_toolkit.attrmap.verdict_source import map_baseline_snapshots
-
-            baselines, _ = map_baseline_snapshots(
-                files, project_root, None, select_mode=select_mode)
-        if not baselines:
-            from godot_qa_toolkit.attrmap.verdict_source import map_baseline_snapshots
-            baselines, _ = map_baseline_snapshots(
-                files, project_root, tests_glob, select_mode=select_mode)
+        # §SPEC-032/D1：账本判定基线快照一次装载复用（同 tests_glob 不随文件数
+        # 放大重复装载；键约定 scoped glob / None=全量面）。失败由统一接口
+        # fail-loud 抛 BaselineSourceError；chunk 红集合填充保留在此处。
+        baselines, _fail = verdict_baseline_snapshots(
+            files, project_root, tests_glob, select_mode=select_mode)
         baseline_failures = {}
         # §SPEC-027/D7（R4）：map 源 chunk 基线同步填充脚本限定红集合
         # （runner._BASELINE_RED_MAP）——worker 腿 skip_red_tests 与
-        # 同名豁免判定都消费它；此前只有 _loop_baseline 实测路径填充，
-        # worker 分支红测不跳过 → 红测失败被计 kill（canary 兜底整批
-        # 作废）。合成 tail 带 res:// 脚本头，qualified 解析逐位可用。
+        # 同名豁免判定都消费它；合成 tail 带 res:// 脚本头，qualified 解析逐位可用。
         from godot_qa_toolkit.mutation import runner as _runner_mod
         _runner_mod._BASELINE_RED_MAP |= _red_map_from_snapshots(baselines)
         print("mutation: verdict baseline sourced from attribution map "

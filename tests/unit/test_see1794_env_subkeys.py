@@ -153,9 +153,8 @@ class TestSpec001EnvSubkeys:
         assert out["fresh"] is True and out.get("already_fresh") is True
         assert calls == []
         map_file = proj / ".qa-cache" / "attribution-map.json"
-        assert map_file.is_file()
-        loaded = json.loads(map_file.read_text(encoding="utf-8"))
-        assert loaded["recipe_hash_pristine"] == \
-            toolchain_face.fresh_recipe_hash(str(proj))
-        assert loaded["report_recipe_hash"] == \
-            toolchain_face.current_report_recipe_hash(str(proj))
+        assert not map_file.is_file(), "B08-3a 原生闭环不再导出旧 attribution-map.json"
+        st_after = mc.status(str(proj), [])
+        assert st_after["fresh"] is True and st_after["present"] is True, st_after
+        v_after = mc.view(str(proj))
+        assert hasattr(v_after, "project_root") and "doc" not in vars(v_after)

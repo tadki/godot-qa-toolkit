@@ -40,7 +40,7 @@ SEVEN_VAR_DEF_FILES = [
 #   effect_manager 38 match / hardware_manager 31 match + 1 lambda_gap /
 #   hardware_multi_driver 11 match / sane_subsystem 44 match + 1 lambda_gap /
 #   shadowconsole_subsystem 35 match + 1 lambda_gap。
-SEVEN_FILE_COUNTS = {
+SEVEN_FILE_COUNTS = {  # pin: implementation-behavior: SEVEN_FILE_COUNTS 冻结各文件函数计数首项 22 核心管理器 38
     "systems/effect/effect_definition_factory.gd": 22,
     "scenes/ui/sane/sane_effect_formatter.gd": 2,
     "autoload/effect_manager.gd": 38,
@@ -49,8 +49,8 @@ SEVEN_FILE_COUNTS = {
     "autoload/sane_subsystem.gd": 45,
     "autoload/shadowconsole_subsystem.gd": 36,
 }
-SEVEN_TOTAL_FUNCTIONS = 186
-SEVEN_PARITY_MATCH = 183
+SEVEN_TOTAL_FUNCTIONS = 186  # pin: implementation-behavior: SEVEN_TOTAL_FUNCTIONS KOL 冻结快照七函数总清单项数 186
+SEVEN_PARITY_MATCH = 183  # pin: implementation-behavior: SEVEN_PARITY_MATCH 冻结对照中期望一致的函数条数 183
 SEVEN_PARITY_LAMBDA_GAP = 3
 
 # 快照上的全部存量复杂度违规（三处；旧锚的 vendor_panel 两处已在 KOL

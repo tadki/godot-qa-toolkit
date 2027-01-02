@@ -12,7 +12,7 @@ exit 1），不出分；glob 命中脚本但覆盖 0 行 = 真实零覆盖（语
 
 from __future__ import annotations
 
-import pytest
+import pytest  # gazelle:include_dep //src/godot_qa_toolkit/mutation
 
 from godot_qa_toolkit.coverage.mapping import (
     CoverageMappingError,

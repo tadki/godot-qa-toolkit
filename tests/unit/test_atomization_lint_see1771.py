@@ -13,7 +13,7 @@ D5 mutation 包内 run_measurement 只许 map_generate.py 绑定（建图正门
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import ast
 
@@ -184,7 +184,7 @@ def test_d3_hygiene_count_shrink_is_stale():
 
 
 def test_d3_baseline_is_nonempty_and_scope_is_domains():
-    assert len(_CROSS_DOMAIN_BASELINE) >= 75
+    assert len(_CROSS_DOMAIN_BASELINE) >= 75  # pin: implementation-behavior: _CROSS_DOMAIN_BASELINE 白名单条目下限不少于 75 条防清空
     for key in _CROSS_DOMAIN_BASELINE:
         rel, fqn = key.split("|", 1)
         assert rel.startswith("src/godot_qa_toolkit/")

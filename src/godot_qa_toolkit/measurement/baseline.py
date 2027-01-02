@@ -110,7 +110,10 @@ def acquire_lazy_baseline(project_root, gut_args: list[str],
     缓存）。无运行流 / 启动失败 → MeasurementError（fail-loud，绝不
     按空基线静默继续）。"""
     t0 = time.monotonic()
-    r, _w = _run_one_gut(project_root, list(gut_args), timeout_s)
+    from godot_qa_toolkit.measurement.runplan_gut import run_gut_via_runplan
+
+    r, _w = run_gut_via_runplan(
+        project_root, list(gut_args), timeout_s, _run_one_gut)
     out = (r.stdout or "") + "\n" + (r.stderr or "")
     # SEE-1720 M-2②：被上限拦下的懒基线腿具名失败（不计通过）
     from godot_qa_toolkit.measurement.shadowio import leg_cap_status

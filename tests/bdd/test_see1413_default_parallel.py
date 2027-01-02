@@ -23,7 +23,7 @@ scenarios("features/see1413_default_parallel.feature")
 
 GD_4_SITES = "func f(a, b):\n\tif a > 0:\n\t\treturn a + b\n\treturn a - b and a * b\n"
 GD_2_SITES = "func f(a, b):\n\treturn a + b\n"
-SIMULATED_CPU_COUNT = 16
+SIMULATED_CPU_COUNT = 16  # pin: implementation-behavior: SIMULATED_CPU_COUNT 模拟核数输入固定为 16 核
 _ORIGINALS = (
     executor._worker_pool,
     executor._run_baseline_snapshot,

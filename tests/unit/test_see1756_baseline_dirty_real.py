@@ -7,7 +7,7 @@
 失败（不 skip）。
 """
 
-import shutil
+import shutil  # gazelle:include_dep //:cat_tests_all_info
 from pathlib import Path
 
 import pytest

@@ -90,34 +90,27 @@ def test_status_names_report_hash_drift_alongside_pristine(tmp_path):
     """pristine 失配（结构性 forced-full）路径上：报告哈希漂移原因同样
     列进 factors——`_planned_action` 的 pristine 短路不得吞掉 D1 的
     具名因素（72dca1c 上短路返回 (full, None)，因素缺席）。"""
-    proj = _make_project(tmp_path)
-    doc = {
-        "schema_version": "test-attribution/7",
-        "report_recipe_hash": "stored-build-hash-0000",
-        "recipe_hash_pristine": "stale-by-construction",
-        "project_root": str(proj),
-        "identity": "res://script::test_name",
-        "causal": {"enabled": False},
-        "file_sha256": {"prod.gd": "deadbeef"},
-        "target_files": ["prod.gd"],
-        "tests_face": {},
-        "arms": {"gut_full": {}},
-        "arms_state": {"gut_full": {"state": "valid", "bundles": 1,
-                                    "pairs": 0, "probes_fired": 1,
-                                    "vacuous": False}},
-        "test_verdicts": {},
-        "feature_sha256": {},
-        "notes": [],
-    }
-    cache = proj / ".qa-cache"
-    cache.mkdir()
-    (cache / "attribution-map.json").write_text(json.dumps(doc),
-                                                encoding="utf-8")
-    from godot_qa_toolkit.attrmap.map_contract import status
+    from godot_qa_toolkit import toolchain_face
+    from tests.support import ledger_seed as seed
 
-    st = status(str(proj), ["prod.gd"])
-    factors = st.get("factors") or []
-    assert st.get("would_refresh") == "full"
-    assert any(f.startswith("recipe:") for f in factors), factors
-    assert any(f.startswith("report_recipe_hash:") for f in factors), \
-        ("pristine 短路不得吞掉报告哈希漂移具名", factors)
+    proj = seed.make_project(tmp_path, "env_factor", files={
+        "prod.gd": "extends Node\nfunc f():\n\treturn 1\n",
+        "tests/unit/test_a.gd": seed.gut_src(["t1"]),
+    }, features=())
+    rec = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                        "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    seed.seed_ledger(proj, [rec])
+    orig = toolchain_face.env_subkeys
+    toolchain_face.env_subkeys = (
+        lambda root, arm, lane: {**orig(root, arm, lane),
+                                 "probe_marker": "drifted"})
+    try:
+        from godot_qa_toolkit.attrmap.map_status import status
+        st = status(str(proj), [])
+    finally:
+        toolchain_face.env_subkeys = orig
+    # B08-3a (b)：env 漂移使全部记录失效触发全量路径时，因素列表仍列出
+    # env_changed（全量短路不得吞具名因素）。
+    assert st["fresh"] is False
+    assert st["would_refresh"] == "full", st.get("would_refresh")
+    assert any("env_changed" in f for f in st["factors"]), st["factors"]

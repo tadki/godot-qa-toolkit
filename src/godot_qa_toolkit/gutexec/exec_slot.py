@@ -169,6 +169,21 @@ def _excluded(rel: str) -> bool:
     return rel in _EXCLUDED_RELS or rel == SLOT_MARK
 
 
+def _clean_transient_suite_dirs(slot: Path) -> None:
+    """清理槽内 `gherkin/generated/` 下的 `.gqt-run-*` 一次性套件目录。
+    只在**槽租约临界区**进入前与释放前调用（此时无本租约活动套件在跑；
+    `sync_slot_tree` 保持纯同步不动它们——本轮套件同步进槽不受干扰，
+    租约释放时清空槽内套件副本，持久槽零 `.gqt-run-*` 累积残留）。"""
+    import shutil
+
+    gen = Path(slot) / "gherkin" / "generated"
+    if not gen.is_dir():
+        return
+    for entry in sorted(gen.iterdir()):
+        if entry.name.startswith(".gqt-run-") and entry.is_dir():
+            shutil.rmtree(entry, ignore_errors=True)
+
+
 def _copy_regular(src: Path, dst: Path) -> None:
     """实拷贝（不硬链——硬链会在槽内写穿源树）：同目录 tmp + 字节
     ``os.replace`` 原子落槽（不原地覆写已有 inode）。"""
@@ -530,8 +545,10 @@ def acquire_exec_slot(project_root: str, *, group: str = _DEFAULT_GROUP,
                 {"real_root": root, "group": group, "index": i},
                 ensure_ascii=False, sort_keys=True))
             try:
+                _clean_transient_suite_dirs(slot_dir)
                 yield IsolationSlot(slot_dir, group, i, root, fd)
             finally:
+                _clean_transient_suite_dirs(slot_dir)
                 _release_lease(fd)
             return "resumed"
         return opened_any

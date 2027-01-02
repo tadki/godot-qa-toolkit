@@ -32,14 +32,42 @@ def _seed_project(tmp_path: Path) -> None:
 
 
 def _doc_with_gherkin(tmp_path: Path, target_rel: str):
+    """纯账本种子（B07a：mapping 测试用——零旧图文件写出）：GUT 探针记录
+    行 5 + Gherkin 探针记录行 7 + meta.arms_state.gherkin valid。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+
     _seed_project(tmp_path)
-    # gut 臂身份按消费面契约（脚本名::测试名，见 attribution_fixtures.
-    # write_map）；gherkin 臂为规范 gherkin:// 身份（仅披露面消费）。
     gut_facts = {"test_a.gd::test_x": {target_rel: [5]}}
-    gher_facts = {"gherkin://feature/alpha::s0_01": {target_rel: [7]}}
     map_file = line_facts_map(tmp_path, gut_facts, instrumentable={
         target_rel: [5, 6, 7, 8]})
-    doc = json.loads(Path(map_file).read_text(encoding="utf-8"))
+    root_s = str(tmp_path)
+    ls.put_records(root_s, [ls.make_record(
+        root_s, lane="test", arm="gherkin",
+        identity="gherkin://feature/alpha::s0_01",
+        script="res://addons/gqt_gherkin/features/alpha.feature",
+        lines={target_rel: [7]}, verdict="green",
+        feature_key="alpha",
+        feature_path="addons/gqt_gherkin/features/alpha.feature")],
+        meta_updates={"arms_state": {
+            "gut_full": {"state": "valid", "invalid_reason": None,
+                         "bundles": 1, "pairs": 1, "probes_fired": 640,
+                         "vacuous": False},
+            "gherkin": {"state": "valid", "invalid_reason": None,
+                        "bundles": 1, "pairs": 1,
+                        "probes_fired": 9, "vacuous": False}}})
+    return map_file, {"source": "ledger"}
+
+
+def _legacy_doc_with_gherkin(tmp_path: Path, target_rel: str):
+    """B08 truth_select 测试专用过渡旧图种子（消费方 B08 才切账本）。"""
+    gut_facts = {"test_a.gd::test_x": {target_rel: [5]}}
+    gher_facts = {"gherkin://feature/alpha::s0_01": {target_rel: [7]}}
+    from godot_qa_toolkit.attrmap import ledger_projection as lp, map_source as ams
+
+    line_facts_map(tmp_path, gut_facts, instrumentable={
+        target_rel: [5, 6, 7, 8]})
+    doc = lp.project_legacy_doc(str(tmp_path))
+    map_file = ams.default_map_path(tmp_path)
     garm = {"arm": "gherkin", "tests": 1, "scripts": 0, "files": 1,
             "pairs": 1, "script_pairs": 0, "function_pairs": 0,
             "line_pairs": 1, "script_line_pairs": 0,
@@ -102,6 +130,7 @@ def test_projection_discloses_gherkin_only_lines(tmp_path):
 
 
 def test_resolve_selection_discloses_gherkin_overlap(tmp_path):
+    """B08-1 等价适配：供面改账本 gherkin 记录（_doc_with_gherkin）。"""
     from godot_qa_toolkit.mutation.truth_select import resolve_selection
 
     target = tmp_path / "prod.gd"
@@ -118,7 +147,10 @@ def test_resolve_selection_discloses_gherkin_overlap(tmp_path):
 
 
 def test_resolve_selection_no_gherkin_block_when_absent(tmp_path):
-    """无 gherkin 臂（旧形态/暂停产物）→ 披露块缺席（形状零变化）。"""
+    """无 gherkin 臂（旧形态/暂停产物）→ 披露块缺席（形状零变化）。
+    B08-1 等价适配：账本供面 + 摘除 gherkin 臂状态与 feature 登记
+    （merge_heads meta 整键替换，需自合并历史）。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
     from godot_qa_toolkit.mutation.truth_select import resolve_selection
 
     target = tmp_path / "prod.gd"
@@ -132,6 +164,15 @@ def test_resolve_selection_no_gherkin_block_when_absent(tmp_path):
     line_facts_map(tmp_path, {"res://tests/test_a.gd::test_x":
                               {"prod.gd": [5]}},
                    instrumentable={"prod.gd": [5, 6]})
+    root_s = str(tmp_path)
+    # B08-1：账本供面后摘除 demo.feature（install_recipe 带出）——磁盘
+    # 无 feature → M 判据零 gherkin 期望；账本无 gherkin 记录 →
+    # gherkin_face_for 以「无 gherkin 记录行」路径返回 None（披露块缺席
+    # 语义与旧形态一致）。known-shas 豁免要求 gherkin 臂 valid（非 valid
+    # 不豁免），故不能走 meta 摘除路线。
+    (tmp_path / "addons" / "gqt_gherkin" / "features" / "demo.feature") \
+        .unlink()
+    del ls
     sel = resolve_selection(str(tmp_path), str(target))
     assert sel.get("gherkin") is None
 

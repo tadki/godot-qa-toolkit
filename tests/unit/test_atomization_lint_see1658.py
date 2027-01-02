@@ -17,7 +17,7 @@ SEE-1684 M4 §SPEC-017：S3 / S5 新增，S7 改 AST 语义等价变体并扩到
 
 from __future__ import annotations
 
-import ast
+import ast  # gazelle:include_dep //:cat_features_all_info,//:cat_tests_all_info,//:cat_tools_all_info,//:cli_subproc_py_info,//src/godot_qa_toolkit/mutation,@pypi//pytest_bdd
 import re
 from pathlib import Path
 
@@ -45,7 +45,7 @@ from tests.unit.lint_rules_see1658_s5_s7 import (
 from tests.unit import lint_parse_cache as _CACHE  # noqa: E402
 
 SUPPORT = TESTS_DIR / "support"
-MARKED_COUNT_PIN = 75  # SEE-1806 §SPEC-009 真机标记开关×通道四组 +4；
+MARKED_COUNT_PIN = 95  # B08b U3 改钉 89→95：新增 e2e_gherkin 5 条与 e2e_gut U3 子场景 1 条（同 PR 随 real_godot 登记同步）。
 # SEE-1836-s3 阶段③哨兵真机用例 +1（test_see1836_s3_sentinel_real），同 PR 改钉
 
 # S2 白名单：探测/隔离单源只允许在 tests/support 下定义

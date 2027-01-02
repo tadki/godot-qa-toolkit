@@ -26,7 +26,7 @@ from godot_qa_toolkit.mutation.identity import WORKER_SCHEME, certificate_valid
 from godot_qa_toolkit.mutation.reporting import _mutant_record
 from godot_qa_toolkit.mutation.runner import (DEFAULT_BASELINE_DIRTY_TRIGGER, _resolve_auto_glob,
                      _res_path_of)
-from godot_qa_toolkit.coverlink import selection_map_path
+from godot_qa_toolkit.coverlink import MAP_PATH_METADATA_INCONSISTENT
 
 from godot_qa_toolkit.mutation.planning_baseline import (  # noqa: F401 — SEE-1831② 拆分迁移绑定（保持既有导入路径与补丁面）
     _auto_scan_tests_glob,
@@ -143,7 +143,15 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
                                file_label=f, scopes=scope_hashes)
     clock = clock or StageClock()
     prefilter_disclosures: dict = {}
-    map_path = selection_map_path(selection_meta or {})
+    # B08-1：直接读选面元数据里的账本标识（coverlink.selection_map_path
+    # 调用清零，helper 本身归 B08-2 退役）；S2.2 哨兵语义本地保留——
+    # source=runtime_mapping 而无标识 → 元数据不一致哨兵（绝不误报
+    # explicit --tests、绝不默认重猜）。
+    _sel_mapping = (selection_meta or {}).get("mapping")
+    map_path = (_sel_mapping or {}).get("path")
+    if not map_path and (selection_meta or {}).get("source") \
+            == "runtime_mapping":
+        map_path = MAP_PATH_METADATA_INCONSISTENT
     # 契约 5 粒度：行级选面下按「位点所在行的测试组」算选面与摘要。
     from godot_qa_toolkit.mutation import planner as _planner_mod
     from godot_qa_toolkit.mutation.planner import site_granularity
@@ -538,6 +546,23 @@ def _warn_serial_fallback(file: str, reason: str | None) -> None:
     print(f"mutation: baseline snapshot failed for {file}: {detail} — this "
           f"file falls back to serial single-worker execution (continuing)",
           file=sys.stderr)
+
+
+def line_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
+                      selection_meta, baseline, timeout_factor,
+                      timeout_s, budget, mutate_all, attention, *, run_id,
+                      identity, worker_channel, total_sites, src=None,
+                      jobs=None, face=None):
+    """行组切分公开缝（B08-1：零旧图探针走公开名；实体本体 =
+    `planning_lines._line_group_chunks`，零第二实现）。"""
+    from godot_qa_toolkit.mutation.planning_lines import \
+        _line_group_chunks as _impl
+    return _impl(
+        f, project_root, file_glob, binary_kind, executed_list,
+        selection_meta, baseline, timeout_factor, timeout_s, budget,
+        mutate_all, attention, run_id=run_id, identity=identity,
+        worker_channel=worker_channel, total_sites=total_sites, src=src,
+        jobs=jobs, face=face)
 
 
 def _slice_retry_ids(f, project_root, budget, timeout_s, glob, binary_kind,

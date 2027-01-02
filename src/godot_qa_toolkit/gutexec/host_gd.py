@@ -186,7 +186,8 @@ func _gqt_run_scripts_sequential(gut: Node, scripts: Array,
 		out["fail"] = int(out["fail"]) + gut.get_fail_count()
 		var names := _gqt_chunk_fail_names(gut, start, stop)
 		var new_failure := _gqt_first_new_failure(names, baseline_failures)
-		if new_failure != "":
+		var allow_bail: bool = bool(Engine.get_meta("gqt_allow_bail", true))
+		if allow_bail and new_failure != "":
 			out["bail"] = true
 			out["bail_at"] = start
 			out["bail_new_failure"] = new_failure
@@ -456,11 +457,19 @@ func _run_leg(req: Dictionary) -> void:
 					gut, req.get("allow_tests", []),
 					req.get("skip_red_tests", []))
 				resp["allow"] = allow_out
+				# B06c U1 禁 bail 路径经 Engine meta 传递，保持原函数签名契约不变；
+				# 旧 req 不带 allow_bail 键 -> 恒 true（与历史逐字行为一致）。
+				Engine.set_meta("gqt_allow_bail", bool(req.get("allow_bail", true)))
 				var seq: Dictionary = await _gqt_run_scripts_sequential(
 					gut, kept_scripts, baseline_names,
 					int(req.get("host_wait_ms", 120000)),
 					int(req.get("bail_chunk", 32)))
 				resp["gut_ran"] = not bool(seq["hung"])
+				# 仅新禁 bail 路径（req 显式 allow_bail=false）：宿主内 chunk
+				# 超时如实标 dir_capped，供标准包装层映射 timeout 而非 not_run；
+				# 旧路径不写此键，mutation 分类零变化。
+				if not bool(req.get("allow_bail", true)) and bool(seq["hung"]):
+					resp["dir_capped"] = true
 				resp["pass"] = int(seq["pass"])
 				resp["fail"] = int(seq["fail"])
 				# SEE-1623 H1：实际执行的测试数随腿回传——0 = 选面收集为空，

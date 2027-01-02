@@ -153,7 +153,7 @@ def test_h14_scope_merge_ignores_non_target_rows(tmp_path, monkeypatch):
     (proj / ".gqt-scope.json").write_text(json.dumps(scope), encoding="utf-8")
     monkeypatch.setattr(map_generate, "measure_map_doc",
                         _scope_measure_stub("prod_new.gd", "extra.gd"))
-    out = mc.refresh(str(proj), [], timeout_s=60)
+    out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
     assert out["fresh"] is True
     recs = {r["identity"]: r for r in ls.current_records(str(proj))}
     rec = recs[IDA]
@@ -187,7 +187,7 @@ def test_h17_pure_scope_diff_reports_scope_diff_channel(tmp_path,
         raise AssertionError("纯移出轮不得拉起测量")
 
     monkeypatch.setattr(map_generate, "measure_map_doc", _no_engine)
-    out = mc.refresh(str(proj), [], timeout_s=60)
+    out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
     assert out["fresh"] is True
     assert out["executor"]["channel"] == "scope_diff"
 
@@ -214,7 +214,7 @@ def test_h18_full_channel_round_counts_increment(tmp_path, monkeypatch):
         incr_mod, "run_attribution_increment",
         lambda *a, **k: (_ for _ in ()).throw(
             AssertionError("全臂过期不得走增量腿")))
-    out = mc.refresh(str(proj), [], timeout_s=60)
+    out = ledger_renew.refresh_ledger_round(str(proj), [], 60)
     assert out["fresh"] is True
     assert out["executor"]["channel"] == "full_measurement"
     heads = ls.read_heads(str(proj))

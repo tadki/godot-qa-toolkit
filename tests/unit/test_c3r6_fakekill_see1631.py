@@ -10,7 +10,7 @@
 `skip-red marked=N/N`（请求跳过几个红测就物理跳过几个）。"""
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_tests_all_info
 
 import os
 from pathlib import Path

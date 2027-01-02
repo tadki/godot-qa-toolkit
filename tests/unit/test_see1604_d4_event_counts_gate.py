@@ -31,11 +31,13 @@ def _project(tmp_path: Path) -> Path:
 
 
 def _stale_event_map(proj: Path) -> str:
-    """新鲜映射但 increment.event_counts_stale=true（真实增量产物形态）。"""
-    map_path = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
-    doc = json.loads(Path(map_path).read_text(encoding="utf-8"))
-    doc["increment"] = {"mode": "incremental", "event_counts_stale": True}
-    Path(map_path).write_text(json.dumps(doc), encoding="utf-8")
+    """新鲜账本但 increment.event_counts_stale=true（B08-1 等价适配：
+    披露位注入 heads.meta.increment，账本标识路径返回）。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+
+    map_path = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]},)
+    ls.merge_heads(str(proj), {"meta": {"increment": {
+        "mode": "incremental", "event_counts_stale": True}}})
     return map_path
 
 
@@ -57,9 +59,21 @@ def test_event_stale_disclosure_map_consumed_at_mutation(tmp_path,
 
 def test_event_stale_disclosure_map_consumed_at_coverage(tmp_path,
                                                          monkeypatch):
-    """决策 2：coverage 选面同样照常消费带披露位的增量产物。"""
-    monkeypatch.setenv(ams.ENV_MODE, "auto")
+    """决策 2：coverage 消费同样照常消费带披露位的产物（B07a 账本口径：
+    账本种入并注入 meta.increment.event_counts_stale 披露位 → 投影照常
+    出分、零续新）。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit.attrmap import map_contract as mc
+
+    monkeypatch.setenv(ams.ENV_MODE, "off")
     proj = _project(tmp_path)
-    _stale_event_map(proj)
-    sel = covmap._mapping_select(Path(proj), Path(proj / "calc.gd"), None)
-    assert sel.get("source") == "runtime_mapping"
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    ls.put_records(str(proj), [], meta_updates={
+        "increment": {"mode": "incremental", "event_counts_stale": True}})
+    calls: list[str] = []
+    monkeypatch.setattr(mc, "refresh",
+                        lambda *a, **k: calls.append("renew") or {})
+    out = covmap.project_file_coverage(str(proj), str(proj / "calc.gd"),
+                                       prepare_fn=lambda *a, **k: None)
+    assert out.get("source") == "line_mapping_projection", out
+    assert calls == []

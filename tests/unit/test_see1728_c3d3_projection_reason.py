@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-import sys
+import sys  # gazelle:include_dep //src/godot_qa_toolkit/mutation
 from pathlib import Path
 
 import pytest
@@ -74,16 +74,20 @@ class TestSpec007RealProjectionRejectPath:
         (root / "tests" / "unit").mkdir(parents=True)
         (root / "tests" / "unit" / "test_a.gd").write_text("# t\n",
                                                             encoding="utf-8")
-        (root / ".qa-cache").mkdir(parents=True)
-        # schema 合法但臂缺失的地图 → 命中 _projection_map_reject 的
-        # 「arms invalid」拒绝门（真实拒绝门链，而非选面哨兵）
-        (root / ".qa-cache" / "attribution-map.json").write_text(
-            _json.dumps({"schema_version": ATTRIBUTION_SCHEMA, "arms": {},
-                         "tests_face": {"tests/unit/test_a.gd": {}},
-                         "instrumentable_lines": {}, "file_sha256": {},
-                         "recipe_hash_pristine": None}),
-            encoding="utf-8")
-        measure = map_scan_measure(str(root))
+        # B07a 等价适配：账本臂状态无效（bundles=0 → arms_valid=False）命中
+        # map_measure 的臂有效拒绝门（原 _projection_map_reject 的
+        # 「arms invalid」门在账本口径下的等价形态）。
+        from godot_qa_toolkit.attrmap import ledger_store as ls
+        root_s = str(root)
+        ls.put_records(root_s, [], meta_updates={
+            "arms_state": {"gut_full": {"state": "invalid", "bundles": 0,
+                                        "pairs": 0, "probes_fired": 0,
+                                        "vacuous": False}},
+            "file_sha256": {}, "tests_face": {}, "feature_sha256": {}})
+        ls.merge_heads(root_s, {"target_files": [],
+                                "instrumentable_lines": {},
+                                "file_identities": {}})
+        measure = map_scan_measure(root_s)
         score = measure("res://src/f.gd", self.GD_SOURCE,
                         "res://tests/unit/", lane="score")
         assert score["ok"] is False

@@ -612,41 +612,95 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
                     timeout: int, face: str, entry_res: list[str],
                     cold: bool,
                     perf_plan: "dict | None" = None) -> tuple:
-    """线程池并行执行各片。SIGINT：收尾（停引擎 + 回收槽）后给具名 JSON
-    出口——不吐 traceback（stderr 噪声），退出码走契约的 1（域失败）。
-    SEE-1802 2B（§2.5 gut run 行）：`perf_plan` 在场时经 `perf.hold` +
-    `h.fanout` 分片扇出（在飞 ≤ 计划生效宽，先关线程池后放租约）；
-    None（既有直调/测试面）保持原全宽路径（池构造单源 perf，§4.6）。"""
+    """一次 `runplan.execute_run` 编排全部分片腿，按真实生效并发扇出并投影。
+
+    路线甲：保留 `_plan_shards`/`cold_single` 路由与对外 summary、退出码、
+    失败语义；真实预算由外层 `_perf.hold`（或 runplan 原生 `_lease_scope`）
+    持有，runplan 按 `explicit_batch_sizes` 切腿并按生效宽并发调度。
+    SIGINT：收尾（停引擎 + 回收槽）后给具名 JSON 出口。"""
+    import contextlib
+    import threading
+
+    from godot_qa_toolkit import runplan
     from godot_qa_toolkit.cli_envelope import _emit
-    from godot_qa_toolkit.gutexec import perf as _perf
+    from godot_qa_toolkit.gutexec import RunResult, perf as _perf
 
     records: list[dict | None] = [None] * len(shards)
     spawns: list[dict | None] = [None] * len(shards)
     failures: list[dict] = []
+    units = tuple(f"gut_shard_unit_{i}" for i in range(len(shards)))
+    unit_to_idx = {u: i for i, u in enumerate(units)}
+    projected: dict[int, tuple] = {}
+    lock = threading.Lock()
+
+    def _cold_runner(request, scripts, pre_run_hook_res=None, **kw):
+        idx = unit_to_idx.get(str(scripts[0])) if scripts else None
+        if idx is None:
+            raise RuntimeError(f"unknown shard unit token: {scripts}")
+        shard = shards[idx]
+        rec, spawn, shard_failures = _run_shard(
+            shard["shard"], shard, root=root, kind=kind,
+            timeout=int(request.timeout_s), face=face,
+            entry_res=entry_res, cold=cold)
+        with lock:
+            projected[idx] = (rec, spawn, shard_failures)
+        # runplan 只对 timeout 切半、对 gate_wait_timeout/engine_slot_denied 软重试；
+        # 对外「每片一次、原具名原因投影」契约要求回传非重试状态、原始 rec 走 projected。
+        st = rec.get("status")
+        rp_status = ("passed" if st == "passed"
+                     else ("failed" if st == "failed" else "run_error"))
+        rc_raw = rec.get("rc")
+        return RunResult(
+            status=rp_status,
+            rc=(0 if st == "passed"
+                else (1 if rc_raw is None else int(rc_raw))),
+            stdout="", stderr="", tail="",
+            tests_ran=rec.get("tests_ran"),
+            pass_count=rec.get("pass_count"),
+            fail_count=rec.get("fail_count"),
+            elapsed_s=rec.get("elapsed_s", 0.0))
+
+    granted = int(((perf_plan or {}).get("effective") or {}).get("granted")
+                  or ((perf_plan or {}).get("run", {}).get("shards", {})
+                      .get("shard") or len(shards)))
+    eff_parallel = max(1, min(len(shards), granted))
+    waves = -(-len(shards) // max(1, eff_parallel))
+    renew_budget = max(60, int(timeout) * waves + 60 * max(1, len(shards)))
+    spec = runplan.RunSpec(
+        kind=runplan.RunKind.GUT_ASSERT, units=units,
+        data_needs=runplan.DataNeeds(probe_mode="none"),
+        project_root=str(root),
+        context={"shards": len(shards), "cold": cold, "face": face})
+    opts = runplan.RunOptions(
+        channel="cold", parallelism=eff_parallel, bail=False,
+        explicit_batch_sizes=tuple(1 for _ in units))
+    scope = _perf.hold(perf_plan) if perf_plan is not None \
+        else contextlib.nullcontext()
     previous_handlers = _install_interrupt_handlers()
     try:
-        if perf_plan is not None:
-            def _shard_one(pair):
-                idx, shard = pair
-                return _run_shard(idx, shard, root=root, kind=kind,
-                                  timeout=timeout, face=face,
-                                  entry_res=entry_res, cold=cold)
-            with _perf.hold(perf_plan) as h:
-                results = h.fanout(_shard_one, list(enumerate(shards)),
-                                   key="shard")
-            # SEE-1811 §SPEC-023：命令级披露登记给统一出口
-            # （cli_envelope._emit 单点投影），处理器不再手工拼 summary。
-            _perf.note_command_perf_block(h.disclosure())
-        else:
-            with _perf.plain_thread_pool(len(shards)) as pool:
-                futures = [
-                    pool.submit(_run_shard, shard["shard"], shard, root=root,
-                                kind=kind, timeout=timeout, face=face,
-                                entry_res=entry_res, cold=cold)
-                    for shard in shards]
-            results = [fut.result() for fut in futures]
-        for idx, (record, spawn, shard_failures) in enumerate(results):
-            records[idx], spawns[idx] = record, spawn
+        with scope as h:
+            runplan.execute_run(
+                spec, opts, timeout_s=timeout, renew_budget_s=renew_budget,
+                project_root=str(root),
+                adapters=runplan.RunAdapters(
+                    cold_batch_runner=_cold_runner))
+            if perf_plan is not None:
+                _perf.note_command_perf_block(h.disclosure())
+        for idx, shard in enumerate(shards):
+            if idx in projected:
+                rec, spawn, shard_failures = projected[idx]
+            else:
+                rec = {"shard": idx, "scripts": list(shard["scripts"]),
+                       "channel": "cold" if cold else "resident",
+                       "status": "run_error", "reason": "no_shard_execution",
+                       "tests_ran": None, "pass_count": None,
+                       "fail_count": None, "elapsed_s": 0.0}
+                spawn = {"shard": idx, "channel": rec["channel"],
+                         "kind": "process" if cold else "session",
+                         "error": "no_shard_execution"}
+                shard_failures = [{"shard": idx,
+                                   "reason": "no_shard_execution"}]
+            records[idx], spawns[idx] = rec, spawn
             failures.extend(shard_failures)
     except KeyboardInterrupt:
         _abort_running_sessions()

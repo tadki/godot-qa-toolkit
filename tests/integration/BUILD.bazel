@@ -177,6 +177,7 @@ pytest_test(
     name = "test_see1691_mutation_e2e",
     srcs = ["test_see1691_mutation_e2e.py"],
     deps = [
+        "//:cat_tests_all_info",
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
@@ -192,6 +193,7 @@ pytest_test(
     name = "test_see1726_caliper_parallel",
     srcs = ["test_see1726_caliper_parallel.py"],
     deps = [
+        "//:cli_subproc_py_info",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
         "//tests/support:real_godot",
@@ -211,6 +213,7 @@ pytest_test(
     ],
 )
 
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "py_tree",
@@ -221,6 +224,7 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 固定文件聚合包 data_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "data_tree",
@@ -235,4 +239,218 @@ filegroup(
         ],
     ),
     visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "check_see1794_select_replay",
+    srcs = ["check_see1794_select_replay.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/attrmap"],
+)
+
+py_binary(
+    name = "check_see1794_perturbation_replay",
+    srcs = ["check_see1794_perturbation_replay.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/attrmap"],
+)
+
+py_binary(
+    name = "check_see1794_runplan_u1",
+    srcs = ["check_see1794_runplan_u1.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/runplan:__init__",
+    ],
+)
+
+py_binary(
+    name = "check_see1794_runplan_u2_cycle",
+    srcs = ["check_see1794_runplan_u2_cycle.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:ledger_legs",
+    ],
+)
+
+py_binary(
+    name = "check_see1794_select_cache",
+    srcs = ["check_see1794_select_cache.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:gdself",
+        "//src/godot_qa_toolkit/attrmap",
+    ],
+)
+
+py_binary(
+    name = "build_see1794_d013_base",
+    srcs = ["build_see1794_d013_base.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/attrmap"],
+)
+
+py_binary(
+    name = "check_see1825_renew_preflight",
+    srcs = ["check_see1825_renew_preflight.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:renew_runtime",
+    ],
+)
+
+py_binary(
+    name = "check_see1825_base_report",
+    srcs = ["check_see1825_base_report.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "check_see1825_midsize_batching",
+    srcs = ["check_see1825_midsize_batching.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":check_see1825_renew_preflight",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:ledger_gut_leg",
+        "//src/godot_qa_toolkit/measurement:renew_exec",
+        "//src/godot_qa_toolkit/measurement:renew_runtime",
+        "//src/godot_qa_toolkit/runplan:budget",
+    ],
+)
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "check_see1825_scan_input_decls",
+    srcs = ["check_see1825_scan_input_decls.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "check_see1825_csv_read_cycle",
+    srcs = ["check_see1825_csv_read_cycle.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/attrmap"],
+)
+
+py_binary(
+    name = "check_see1825_identity_renew",
+    srcs = ["check_see1825_identity_renew.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/attrmap"],
+)
+
+py_binary(
+    name = "check_see1825_budget_calibrated",
+    srcs = ["check_see1825_budget_calibrated.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":check_see1825_budget_measure",
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests/support:budget_measure_guards",
+        "//tests/support:budget_script_guards",
+    ],
+)
+
+py_binary(
+    name = "check_see1825_budget_measure",
+    srcs = ["check_see1825_budget_measure.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":check_see1825_renew_preflight",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:renew_runtime",
+        "//tests/support:budget_measure_guards",
+        "//tests/support:budget_script_guards",
+    ],
+)
+
+py_binary(
+    name = "check_see1825_phase_profile",
+    srcs = ["check_see1825_phase_profile.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":check_see1825_renew_preflight",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:backup",
+        "//src/godot_qa_toolkit/measurement:increment_runner",
+        "//src/godot_qa_toolkit/measurement:ledger_gherkin_leg",
+        "//src/godot_qa_toolkit/measurement:ledger_gut_leg",
+        "//src/godot_qa_toolkit/measurement:renew_exec",
+        "//src/godot_qa_toolkit/measurement:renew_runtime",
+        "//tests/support:phase_profile",
+    ],
+)
+
+py_binary(
+    name = "check_see1825_phase_speeddown",
+    srcs = ["check_see1825_phase_speeddown.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:renew_runtime",
+        "//src/godot_qa_toolkit/runplan:measured_capacity",
+        "//tests/support:phase_profile",
+    ],
+)
+
+py_binary(
+    name = "check_see1825_writeback_probe",
+    srcs = ["check_see1825_writeback_probe.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:backup",
+        "//src/godot_qa_toolkit/measurement:classify",
+        "//src/godot_qa_toolkit/measurement:increment_runner",
+    ],
+)
+
+py_binary(
+    name = "b07a_no_legacy_map_probe",
+    srcs = ["b07a_no_legacy_map_probe.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:cli_measure_map",
+        "//src/godot_qa_toolkit:cli_measure_risk",
+        "//src/godot_qa_toolkit:coverlink",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/coverage:mapping",
+        "//src/godot_qa_toolkit/coverage:runner",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:run_exit",
+        "//src/godot_qa_toolkit/mutation",
+        "//src/godot_qa_toolkit/risk:map_measure",
+        "//tests/support:ledger_seed",
+        "//tests/unit:attribution_fixtures",
+    ],
 )

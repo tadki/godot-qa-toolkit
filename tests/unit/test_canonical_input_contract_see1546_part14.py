@@ -13,7 +13,7 @@ ok=false，不得 traceback 或静默失配；合法输入行为不变。
 
 from __future__ import annotations
 
-import json
+import json  # gazelle:include_dep //:cli_subproc_py_info
 import os
 import subprocess
 import sys

@@ -105,7 +105,7 @@ def test_store_key_binds_relative_path_kind_glob(tmp_path):
     k3 = store_key(str(root), str(target.resolve()), "mutation", "res://tests/x/")
     assert k1 != k2
     assert k1 == k3  # resolve 归一（symlink 视角同 key）
-    assert len(k1) == 40  # sha1
+    assert len(k1) == 40  # sha1  # pin: implementation-behavior: k1 摘要串 sha1 十六进制长度 40 字符
 
 
 def test_record_and_read_roundtrip(project, tmp_path, monkeypatch):

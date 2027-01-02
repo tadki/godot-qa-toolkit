@@ -57,10 +57,12 @@ class _SerialPool:
 
 
 def _write_zero_ref_project(tmp_path: Path, source: str = GD_TARGET) -> tuple[str, str]:
-    """SEE-1581 口径：新鲜映射明确说"无测试"（映射说零 → 零引用短路）。
+    """SEE-1581 口径：新鲜账本明确说"无测试"（账本说零 → 零引用短路）。
 
-    无映射的全脸默认不再短路（安全零配置），故零引用语义由映射承载。"""
-    from tests.unit.attribution_fixtures import write_map
+    无账本的全脸默认不再短路（安全零配置），故零引用语义由账本承载。
+    B08-1 等价适配：账本供面（零引用 = instrumentable 在册、零行事实；
+    测试脚本不入 facts → M 判据零期望——test_other.gd 未被任何记录
+    引用，与旧图「注册零测试」语义一致）。"""
     proj = tmp_path / "proj"
     (proj / "tests" / "unit").mkdir(parents=True)
     (proj / "tests" / "unit" / "test_other.gd").write_text(
@@ -69,20 +71,24 @@ def _write_zero_ref_project(tmp_path: Path, source: str = GD_TARGET) -> tuple[st
     (proj / "unrelated.gd").write_text("extends RefCounted\n")
     target = proj / "calc.gd"
     target.write_text(source)
-    # §SPEC-029：宇宙全集绑定（unrelated.gd 进 file_sha256）
-    write_map(proj, {"calc.gd": [], "unrelated.gd": []})
+    # §SPEC-029：宇宙全集绑定（calc.gd/unrelated.gd instrumentable 在册）
+    from tests.unit.attribution_fixtures import line_facts_map
+    line_facts_map(proj, {}, instrumentable={"calc.gd": [2, 3],
+                                             "unrelated.gd": [1]})
     return str(proj), str(target)
 
 
 def _write_scoped_project(tmp_path: Path) -> tuple[str, str]:
-    from tests.unit.attribution_fixtures import write_map
+    """B08-1 等价适配：账本供面（save 脚本触达 calc.gd 行 2/3）。"""
+    from tests.unit.attribution_fixtures import line_facts_map
     proj = tmp_path / "proj"
     (proj / "tests" / "unit" / "save").mkdir(parents=True)
     (proj / "tests" / "unit" / "save" / "test_save.gd").write_text(
         'preload("res://calc.gd")\n')
     target = proj / "calc.gd"
     target.write_text(GD_TARGET)
-    write_map(proj, {"calc.gd": ["test_save.gd::test_ok"]})
+    line_facts_map(proj, {"test_save.gd::test_ok": {"calc.gd": [2, 3]}},
+                   instrumentable={"calc.gd": [2, 3]})
     return str(proj), str(target)
 
 
@@ -193,9 +199,10 @@ class TestSerialFace:
 class TestRuntimeTruthBlindSpot:
     def test_static_zero_ref_blind_spot_not_skipped(
             self, tmp_path, monkeypatch):
-        """④ 的 24 个静态盲点口径：静态说零引用、运行时映射说有测试 →
-        真值选面必须照跑（零引用短路以映射为准，不再误杀）。"""
-        from tests.unit.attribution_fixtures import write_map
+        """④ 的 24 个静态盲点口径：静态说零引用、运行时账本说有测试 →
+        真值选面必须照跑（零引用短路以账本为准，不再误杀）。
+        B08-1 等价适配：账本供面。"""
+        from tests.unit.attribution_fixtures import line_facts_map
         proj = tmp_path / "proj"
         (proj / "tests" / "unit").mkdir(parents=True)
         (proj / "tests" / "unit" / "test_other.gd").write_text(
@@ -203,8 +210,9 @@ class TestRuntimeTruthBlindSpot:
         target = proj / "calc.gd"
         target.write_text(GD_TARGET)
         # A10：静态选面退役（原 gdself 判零盲点随静态块退役）；运行时
-        # 真值：映射说该文件被 test_other.gd 触达 → 选面照跑
-        write_map(proj, {"calc.gd": ["test_other.gd::test_x"]})
+        # 真值：账本说该文件被 test_other.gd 触达 → 选面照跑
+        line_facts_map(proj, {"test_other.gd::test_x": {"calc.gd": [2, 3]}},
+                       instrumentable={"calc.gd": [2, 3]})
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
         monkeypatch.setattr(
             executor, "_run_baseline_snapshot",
@@ -287,9 +295,11 @@ class TestReportCompleteness:
         scoped.write_text(GD_TARGET)
         zero_ref = proj / "lonely.gd"
         zero_ref.write_text(GD_TARGET)
-        from tests.unit.attribution_fixtures import write_map
-        write_map(proj, {"calc.gd": ["test_save.gd::test_ok"],
-                         "lonely.gd": []})
+        # B08-1 等价适配：账本供面（lonely.gd 零行事实 = 零引用成员）。
+        from tests.unit.attribution_fixtures import line_facts_map
+        line_facts_map(proj, {"test_save.gd::test_ok": {"calc.gd": [2, 3]}},
+                       instrumentable={"calc.gd": [2, 3],
+                                       "lonely.gd": [2, 3]})
         monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
         monkeypatch.setattr(

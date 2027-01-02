@@ -18,8 +18,10 @@ GUT、measurement 建图 GUT、命中合并读回）经本模块统一包装—�
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import re
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -190,6 +192,138 @@ def _sig_registries(args, kwargs, root: str, home: str) -> dict:
             "consume": bool(consume)}
 
 
+LEDGER_LEG_SITE_NAMES = (
+    "ledger_gut_inst",
+    "ledger_gut_uninst",
+    "ledger_gh",
+)
+
+# 原生账本闭环 GUT 插桩/非插桩/Gherkin 三腿公开方法（LedgerLegRunner）
+LEDGER_LEG_METHODS = (
+    ("ledger_gut_inst", "measure_gut_instrumented"),
+    ("ledger_gut_uninst", "measure_gut_uninstrumented"),
+    ("ledger_gh", "measure_gherkin"),
+)
+
+
+def _leg_arg(args, kwargs, idx, name, default=None):
+    if len(args) > idx:
+        return args[idx]
+    return kwargs.get(name, default)
+
+
+def _norm_str_seq(seq, root: str, home: str) -> list:
+    return sorted(normalize_text(str(x), root, home) for x in (seq or []))
+
+
+def _norm_opt_str_seq(seq, root: str, home: str):
+    if seq is None:
+        return None
+    if isinstance(seq, (list, tuple, set, frozenset)):
+        return _norm_str_seq(seq, root, home)
+    return normalize_text(str(seq), root, home)
+
+
+def _sig_ledger_gut_inst(args, kwargs, root: str, home: str) -> dict:
+    # measure_gut_instrumented(self, project_root, instrument_rels, script_names, timeout_s, ...)
+    # 并发宽度 workers/分片数与派生插桩模板字典属执行调度/可从目标文件重算信息；
+    # run_uuid/csv 输出路径/执行器句柄是本次运行临时句柄——均不进语义签名。
+    # 目标脚本/插桩文件集排序保多重集归一（不同目标集绝不折叠成相同 sig）。
+    return {
+        "m": "inst",
+        "root": _norm_exec_root(_leg_arg(args, kwargs, 1, "project_root"), root, home),
+        "inst": _norm_str_seq(_leg_arg(args, kwargs, 2, "instrument_rels"), root, home),
+        "scripts": _norm_str_seq(_leg_arg(args, kwargs, 3, "script_names"), root, home),
+        "timeout_s": _leg_arg(args, kwargs, 4, "timeout_s"),
+        "gut_dirs": _norm_opt_str_seq(kwargs.get("gut_dirs"), root, home),
+    }
+
+
+def _sig_ledger_gut_uninst(args, kwargs, root: str, home: str) -> dict:
+    # measure_gut_uninstrumented(self, project_root, script_rels, timeout_s, *, csv_log_path=None, ...)
+    return {
+        "m": "uninst",
+        "root": _norm_exec_root(_leg_arg(args, kwargs, 1, "project_root"), root, home),
+        "scripts": _norm_str_seq(_leg_arg(args, kwargs, 2, "script_rels"), root, home),
+        "timeout_s": _leg_arg(args, kwargs, 3, "timeout_s"),
+        "mark_current_test": kwargs.get("mark_current_test", True),
+        "gut_dirs": _norm_opt_str_seq(kwargs.get("gut_dirs"), root, home),
+    }
+
+
+def _sig_ledger_gh(args, kwargs, root: str, home: str) -> dict:
+    # measure_gherkin(self, project_root, feature_keys, instrument_rels, timeout_s, ...)
+    return {
+        "m": "gh",
+        "root": _norm_exec_root(_leg_arg(args, kwargs, 1, "project_root"), root, home),
+        "feature_keys": _norm_str_seq(_leg_arg(args, kwargs, 2, "feature_keys"), root, home),
+        "inst": _norm_str_seq(_leg_arg(args, kwargs, 3, "instrument_rels"), root, home),
+        "timeout_s": _leg_arg(args, kwargs, 4, "timeout_s"),
+    }
+
+
+_MATCH_PROJECTION_DROP = ("workers", "shards", "templates")
+
+
+def _sig_for_match(site: str, sig):
+    """回放匹配键归一投影：对录制条目 sig 与运行时 sig 对称应用，剔除纯并发
+    宽度与可从目标集重算的插桩模板文本字段（与 `mutation_cold_gut` 签名不含
+    `--jobs` 同理）；目标脚本/feature/插桩文件集、root、timeout_s、gut_dirs
+    等语义输入全部保留，绝不把不同目标集折叠成相同签名。"""
+    if not isinstance(sig, dict) or site not in LEDGER_LEG_SITE_NAMES:
+        return sig
+    return {k: v for k, v in sig.items() if k not in _MATCH_PROJECTION_DROP}
+
+
+def _map_strings(v, fn):
+    if isinstance(v, str):
+        return fn(v)
+    if isinstance(v, dict):
+        return {k: _map_strings(x, fn) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_map_strings(x, fn) for x in v]
+    if isinstance(v, tuple):
+        return tuple(_map_strings(x, fn) for x in v)
+    if isinstance(v, (set, frozenset)):
+        return type(v)(_map_strings(x, fn) for x in v)
+    return v
+
+
+def _capture_ledger_csv_files(result, kwargs, root: str, home: str) -> dict:
+    paths = []
+    if isinstance(result, dict):
+        for p in (result.get("csv_log_paths") or []):
+            if p:
+                paths.append(str(p))
+    cp = kwargs.get("csv_log_path")
+    if cp:
+        paths.append(str(cp))
+    out = {}
+    for p in paths:
+        fp = Path(p)
+        if fp.is_file():
+            key = normalize_text(str(fp.resolve()), root, home)
+            out[key] = normalize_text(
+                fp.read_text(encoding="utf-8", errors="replace"), root, home)
+    return out
+
+
+def _restore_ledger_csv_files(entry: dict, root: str, home: str) -> None:
+    for norm_path, text in (entry.get("files") or {}).items():
+        real_p = Path(denormalize_text(norm_path, root, home))
+        real_p.parent.mkdir(parents=True, exist_ok=True)
+        real_p.write_text(denormalize_text(text, root, home), encoding="utf-8")
+
+
+def _pack_ledger_result(result, root: str, home: str):
+    return _to_jsonable(_map_strings(result, lambda s: normalize_text(s, root, home)))
+
+
+def _unpack_ledger_result(entry: dict, root: str, home: str):
+    raw = _from_jsonable(entry["payload"])
+    return _map_strings(raw, lambda s: denormalize_text(s, root, home))
+
+
 _SIG_BY_SITE = {
     "mutation_cold_gut": _sig_mutation_cold_gut,
     "measurement_gut": _sig_measurement_gut,
@@ -198,6 +332,9 @@ _SIG_BY_SITE = {
     "probe_hits": _sig_probe_hits,
     "attr_merged": _sig_attr_merged,
     "registries": _sig_registries,
+    "ledger_gut_inst": _sig_ledger_gut_inst,
+    "ledger_gut_uninst": _sig_ledger_gut_uninst,
+    "ledger_gh": _sig_ledger_gh,
 }
 
 
@@ -265,13 +402,26 @@ class _SeamRecorder:
         self.entries = entries
         self.root = root
         self.home = home
+        self._ledger_tls = threading.local()
 
     def wrap(self, site: str, real):
         sig_fn = _SIG_BY_SITE[site]
 
         def wrapper(*args, **kwargs):
             sig = sig_fn(args, kwargs, self.root, self.home)
-            result = real(*args, **kwargs)
+            is_leg = site in LEDGER_LEG_SITE_NAMES
+            depth = getattr(self._ledger_tls, "depth", 0)
+            if is_leg:
+                self._ledger_tls.depth = depth + 1
+            try:
+                result = real(*args, **kwargs)
+            finally:
+                self._ledger_tls.depth = depth
+            if depth > 0:
+                # 原生腿缝在边界录制；腿内 shadowio 内层读属该腿内部实现，
+                # 不重复落录制清单，避免回放只走外缝时内层条目永久未消费。
+                # 线程局部 depth 保证并发腿线程之间互不误抑制。
+                return result
             if site == "mutation_cold_gut":
                 rc, tail = result
                 self.entries.append({
@@ -298,6 +448,11 @@ class _SeamRecorder:
                 self.entries.append({
                     "site": site, "sig": sig,
                     "payload": [_to_jsonable(x) for x in result]})
+            elif site in LEDGER_LEG_SITE_NAMES:
+                self.entries.append({
+                    "site": site, "sig": sig,
+                    "payload": _pack_ledger_result(result, self.root, self.home),
+                    "files": _capture_ledger_csv_files(result, kwargs, self.root, self.home)})
             else:  # hits_merged / probe_hits（命中集 + 探针点火数）
                 hits, probes = result
                 self.entries.append({
@@ -306,6 +461,10 @@ class _SeamRecorder:
                     "probes_fired": int(probes)})
             return result
 
+        try:
+            wrapper.__signature__ = inspect.signature(real)
+        except (TypeError, ValueError):
+            pass
         return wrapper
 
 
@@ -315,6 +474,9 @@ class ReplayMismatch(AssertionError):
 
 def _entry_bytes(entry: dict, site: str, root: str, home: str):
     """录制 entry → 回放返回值（同一 entry 字节的还原形态）。"""
+    if site in LEDGER_LEG_SITE_NAMES:
+        _restore_ledger_csv_files(entry, root, home)
+        return _unpack_ledger_result(entry, root, home)
     if site == "mutation_cold_gut":
         return (entry["rc"], denormalize_text(entry["out"], root, home))
     if site == "measurement_gut":
@@ -376,7 +538,7 @@ class _SeamPlayer:
         self.runtime_entries: list = []
         self._index: dict = {}
         for i, e in enumerate(self.entries):
-            key = (e.get("site"), _canonical_key(e.get("sig")))
+            key = (e.get("site"), _canonical_key(_sig_for_match(e.get("site"), e.get("sig"))))
             self._index.setdefault(key, []).append(i)
 
     @property
@@ -389,7 +551,7 @@ class _SeamPlayer:
 
         def wrapper(*args, **kwargs):
             expected = sig_fn(args, kwargs, self.root, self.home)
-            key = (site, _canonical_key(expected))
+            key = (site, _canonical_key(_sig_for_match(site, expected)))
             bucket = self._index.get(key) or []
             idx = next((i for i in bucket if i not in self.consumed), None)
             if idx is None:
@@ -401,6 +563,10 @@ class _SeamPlayer:
             self.runtime_entries.append(entry)
             return _entry_bytes(entry, site, self.root, self.home)
 
+        try:
+            wrapper.__signature__ = inspect.signature(_real)
+        except (TypeError, ValueError):
+            pass
         return wrapper
 
 
@@ -472,6 +638,12 @@ class _SeamHarness:
             seen.add(key)
             self._backup.append((mod, attr, target))
             setattr(mod, attr, self._impl.wrap(site, target))
+        _, cls = _import_attr("godot_qa_toolkit.measurement.ledger_legs",
+                              "LedgerLegRunner")
+        for site, meth in LEDGER_LEG_METHODS:
+            real_m = getattr(cls, meth)
+            self._backup.append((cls, meth, real_m))
+            setattr(cls, meth, self._impl.wrap(site, real_m))
         return self
 
     def __exit__(self, *exc):

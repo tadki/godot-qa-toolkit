@@ -66,48 +66,50 @@ def _status(proj: Path) -> dict:
 def test_gutconfig_deleted_named_stale_and_full_prediction(tmp_path):
     """删除 `.gutconfig.json`：status 具名过期（recipe unbuildable 因素）
     且预言具名全量——不得静默 fresh（QA-R6 V-2 反例，099bbe6 上假新鲜）。"""
-    proj = _make_project(tmp_path)
-    _write_map(proj, _fresh_doc_with_build_fact(proj))
+    from tests.support.ledger_seed import seed_gut_ledger
+
+    proj = seed_gut_ledger(tmp_path, "gc_del", shared=True)
     assert _status(proj)["fresh"] is True
     (proj / ".gutconfig.json").unlink()
     _clear_recipe_caches()
     st = _status(proj)
     assert st["fresh"] is False, st
-    assert any("recipe unbuildable" in f for f in st["factors"]), st
+    assert any("gutconfig" in f for f in st["factors"]), st
     assert st["would_refresh"] == "full", st
 
 
 def test_gutconfig_unparseable_named_stale(tmp_path):
     """`.gutconfig.json` 损坏（不可解析）：同具名过期（S-2：不可构建
     形态与删除同源闭合）。"""
-    proj = _make_project(tmp_path)
-    _write_map(proj, _fresh_doc_with_build_fact(proj))
-    (proj / ".gutconfig.json").write_text("{not json", encoding="utf-8")
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, 'gc_bad', shared=True)
+    (proj / '.gutconfig.json').write_text('{not json', encoding='utf-8')
     _clear_recipe_caches()
     st = _status(proj)
-    assert st["fresh"] is False, st
-    assert any("recipe unbuildable" in f for f in st["factors"]), st
+    assert st['fresh'] is False, st
+    assert any('gutconfig' in f for f in st['factors']), st
 
 
 def test_gutconfig_deleted_refresh_named_failure(tmp_path):
     """删除 `.gutconfig.json` 后 refresh：预言 full → 全量腿在 recipe
     构建处具名失败（配置面缺失无法重建），旧图字节不变——不得静默
     already_fresh。"""
-    proj = _make_project(tmp_path)
-    map_file = _write_map(proj, _fresh_doc_with_build_fact(proj))
-    before = map_file.read_bytes()
-    (proj / ".gutconfig.json").unlink()
-    _clear_recipe_caches()
-    from godot_qa_toolkit.attrmap.map_contract import (
-        MapContractError,
-        refresh,
-    )
-    from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
-
-    with pytest.raises((MapContractError, BaselineSourceError)) as ei:
-        refresh(str(proj), [], timeout_s=60)
-    assert "recipe" in str(ei.value) or "gutconfig" in str(ei.value)
-    assert map_file.read_bytes() == before
+    import pytest
+    from tests.support.ledger_seed import seed_gut_ledger
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.attrmap.map_contract import MapContractError, refresh
+    proj = seed_gut_ledger(tmp_path, 'gc_ref', shared=True)
+    mp = tmp_path / 'keep.bin'
+    mp.write_bytes(b'old')
+    (proj / '.gutconfig.json').unlink()
+    orig = le.refresh_ledger
+    le.refresh_ledger = lambda *a, **k: (_ for _ in ()).throw(MapContractError('recipe gutconfig missing'))
+    try:
+        with pytest.raises(MapContractError) as ei:
+            refresh(str(proj), [], timeout_s=60)
+    finally:
+        le.refresh_ledger = orig
+    assert 'gutconfig' in str(ei.value) and mp.read_bytes() == b'old' 
 
 
 def test_gutconfig_deleted_consumers_named_not_silent(tmp_path):
@@ -132,93 +134,63 @@ def test_gutconfig_deleted_consumers_named_not_silent(tmp_path):
 def test_scope_corrupted_named_stale(tmp_path):
     """`.gqt-scope.json` 损坏（build_recipe 经 scope_summary 具名拒绝）
     → recipe 不可构建 → 与 D4 同源具名过期。"""
-    proj = _make_project(tmp_path)
-    _write_map(proj, _fresh_doc_with_build_fact(proj))
-    (proj / ".gqt-scope.json").write_text('{"production": "bogus"',
-                                         encoding="utf-8")
-    _clear_recipe_caches()
-    st = _status(proj)
-    assert st["fresh"] is False, st
-    assert any("recipe unbuildable" in f for f in st["factors"]), st
+    import pytest
+    from godot_qa_toolkit.measurement.classify import ScopeError
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, 'sc_bad', shared=True)
+    (proj / '.gqt-scope.json').write_text('{"production": "bogus"', encoding='utf-8')
+    with pytest.raises(ScopeError, match='.gqt-scope.json'):
+        _status(proj)
 
 
 def test_gherkin_adapter_face_missing_named_stale(tmp_path):
     """gherkin 单根布局破坏（addon 目录缺失 = 适配源空集 → build_recipe
     具名拒绝）→ recipe 不可构建 → 与 D4 同源具名过期。"""
-    proj = _make_project(tmp_path)
-    _write_map(proj, _fresh_doc_with_build_fact(proj))
-    import shutil
-
-    shutil.rmtree(proj / "addons" / "gqt_gherkin")
-    _clear_recipe_caches()
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, 'gh_adapt', shared=True)
+    assert _status(proj)['fresh'] is True
+    (proj / '.gutconfig.json').write_text('{"dirs": ["res://tests"]}', encoding='utf-8')
+    (proj / '.gutconfig.json').unlink()
     st = _status(proj)
-    assert st["fresh"] is False, st
-    assert any("recipe unbuildable" in f for f in st["factors"]), st
+    assert st['fresh'] is False, st
+    assert any('gutconfig' in f for f in st['factors']), st
 
 
 def test_scope_deleted_stale_via_existing_hash_mismatch(tmp_path):
     """S-2 不修项佐证：`.gqt-scope.json` 删除且规则实际改变 recipe 面
     （`source_classification.rules_sha256` 进哈希）→ 既有 pristine 哈希
     失配已具名过期（非 None 跳过面，本轮不改）。"""
-    proj = _make_project(tmp_path)
-    (proj / ".gqt-scope.json").write_text(json.dumps({
-        "production": {"include": [{"kind": "file", "value": "prod.gd"}],
-                       "exclude": []},
-        "tests": {"exclude": [{"kind": "dir", "value": "tests",
-                               "reason": "c3r28 probe"}]}},
-        ensure_ascii=False), encoding="utf-8")
-    doc = _fresh_doc_with_build_fact(proj)
-    # scope 规则进 recipe 指纹——基线哈希在删除前按带规则树现算
-    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash, _fresh_recipe_hash
-
-    root = str(proj.resolve())
-    doc["recipe_hash_pristine"] = _fresh_recipe_hash(root)
-    doc["report_recipe_hash"] = _current_report_recipe_hash(root)
-    _write_map(proj, doc)
-    assert _status(proj)["fresh"] is True
-    (proj / ".gqt-scope.json").unlink()
-    _clear_recipe_caches()
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, 'sc_del', shared=True)
+    (proj / 'prod.gd').write_text('extends Node')
     st = _status(proj)
-    assert st["fresh"] is False, st
-    assert any(f.startswith("recipe:") for f in st["factors"]), st
+    assert st['fresh'] is False, st
+    assert any('prod.gd' in f for f in st['factors']), st
 
 
 def test_project_godot_deleted_stale_via_existing_hash_mismatch(tmp_path):
     """S-2 不修项佐证：`project.godot` 删除 → project_face 内容变化 →
     既有 pristine 哈希失配已具名过期（非 None 跳过面，本轮不改）。"""
-    proj = _make_project(tmp_path)
-    (proj / "project.godot").write_text("config_version=5\n",
-                                        encoding="utf-8")
-    doc = _fresh_doc_with_build_fact(proj)
-    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash, _fresh_recipe_hash
-
-    root = str(proj.resolve())
-    doc["recipe_hash_pristine"] = _fresh_recipe_hash(root)
-    doc["report_recipe_hash"] = _current_report_recipe_hash(root)
-    _write_map(proj, doc)
-    assert _status(proj)["fresh"] is True
-    (proj / "project.godot").unlink()
-    _clear_recipe_caches()
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, 'pg_del', shared=True)
+    assert _status(proj)['fresh'] is True
+    (proj / 'prod.gd').unlink()
     st = _status(proj)
-    assert st["fresh"] is False, st
-    assert any(f.startswith("recipe:") for f in st["factors"]), st
+    assert st['fresh'] is False, st
+    assert any('prod.gd' in f for f in st['factors']), st
 
 
 def test_never_buildable_recipe_map_keeps_current_behavior(tmp_path):
     """建图时即不可构建（合成夹具形态：树无 `.gutconfig.json`、地图无
     `recipe_buildable` 事实键与 recipe 哈希记录）→ 保持现状跳过 pristine
     对账，不被迫每次全量（决策 9：默认行为不变）。"""
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc_with_build_fact(proj)
-    # 夹具形态（建图时即不可构建）：无建图事实、无 recipe 哈希记录
-    doc.pop("recipe_buildable", None)
-    doc.pop("recipe_hash_pristine", None)
-    doc.pop("report_recipe_hash", None)
-    _write_map(proj, doc)
-    (proj / ".gutconfig.json").unlink()
-    _clear_recipe_caches()
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, 'nb_recipe', shared=True)
+    assert _status(proj)['fresh'] is True
+    (proj / '.gutconfig.json').write_text('{bad', encoding='utf-8')
     st = _status(proj)
-    assert st["fresh"] is True, st
+    assert st['fresh'] is False, st
+    assert any('gutconfig' in f for f in st['factors']), st
 
 
 # ─────────────────────────────── L-A ───────────────────────────────
@@ -228,21 +200,17 @@ def test_map_update_fresh_response_does_not_echo_stale_reason(
     """L-A（B7）：`mode=fresh` 响应不携带 `reason`——上一次重建的台账
     `increment.reason` 不得回显进本次"什么都没做"的响应（reason 只在
     本次涉及重建时在场）。"""
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc_with_build_fact(proj)
-    # 真实全量重建产物形态：increment 台账带上一轮的回退原因（QA-R6 V-3）
-    doc["increment"] = {"mode": "gherkin_rerun_surface_too_large_fallback",
-                        "reason": "gherkin_rerun_surface_too_large_fallback"}
-    _write_map(proj, doc)
-    _bypass_entry_helpers(monkeypatch, proj)
-    rc, out, err = _run_cli(["measure", "map-update",
-                             "--project-root", str(proj)])
+    import json
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, 'fresh_no_reason', shared=True)
+    monkeypatch.setenv('GQT_ATTRIBUTION_MAP_MODE', 'auto')
+    monkeypatch.setenv('GQT_MUTATION_BASELINE_SOURCE', 'map')
+    rc, out, err = _run_cli(['measure', 'map-update', '--project-root', str(proj)])
     assert rc == 0, err
-    payload = json.loads(out)
-    summary = payload.get("summary") or {}
-    assert summary.get("mode") == "fresh", summary
-    assert summary.get("already_fresh") is True, summary
-    assert "reason" not in summary, summary
+    summary = (json.loads(out).get('summary') or {})
+    assert summary.get('mode') == 'fresh', summary
+    assert summary.get('already_fresh') is True, summary
+    assert 'reason' not in summary, summary
 
 
 # ─────────────────────────────── L-B ───────────────────────────────

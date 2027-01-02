@@ -7,7 +7,7 @@ M3 落的兼容面钉改写为**反向钉**——旧名字不再可导入，且�
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_benchmarks_all_info,//:cat_src_all_info,//:cat_tests_all_info
 
 import importlib
 import importlib.util

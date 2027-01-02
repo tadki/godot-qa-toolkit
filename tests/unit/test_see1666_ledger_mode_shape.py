@@ -83,9 +83,11 @@ class TestRenewalLedgerEventSync:
         (project / "src_game" / "calc.gd").write_text(
             "extends RefCounted\nfunc add(a: int, b: int) -> int:\n"
             "\treturn a + b\n", encoding="utf-8")
-        map_path = _P(write_map(project, {"src_game/calc.gd":
-                                          ["test_x.gd::test_ok"]}))
-        doc = json.loads(map_path.read_text(encoding="utf-8"))
+        from godot_qa_toolkit.attrmap import ledger_projection as lp
+
+        write_map(project, {"src_game/calc.gd": ["test_x.gd::test_ok"]})
+        map_path = _P(project / ".qa-cache" / "attribution-map.json")
+        doc = lp.project_legacy_doc(str(project))
         doc["increment"] = {"mode": "full", "reason": REASON,
                             "rerun_scripts": [], "dropped_scripts": [],
                             "increments_since_full": 0}

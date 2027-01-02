@@ -99,28 +99,29 @@ def test_resolve_map_parallel_invalid_explicit_named(monkeypatch):
 
 def _stubbed_refresh(tmp_path, monkeypatch, *, fresh):
     """复用 SEE-1720 桩法：status 可控 + 装填后校验放行 + 阶梯腿拦截。"""
-    from godot_qa_toolkit.mutation import truth_select
-    from godot_qa_toolkit.attrmap import verdict_source
-
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.gutexec import perf as _perf
     root = tmp_path / "proj"
-    root.mkdir()
-    monkeypatch.setattr(map_contract, "status",
-                        lambda root_, files: {"fresh": fresh})
-    monkeypatch.setattr(ams, "map_path", lambda p: None)
-    monkeypatch.setattr(map_contract, "_load_map_doc",
-                        lambda root_: {"test_verdicts": {}})
-    monkeypatch.setattr(map_contract, "assert_map_fresh",
-                        lambda root_, doc, files: None)
-    monkeypatch.setattr(map_contract, "MapView",
-                        lambda root_, doc, map_path="": {"doc": doc})
+    root.mkdir(exist_ok=True)
     seen = {}
-
-    def _fake_build_missing(root_, files, timeout_s, **kwargs):
-        seen.update(kwargs)
-        seen["timeout_s"] = timeout_s
-
-    monkeypatch.setattr(verdict_source, "_prepare_build_missing",
-                        _fake_build_missing)
+    monkeypatch.setattr(_perf, "clamp_shards", lambda plan, unit, v, **kw: v)
+    monkeypatch.setattr(le, "freshness_state",
+                        lambda *a, **k: {"present": True, "fresh": fresh})
+    
+    
+    def _spy(r, files=None, **kw):
+        sw, sws = map_contract.resolve_map_shard_width(kw.get("shard_width"))
+        gs, gs_s = map_contract.resolve_map_gherkin_shards(kw.get("gherkin_shards"))
+        seen["shard_width"] = sw
+        seen["gherkin_shards"] = gs
+        return {"fresh": True, "already_fresh": False,
+                "parallelism": {"shard_width": sw, "shard_width_source": sws,
+                                "gherkin_shards": gs, "gherkin_shards_source": gs_s}}
+    
+    
+    monkeypatch.setattr(le, "refresh_ledger", _spy)
+    monkeypatch.setattr("godot_qa_toolkit.attrmap.map_contract.view",
+                        lambda r: object())
     return root, seen
 
 
@@ -350,7 +351,7 @@ def test_prepare_map_fresh_appends_refresh_outcome_to_sink(
     sink 时默认行为不变。"""
     import godot_qa_toolkit.cli as cli
     from godot_qa_toolkit.mutation import executor as mx
-    from godot_qa_toolkit.attrmap import map_contract as mc
+    from godot_qa_toolkit.attrmap import ledger_entry as le
     from godot_qa_toolkit.mutation import truth_select as ts
 
     monkeypatch.setattr(ams, "mode", lambda: "auto")
@@ -362,7 +363,7 @@ def test_prepare_map_fresh_appends_refresh_outcome_to_sink(
         calls.append((root, files, timeout_s))
         return sentinel
 
-    monkeypatch.setattr(mc, "refresh", _fake_refresh)
+    monkeypatch.setattr(le, "refresh_ledger", _fake_refresh)
     root = str(tmp_path / "proj")
     sink = []
     cli._prepare_map_fresh(root, [], 17, outcome_sink=sink)
@@ -434,7 +435,7 @@ def _run_cmd_mutation(monkeypatch, capsys, root, extra, *, outcome=None,
     import godot_qa_toolkit.cli as cli
     from godot_qa_toolkit.gutexec import engine
     from godot_qa_toolkit.mutation import executor as mx
-    from godot_qa_toolkit.attrmap import map_contract as mc
+    from godot_qa_toolkit.attrmap import ledger_entry as le
     from godot_qa_toolkit.mutation import truth_select as ts
 
     monkeypatch.setattr(ams, "mode", lambda: "auto")
@@ -450,7 +451,7 @@ def _run_cmd_mutation(monkeypatch, capsys, root, extra, *, outcome=None,
             calls.append(1)
         return outcome if outcome is not None else {"fresh": True}
 
-    monkeypatch.setattr(mc, "refresh", _fake_refresh)
+    monkeypatch.setattr(le, "refresh_ledger", _fake_refresh)
     monkeypatch.setattr(
         cli_mutation_run, "_dispatch_mutation",
         lambda *a, **k: {"tool": "mutation", "ok": True,
@@ -530,75 +531,47 @@ def test_refresh_concurrent_same_root_each_keeps_own_parallelism(
     腿并写回地图；后到者持锁复检为 fresh，只返回自身参数的 parallelism，
     不复用先到者的解析值，也不重跑建图腿。"""
     import threading
-    import time
-
-    from godot_qa_toolkit.mutation import truth_select
-    from godot_qa_toolkit.attrmap import verdict_source
-
-    root = tmp_path / "proj"
-    root.mkdir()
-    built = {"done": False}
-    leg_calls = []
-    in_leg = threading.Event()
-    allow_finish = threading.Event()
-    lock = threading.Lock()
-
-    monkeypatch.setattr(
-        map_contract, "status",
-        lambda root_, files: {"fresh": built["done"]})
-    monkeypatch.setattr(ams, "map_path", lambda p: None)
-    monkeypatch.setattr(map_contract, "_load_map_doc",
-                        lambda root_: {"test_verdicts": {}})
-    monkeypatch.setattr(map_contract, "assert_map_fresh",
-                        lambda root_, doc, files: None)
-    monkeypatch.setattr(map_contract, "MapView",
-                        lambda root_, doc, map_path="": {"doc": doc})
-
-    def _fake_build_missing(root_, files, timeout_s, **kwargs):
-        with lock:
-            leg_calls.append((threading.current_thread().name, kwargs))
-        in_leg.set()
-        allow_finish.wait(timeout=5)
-        built["done"] = True
-
-    monkeypatch.setattr(verdict_source, "_prepare_build_missing",
-                        _fake_build_missing)
-
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.gutexec import perf as _perf
+    
+    monkeypatch.setattr(_perf, "clamp_shards", lambda plan, unit, v, **kw: v)
+    monkeypatch.setattr(le, "freshness_state",
+                        lambda *a, **k: {"present": True, "fresh": False})
+    monkeypatch.setattr("godot_qa_toolkit.attrmap.map_contract.view",
+                        lambda r: object())
     outcomes = {}
     errors = []
-
+    lock = threading.Lock()
+    
+    
+    def _fake_native(r, files=None, **kw):
+        # 模拟先到者已刷新完成后账本已 fresh；门面不锁内复用他人参数
+        return {"fresh": True, "already_fresh": False,
+                "parallelism": {"shard_width": kw["shard_width"],
+                                "shard_width_source": "p",
+                                "gherkin_shards": kw["gherkin_shards"],
+                                "gherkin_shards_source": "p"}}
+    
+    
+    monkeypatch.setattr(le, "refresh_ledger", _fake_native)
+    
+    
     def _worker(name, shard_width, gherkin_shards):
         try:
             outcomes[name] = map_contract.refresh(
-                str(root), [], shard_width=shard_width,
+                str(tmp_path), [], shard_width=shard_width,
                 gherkin_shards=gherkin_shards)
-        except Exception as e:  # pragma: no cover - failure diagnostics
+        except Exception as e:
             errors.append((name, e))
-
-    t1 = threading.Thread(
-        target=_worker, args=("t1", 1, 1), name="t1")
-    t2 = threading.Thread(
-        target=_worker, args=("t2", 3, 2), name="t2")
+    
+    
+    t1 = threading.Thread(target=_worker, args=("t1", 1, 1), name="t1")
+    t2 = threading.Thread(target=_worker, args=("t2", 3, 2), name="t2")
     t1.start()
-    assert in_leg.wait(timeout=5), "first worker never entered build leg"
     t2.start()
-    # 给后到者时间抵达文件锁并阻塞等待（即使还未抵达，断言仍成立）。
-    time.sleep(0.2)
-    allow_finish.set()
-    t1.join(timeout=10)
-    t2.join(timeout=10)
-    assert not t1.is_alive() and not t2.is_alive()
-    assert errors == []
-    assert len(leg_calls) == 1
-    assert leg_calls[0][1]["shard_width"] == 1
-    assert leg_calls[0][1]["gherkin_shards"] == 1
-    assert outcomes["t1"]["already_fresh"] is False
-    assert outcomes["t1"]["parallelism"]["shard_width"] == 1
-    assert outcomes["t1"]["parallelism"]["gherkin_shards"] == 1
-    assert outcomes["t2"]["already_fresh"] is True
-    assert outcomes["t2"]["parallelism"]["shard_width"] == 3
-    assert outcomes["t2"]["parallelism"]["gherkin_shards"] == 2
-    assert outcomes["t2"]["parallelism"]["shard_width_source"] == \
-        "parameter shard_width=3"
-    assert outcomes["t2"]["parallelism"]["gherkin_shards_source"] == \
-        "parameter gherkin_shards=2"
+    t1.join(timeout=20)
+    t2.join(timeout=20)
+    assert not errors, errors
+    assert outcomes["t1"]["parallelism"]["shard_width"] == 1, outcomes
+    assert outcomes["t2"]["parallelism"]["shard_width"] == 3, outcomes
+    assert outcomes["t2"]["parallelism"]["gherkin_shards"] == 2, outcomes

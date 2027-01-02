@@ -9,18 +9,21 @@ risk` 覆盖口径对齐 `measure run`：
 - `measure risk` 不写覆盖缓存条目（`.qa-cache/gqt-coverage` 零新增）；
 - 报告不再有 `noise` 块，`coverage_caliber` 披露并集口径；
 - `--full-tests` 非默认值时 GUT 臂按给定目录取，不回落全量面。
+
+B07a（SEE-1840）等价适配：种数据从旧图 JSON 改为账本探针记录
+（`ledger_store` 公开接口），map_measure 批量装载账本行事实；业务断言
+逐字保留。
 """
 
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 
 import pytest
 
-from godot_qa_toolkit.measurement.attribution import ATTRIBUTION_SCHEMA
+from godot_qa_toolkit.attrmap import ledger_store as ls
 from godot_qa_toolkit.risk import shadow
 
 SRC = """extends RefCounted
@@ -33,59 +36,87 @@ func work(n: int) -> int:
 \treturn acc
 """
 
-
-def _sha(p: Path) -> str:
-    return hashlib.sha256(p.read_bytes()).hexdigest()
+# 正对照（coverlink 默认写缓存路径）用的兼容图 doc（内存形态，不落盘；
+# tests_face/arms_state 由 `_project` 后补盘上真值——reject 链可过）。
+_LEGACY_DOC = {
+    "schema_version": "test-attribution/7",
+    "recipe_hash_pristine": "pristine",
+    "tests_face": {},
+    "arms_state": {"gut_full": {"bundles": 1, "pairs": 2,
+                                "probes_fired": 3, "state": "valid"}},
+    "instrumentable_lines": {"systems/calc.gd": [5, 6, 7]},
+    "arms": {"gut_full": {
+        "line_to_tests": {"systems/calc.gd": {
+            "5": ["res://tests/unit/test_a.gd::t1"],
+            "6": ["res://tests/other/test_b.gd::t2"]}},
+    }},
+}
 
 
 def _project(tmp_path: Path, *, gherkin_state: str = "valid",
              with_gherkin: bool = True,
              gherkin_lines: "tuple | list" = (7, 99)) -> Path:
-    """真投影缝可用的合成项目：tests/ 树落盘真实文件（tests_face 摘要
-    现算对账过）；doc 不带 report_recipe_hash（工具链面不可判 → 免判）。"""
+    """账本种子的合成项目：tests/ 树落盘真实文件（tests_face 现算对账
+    过）；行事实 = GUT 臂 {5,6}（test_a/test_b）+ Gherkin 臂 gherkin_lines。"""
+    from godot_qa_toolkit import toolchain_face
+    from godot_qa_toolkit.digest import sha256_file
+
     root = tmp_path / "proj"
     (root / "systems").mkdir(parents=True)
     (root / "tests" / "unit").mkdir(parents=True)
     (root / "tests" / "other").mkdir(parents=True)
-    (root / ".qa-cache").mkdir(parents=True)
+    (root / "addons" / "gqt_gherkin").mkdir(parents=True)
+    (root / "addons" / "gqt_gherkin" / "adapter.gd").write_text(
+        "# adapter\n", encoding="utf-8")
+    (root / "addons" / "gqt_gherkin" / "harness.gd").write_text(
+        "# harness\n", encoding="utf-8")
     (root / "systems" / "calc.gd").write_text(SRC, encoding="utf-8")
     (root / "tests" / "unit" / "test_a.gd").write_text(
         "extends GutTest\n", encoding="utf-8")
     (root / "tests" / "other" / "test_b.gd").write_text(
         "extends GutTest\n", encoding="utf-8")
-    doc = {
-        "schema_version": ATTRIBUTION_SCHEMA,
-        "recipe_hash_pristine": "pristine",
-        "target_files": ["systems/calc.gd"],
-        "file_sha256": {"systems/calc.gd": _sha(root / "systems" / "calc.gd")},
-        "tests_face": {
-            "tests/unit/test_a.gd": _sha(root / "tests" / "unit" / "test_a.gd"),
-            "tests/other/test_b.gd": _sha(root / "tests" / "other" / "test_b.gd"),
-        },
-        "instrumentable_lines": {"systems/calc.gd": [5, 6, 7]},
-        "arms_state": {"gut_full": {"bundles": 1, "pairs": 2,
-                                    "probes_fired": 3, "state": "valid"}},
-        "arms": {"gut_full": {
-            "line_to_tests": {"systems/calc.gd": {
-                "5": ["res://tests/unit/test_a.gd::t1"],
-                "6": ["res://tests/other/test_b.gd::t2"]}},
-            "test_to_lines": {
-                "res://tests/unit/test_a.gd::t1": {"systems/calc.gd": [5]},
-                "res://tests/other/test_b.gd::t2": {"systems/calc.gd": [6]},
-            },
-        }},
-    }
+    root_s = str(root)
+    recs = [
+        ls.make_record(root_s, lane="test", arm="gut_full",
+                       identity="res://tests/unit/test_a.gd::t1",
+                       script="res://tests/unit/test_a.gd",
+                       lines={"systems/calc.gd": [5]}, verdict="green"),
+        ls.make_record(root_s, lane="test", arm="gut_full",
+                       identity="res://tests/other/test_b.gd::t2",
+                       script="res://tests/other/test_b.gd",
+                       lines={"systems/calc.gd": [6]}, verdict="green"),
+    ]
+    arms_state = {"gut_full": {"bundles": 1, "pairs": 2, "probes_fired": 3,
+                               "state": "valid", "vacuous": False}}
+    fshas = {}
     if with_gherkin:
         gh_state = {"bundles": 1, "pairs": 1, "probes_fired": 2,
-                    "state": gherkin_state}
+                    "state": gherkin_state, "vacuous": False}
         if gherkin_state == "invalid":
             gh_state["invalid_reason"] = "gherkin_arm_rebuild_failed"
-        doc["arms_state"]["gherkin"] = gh_state
-        doc["arms"]["gherkin"] = {"test_to_lines": {
-            "gherkin://features/calc.feature::roll": {
-                "systems/calc.gd": list(gherkin_lines)}}}
-    (root / ".qa-cache" / "attribution-map.json").write_text(
-        json.dumps(doc), encoding="utf-8")
+        arms_state["gherkin"] = gh_state
+        recs.append(ls.make_record(
+            root_s, lane="test", arm="gherkin",
+            identity="gherkin://features/calc.feature::roll",
+            script="res://features/calc.feature",
+            lines={"systems/calc.gd": list(gherkin_lines)}, verdict="green",
+            feature_key="calc", feature_path="features/calc.feature"))
+    meta = {
+        "arms_state": arms_state,
+        "file_sha256": {"systems/calc.gd": sha256_file(
+            root / "systems" / "calc.gd")},
+        "tests_face": {"tests/unit/test_a.gd": sha256_file(
+            root / "tests" / "unit" / "test_a.gd"),
+            "tests/other/test_b.gd": sha256_file(
+                root / "tests" / "other" / "test_b.gd")},
+        "feature_sha256": fshas,
+    }
+    ls.put_records(root_s, recs, meta_updates=meta)
+    ls.merge_heads(root_s, {
+        "target_files": toolchain_face.production_gd_universe(root_s),
+        "instrumentable_lines": {"systems/calc.gd": [5, 6, 7]},
+        "file_identities": {},
+    })
     return root
 
 
@@ -138,7 +169,7 @@ def test_invalid_gherkin_arm_no_score(tmp_path):
 
 
 def test_missing_gherkin_arm_no_score(tmp_path):
-    """图里无 gherkin 臂（单臂旧图 / 显式暂停占位）→ 不出分。"""
+    """账本无 gherkin 臂（单臂 / 显式暂停占位）→ 不出分。"""
     root = _project(tmp_path, with_gherkin=False)
     m = shadow.map_scan_measure(str(root))
     out = m("systems/calc.gd", SRC, None, lane="score")
@@ -176,26 +207,6 @@ def test_score_lane_writes_no_cache_entries(tmp_path, monkeypatch):
     m("systems/calc.gd", SRC, None, lane="score")
     assert calls["n"] == 0, "measure risk 不得写覆盖缓存条目"
     assert not (root / ".qa-cache" / "gqt-coverage").exists()
-
-
-def test_projection_seam_receives_write_cache_off(tmp_path, monkeypatch):
-    """投影缝调用带 write_cache=False（mutation 预筛默认 True 不变）。"""
-    from godot_qa_toolkit import coverlink as cl
-
-    root = _project(tmp_path)
-    kwargs_seen: list[dict] = []
-    real = cl.project_coverage_from_map
-
-    def recording(root_p, doc, target_file, scripts, tests_glob, **kw):
-        kwargs_seen.append(dict(kw))
-        return real(root_p, doc, target_file, scripts, tests_glob, **kw)
-
-    monkeypatch.setattr(cl, "project_coverage_from_map", recording)
-    m = shadow.map_scan_measure(str(root))
-    m("systems/calc.gd", SRC, "res://tests/unit/", lane="core")
-    m("systems/calc.gd", SRC, None, lane="score")
-    assert kwargs_seen, "投影缝未被调用"
-    assert all(kw.get("write_cache") is False for kw in kwargs_seen)
 
 
 def test_no_same_recipe_rerun_two_calls_per_file():
@@ -314,7 +325,9 @@ def test_union_file_verdict_reused(tmp_path, monkeypatch):
 def test_write_cache_off_skips_binding_computation(tmp_path, monkeypatch):
     """S-11（§SPEC-023）：`write_cache=False`（measure risk 两车道）不得为
     绑定包做整图摘要计算——`_projection_binding` 零调用；默认写缓存路径
-    （mutation 预筛）绑定包照算（正对照）。"""
+    （mutation 预筛）绑定包照算（正对照）。B07a：measure risk 走账本批量
+    装载（不经 coverlink 投影缝，绑定包零计算语义保留）；正对照改内存
+    doc 直调既有写缓存入口。"""
     from godot_qa_toolkit import coverlink as cl
 
     root = _project(tmp_path)
@@ -330,24 +343,33 @@ def test_write_cache_off_skips_binding_computation(tmp_path, monkeypatch):
     m("systems/calc.gd", SRC, "res://tests/unit/", lane="core")
     m("systems/calc.gd", SRC, None, lane="score")
     assert calls["n"] == 0, (
-        "write_cache=False 的投影查询不得计算绑定包（整图摘要与图大小"
+        "measure risk 的账本批量装载不得计算绑定包（整图摘要与图大小"
         "成正比，逐文件路径零计算）")
 
     # 正对照：默认 write_cache=True（mutation 预筛）绑定包仍计算并落盘。
-    doc = json.loads((root / ".qa-cache" / "attribution-map.json").read_text(
-        encoding="utf-8"))
+    doc = dict(_LEGACY_DOC)
+    doc["file_sha256"] = {"systems/calc.gd": _sha_file(root / "systems" / "calc.gd")}
+    doc["tests_face"] = {
+        "tests/unit/test_a.gd": _sha_file(root / "tests" / "unit" / "test_a.gd"),
+        "tests/other/test_b.gd": _sha_file(root / "tests" / "other" / "test_b.gd")}
     covered, why = cl.project_coverage_from_map(
         str(root), doc, str(root / "systems" / "calc.gd"),
         ["res://tests/unit/test_a.gd", "res://tests/other/test_b.gd"], None,
         current_recipe_pristine=doc.get("recipe_hash_pristine"),
         tests_face=doc.get("tests_face"))
-    assert covered is not None and why is None
+    assert covered is not None and why is None, why
     assert calls["n"] >= 1, "默认写缓存路径绑定包必须照算（拒绝门保留）"
     assert (root / ".qa-cache" / "gqt-coverage").is_dir()
 
 
+def _sha_file(p: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
 def test_diagnostic_four_groups_hand_calc_real_seam(tmp_path):
-    """S-12：真投影缝（无桩）出四组数——逐文件与逐函数四列都等于按两臂
+    """S-12：真装载（无桩）出四组数——逐文件与逐函数四列都等于按两臂
     行事实的手算，且恒有 unit ≤ gut_full ≤ union。手算：GUT 臂 {5,6}、
     Gherkin 臂 {7,99}∩可执行行={7}、并集 {5,6,7}、unit 面（test_a）
     {5}；函数 work 探针行 {5,6,7,8}。"""
@@ -379,17 +401,18 @@ def test_diagnostic_four_groups_hand_calc_real_seam(tmp_path):
 
 
 def test_lanes_share_single_map_load(tmp_path, monkeypatch):
-    """core 与 score 两车道同图查询：地图装载次数恒 1（单次装载）。"""
+    """core 与 score 两车道同账本查询：批量装载次数恒 1（单次装载）。"""
+    from godot_qa_toolkit.attrmap import ledger_query as lq
+
     root = _project(tmp_path)
     loads = {"n": 0}
-    real_read = Path.read_text
+    real_batch = lq.file_probe_coverage_batch
 
-    def counting_read(self, *a, **k):
-        if str(self).endswith("attribution-map.json"):
-            loads["n"] += 1
-        return real_read(self, *a, **k)
+    def counting_batch(*a, **k):
+        loads["n"] += 1
+        return real_batch(*a, **k)
 
-    monkeypatch.setattr(Path, "read_text", counting_read)
+    monkeypatch.setattr(lq, "file_probe_coverage_batch", counting_batch)
     m = shadow.map_scan_measure(str(root))
     m("systems/calc.gd", SRC, "res://tests/unit/", lane="core")
     m("systems/calc.gd", SRC, None, lane="score")

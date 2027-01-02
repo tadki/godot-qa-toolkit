@@ -74,7 +74,6 @@ from godot_qa_toolkit.mutation.reporting import (
     classify_worker_leg, line_text_of,)
 from godot_qa_toolkit.gutexec.engine import GlobalGodotGate
 from godot_qa_toolkit.mutation.diffengine import make_entry
-from godot_qa_toolkit.coverlink import selection_map_path
 from godot_qa_toolkit.mutation.planner import dry_run_estimate, plan_execution
 from godot_qa_toolkit.mutation.progress import make_reporter
 from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2

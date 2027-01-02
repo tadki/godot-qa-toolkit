@@ -33,8 +33,8 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         ":instrument",
-        "//src/godot_qa_toolkit:coverlink",
         "//src/godot_qa_toolkit:map_error_types",
+        "//src/godot_qa_toolkit:map_facts",
         "//src/godot_qa_toolkit:source_io",
         "//src/godot_qa_toolkit/gutexec",
     ],
@@ -65,7 +65,6 @@ py_library(
         ":mapping",
         ":model",
         ":probe",
-        "//src/godot_qa_toolkit:map_error_types",
         "//src/godot_qa_toolkit:source_io",
         "//src/godot_qa_toolkit:timing",
         "//src/godot_qa_toolkit/gutexec",
@@ -82,12 +81,35 @@ py_library(
     deps = ["//src/godot_qa_toolkit:digest"],
 )
 
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "py_tree",
     srcs = glob(
         ["*.py"],
         allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
     ),
     visibility = ["//:__subpackages__"],
 )

@@ -385,7 +385,7 @@ def test_budget_wait_timeout_named_envelope(serial_project, monkeypatch,
                       "reason": "budget_wait_timeout"},
         "limits": {"wait_s": 1, "gate_wait_s": 60, "wait_source": "x"},
         "replan": {"interval_s": 30, "grow_dwell_s": 60},
-        "quota": {"mem_mib": 0, "cpu_weight": 0, "reserve_mib": 2354,
+        "quota": {"mem_mib": 0, "cpu_weight": 0, "reserve_mib": 2354,  # pin: implementation-behavior: 串行等价预算超时信封配额预留 2354 权重 12
                   "cpu_cap_weight": 12},
         "telemetry": {"sampled_at": 1.0, "ttl_s": 1.0,
                       "mem_total_mib": 19611, "mem_available_mib": 100,

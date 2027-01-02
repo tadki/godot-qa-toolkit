@@ -29,6 +29,10 @@ def _load_rule_module():
 
 def _collect_counts():
     """进程内跑 pytest 收集（不派生进程），按文件统计收集条数。"""
+    # 裸跑（判据命令只给 PYTHONPATH=src/）时仓根不在 sys.path，tests/ 下
+    # 模块级 `from tools.lint...` 的测试文件收集即 ModuleNotFoundError；
+    # 仓根由本脚本自定位（REPO_ROOT），与计数/上限判定规则无关。
+    sys.path.insert(0, str(REPO_ROOT))
     import pytest
 
     counts: "dict[str, int]" = {}

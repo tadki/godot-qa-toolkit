@@ -14,16 +14,17 @@ SEE-1819 返修 1（H1）：宏回到薄封装——
 「改哪儿跑哪儿」废掉）。`data` 按真实读取挂在读取它的测试/helper 上：
 见各测试 BUILD 或 `//tests:data_*` helper 目标。
 
-注意：Starlark 无法读仓库文件，KOL / 纯真机 / 扫描 / CLI / 补挂名单以显式
-常量维护（`KOL_TARGET_LABELS` 在本文件，其余见 `bazel/test_tables.bzl`；
-与 `bazel/kol_targets_see1819.txt` 等清单一致，由 manifest_test 核对）。
+注意：Starlark 无法读仓库文件，`REAL_GODOT_LABELS` 由生成器
+`gen_repo_filegroups.py` 从测试标记派生（生成于 `bazel/test_tables.bzl`，check_stale 保鲜）；
+`KOL_TARGET_LABELS` 在本文件并与 `bazel/kol_targets_see1819.txt` 双向核验。
+CLI 子进程载体与动态 import 模块依赖由各测试 `.py` 的 `# gazelle:include_dep` 自声明。
 """
 
 load("@rules_python//python:pytest_test.bzl", _official_pytest_test = "pytest_test")
-load("//bazel:test_tables.bzl", "REAL_GODOT_LABELS", "SCAN_TEST_LABELS", "CLI_SUBPROC_TEST_LABELS", "EXTRA_DATA_BY_LABEL", "EXTRA_DEPS_BY_LABEL")
+load("//bazel:test_tables.bzl", "REAL_GODOT_LABELS")
 
 # 依赖 KOL 的测试目标（`bazel/kol_targets_see1819.txt` 同源）。
-KOL_TARGET_LABELS = [
+KOL_TARGET_LABELS = [  # pin: implementation-behavior: KOL_TARGET_LABELS 与清单文件双向核验一致故按 Leader 裁决保留 KOL 标签名单
     "//tests/bdd:test_see1288_fork_cli",
     "//tests/bdd:test_see1546_wp1a_kol",
     "//tests/unit:test_complexity_wp1a_see1546",
@@ -34,13 +35,6 @@ KOL_TARGET_LABELS = [
 
 def _matches(label, names):
     return label in names or ("//" + label.split("//", 1)[-1]) in names
-
-
-def _extra_for(label, table):
-    hit = table.get(label)
-    if hit == None:
-        hit = table.get("//" + label.split("//", 1)[-1])
-    return hit if hit != None else []
 
 
 def pytest_test(
@@ -65,8 +59,6 @@ def pytest_test(
     label = str(native.package_relative_label(":" + name))
     is_kol = _matches(label, KOL_TARGET_LABELS)
     is_real = _matches(label, REAL_GODOT_LABELS)
-    is_cli_subproc = _matches(label, CLI_SUBPROC_TEST_LABELS)
-    is_scantest = _matches(label, SCAN_TEST_LABELS)
     is_bdd_pkg = native.package_name() == "tests/bdd"
     full_tags = list(tags) + ["fast"]
     if is_kol:
@@ -78,18 +70,6 @@ def pytest_test(
         full_data = full_data + ["@godot_engine//:godot", "@gut//:gut", "@gut//:gut_cmdln"]
     if is_bdd_pkg:
         full_data = full_data + ["//:gqt_features"]
-    if is_cli_subproc:
-        # P-2：纯子进程调 gqt 的目标把 py_binary 放 data（语义如实：不是
-        # 测试自身的 Python import deps），其 runfiles 带上完整 CLI 树。
-        full_data = full_data + ["//tools/gates:gqt_cli"]
-    if is_scantest:
-        full_data = full_data + [
-            "//:gqt_all_py_tree",
-            "//:gqt_repo_data_tree",
-            "//:gqt_features",
-            "//:github_tree",
-        ]
-    full_data = full_data + _extra_for(label, EXTRA_DATA_BY_LABEL)
     if is_kol:
         full_data = full_data + [
             "//:third_party/kol-232a1580.tar.gz",
@@ -110,7 +90,7 @@ def pytest_test(
         deps = depset(list(deps) + [
             "//src/godot_qa_toolkit:__init__",
             "@pypi//pytest_timeout",
-        ] + _extra_for(label, EXTRA_DEPS_BY_LABEL)).to_list(),
+        ]).to_list(),
         imports = imports,
         tags = full_tags,
         env = dict(env, **{

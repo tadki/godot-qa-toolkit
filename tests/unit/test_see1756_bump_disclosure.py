@@ -9,7 +9,7 @@
   Harden 之间切换」。
 """
 
-import sys
+import sys  # gazelle:include_dep //:cat_docs_all_info
 from pathlib import Path
 
 

@@ -118,6 +118,76 @@ def _str_keyed_map(resp: dict, key: str, conv) -> dict:
     return {str(k): conv(v) for k, v in (resp.get(key) or {}).items()}
 
 
+def _opt_bail_kw(allow_bail: bool) -> dict:
+    return {"allow_bail": False} if allow_bail is False else {}
+
+
+def _apply_req_flags(req: dict, drop_unloadable: bool,
+                     mark_current_test: bool, allow_bail: bool) -> None:
+    if drop_unloadable:
+        req["drop_unloadable"] = True
+    if mark_current_test:
+        req["mark_current_test"] = True
+    if allow_bail is False:
+        req["allow_bail"] = False
+
+
+def _gate_fatal_result(owner, msg: str, leg_no: int) -> "WorkerLegResult":
+    owner._mark_dead(msg)
+    return WorkerLegResult(leg=leg_no, fatal=True, fatal_reason=owner.dead_reason)
+
+
+def open_leg_gate(gate, owner, leg_no: int) -> "WorkerLegResult | None":
+    try:
+        if owner._credit_handle is None:
+            owner._credit_handle = perf.session_resident_slot_acquire(
+                owner.project_root)
+        gate.__enter__()
+        return None
+    except GateWaitTimeoutError as e:
+        return _gate_fatal_result(owner, f"gate_wait_timeout: {e}", leg_no)
+    except perf.EngineSlotDenied as e:
+        return _gate_fatal_result(owner, f"engine_slot_denied: {e}", leg_no)
+    except perf.BudgetWaitTimeoutError as e:
+        return _gate_fatal_result(owner, f"budget_wait_timeout: {e}", leg_no)
+
+
+def _stop_engine_quiet(owner) -> None:
+    try:
+        owner._stop_engine()
+    except Exception:
+        pass
+
+
+def _mark_dead_if_fatal(owner, result) -> None:
+    if result.fatal:
+        owner._mark_dead(result.fatal_reason)
+
+
+def _build_req_skeleton(owner, leg: int, target_res: str, mutant_sha256: str,
+                        closure: list[str], tests_glob: str | None,
+                        tests_recurse: bool | None) -> dict:
+    return {
+        "leg": leg, "target_res": target_res, "mutant_sha256": mutant_sha256,
+        "closure": list(closure), "tests_glob": tests_glob or "res://tests/",
+        "tests_recurse": (owner._tests_recurse(tests_glob)
+                          if tests_recurse is None else tests_recurse),
+    }
+
+
+def _apply_script_seq_req(owner, req: dict, tests_glob: str | None,
+                          tests_scripts, baseline_failures) -> None:
+    if not tests_scripts:
+        return
+    req["tests_scripts"] = [str(s) for s in tests_scripts]
+    req["baseline_failures"] = sorted(baseline_failures or [])
+    from .host_gd import resolve_bail_chunk, resolve_host_wait_ms
+    req["bail_chunk"] = resolve_bail_chunk()
+    req["host_wait_ms"] = (owner._host_wait_resolver(tests_glob)
+                           if owner._host_wait_resolver is not None
+                           else resolve_host_wait_ms())
+
+
 def _leg_result_from_resp(leg: int, resp: dict) -> "WorkerLegResult":
     """腿响应 → ``WorkerLegResult``（``_interpret`` 的构造面拆分，
     radon 棘轮面；SEE-1738 tidy）。取值语义与拆分前逐位一致：``or``
@@ -412,79 +482,37 @@ class WorkerSession:
         grace = max(5, int(self.leg_timeout_s) // 10)
         return max(1, int(self.leg_timeout_s) - grace) * 1000
 
-    def run_leg(self, leg: int, target_res: str, mutant_sha256: str,
-                closure: list[str], tests_glob: str | None,
-                tests_scripts: list[str] | None = None,
+    def run_leg(self, leg: int, target_res: str, mutant_sha256: str, closure: list[str],
+                tests_glob: str | None, tests_scripts: list[str] | None = None,
                 baseline_failures: list[str] | None = None,
                 skip_red_tests: list[tuple[str, str]] | None = None,
-                allow_tests: list | None = None,
-                tests_recurse: bool | None = None,
-                drop_unloadable: bool = False,
-                mark_current_test: bool = False) -> WorkerLegResult:
+                allow_tests: list | None = None, tests_recurse: bool | None = None,
+                drop_unloadable: bool = False, mark_current_test: bool = False,
+                allow_bail: bool = True) -> WorkerLegResult:
         """执行一条 R-C 腿；任何致命形态标记 self.dead 并如实返回。
 
         tests_scripts 在场（SEE-1606 §SPEC-P3 路线 A）= 脚本顺序执行 +
         新增失败早停；缺席 = 既有单次 add_directory/test_scripts 形态。
-
-        drop_unloadable（SEE-1728 工作项 A，gut run 常驻请求专用）：宿主
-        预检命中装载不了的脚本时剔出执行清单继续跑其余脚本（resp 带回
-        scripts_dropped）；缺省 False = mutation 腿的具名 fail-fast 拒片
-        语义不变。
-
-        §SPEC-018：本条腿执行期间持真实仓根槽（含惰性 spawn 与 boot），
-        空闲让出；释放前确保这条腿的引擎已停——超时路径与任何异常路径
-        都先 stop/kill 再放槽，引擎不得在闸外继续跑。同一执行上下文
-        （会话）任一时刻至多一条腿在跑，即至多占 1 槽。
+        drop_unloadable / allow_bail：新参数路径可显式禁 bail 并剔出不可装载脚本；
+        缺省与 mutation 腿逐字节一致。腿执行期间持真实仓根槽，超时/异常先停引擎再放槽。
         """
-        # SEE-1802 2B 返修（高 4，设计 §777）：常驻引擎跨腿驻留——会话
-        # 层在引擎实际拉起前取一位 `Hold.engine("resident")` 槽并跨腿
-        # 持有（后续腿复用不重复 acquire），`_stop_engine` 确认引擎退出
-        # 后按身份幂等归还；per-leg 闸保留既有 GlobalGodotGate 槽闸语义
-        # （签名与 monkeypatch 缝不变，额度已由会话句柄承载）。
         gate_cls = _wc.GlobalGodotGate
         gate_kwargs = ({"wait_timeout_s": resolve_gate_wait_s(
             self.leg_timeout_s)[0]}
             if gate_accepts_wait(gate_cls) else {})
         gate = gate_cls(self.project_root, **gate_kwargs)
-        try:
-            if self._credit_handle is None:
-                self._credit_handle = perf.session_resident_slot_acquire(
-                    self.project_root)
-            gate.__enter__()
-        except GateWaitTimeoutError as e:
-            # SEE-1720 M-6（缩减版）：等槽超限 → 具名 fatal（不裸穿透，
-            # 会话按既有 fatal 语义收口，剩余腿 run_error）
-            self._mark_dead(f"gate_wait_timeout: {e}")
-            return WorkerLegResult(leg=leg, fatal=True,
-                                   fatal_reason=self.dead_reason)
-        except perf.EngineSlotDenied as e:
-            # SEE-1802 2B 返修（高 2/D-002）：credit 耗尽且 extra 补额
-            # 短等让路 → 具名 fatal（不裸穿透、不裸抛 Budget 超时）。
-            self._mark_dead(f"engine_slot_denied: {e}")
-            return WorkerLegResult(leg=leg, fatal=True,
-                                   fatal_reason=self.dead_reason)
-        except perf.BudgetWaitTimeoutError as e:
-            # SEE-1802 2B 返修（高 2）：会话槽位排队超限 → 同型具名
-            # fatal（不裸穿透；R1 等待语义保留，出口具名化）。
-            self._mark_dead(f"budget_wait_timeout: {e}")
-            return WorkerLegResult(leg=leg, fatal=True,
-                                   fatal_reason=self.dead_reason)
+        open_err = open_leg_gate(gate, self, leg)
+        if open_err is not None:
+            return open_err
         try:
             return self._run_leg_gated(
                 leg, target_res, mutant_sha256, closure, tests_glob,
-                tests_scripts=tests_scripts,
-                baseline_failures=baseline_failures,
+                tests_scripts=tests_scripts, baseline_failures=baseline_failures,
                 skip_red_tests=skip_red_tests, allow_tests=allow_tests,
-                tests_recurse=tests_recurse,
-                drop_unloadable=drop_unloadable,
-                mark_current_test=mark_current_test)
+                tests_recurse=tests_recurse, drop_unloadable=drop_unloadable,
+                mark_current_test=mark_current_test, **_opt_bail_kw(allow_bail))
         except BaseException:
-            # 放槽前先停引擎（启动失败/腿中异常等非常规路径——常规超时
-            # 路径在 _run_leg_gated 内自停）。拆异常不得掩盖原始异常。
-            try:
-                self._stop_engine()
-            except Exception:
-                pass
+            _stop_engine_quiet(self)
             raise
         finally:
             gate.__exit__(None, None, None)
@@ -497,38 +525,14 @@ class WorkerSession:
                      allow_tests: list | None,
                      tests_recurse: bool | None,
                      drop_unloadable: bool = False,
-                     mark_current_test: bool = False) -> Path:
+                     mark_current_test: bool = False,
+                     allow_bail: bool = True) -> Path:
         """组装并落盘单腿请求，返回会合响应路径（引擎侧只认固定名
         ``req.json``；单腿串行，无并发面）。"""
         work = Path(self.slot_root) / WORKER_DIRNAME
-        req = {
-            "leg": leg,
-            "target_res": target_res,
-            "mutant_sha256": mutant_sha256,
-            "closure": list(closure),
-            "tests_glob": tests_glob or "res://tests/",
-            # SEE-1627 §SPEC-002/§SPEC-007：递归决策对齐冷通道——full 面
-            # 恒递归（`-ginclude_subdirs`）；`.gd` 单脚本精确；显式目录面
-            # 复刻项目 `.gutconfig.json#include_subdirs`（见 `_tests_recurse`）。
-            # M3 接口增量：显式 tests_recurse 覆盖（Selection.recurse 投影
-            # 面；缺省 None = 既有单源解析，既有调用方零行为）。
-            "tests_recurse": (self._tests_recurse(tests_glob)
-                              if tests_recurse is None else tests_recurse),
-        }
-        if tests_scripts:
-            req["tests_scripts"] = [str(s) for s in tests_scripts]
-            req["baseline_failures"] = sorted(baseline_failures or [])
-            # SEE-1606 §SPEC-PERF1：顺序执行 chunk 大小（env/默认单点解析）。
-            from .host_gd import resolve_bail_chunk, resolve_host_wait_ms
-            req["bail_chunk"] = resolve_bail_chunk()
-            # SEE-1615 §SPEC-HANG：宿主 chunk 等待上限（有界，默认 120s）
-            # §SPEC-019（K-1/K-R11）：按选面推导等待上限（显式 > env > 推导
-            # > 缺省；样本不足沿用 120 秒缺省）。推导器由上层注入（K-R11：
-            # 原实现在本层引用未导入的名字，NameError 被宽泛 except 吞掉
-            # 后回落缺省且无报错——推导永远到不了）。
-            req["host_wait_ms"] = (self._host_wait_resolver(tests_glob)
-                                   if self._host_wait_resolver is not None
-                                   else resolve_host_wait_ms())
+        req = _build_req_skeleton(self, leg, target_res, mutant_sha256, closure,
+                                  tests_glob, tests_recurse)
+        _apply_script_seq_req(self, req, tests_glob, tests_scripts, baseline_failures)
         # §SPEC-021：目录面上限与会话超时同源（--timeout / 自适应派生经
         # leg_timeout_s 下发，不新增旗标）；脚本清单面的 host_wait_ms 通道
         # 不动（宿主脚本面分支忽略本键）。
@@ -537,14 +541,7 @@ class WorkerSession:
         req["skip_red_tests"] = [list(p) for p in (skip_red_tests or [])]
         # SEE-1610 §SPEC-IMPL：test 级 allowlist（[script, name]/[script, "*"]）。
         req["allow_tests"] = [list(p) for p in (allow_tests or [])]
-        # SEE-1728 工作项 A：gut run 常驻请求的预检剔片键（宿主按键分流；
-        # mutation 腿不带键 → 具名 fail-fast 拒片语义不变）。
-        if drop_unloadable:
-            req["drop_unloadable"] = True
-        # SEE-1806 批 6：当前测试标记（宿主按键连五信号；mutation 腿
-        # 不带键 → req 字节形态不变）。
-        if mark_current_test:
-            req["mark_current_test"] = True
+        _apply_req_flags(req, drop_unloadable, mark_current_test, allow_bail)
         req_name = f"req-{leg}-{uuid.uuid4().hex[:8]}.json"
         (work / req_name).write_text(json.dumps(req), encoding="utf-8")
         resp_path = work / "resp.json"
@@ -559,59 +556,45 @@ class WorkerSession:
                        tests_scripts: list[str] | None,
                        baseline_failures: list[str] | None,
                        skip_red_tests: list[tuple[str, str]] | None,
-                       allow_tests: list | None,
-                       tests_recurse: bool | None = None,
-                       drop_unloadable: bool = False,
-                       mark_current_test: bool = False) -> WorkerLegResult:
+                       allow_tests: list | None, tests_recurse: bool | None = None,
+                       drop_unloadable: bool = False, mark_current_test: bool = False,
+                       allow_bail: bool = True) -> WorkerLegResult:
         if not self.dead:
             self.start()  # 惰性启动（同一 run 进程只 spawn 一次）
         if self.dead:
-            return WorkerLegResult(leg=leg, fatal=True,
-                                   fatal_reason=self.dead_reason)
+            return WorkerLegResult(leg=leg, fatal=True, fatal_reason=self.dead_reason)
         self._target_res = target_res  # D-DVP：目标自身 reload 失败 = 位点级 invalid
         resp_path = self._leg_request(
             leg, target_res, mutant_sha256, closure, tests_glob,
             tests_scripts=tests_scripts, baseline_failures=baseline_failures,
             skip_red_tests=skip_red_tests, allow_tests=allow_tests,
-            tests_recurse=tests_recurse,
-            drop_unloadable=drop_unloadable,
-            mark_current_test=mark_current_test)
+            tests_recurse=tests_recurse, drop_unloadable=drop_unloadable,
+            mark_current_test=mark_current_test, **_opt_bail_kw(allow_bail))
         t_wait = _wc.time.monotonic()
         resp = self._await_resp(resp_path, leg)
         wait_s = round(_wc.time.monotonic() - t_wait, 6)
         if resp is None:
             if self._host_exit_without_resp(resp_path):
-                # SEE-1728 工作项 B（GQT-021）：宿主未回写响应就退出（预检
-                # quit(5)、会话致命等）——具名 run_error，不得投影成
-                # timeout；只有真等满上限的腿级超时才走下面的 timeout 分支。
+                # SEE-1728 工作项 B（GQT-021）：宿主未回写响应就退出 -> 具名 run_error。
                 rc = (self.state.proc.returncode
                       if self.state.proc is not None else None)
                 self._mark_dead(f"leg {leg} host exited without response "
                                 f"(rc={rc}) — host_exit_no_response")
-                # §SPEC-018：引擎已不在但保险起见同序停一次再放槽。
                 self._stop_engine()
                 return WorkerLegResult(leg=leg, fatal=True,
-                                       fatal_reason=self.dead_reason,
-                                       wait_s=wait_s)
+                                       fatal_reason=self.dead_reason, wait_s=wait_s)
             self._mark_dead(f"leg {leg} response timeout after "
                             f"{self.leg_timeout_s}s (worker hang unrecoverable)")
-            # §SPEC-018：超时腿的引擎仍挂着本腿——必须先停再放槽（与
-            # close 同序），否则引擎在闸外继续跑。
             self._stop_engine()
             return WorkerLegResult(leg=leg, fatal=True, timeout=True,
-                                   fatal_reason=self.dead_reason,
-                                   wait_s=wait_s)
+                                   fatal_reason=self.dead_reason, wait_s=wait_s)
         result = self._interpret(leg, resp)
-        # §SPEC-010（工作项 G）：合流腿日志经公用入口取诊断（与 gut run
-        # 常驻片同源同形）；空日志零条目。
         from . import diagnostics as _diag
         segment = self._leg_log_segment(leg)
         result.gut_diagnostics = _diag.gut_diagnostics(
-            "\n".join(segment[1:]) if segment else "", "",
-            merged_output=True)
+            "\n".join(segment[1:]) if segment else "", "", merged_output=True)
         self.state.legs_run += 1
-        if result.fatal:
-            self._mark_dead(result.fatal_reason)
+        _mark_dead_if_fatal(self, result)
         return result
 
     def _host_exit_without_resp(self, resp_path: Path) -> bool:

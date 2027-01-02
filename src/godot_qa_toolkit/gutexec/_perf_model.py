@@ -321,6 +321,11 @@ PROFILES = {
                     "units": {"engine": {"mib": 2688, "weight": 2,
                                          "engine": 1}},
                     "force_k1": True},
+    # B06c U1 合法 Gherkin 多片分片画像：按 gherkin_shard 单元计价，不继承
+    # gherkin_run 的 force_k1 单引擎限制；既有 PROFILES 键逐字不动。
+    "gherkin_shards": {"base_mib": 1920,
+                       "units": {"gherkin_shard": {"mib": 2688, "weight": 2,
+                                                  "engine": 1}}},
     "gherkin_mutate": {"base_mib": 1920,
                        "units": {"engine": {"mib": 2688, "weight": 2,
                                             "engine": 1}},
@@ -573,17 +578,33 @@ def _plan_clamped_reason(detail, granted_total, requested_total, profile,
 
 
 def build_plan(request, snapshot, committed):
+    from . import measured_budget as mbud
+
+    params = mbud._coerce(request.get("measured_budget_params"))
     entry = request["entry"]
     profile = _profile_of(entry)
+    prior_prices = request.get("prior_prices") or None
+    profile, prior_prices = mbud.apply_profile_overrides(profile, prior_prices, params)
     m_eff, a_eff = _snapshot_envelope(snapshot)
-    reserve = reserve_mib_for(m_eff)
+    reserve = (int(round(float(params.reserve_mib)))
+               if params is not None and params.reserve_mib is not None
+               else reserve_mib_for(m_eff))
     r_mem = int(committed.get("mem_mib", 0))
     u_est = min(int(committed.get("u_mib", 0)), r_mem)
     room_total = max(0, min(m_eff, a_eff + u_est) - reserve - r_mem)
-    lanes = _cpu_allowed_weight(
-        snapshot, committed,
-        max(1, int(next(iter(profile["units"].values()))["weight"])))
-    prior_prices = request.get("prior_prices") or None
+    if params is not None and entry == "extra_engine":
+        # §SPEC-065/D-002 实测预算链路专用构造（不动无 params 的 D-002 静态契约）：
+        # 补额内存已计入宿主每路预算，不被预算池内存二次挤占；CPU 预算上限 =
+        # max(业务预算基线, 已承诺权重) + 预留权重 → 剩余恒 ≥ 补额单份权重，构造保证可批。
+        room_total = max(room_total, 1 << 30)
+    static_w = max(1, int(next(iter(profile["units"].values()))["weight"]))
+    lanes = (mbud.cpu_total_weight_budget(params, committed) if params is not None
+             else _cpu_allowed_weight(snapshot, committed, static_w))
+    if params is not None and entry == "extra_engine":
+        r_cpu_committed = int(committed.get("cpu_weight", 0))
+        w_extra = max(1, int(math.ceil(float(params.per_lane_cpu_cores)))) if params.per_lane_cpu_cores else 1
+        extra_reserve_w = max(2, 2 * w_extra)
+        lanes = max(int(lanes), r_cpu_committed) + extra_reserve_w
     arms_parallel = bool(request.get("arms_parallel", False))
     granted, detail, arms_parallel = _plan_grant(
         profile, request, room_total, lanes, committed,

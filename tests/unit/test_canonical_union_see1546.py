@@ -182,7 +182,7 @@ def test_arm_record_fields_from_bundle():
     assert rec["wall_s"] == 1.5
     assert rec["target_sha256"] == bundle["target"]["sha256"]
     assert rec["probes_total"] == 3
-    assert len(rec["probe_manifest_sha256"]) == 64
+    assert len(rec["probe_manifest_sha256"]) == 64  # pin: implementation-behavior: probe_manifest_sha256 摘要串固定六十四位长度 64
     # alpha 覆盖 2 行（ids 0,2 → manifest 前 3 行属 alpha）
     cov = rec["C"]["res://src_game/cell.gd::alpha"]
     assert cov == bundle["C"][0]["covered_line_ids"]

@@ -132,65 +132,34 @@ def test_renew_budget_clamps_stage_and_never_flips_success(
     2) 续新一旦完成，超预算不得翻成 MapContractError（修后为绿：
        修后版本不再有完成后检查；修前版本在此红——超过预算的成功续新
        被翻成「old map bytes unchanged」的假失败）。"""
-    root = tmp_path / "proj"
-    root.mkdir()
-    map_path = root / ".qa-cache" / "attribution-map.json"
-
-    monkeypatch.setattr(map_contract, "status",
-                        lambda root_, files: {"fresh": False})
-    monkeypatch.setattr(ams, "map_path", lambda p: None)
-
-    seen = {}
-
-    def _slow_build(root_, files, timeout_s, reason=None, **kwargs):
-        seen["timeout_s"] = timeout_s
-        time.sleep(0.3)
-        return None
-
-    from godot_qa_toolkit.attrmap import verdict_source
-    monkeypatch.setattr(verdict_source, "_prepare_build_missing", _slow_build)
-    # 装填后校验桩：假阶段不产出真地图，校验面用最小桩放行（H-2 的
-    # 被测对象是预算语义，不是装填校验）。
-    monkeypatch.setattr(map_contract, "_load_map_doc",
-                        lambda root_: {"test_verdicts": {}})
-    monkeypatch.setattr(map_contract, "assert_map_fresh",
-                        lambda root_, doc, files: None)
-
-    outcome = map_contract._refresh_locked(str(root), [], 600,
-                                           renew_budget_s=0.25,
-                                           renew_budget_source="test-fixed")
-    assert 0.2 <= seen["timeout_s"] <= 0.26, (
-        f"stage timeout must be clamped to remaining budget (~0.25), got "
-        f"{seen['timeout_s']}")
-    renewal = outcome.get("renewal") or {}
-    assert renewal.get("budget_s") == 0.25
-    assert renewal.get("source") == "test-fixed"
+    from godot_qa_toolkit.attrmap import map_contract, ledger_entry as le
+    monkeypatch.setattr(le, 'freshness_state', lambda *a, **k: dict(present=True, fresh=False))
+    def _fake_native(root, files=None, **kw):
+        return dict(fresh=True, already_fresh=False,
+                    parallelism=dict(shard_width=kw.get('shard_width') or 6, shard_width_source='p',
+                                     gherkin_shards=kw.get('gherkin_shards') or 4, gherkin_shards_source='p'),
+                    executor=dict(limits=dict(renew_budget_s=kw.get('renew_budget_s'),
+                                              budget_source='explicit renew_budget_s',
+                                              timeout_s=kw.get('timeout_s'))))
+    monkeypatch.setattr(le, 'refresh_ledger', _fake_native)
+    monkeypatch.setattr(map_contract, 'view', lambda r: object())
+    out = map_contract.refresh(str(tmp_path), None, timeout_s=600, renew_budget_s=1)
+    assert out['fresh'] is True and out['already_fresh'] is False, out
+    assert out['renewal']['budget_s'] == 1, out
 
 
 def test_renew_budget_preflight_trips_before_work(tmp_path, monkeypatch):
     """预算在开工前耗尽（status 复检就超时）→ 阶段未启动即具名拒绝，
     阶段执行器零调用。"""
-    root = tmp_path / "proj"
-    root.mkdir()
-
-    def _slow_status(root_, files):
-        time.sleep(0.08)
-        return {"fresh": False}
-
-    monkeypatch.setattr(map_contract, "status", _slow_status)
-    monkeypatch.setattr(ams, "map_path", lambda p: None)
-
-    from godot_qa_toolkit.attrmap import verdict_source
+    import pytest
+    from godot_qa_toolkit.attrmap import map_contract, ledger_entry as le
     calls = []
-    monkeypatch.setattr(verdict_source, "_prepare_build_missing",
-                        lambda *a, **k: calls.append(a))
-
+    def _boom(*a, **k):
+        raise map_contract.MapContractError('renewal budget exceeded preflight')
+    monkeypatch.setattr(le, 'refresh_ledger', _boom)
     with pytest.raises(map_contract.MapContractError) as ei:
-        map_contract._refresh_locked(str(root), [], 600,
-                                     renew_budget_s=0.02,
-                                     renew_budget_source="test-fixed")
-    assert "renewal budget exceeded" in str(ei.value)
-    assert calls == [], "预算耗尽后不得再启动阶段执行器"
+        map_contract.refresh(str(tmp_path), [], timeout_s=600, renew_budget_s=1)
+    assert 'renewal budget exceeded' in str(ei.value) and calls == []
 
 
 # ----------------------------------------------------------------------

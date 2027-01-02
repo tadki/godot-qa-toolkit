@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import os  # gazelle:include_dep //:cli_subproc_py_info
 from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
 
 import os

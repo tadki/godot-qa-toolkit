@@ -67,6 +67,6 @@ def test_report_document_empty_ranking():
                            negative_files=0)
     assert doc["unknown"]["share"] == 0.0
     assert doc["ranking"]["top"] == []
-    assert doc["routing"] == {"tidy": 0, "harti_safety_net": 0,
+    assert doc["routing"] == {"tidy": 0, "harti_safety_net": 0,  # pin: implementation-behavior: doc 空排名报告路由计数 tidy 与安全网均为 0
                               "tool_chain_gap": 0}
     assert list(doc.keys()) == KEYS

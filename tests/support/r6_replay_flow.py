@@ -255,6 +255,8 @@ def retarget_map_root(proj: Path) -> None:
     """克隆落点迁移（SEE-1684 原子化同款）：map 的 project_root 改写为
     克隆路径——纯路径迁移，不改任何判定字段。"""
     p = proj / ".qa-cache" / "attribution-map.json"
+    if not p.is_file():
+        return
     doc = json.loads(p.read_text(encoding="utf-8"))
     if doc.get("project_root") != str(proj):
         doc["project_root"] = str(proj)
@@ -286,12 +288,14 @@ def _renew(proj: Path, run_cli) -> None:
 
 
 def _verdict_entry(proj: Path, needle: str) -> "dict | None":
-    doc = json.loads(
-        (proj / ".qa-cache" / "attribution-map.json").read_text(
-            encoding="utf-8"))
-    for k, v in (doc.get("test_verdicts") or {}).items():
-        if needle in k:
-            return v
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    for r in le.record_query(str(proj)).get("records") or []:
+        if needle in str(r.get("identity")) and r.get("arm") == "gut_full" and r.get("lane") == "test":
+            out = {"verdict": r.get("verdict"),
+                   "script": r.get("verdict_script") or r.get("script")}
+            if r.get("classification") is not None:
+                out["classification"] = r.get("classification")
+            return out
     return None
 
 
@@ -326,15 +330,18 @@ def steps_case_d(proj: Path, run_cli) -> dict:
     """C3-R8 退回2（原 case_d）：新增脚本通过与失败并存逐测试落表；
     增量 map 与全量重建 map 的 mutation 判定一致且 killed/survived 双侧
     在场。"""
+    import shutil
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    
     (proj / "tests" / "test_r8_mixed.gd").write_text(_GD_MIXED)
     _renew(proj, run_cli)
-    doc = json.loads(
-        (proj / ".qa-cache" / "attribution-map.json").read_text(
-            encoding="utf-8"))
-    tv = doc.get("test_verdicts") or {}
+    tv = {r["identity"]: {"verdict": r.get("verdict")}
+          for r in le.record_query(str(proj)).get("records") or []
+          if r.get("lane") == "test"}
     mixed_pass = _tv_get(tv, "test_r8_mixed.gd::test_mixed_pass")
     mixed_fail = _tv_get(tv, "test_r8_mixed.gd::test_mixed_fail") or {}
-
+    
+    
     def _run_counts() -> dict:
         rc, out, err = run_cli(
             ["mutation", "src/calc_sign.gd", "--select", "full",
@@ -342,9 +349,10 @@ def steps_case_d(proj: Path, run_cli) -> dict:
              "--timeout", "120", "--jobs", "1"])
         assert rc in (0, 1), err[-400:]
         return _counts(out)
-
+    
+    
     inc_counts = _run_counts()
-    (proj / ".qa-cache" / "attribution-map.json").unlink()
+    shutil.rmtree(proj / ".qa-cache" / "ledger-v1", ignore_errors=True)
     full_counts = _run_counts()
     return {"mixed_pass": mixed_pass, "mixed_fail": mixed_fail,
             "inc_counts": inc_counts, "full_counts": full_counts}
@@ -353,7 +361,6 @@ def steps_case_d(proj: Path, run_cli) -> dict:
 def steps_case_e(proj: Path, run_cli) -> dict:
     """C3-R9 退回2（原 case_e）：默认行选面无 baseline_map_mismatch 整批
     作废；可杀判定与 --select full 一致、killed > 0。"""
-
     def _run(extra: list) -> tuple:
         rc, out, err = run_cli(
             ["mutation", "src/calc_sign.gd", "--mutate-all", "--budget",
@@ -361,7 +368,6 @@ def steps_case_e(proj: Path, run_cli) -> dict:
         assert rc in (0, 1), (rc, err[-300:])
         assert "baseline_map_mismatch" not in err, err[-300:]
         return _counts(out), err
-
     line_counts, line_err = _run([])
     full_counts, full_err = _run(["--select", "full", "--auto-prepare"])
     return {"line_counts": line_counts, "full_counts": full_counts,

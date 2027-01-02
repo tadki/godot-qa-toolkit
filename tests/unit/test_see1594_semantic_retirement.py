@@ -10,7 +10,7 @@ sink-recovery 覆盖来源退役。
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import re
 import sys
@@ -18,12 +18,14 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.lint_tree_guard import require_tree_dir_has_sentinels
 
 _SRC = Path(__file__).parents[2] / "src"
 
 
 def _src_hits(pattern: str, allow_file_substr: str | None = None) -> list[str]:
     """src 树文本扫描：pattern 命中的文件列表（可选豁免一个具名文件）。"""
+    require_tree_dir_has_sentinels(_SRC, ["godot_qa_toolkit/digest.py"])
     hits = []
     for py in sorted(_SRC.rglob("*.py")):
         try:
@@ -134,6 +136,7 @@ class TestA04CoverageStoreV1StayWriteFree:
         """不存在以 see1420-coverage/1 落盘的写入：禁止 schema 赋值形态
         （`schema=SCHEMA_COVERAGE` / `"schema": SCHEMA_COVERAGE`）与
         常量的非定义赋值；比较与错误消息文本不在禁止之列。"""
+        require_tree_dir_has_sentinels(_SRC, ["godot_qa_toolkit/digest.py"])
         for py in sorted(_SRC.rglob("*.py")):
             text = py.read_text(encoding="utf-8")
             if "see1420-coverage/1" not in text:

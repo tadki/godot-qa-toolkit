@@ -151,7 +151,22 @@ def _map_doc(proj: Path, target: Path,
     }
 
 
-def _write_map(proj: Path, doc: dict) -> str:
+def _seed_ledger_lines(proj: Path, target: Path,
+                       line_to_tests: dict[int, list[str]]) -> str:
+    """B08-1 等价适配：`_map_doc`+`_write_map` 的账本种子等价物（同一
+    行事实集）；返回账本标识路径（selection_meta mapping.path 填充用）。"""
+    from tests.unit.attribution_fixtures import line_facts_map
+
+    rel = str(target.resolve().relative_to(proj.resolve()))
+    facts: dict[str, dict[str, list[int]]] = {}
+    for ln, idents in line_to_tests.items():
+        for ident in idents:
+            facts.setdefault(str(ident), {}).setdefault(rel, []).append(ln)
+    line_facts_map(proj, facts, instrumentable={rel: sorted(line_to_tests)})
+    return str(proj / ".qa-cache" / "ledger-v1")
+
+
+def _legacy_write_map(proj: Path, doc: dict) -> str:
     out = proj / ".qa-cache" / "attribution-map.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
@@ -243,10 +258,10 @@ def test_line_group_selection_uses_folded_line_for_continuation_sites(
         tmp_path):
     """默认路径：续行位点按折叠行的测试面签名分组——不再恒判 uncovered。"""
     proj, target = _project(tmp_path)
-    map_path = _write_map(proj, _map_doc(proj, target, {
+    map_path = _seed_ledger_lines(proj, target, {
         4: ["test_a.gd::t1"], 8: ["test_a.gd::t1"],
         10: ["test_b.gd::t2"], 11: ["test_b.gd::t2"],
-    }))
+    })
     mutants = _mutants_of(target.read_text(encoding="utf-8"), str(target))
     from godot_qa_toolkit.mutation.executor import _line_group_chunks
     chunks, groups, no_mapped = _line_group_chunks(
@@ -276,10 +291,10 @@ def test_line_group_selection_uses_folded_line_for_continuation_sites(
 def test_line_group_selection_keeps_stable_ids_and_signatures(tmp_path):
     """stable id 与原始行列签名不变（折叠只影响行事实归属，不改位点身份）。"""
     proj, target = _project(tmp_path)
-    map_path = _write_map(proj, _map_doc(proj, target, {
+    map_path = _seed_ledger_lines(proj, target, {
         4: ["test_a.gd::t1"], 8: ["test_a.gd::t1"],
         10: ["test_b.gd::t2"], 11: ["test_b.gd::t2"],
-    }))
+    })
     mutants = _mutants_of(target.read_text(encoding="utf-8"), str(target))
     before = {m.stable_id: (m.line, m.column, m.kind, m.original, m.mutated)
               for m in mutants}
@@ -299,10 +314,10 @@ def test_unattributable_sites_stay_named_not_silently_covered(tmp_path):
     """不可归属负例（无行事实且无可归属语句）：保持 no_mapped 具名语义，
     不静默判 covered、不静默丢弃。"""
     proj, target = _project(tmp_path)
-    map_path = _write_map(proj, _map_doc(proj, target, {
+    map_path = _seed_ledger_lines(proj, target, {
         4: ["test_a.gd::t1"], 8: ["test_a.gd::t1"],
         10: ["test_b.gd::t2"], 11: ["test_b.gd::t2"],
-    }))
+    })
     mutants = _mutants_of(target.read_text(encoding="utf-8"), str(target))
     # 人工构造不可归属位点（行 999：文件外，任何语句 span 之外）
     ghost = Mutant(file=str(target), line=999, column=1, operator="+",
@@ -372,10 +387,10 @@ def test_caliper_line_selection_resolves_folded_test_face(tmp_path):
     """--lines 选中续行位点：按折叠行取测试集合（不误报 no_mapped）；
     折叠映射随 selection 披露。"""
     proj, target = _project(tmp_path)
-    _write_map(proj, _map_doc(proj, target, {
+    _seed_ledger_lines(proj, target, {
         4: ["test_a.gd::t1"], 8: ["test_a.gd::t1"],
         10: ["test_b.gd::t2"],
-    }))
+    })
     sel = truth_select.resolve_line_group_selection(proj, str(target),
                                                     [5, 6, 9])
     assert sel["source"] == "line_mapping", sel
@@ -390,7 +405,7 @@ def test_caliper_no_mapped_semantics_preserved_for_unmapped_lines(
         tmp_path):
     """无映射语义保持：无行事实且不可折叠归属的请求行仍进 no_mapped_tests。"""
     proj, target = _project(tmp_path)
-    _write_map(proj, _map_doc(proj, target, {4: ["test_a.gd::t1"]}))
+    _seed_ledger_lines(proj, target, {4: ["test_a.gd::t1"]})
     sel = truth_select.resolve_line_group_selection(proj, str(target),
                                                     [4, 99])
     assert sel["source"] == "line_mapping"
@@ -431,10 +446,10 @@ def test_plan_grouped_chunks_discloses_site_fold_in_ctx(tmp_path):
     """编排层折叠映射披露：ctx.site_fold 携带 folded_lines（非恒等项）
     与 unattributable_lines（不可归属负例具名）。"""
     proj, target = _project(tmp_path)
-    map_path = _write_map(proj, _map_doc(proj, target, {
+    map_path = _seed_ledger_lines(proj, target, {
         4: ["test_a.gd::t1"], 8: ["test_a.gd::t1"],
         10: ["test_b.gd::t2"], 11: ["test_b.gd::t2"],
-    }))
+    })
     mutants = _mutants_of(target.read_text(encoding="utf-8"), str(target))
     from godot_qa_toolkit.mutation.planning import _plan_grouped_chunks
     ctx: dict = {}
@@ -443,7 +458,7 @@ def test_plan_grouped_chunks_discloses_site_fold_in_ctx(tmp_path):
         mutants, target.read_text(encoding="utf-8"), None, 2.0, 60, 50,
         False, None, "r1", None, None, _selection_meta(map_path), 9, ctx)
     fold = ctx_out["site_fold"]
-    assert fold["folded_lines"] == {"5": 4, "6": 4, "9": 8}
+    assert fold["folded_lines"] == {"5": 4, "6": 4, "9": 8}  # pin: implementation-behavior: fold 上下文披露折叠行号 5 映射 4 行 9 映射 8
     assert fold["unattributable_lines"] == []
 
 
@@ -452,10 +467,10 @@ def test_plan_grouped_chunks_names_unattributable_lines_in_site_fold(tmp_path):
     出现在 ctx.site_fold.unattributable_lines，不得被静默清空；折叠映射
     披露同时保持。"""
     proj, target = _project(tmp_path)
-    map_path = _write_map(proj, _map_doc(proj, target, {
+    map_path = _seed_ledger_lines(proj, target, {
         4: ["test_a.gd::t1"], 8: ["test_a.gd::t1"],
         10: ["test_b.gd::t2"], 11: ["test_b.gd::t2"],
-    }))
+    })
     mutants = _mutants_of(target.read_text(encoding="utf-8"), str(target))
     # 人工构造不可归属位点（行 999：文件外，任何语句 span 之外）
     ghost = Mutant(file=str(target), line=999, column=1, operator="+",
@@ -470,7 +485,7 @@ def test_plan_grouped_chunks_names_unattributable_lines_in_site_fold(tmp_path):
         9, ctx)
     fold = ctx_out["site_fold"]
     assert fold["unattributable_lines"] == [999]
-    assert fold["folded_lines"] == {"5": 4, "6": 4, "9": 8}
+    assert fold["folded_lines"] == {"5": 4, "6": 4, "9": 8}  # pin: implementation-behavior: 不可归因行名披露路径 fold 折叠表第 6 行折 4
 
 
 def test_summary_injects_site_fold_disclosure():
@@ -503,9 +518,9 @@ def test_caliper_cli_report_discloses_folded_lines(tmp_path, monkeypatch):
     from godot_qa_toolkit.mutation import runner as mutation_runner
 
     proj, target = _project(tmp_path)
-    _write_map(proj, _map_doc(proj, target, {
+    _seed_ledger_lines(proj, target, {
         4: ["test_a.gd::t1"], 8: ["test_a.gd::t1"], 10: ["test_b.gd::t2"],
-    }))
+    })
 
     def rec(root, timeout_s=60, tests_glob=None):
         return (0, "pass [passed]")
@@ -519,7 +534,7 @@ def test_caliper_cli_report_discloses_folded_lines(tmp_path, monkeypatch):
         reuse_coverage=False, select_mode="line")
     sel = r["summary"]["test_selection"]
     # 折叠映射随 CLI 报告透出（续行位点 → 语句起始行）
-    assert sel.get("folded_lines") == {"5": 4, "6": 4, "9": 8}, sel
+    assert sel.get("folded_lines") == {"5": 4, "6": 4, "9": 8}, sel  # pin: implementation-behavior: 卡尺命令行报告披露 folded_lines 键值第 9 行折 8
     # 不可归属负例（行 11：有位点、语句起始无行事实）保持具名
     assert 11 in sel.get("no_mapped_tests", []), sel
     assert r["summary"]["lines_selection"]["skipped_no_site"] == [99]
@@ -531,12 +546,12 @@ def test_caliper_dry_run_report_discloses_folded_lines(tmp_path, monkeypatch):
     from godot_qa_toolkit.mutation import runner as mutation_runner
 
     proj, target = _project(tmp_path)
-    _write_map(proj, _map_doc(proj, target, {
+    _seed_ledger_lines(proj, target, {
         4: ["test_a.gd::t1"], 8: ["test_a.gd::t1"], 10: ["test_b.gd::t2"],
-    }))
+    })
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     r = runner_batch.run_mutation(
         str(target), str(proj), budget=10, dry_run=True,
         select_lines=[5, 6, 9], reuse_coverage=False, select_mode="line")
     sel = r["summary"]["test_selection"]
-    assert sel.get("folded_lines") == {"5": 4, "6": 4, "9": 8}, sel
+    assert sel.get("folded_lines") == {"5": 4, "6": 4, "9": 8}, sel  # pin: implementation-behavior: dry_run 试跑报告折叠映射第 5 行折叠 4 处

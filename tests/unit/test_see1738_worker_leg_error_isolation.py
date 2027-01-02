@@ -18,7 +18,7 @@ CR-H3：冷通道目录选面的运行证据门必须先剥 ANSI 色码——GUT
 
 from __future__ import annotations
 
-import contextlib
+import contextlib  # gazelle:include_dep //:cli_subproc_py_info
 import io
 import json
 import shutil

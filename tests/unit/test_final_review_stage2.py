@@ -24,7 +24,7 @@ from tests.unit.final_review_fixtures import (  # noqa: F401 — SEE-1831② 拆
     _spawn_cli_mismatch,
     project,
 )
-import io
+import io  # gazelle:include_dep //:cat_docs_all_info,//:cat_src_all_info,//:cli_subproc_py_info
 import json
 import os
 import subprocess as sp

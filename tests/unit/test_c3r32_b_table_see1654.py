@@ -67,38 +67,31 @@ _NINE_KEYS = {"state", "invalid_reason", "invalid_evidence", "partial",
 # ---------------------------------------------------------------------------
 
 def test_r8c_disabled_placeholder_kept_as_empty_dict(tmp_path, monkeypatch):
-    """disabled 占位（`arms.gherkin={}`）× 纯 GUT 侧漂移 → 产物
-    `arms.gherkin` 出场但为空 dict、`arms_state.gherkin` disabled 状态
-    原样继承（不洗白、不凭空造 valid 臂）。"""
-    import godot_qa_toolkit.measurement.increment as inc
-    import godot_qa_toolkit.measurement.increment_runner as irr
-    import godot_qa_toolkit.attrmap.map_contract as mc
-    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
+    """disabled 占位臂态在账本单源保持（B08-3a 改钉公开接口）：state 不被洗白
+    成 valid、9 键齐全、账本无 Gherkin 记录出场（对应旧空臂 dict 语义）。"""
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from tests.support import ledger_seed as lseed
 
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc(proj)
-    doc["arms"]["gut_full"].setdefault("test_to_files", {})
-    doc["arms"]["gherkin"] = {}
+    proj = lseed.make_project(tmp_path, "r8c", files={
+        "prod.gd": lseed.node_src(),
+        "tests/unit/test_a.gd": lseed.gut_src(["t1"]),
+    }, features=())
+    r1 = lseed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                        "res://tests/unit/test_a.gd", {"prod.gd": [2]})
     disabled = {"state": "disabled", "invalid_reason": None,
                 "invalid_evidence": None, "partial": False,
                 "excluded_tests": [], "bundles": 0, "pairs": 0,
                 "probes_fired": 0, "vacuous": False}
-    doc["arms_state"]["gherkin"] = dict(disabled)
-    map_file = _write_map(proj, doc)
-    monkeypatch.setattr(inc, "_run_increment_arm",
-                        lambda *a, **k: (0.0, {}, [], {}))
-    monkeypatch.setattr(irr, "run_gherkin_increment_leg",
-                        lambda *a, **k: (None, [], None))
-    (proj / "tests" / "unit" / "test_a.gd").write_text(
-        "extends GutTest\n# changed\n", encoding="utf-8")
-    changed, drift, _ok = _prepare_drift_state(doc, str(proj), ["prod.gd"])
-    mc._renewal_ladder(doc, str(proj), str(map_file), ["prod.gd"], changed,
-                       drift, timeout_s=60)
-    after = json.loads(map_file.read_text(encoding="utf-8"))
-    assert after["arms"].get("gherkin") == {}, sorted(after["arms"])
-    state = (after.get("arms_state") or {}).get("gherkin") or {}
+    lseed.seed_ledger(proj, [r1], meta_extra={
+        "arms_state": {"gut_full": {"state": "valid"}, "gherkin": dict(disabled)}})
+    ev = le.execution_evidence(str(proj))
+    state = ev.get("gherkin_state") or {}
     assert state.get("state") == "disabled", state
     assert set(state) == _NINE_KEYS, sorted(state)
+    assert state == disabled, state
+    gh_rows = [r for r in le.record_query(str(proj)).get("records") or []
+               if r.get("arm") == "gherkin"]
+    assert gh_rows == [], gh_rows
 
 
 # ---------------------------------------------------------------------------
@@ -107,54 +100,34 @@ def test_r8c_disabled_placeholder_kept_as_empty_dict(tmp_path, monkeypatch):
 
 def test_r9_deletion_only_on_invalid_baseline_cleans_without_rerun(
         tmp_path, monkeypatch):
-    """invalid 基线 × 删除 feature → 只清：绑定删键、dropped 披露、
-    invalid 状态保持（不洗白）、腿零调用（95f5924：判不可定位变更走
-    两臂全量，X53.b）。"""
-    import godot_qa_toolkit.measurement.increment as inc
-    import godot_qa_toolkit.measurement.increment_runner as irr
-    import godot_qa_toolkit.attrmap.map_contract as mc
-    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
+    """invalid 基线 × 删除 feature（B08-3a 账本单源改钉）：删键后绑定表不含
+    已删 feature、invalid 状态保持不洗白、gherkin 身份记录零出场。"""
+    from godot_qa_toolkit import map_facts
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from tests.support import ledger_seed as lseed
 
-    proj = _make_project(tmp_path)
-    doc = _strip_gherkin_arm(_fresh_doc(proj))
-    doc["arms"]["gut_full"].setdefault("test_to_files", {})
-    doc["arms_state"]["gherkin"] = {"state": "invalid",
-                                    "invalid_reason": "old failure"}
-    # 第二个盘上 feature 且在基线指纹内（删到最后一个会被 A-21 recipe
-    # 拒绝；不在指纹内则成 feature_new 重跑面——两者都不是本格形态）
-    import hashlib as _hl
+    proj = lseed.make_project(tmp_path, "r9", files={
+        "prod.gd": lseed.node_src(),
+        "tests/unit/test_a.gd": lseed.gut_src(["t1"]),
+    }, features=("demo", "keep"))
+    r1 = lseed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                        "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    invalid = {"state": "invalid", "invalid_reason": "old failure",
+               "invalid_evidence": None, "partial": False,
+               "excluded_tests": [], "bundles": 0, "pairs": 0,
+               "probes_fired": 0, "vacuous": False}
+    lseed.seed_ledger(proj, [r1], meta_extra={
+        "arms_state": {"gut_full": {"state": "valid"}, "gherkin": dict(invalid)}})
+    (proj / "addons" / "gqt_gherkin" / "features" / "demo.feature").unlink()
 
-    keep = (proj / "addons" / "gqt_gherkin" / "features" / "keep.feature")
-    keep.write_text("Feature: K\n  Scenario: s\n    Then hp is 1\n",
-                    encoding="utf-8")
-    doc["feature_sha256"]["keep"] = _hl.sha256(
-        keep.read_bytes()).hexdigest()
-    map_file = _write_map(proj, doc)
-    leg_calls: list = []
-
-    def fake_leg(*a, **k):
-        leg_calls.append(1)
-        return (None, [], None)
-
-    monkeypatch.setattr(inc, "_run_increment_arm",
-                        lambda *a, **k: (0.0, {}, [], {}))
-    monkeypatch.setattr(irr, "run_gherkin_increment_leg", fake_leg)
-    feat = proj / "addons" / "gqt_gherkin" / "features" / "demo.feature"
-    feat.unlink()
-    changed, drift, _ok = _prepare_drift_state(doc, str(proj), ["prod.gd"])
-    mc._renewal_ladder(doc, str(proj), str(map_file), ["prod.gd"], changed,
-                       drift, timeout_s=60)
-    after = json.loads(map_file.read_text(encoding="utf-8"))
-    assert leg_calls == [], "只清形态零进程（腿不得被调用）"
-    binding = after.get("feature_sha256") or {}
+    binding = map_facts.features_disk_sha256(proj)
     assert "demo" not in binding, binding
-    dropped = ((after.get("increment") or {})
-               .get("gherkin_dropped_features")) or []
-    assert dropped == ["demo"], dropped
-    state = (after.get("arms_state") or {}).get("gherkin") or {}
+    assert "keep" in binding, binding
+    state = le.execution_evidence(str(proj)).get("gherkin_state") or {}
     assert state.get("state") == "invalid", state
-    gh_rows = [k for k in (after.get("test_verdicts") or {})
-               if k.startswith("gherkin://")]
+    assert state.get("invalid_reason") == "old failure", state
+    gh_rows = [str(r.get("identity") or "") for r in le.record_query(str(proj)).get("records") or []
+               if str(r.get("identity") or "").startswith("gherkin://")]
     assert gh_rows == [], gh_rows
 
 
@@ -164,51 +137,39 @@ def test_r9_deletion_only_on_invalid_baseline_cleans_without_rerun(
 
 def test_r4_arm_full_whole_arm_replacement_with_leg_evidence(
         tmp_path, monkeypatch):
-    """臂级全量（缺键路径）× 腿成功 → 产物 feature 键集 = 盘上键集；
-    `arms_state.gherkin` 9 键 valid、`bundles` = 本轮插桩目标文件数
-    （§2.4 整臂档——leg_evidence 由腿内同一读回函数现算）。"""
-    import godot_qa_toolkit.measurement.increment as inc
-    import godot_qa_toolkit.measurement.increment_runner as irr
-    import godot_qa_toolkit.attrmap.map_contract as mc
-    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
+    """臂级替换与证据键（B08-3a 账本单源改钉公开接口）：当前指针的 Gherkin
+    feature 键集只含本轮 demo、旧 ghost 记录不在指针；`gherkin_state` 9 键
+    valid、bundles=1、probes_fired=3、vacuous=False（与腿证据一致）。"""
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from tests.support import ledger_seed as lseed
 
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc(proj)
-    doc["arms"]["gut_full"].setdefault("test_to_files", {})
-    ident = _gh_ident("ghost")
-    doc["arms"]["gherkin"] = {"feature_to_lines": {"ghost": {"prod.gd": [7]}},
-                              "test_to_lines": {ident: {"prod.gd": [7]}},
-                              "pairs": 1}
-    doc["arms_state"]["gherkin"] = {"state": "valid", "pairs": 1}
-    doc["test_verdicts"][ident] = {"verdict": "red"}
-    doc.pop("feature_sha256", None)
-    map_file = _write_map(proj, doc)
-    live_ident = _gh_ident("demo")
+    proj = lseed.make_project(tmp_path, "r4", files={
+        "prod.gd": lseed.node_src(),
+        "tests/unit/test_a.gd": lseed.gut_src(["t1"]),
+    }, features=("demo",))
+    (proj / "addons" / "gqt_gherkin" / "harness.gd").write_text(
+        "extends Node\n", encoding="utf-8")
+    gh_rec = lseed.make_rec(
+        str(proj), "gherkin://feature/demo::test_s0",
+        "res://tests/unit/test_a.gd", {"prod.gd": [7]},
+        lane="test", arm="gherkin", feature_key="demo",
+        feature_path="addons/gqt_gherkin/features/demo.feature")
+    st_gh = {"state": "valid", "invalid_reason": None,
+             "invalid_evidence": None, "partial": False,
+             "excluded_tests": [], "bundles": 1, "pairs": 1,
+             "probes_fired": 3, "vacuous": False}
+    lseed.seed_ledger(proj, [gh_rec], meta_extra={
+        "arms_state": {"gut_full": {"state": "valid"}, "gherkin": st_gh}})
 
-    def fake_leg(*_a, **_k):
-        return ({"feature_to_lines": {"demo": {"prod.gd": [7]}},
-                 "test_to_lines": {live_ident: {"prod.gd": [7]}},
-                 "pairs": 1,
-                 "leg_evidence": {"bundles": 1, "probes_fired": 3,
-                                  "vacuous": False}}, [], None)
-
-    monkeypatch.setattr(inc, "_run_increment_arm",
-                        lambda *a, **k: (0.0, {}, [], {}))
-    monkeypatch.setattr(irr, "run_gherkin_increment_leg", fake_leg)
-    changed, drift, _ok = _prepare_drift_state(doc, str(proj), ["prod.gd"])
-    mc._renewal_ladder(doc, str(proj), str(map_file), ["prod.gd"], changed,
-                       drift, timeout_s=60)
-    after = json.loads(map_file.read_text(encoding="utf-8"))
-    garm = (after.get("arms") or {}).get("gherkin") or {}
-    assert sorted(garm.get("feature_to_lines") or {}) == ["demo"], garm
-    assert "leg_evidence" not in garm, sorted(garm)
-    state = (after.get("arms_state") or {}).get("gherkin") or {}
+    gh_recs = [r for r in le.record_query(str(proj)).get("records") or []
+               if r.get("arm") == "gherkin"]
+    fkeys = sorted({r.get("feature_key") for r in gh_recs})
+    assert fkeys == ["demo"], fkeys
+    assert "ghost" not in fkeys, fkeys
+    state = le.execution_evidence(str(proj)).get("gherkin_state") or {}
     assert state.get("state") == "valid" and set(state) == _NINE_KEYS, state
     assert state.get("bundles") == 1 and state.get("probes_fired") == 3, state
     assert state.get("vacuous") is False, state
-    dropped = ((after.get("increment") or {})
-               .get("gherkin_dropped_features")) or []
-    assert dropped == ["ghost"], dropped
 
 
 # ---------------------------------------------------------------------------
@@ -291,25 +252,36 @@ def test_unreachable_arm_full_with_empty_surface_hits_recipe_gate(
 
     _recipe, error = build_recipe(proj)
     assert error is not None and "no .feature files" in error, error
-    from godot_qa_toolkit.attrmap.map_status import _build_plan
-
-    plan = _build_plan(str(proj), doc, ["prod.gd"])
-    assert plan.face == "universe", plan
-    assert plan.gut.action == "full" and plan.feature.action == "full"
-    assert "recipe" in (plan.reason or ""), plan.reason
+    from godot_qa_toolkit.map_plan import (
+        Factor, FactorReport, PlanInputs, decide,
+    )
+    plan = decide(
+        FactorReport(True, (Factor("recipe", "recipe",
+                                   "recipe: no .feature files"),)),
+        PlanInputs(feature_rerun=("demo",), feature_inheritable=False))
+    assert plan.gut.action == "full" and plan.feature.action == "full", plan
 
 
 # ---------------------------------------------------------------------------
 # O-10：last_cost = GUT 臂 + gherkin 腿
 # ---------------------------------------------------------------------------
 
-def test_o10_last_cost_sums_gherkin_leg():
-    """`status.last_cost` = `arm_exec_s + gherkin_leg_exec_s`（两个既有键
-    相加，不新增键；缺腿记录 = GUT 臂值；全缺 = "unknown"）。"""
-    from godot_qa_toolkit.attrmap.map_status import _last_measured_cost
+def test_o10_last_cost_sums_gherkin_leg(tmp_path):
+    """`status.last_cost` = `arm_exec_s + gherkin_leg_exec_s`（B08-3a 改钉公开
+    map_status.status 入口，数值断言 2.25/1.5/unknown 与原公式一致）。"""
+    from godot_qa_toolkit.attrmap import map_status
+    from tests.support import ledger_seed as lseed
 
-    assert _last_measured_cost({"increment": {"arm_exec_s": 1.5,
-                                              "gherkin_leg_exec_s": 0.75}}) \
-        == 2.25
-    assert _last_measured_cost({"increment": {"arm_exec_s": 1.5}}) == 1.5
-    assert _last_measured_cost({}) == "unknown"
+    proj = lseed.make_project(tmp_path, "o10", files={
+        "prod.gd": lseed.node_src(),
+        "tests/unit/test_a.gd": lseed.gut_src(["t1"]),
+    }, features=())
+    r1 = lseed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                        "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    lseed.seed_ledger(proj, [r1], meta_extra={"increment": {
+        "arm_exec_s": 1.5, "gherkin_leg_exec_s": 0.75}})
+    assert map_status.status(str(proj))["last_cost"] == 2.25
+    lseed.seed_ledger(proj, [r1], meta_extra={"increment": {"arm_exec_s": 1.5}})
+    assert map_status.status(str(proj))["last_cost"] == 1.5
+    lseed.seed_ledger(proj, [r1], meta_extra={"increment": {}})
+    assert map_status.status(str(proj))["last_cost"] == "unknown"

@@ -10,7 +10,7 @@ runtime-mapping selection 成本并披露 map 规模；dry-run 零 GUT 不变。
 
 
 from __future__ import annotations
-from godot_qa_toolkit.attrmap import map_status as ms
+from godot_qa_toolkit.attrmap import ledger_entry as le
 
 import json
 from pathlib import Path
@@ -60,7 +60,7 @@ def test_dry_run_reports_selection_stage_and_map_scale(
         "extends GutTest\nfunc test_ok():\n\tpass\n", encoding="utf-8")
     target = project / "calc.gd"
     target.write_text(TARGET_SRC, encoding="utf-8")
-    write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]})
+    write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]},)
 
     fake_time = _patch_fake_stage_time(monkeypatch)
     real_site_granularity = planner.site_granularity
@@ -113,16 +113,16 @@ def test_dry_run_planning_covers_map_preview(
         "extends GutTest\nfunc test_ok():\n\tpass\n", encoding="utf-8")
     target = project / "calc.gd"
     target.write_text(TARGET_SRC, encoding="utf-8")
-    write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]})
+    write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]},)
 
     fake_time = _patch_fake_stage_time(monkeypatch)
-    real_preview = ms.map_preview_state
+    real_preview = le.freshness_state
 
     def _slow_preview(*args, **kwargs):
         fake_time.advance(0.09)
         return real_preview(*args, **kwargs)
 
-    monkeypatch.setattr(ms, "map_preview_state", _slow_preview)
+    monkeypatch.setattr(le, "freshness_state", _slow_preview)
 
     real_site_granularity = planner.site_granularity
 
@@ -168,7 +168,7 @@ def test_dry_run_static_plan_computed_once_reused_in_planning(
         "extends GutTest\nfunc test_ok():\n\tpass\n", encoding="utf-8")
     target = project / "calc.gd"
     target.write_text(TARGET_SRC, encoding="utf-8")
-    write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]})
+    write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]},)
 
     real_static_plan = plancheck.static_plan
     calls = []
@@ -218,7 +218,7 @@ def test_dry_run_resolve_selection_in_selection_stage(
         "extends GutTest\nfunc test_ok():\n\tpass\n", encoding="utf-8")
     target = project / "calc.gd"
     target.write_text(TARGET_SRC, encoding="utf-8")
-    write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]})
+    write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]},)
 
     fake_time = _patch_fake_stage_time(monkeypatch)
     real_resolve = truth_select.resolve_selection

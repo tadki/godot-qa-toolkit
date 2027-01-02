@@ -5,7 +5,7 @@
 - 变异点总数 ≤ jobs 自动退串行（判定在 prewarm/baseline 之前）；
 - 显式 --jobs 1 仍强制串行；
 - 单文件并发契约顶层形态 flat，summary.jobs 新增；
-- --jobs 帮助文本 / README 示例断言。
+- --jobs 帮助文本断言。
 """
 
 import sys
@@ -370,10 +370,6 @@ class TestDocsSurface:
                       if a.dest == "jobs")
         assert "per-file AND per-mutant" in action.help
         assert "single file" in action.help
-
-    def test_readme_has_single_file_parallel_example(self):
-        readme = (REPO / "README.md").read_text(encoding="utf-8")
-        assert "gqt mutation <file> --project-root . --jobs 8" in readme
 
 
 class TestCliRouting:

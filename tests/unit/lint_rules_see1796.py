@@ -22,6 +22,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from tests.support.lint_tree_guard import require_tree_sentinels
 from tests.unit import lint_parse_cache as _CACHE
 
 PERF_ALLOWED_PROBE_FILES = (
@@ -51,16 +52,18 @@ _PROBE_BASELINE = {
     ("src/godot_qa_toolkit/stagetiming.py", "/proc/self/status"): 1,
 }
 
-_POOL_BASELINE = {
-    ("src/godot_qa_toolkit/measurement/arms.py", "ThreadPoolExecutor"): 1,
-    ("src/godot_qa_toolkit/measurement/arms_exec.py", "ThreadPoolExecutor"): 1,
-}
+_POOL_BASELINE = {}
 
 
 def iter_src_py():
     src = Path(__file__).parents[2] / "src"
-    for p in sorted(src.rglob("*.py")):
-        yield "src/" + p.relative_to(src).as_posix(), p
+    items = [("src/" + p.relative_to(src).as_posix(), p)
+             for p in sorted(src.rglob("*.py"))]
+    require_tree_sentinels(items, [
+        "src/godot_qa_toolkit/digest.py",
+        "src/godot_qa_toolkit/gutexec/engine.py",
+    ])
+    yield from items
 
 
 def src_files():

@@ -3,6 +3,7 @@
 from __future__ import annotations
 import os
 import sys
+import json
 import time
 from pathlib import Path
 from godot_qa_toolkit.source_io import anchor_to_project_root
@@ -526,17 +527,52 @@ def _dry_run_selected_sites(path, mutants, select_ids, select_lines,
     return None, selected, len(selected)
 
 
-def _selection_scale(selection_meta: dict | None) -> dict:
-    """Map selection scale disclosure for dry-run (SEE-1769 §SPEC-010):
-    map bytes (one cheap stat) + how many test scripts the selection hit."""
+def dry_run_map_preview(project_root: str, target_file: str | None = None) -> dict:
+    """dry-run 预览的账本在场/新鲜状态只读探测（零续新零 GUT，只经统一门面）。
+
+    数据源 `ledger_entry.freshness_state`；返回 `{"present", "fresh", "reason"}`，
+    reason 词表保持 `map_missing`/`map_unusable`/`map_fresh`/`map_stale:<detail>`，
+    `map_stale:` 前缀稳定（B08-2 D18 账本口径）。"""
+    from godot_qa_toolkit.attrmap import ledger_entry
+
+    try:
+        st = ledger_entry.freshness_state(str(project_root))
+    except Exception:  # noqa: BLE001 — 预览探测失败保守未知披露，不上抛
+        return {"present": True, "fresh": None, "reason": "map_unusable"}
+    if not st.get("present"):
+        return {"present": False, "fresh": None, "reason": "map_missing"}
+    if st.get("fresh"):
+        return {"present": True, "fresh": True, "reason": "map_fresh"}
+    detail = ",".join(st.get("factors") or []) or "stale"
+    return {"present": True, "fresh": False, "reason": f"map_stale:{detail}"}
+
+
+def _ledger_info_bytes(project_root: str | None) -> int:
+    """账本真实信息量（当前指针判定记录序列化字节量，非负 int）。
+
+    P3：账本标识字符串不得当文件路径 stat——旧实现对 mapping.path（账本目录）
+    取目录大小属假值；本口径取账本记录载荷大小，无账本/零记录为 0。"""
+    if not project_root:
+        return 0
+    from godot_qa_toolkit.attrmap import ledger_entry
+
+    try:
+        rows = ledger_entry.record_query(str(project_root)).get("records") or []
+    except Exception as e:  # noqa: BLE001 — 显式披露后按 0 兜底，不静默吞错
+        print(f"mutation: ledger record_query for map_bytes failed "
+              f"({type(e).__name__}: {e})", file=sys.stderr)
+        return 0
+    if not rows:
+        return 0
+    return len(json.dumps(rows, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+
+
+def _selection_scale(selection_meta: dict | None,
+                     project_root: str | None = None) -> dict:
+    """Map selection scale disclosure for dry-run：账本信息量字节数 + 选面命中脚本数。"""
     mapping = ((selection_meta or {}).get("mapping") or {})
     map_path = mapping.get("path")
-    map_bytes = None
-    if map_path:
-        try:
-            map_bytes = int(Path(str(map_path)).stat().st_size)
-        except OSError:
-            map_bytes = None
+    map_bytes = _ledger_info_bytes(project_root)
     tests = list((selection_meta or {}).get("tests") or [])
     return {
         "map_path": str(map_path) if map_path else None,
@@ -648,9 +684,8 @@ def _dry_run_plan_facts(estimate, *, budget, tests_glob, selection_meta,
     # SEE-1606 §SPEC-P2：dry-run 计划预览元数据——映射状态/证明存在性
     # 只读探测（零续新、零 import、零 census；不计算 import_proof）；
     # validate_plan lint 仅供消费侧，不作运行门（此处不调用）。
-    from godot_qa_toolkit.attrmap.map_status import map_preview_state
     from godot_qa_toolkit.gutexec._prewarm import _proof_paths
-    map_state = map_preview_state(str(project_root), str(path))
+    map_state = dry_run_map_preview(str(project_root), str(path))
     meta = _plan_meta(
         estimate["summary"]["execution_plan"], estimate["summary"],
         extra=derived_extra,
@@ -706,7 +741,8 @@ def _dry_run_plan_eta(estimate, *, precomputed_plan, facts, tests_glob,
         farm_warm=farm_warm)
     estimate["summary"]["plan"]["eta"] = eta
     print(_eta_stderr_line(eta), file=sys.stderr)
-    estimate["summary"]["selection_scale"] = _selection_scale(selection_meta)
+    estimate["summary"]["selection_scale"] = _selection_scale(
+        selection_meta, project_root=project_root)
 
 
 def _try_caliper_parallel(*, c: dict, path, project_root: str,

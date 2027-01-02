@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-import json
+import json  # gazelle:include_dep //:cli_subproc_py_info
 import os
 
 from godot_qa_toolkit.measurement.recipe import load_intolerant_config

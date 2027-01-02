@@ -20,14 +20,20 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from tests.support.lint_tree_guard import require_tree_sentinels
 from tests.unit import lint_parse_cache as _CACHE
 
 
 def iter_src_py():
     """(rel, path)：src/ 全树 Python 文件，rel 带 ``src/`` 仓相对前缀。"""
     src = Path(__file__).parents[2] / "src"
-    for p in sorted(src.rglob("*.py")):
-        yield "src/" + p.relative_to(src).as_posix(), p
+    items = [("src/" + p.relative_to(src).as_posix(), p)
+             for p in sorted(src.rglob("*.py"))]
+    require_tree_sentinels(items, [
+        "src/godot_qa_toolkit/digest.py",
+        "src/godot_qa_toolkit/gutexec/engine.py",
+    ])
+    yield from items
 
 
 def src_files():
@@ -266,6 +272,18 @@ _MUTATING_METHODS = {
 }
 
 _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
+    "src/godot_qa_toolkit/attrmap/ledger_store.py": {
+        "_BATCH_STATE": ("owner ledger_store.py；写 deferred_publish.__enter__/__exit__"
+                         "（按线程键的批量发布语境挂/摘，Subscript Store 写点，"
+                         "SEE-1825 实现批 A）；读 write_object 判批内/批外；"
+                         "退出即摘，零跨请求残留"),
+    },
+    "src/godot_qa_toolkit/measurement/increment_runner.py": {
+        "_TEMPLATE_EXECUTOR_FACTORY": ("owner increment_runner.py；写 "
+                                       "set_template_executor_factory（SEE-1825 实现批 B "
+                                       "执行器注入点，默认 None=串行）；"
+                                       "读 prepare_attr_templates；单测 setattr 注入"),
+    },
     "src/godot_qa_toolkit/mutation/runner.py": {
         "_LAST_RUN_STATUS":
             "owner runner.py；写 runner.py:219-220（global+覆盖）；"

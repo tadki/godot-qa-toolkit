@@ -92,3 +92,19 @@ def _write_line_map_1610(proj, target):
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
     return str(out)
+
+
+def _seed_line_ledger_1610(proj, target):
+    """B08-1 等价适配：与 `_write_line_map_1610` 同一行事实的账本种子——
+    4/7→test_a、7 兼 test_b、10→test_b；script 车道 test_b 触达行 10。
+    返回账本标识路径（选面信封 mapping.path 填充用）。"""
+    from tests.unit.attribution_fixtures import line_facts_map
+
+    rel = str(target.resolve().relative_to(proj.resolve()))
+    line_facts_map(
+        proj,
+        {"test_a.gd::t1": {rel: [4, 7]},
+         "test_b.gd::t2": {rel: [7, 10]}},
+        instrumentable={rel: list(range(1, 14))},
+        script_facts={"res://tests/unit/test_b.gd": {rel: [10]}})
+    return str(proj / ".qa-cache" / "ledger-v1")

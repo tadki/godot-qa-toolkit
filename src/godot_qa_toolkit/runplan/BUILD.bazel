@@ -1,0 +1,131 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(["*.py"]),
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "__init__",
+    srcs = ["__init__.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":executor",
+        ":model",
+        ":policy",
+        ":ports",
+    ],
+)
+
+py_library(
+    name = "budget",
+    srcs = ["budget.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":batch_policy",
+        ":measured_capacity",
+        ":model",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "executor",
+    srcs = ["executor.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":budget",
+        ":model",
+        ":observe",
+        ":policy",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "guards",
+    srcs = ["guards.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [":model"],
+)
+
+py_library(
+    name = "model",
+    srcs = ["model.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "observe",
+    srcs = ["observe.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":model",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "policy",
+    srcs = ["policy.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":budget",
+        ":guards",
+        ":model",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "ports",
+    srcs = ["ports.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "batch_policy",
+    srcs = ["batch_policy.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "measured_capacity",
+    srcs = ["measured_capacity.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)

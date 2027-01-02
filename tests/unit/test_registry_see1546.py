@@ -119,7 +119,7 @@ def test_span_end_is_leaf_token_line_not_container_meta():
 def test_body_hash_present_and_stable():
     registry = build_file_registry(RICH_SRC, file_label="x.gd")
     for entry in registry["entries"]:
-        assert len(entry["body_hash"]) == 12
+        assert len(entry["body_hash"]) == 12  # pin: implementation-behavior: body_hash 字段截断哈希串固定十二字符 12
     again = build_file_registry(RICH_SRC, file_label="x.gd")
     assert [e["body_hash"] for e in registry["entries"]] == [
         e["body_hash"] for e in again["entries"]

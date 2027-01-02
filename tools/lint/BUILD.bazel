@@ -1,8 +1,24 @@
 exports_files(["see1819_cap_rule.py"], visibility = ["//:__subpackages__"])
 
+# keep_reason: §SPEC-072④ 盲区判别单测 import 本审计器（tools/ 被 gazelle
+# exclude，目标手写维护；audit 仅依赖标准库）
+py_library(
+    name = "scan_input_decl_audit",
+    srcs = ["scan_input_decl_audit.py"],
+    visibility = ["//:__subpackages__"],
+)
+
 load("@rules_python//python:defs.bzl", "py_binary")
 
 package(default_visibility = ["//:__subpackages__"])
+
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(["*.py"]),
+    visibility = ["//:__subpackages__"],
+)
 
 exports_files(
     [
@@ -23,3 +39,35 @@ py_binary(
     ],
     deps = ["@rules_python//python/runfiles"],
 )
+
+# keep_reason: 手写规则 gen_repo_filegroups 属性由维护者显式固定
+# keep
+py_binary(
+    name = "gen_repo_filegroups",
+    srcs = ["gen_repo_filegroups.py"],
+    main = "gen_repo_filegroups.py",
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
+)
+

@@ -130,39 +130,65 @@ def test_map_status_factors_match_engine_doc_for_invalid_gherkin(tmp_path):
 
 def test_incremental_consumer_parity_engine_vs_projected_baseline(
         tmp_path, monkeypatch):
-    """消费方等价：同一变更下，引擎基线 vs 账本投影基线的增量产物三键一致。
-
-    经公开 refresh（fake 引擎）真实走增量消费链：
-    - `_increment_arms_block`：unattributed_files 两边相等；
-    - `_carried_gherkin_arm`：disabled 基线两边都保留 `arms.gherkin == {}`；
-    - 增量产物回填的 `baseline_failures_meta` 非 null 且相等。"""
+    """消费方账本一致性（B08-3a 改钉公开账本查询）：同一变更与原生续新下，
+    两路种子账本的 test 判定投影一致、幸存者 green 保留、被删脚本剔除、
+    disabled 占位臂状态不洗白。"""
     monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from godot_qa_toolkit.attrmap import map_contract as mc
+    from godot_qa_toolkit.measurement.ledger_legs import LedgerLegRunner
+    from tests.support import ledger_seed as lseed
+
+    lseed.install_fake_env(monkeypatch)
+    body = "extends GutTest\nfunc t_a():\n\tpass\n"
+    s_a, s_b = "res://tests/unit/test_a.gd", "res://tests/unit/test_b.gd"
+    id_a = s_a + "::t_a"
+    dis = {"state": "disabled", "invalid_reason": None,
+           "invalid_evidence": None, "partial": False,
+           "excluded_tests": [], "bundles": 0, "pairs": 0,
+           "probes_fired": 0, "vacuous": False}
+
+    def _fg(scripts):
+        t2l = {s + "::t_a": {"prod.gd": [2]} for s in scripts if "test_a" in str(s)}
+        vds = {k: {"verdict": "green", "classification": None} for k in t2l}
+        return {"probe_measured": False, "test_to_lines": t2l, "script_to_lines": {},
+                "test_to_functions": {}, "script_to_functions": {}, "verdicts": vds,
+                "ran_idents": list(t2l), "executed_scripts": list(t2l),
+                "not_run": [], "timed_out": [], "csv_log_paths": []}
+
+    def _uninst(self, root, scripts, timeout_s, **kw):
+        return _fg(scripts)
+
+    def _inst(self, root, inst, scripts, timeout_s, **kw):
+        return _fg(scripts)
+
+    monkeypatch.setattr(LedgerLegRunner, "measure_gut_uninstrumented", _uninst)
+    monkeypatch.setattr(LedgerLegRunner, "measure_gut_instrumented", _inst)
+
     results = {}
     for tag in ("engine", "projected"):
-        sub = tmp_path / tag
-        sub.mkdir(parents=True, exist_ok=True)
-        proj = rec._proj(sub)
-        doc = rec._full_ledger_doc(proj)
-        doc["arms"].pop("gherkin", None)
-        doc["arms"]["gherkin"] = {}
-        doc["arms_state"]["gherkin"] = dict(DISABLED_STATE)
-        doc["arms"]["gut_full"]["unattributed_files"] = list(UF)
-        doc["baseline_failures_meta"] = dict(BFM)
-        _write_map(proj, doc)
-        if tag == "projected":
-            li.ingest_writeback(str(proj), None, doc,
-                                frozenset({"gut_full", "gherkin"}))
-            assert lp.export_legacy_map(str(proj)) is not None
-            base = _map_on_disk(proj)
-            assert base["arms"]["gherkin"] == {}
-            assert base["arms"]["gut_full"]["unattributed_files"] == UF
-            assert base["baseline_failures_meta"] == BFM
+        proj = lseed.make_project(tmp_path, "par_" + tag, files={
+            "prod.gd": "extends Node\nfunc f():\n\treturn 1\n",
+            "other.gd": "extends Node\nfunc g():\n\treturn 2\n",
+            "tests/unit/test_a.gd": body,
+            "tests/unit/test_b.gd": "extends GutTest\nfunc t_b():\n\tpass\n",
+        }, features=())
+        ra = lseed.make_rec(str(proj), id_a, s_a, {"prod.gd": [2]})
+        rb = lseed.make_rec(str(proj), s_b + "::t_b", s_b, {"other.gd": [2]})
+        lseed.seed_ledger(proj, [ra, rb], meta_extra={
+            "arms_state": {"gut_full": {"state": "valid"}, "gherkin": dict(dis)}})
         (proj / "tests" / "unit" / "test_b.gd").unlink()
-        rec._run_fake_refresh(proj, ["tests/unit/test_b.gd"], monkeypatch)
-        results[tag] = _map_on_disk(proj)
+        out = mc.refresh(str(proj), None, timeout_s=60, shard_width=1, gherkin_shards=1)
+        assert out["fresh"] is True and out["already_fresh"] is False, out
+        recs = [r for r in le.record_query(str(proj)).get("records") or []
+                if r.get("lane") == "test"]
+        results[tag] = {
+            "pairs": sorted((str(r.get("identity")), r.get("verdict")) for r in recs),
+            "gh": le.execution_evidence(str(proj)).get("gherkin_state"),
+        }
+
     eng, prj = results["engine"], results["projected"]
-    assert eng["arms"]["gut_full"]["unattributed_files"] == \
-        prj["arms"]["gut_full"]["unattributed_files"] == UF
-    assert eng["arms"]["gherkin"] == {} == prj["arms"]["gherkin"]
-    assert eng["baseline_failures_meta"] == BFM == \
-        prj["baseline_failures_meta"]
+    assert eng == prj, (eng, prj)
+    assert (id_a, "green") in eng["pairs"], eng["pairs"]
+    assert not any("test_b" in k for k, _v in eng["pairs"]), eng["pairs"]
+    assert eng["gh"] is not None and eng["gh"].get("state") == "disabled", eng["gh"]

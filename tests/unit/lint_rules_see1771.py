@@ -42,6 +42,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from tests.support.lint_tree_guard import require_tree_sentinels
 from tests.unit import lint_parse_cache as _CACHE
 
 DOMAINS = ("mutation", "measurement", "gherkin", "coverage", "risk",
@@ -68,10 +69,16 @@ _MAP_TRIGGER_HOLDER = "src/godot_qa_toolkit/attrmap/map_generate.py"
 # D3 白名单基线：SEE-1771 收口交付头（§SPEC-001/002 落地后）真实树
 # 全量枚举。键 ``源文件|目标模块``（目标为包时即包名），值 = import
 # 语句数（from-import 一句多条名字仍计 1）。
-_CROSS_DOMAIN_BASELINE: dict = {
+# D-013 第②步新增（Owner 2026-12-30 裁决规则 4 按新语义改基线）：
+# GherkinBatchSuiteAdapter 在 measurement 内复用 gherkin 域既有套件编译/
+# 创建/清理函数（gherkin 顶层 3 条）与预检/校验器函数（gherkin.addon 1 条），
+# 与 increment_runner 既有 gherkin 跨域依赖同性质。
+_CROSS_DOMAIN_BASELINE: dict = {  # pin: process-ratchet: cross_domain_counts 重算跨域 import 白名单基线只读比对
     "src/godot_qa_toolkit/arch/collector.py|complexity.convert_errors": 1,
-    "src/godot_qa_toolkit/attrmap/map_status.py|measurement.recipe": 1,
-    "src/godot_qa_toolkit/attrmap/map_status.py|measurement.toolchain": 1,
+    "src/godot_qa_toolkit/attrmap/ledger_cycle.py|measurement": 2,
+    # B06e-1：续新实测规划职责从 ledger_cycle 整块拆到 measured_plan（同域边随迁）
+    "src/godot_qa_toolkit/attrmap/measured_plan.py|measurement": 1,
+    "src/godot_qa_toolkit/attrmap/measured_plan.py|measurement.renew_runtime": 1,
     "src/godot_qa_toolkit/complexity/parity.py|registry.functions": 1,
     "src/godot_qa_toolkit/coverage/evidence.py|registry.functions": 1,
     "src/godot_qa_toolkit/coverage/evidence.py|registry.manifest": 1,
@@ -105,6 +112,8 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/measurement/instrument.py|coverage.runner": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|registry.functions": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|registry.manifest": 1,
+    "src/godot_qa_toolkit/measurement/ledger_gherkin_leg.py|gherkin": 3,
+    "src/godot_qa_toolkit/measurement/ledger_gherkin_leg.py|gherkin.addon": 1,
     "src/godot_qa_toolkit/measurement/orchestrator.py|coverage.evidence": 1,
     "src/godot_qa_toolkit/measurement/orchestrator.py|coverage.runner": 1,
     "src/godot_qa_toolkit/measurement/orchestrator.py|coverage.union": 1,
@@ -114,32 +123,28 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/measurement/recipe.py|gherkin.addon": 1,
     "src/godot_qa_toolkit/measurement/toolchain.py|gherkin": 1,
     "src/godot_qa_toolkit/mutation/caliper_parallel.py|attrmap.face_events": 1,
-    "src/godot_qa_toolkit/mutation/equivalent.py|attrmap.map_read": 1,
+    "src/godot_qa_toolkit/mutation/equivalent.py|attrmap.ledger_entry": 1,
     "src/godot_qa_toolkit/mutation/equivalent.py|attrmap.verdict_source": 1,
     "src/godot_qa_toolkit/mutation/executor_impl.py|attrmap.face_events": 1,
-    "src/godot_qa_toolkit/mutation/executor_impl.py|attrmap.verdict_source": 3,
+    "src/godot_qa_toolkit/mutation/executor_impl.py|attrmap.ledger_entry": 1,
+    "src/godot_qa_toolkit/mutation/executor_impl.py|attrmap.verdict_source": 1,
     "src/godot_qa_toolkit/mutation/merging.py|attrmap.face_events": 1,
-    "src/godot_qa_toolkit/mutation/plancheck.py|attrmap.map_contract": 1,
-    "src/godot_qa_toolkit/mutation/planner.py|attrmap.map_read": 1,
+    "src/godot_qa_toolkit/mutation/plancheck.py|attrmap.ledger_entry": 1,
     "src/godot_qa_toolkit/mutation/planner.py|measurement.classify": 1,
     "src/godot_qa_toolkit/mutation/planner.py|registry.functions": 1,
-    "src/godot_qa_toolkit/mutation/planning_lines.py|attrmap.map_read": 1,
     "src/godot_qa_toolkit/mutation/planning_lines.py|registry.functions": 1,
-    "src/godot_qa_toolkit/mutation/prefilter.py|attrmap.map_read": 1,
     "src/godot_qa_toolkit/mutation/runhelp.py|attrmap.map_source": 1,
     "src/godot_qa_toolkit/mutation/runner.py|attrmap": 1,
     "src/godot_qa_toolkit/mutation/runner_batch.py|attrmap.verdict_source": 1,
     "src/godot_qa_toolkit/mutation/runner_batch.py|measurement.baseline": 1,
     "src/godot_qa_toolkit/mutation/runner_batch.py|measurement.recipe": 1,
-    "src/godot_qa_toolkit/mutation/runner_dryrun.py|attrmap": 1,
-    "src/godot_qa_toolkit/mutation/runner_dryrun.py|attrmap.map_status": 1,
+    "src/godot_qa_toolkit/mutation/runner_dryrun.py|attrmap": 3,
+    "src/godot_qa_toolkit/mutation/runner_plan.py|attrmap.ledger_entry": 1,
     "src/godot_qa_toolkit/mutation/runner_plan.py|attrmap.map_source": 1,
     "src/godot_qa_toolkit/mutation/runner_plan.py|attrmap.verdict_source": 1,
     "src/godot_qa_toolkit/mutation/runner_support.py|attrmap": 1,
     "src/godot_qa_toolkit/mutation/runner_support.py|attrmap.verdict_source": 2,
     "src/godot_qa_toolkit/mutation/sitefold.py|registry.lines": 1,
-    "src/godot_qa_toolkit/mutation/truth_lines.py|attrmap.map_read": 1,
-    "src/godot_qa_toolkit/mutation/truth_select.py|attrmap.map_fresh": 1,
     "src/godot_qa_toolkit/mutation/truth_select.py|attrmap.map_source": 1,
     "src/godot_qa_toolkit/mutation/truth_select.py|measurement.classify": 1,
     "src/godot_qa_toolkit/registry/functions.py|complexity.gd_ast_oracle": 1,
@@ -147,7 +152,7 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/risk/identity.py|complexity.sanitizer": 1,
     "src/godot_qa_toolkit/risk/identity.py|registry.functions": 1,
     "src/godot_qa_toolkit/risk/identity.py|registry.manifest": 1,
-    "src/godot_qa_toolkit/risk/map_measure.py|coverage.mapping": 1,
+    "src/godot_qa_toolkit/risk/map_measure.py|attrmap": 1,
     "src/godot_qa_toolkit/risk/map_measure.py|coverage.union": 1,
     "src/godot_qa_toolkit/risk/shadow.py|coverage.runner": 2,
     "src/godot_qa_toolkit/risk/shadow.py|registry.functions": 1,
@@ -156,8 +161,13 @@ _CROSS_DOMAIN_BASELINE: dict = {
 def iter_src_py():
     """(rel, path)：src/ 全树 Python 文件，rel 带 ``src/`` 仓相对前缀。"""
     src = Path(__file__).parents[2] / "src"
-    for p in sorted(src.rglob("*.py")):
-        yield "src/" + p.relative_to(src).as_posix(), p
+    items = [("src/" + p.relative_to(src).as_posix(), p)
+             for p in sorted(src.rglob("*.py"))]
+    require_tree_sentinels(items, [
+        "src/godot_qa_toolkit/digest.py",
+        "src/godot_qa_toolkit/gutexec/engine.py",
+    ])
+    yield from items
 
 
 def src_files():

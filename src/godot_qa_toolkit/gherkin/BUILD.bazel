@@ -8,6 +8,7 @@ py_library(
         "__init__.py",
         "addon.py",
         "compile.py",
+        "compile_clean.py",
         "compile_write.py",
         "mutate.py",
         "mutate_ir.py",
@@ -15,6 +16,7 @@ py_library(
         "mutate_worker.py",
         "parser.py",
         "run.py",
+        "runplan_adapter.py",
         "suite.py",
     ],
     imports = ["../.."],
@@ -23,15 +25,39 @@ py_library(
         "//src/godot_qa_toolkit:digest",
         "//src/godot_qa_toolkit:fileops",
         "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/runplan:__init__",
     ],
 )
 
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "py_tree",
     srcs = glob(
         ["*.py"],
         allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
     ),
     visibility = ["//:__subpackages__"],
 )

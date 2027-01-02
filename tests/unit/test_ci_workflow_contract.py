@@ -32,7 +32,7 @@
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_.github_all_info,//:cat_root_all_info
 
 
 import json

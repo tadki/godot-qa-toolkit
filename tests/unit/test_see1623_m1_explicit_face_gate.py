@@ -157,8 +157,8 @@ class TestExplicitTestsSkipEnsureMap:
         # map_contract.refresh；S1：ensure_map 不再被消费方直接调用）。
         import godot_qa_toolkit.attrmap.map_contract as mc
 
-        monkeypatch.setattr(mc, "refresh",
-                            lambda *a, **k: called.append(1))
+        monkeypatch.setattr("godot_qa_toolkit.attrmap.ledger_entry.refresh_ledger",
+                            lambda *a, **k: (called.append(1), {})[1])
         # conftest 的单元形态默认 MAP_MODE=off；本用例要验证 map 源续新，
         # 显式放开（与 GQT_MUTATION_BASELINE_SOURCE=map 配套）。
         monkeypatch.setattr(ams, "mode", lambda: "auto")

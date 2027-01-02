@@ -10,7 +10,7 @@ provenance 三个判红规则各注入一次违规，全部具名失败。
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_tests_all_info
 
 import copy
 
@@ -26,8 +26,18 @@ def test_replay_tampered_case_manifest_rejected():
     """判红规则①（用例件篡改）：录制件内容被改而摘要未同步 → 自检必须
     具名拒绝（不进入回放）。注入：改动一条 entry 的输出字节。"""
     tampered = copy.deepcopy(flow.load_recording_checked("case_b"))
-    tampered["entries"][0]["out"] = \
-        tampered["entries"][0]["out"] + "\n-- injected line --"
+    entry0 = next(e for e in tampered["entries"]
+                  if e.get("site", "").startswith("ledger_gut") and "payload" in e)
+    payload = entry0["payload"]
+    vds = dict(payload.get("verdicts") or {})
+    assert vds, "原生腿条目 verdicts 非空"
+    key0 = sorted(vds.keys())[0]
+    cur_v = vds[key0]
+    cur_name = cur_v.get("verdict") if isinstance(cur_v, dict) else cur_v
+    new_name = "green" if cur_name == "red" else "red"
+    vds[key0] = ({**cur_v, "verdict": new_name} if isinstance(cur_v, dict)
+                 else new_name)
+    entry0["payload"] = {**payload, "verdicts": vds}
     with pytest.raises(RuntimeError, match="semantic_digest mismatch"):
         rs.verify_manifest(tampered, "case_tampered")
 
@@ -103,7 +113,7 @@ def test_replay_base_counts_drift_named_in_detail():
     但差异面退化为纯摘要哈希、不可判读。注入：改 base_counts + 同步
     摘要，断言报错同时含 semantic_digest 与 base_counts 两个具名面。"""
     stored = copy.deepcopy(flow.load_recording_checked("case_b"))
-    stored["base_counts"] = {"mutants": 999, "killed": 998, "survived": 1,
+    stored["base_counts"] = {"mutants": 999, "killed": 998, "survived": 1,  # pin: implementation-behavior: base_counts 篡改注入漂移样本 mutants 999 killed 998
                              "suspect": 0}
     stored["semantic_digest"] = rs.semantic_digest(stored)
     fresh = copy.deepcopy(flow.load_recording_checked("case_b"))

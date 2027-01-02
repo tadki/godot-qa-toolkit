@@ -2,10 +2,11 @@
 逐测试 verdict 表。
 
 `baseline_source()`：`GQT_MUTATION_BASELINE_SOURCE` ∈ {map（默认）, cold}。
-map 模式下 `_precompute_baselines` 不再冷启动 GUT——按 map 的 verdict 表
-合成与既有快照同形的 baseline（rc/tail/elapsed），全部下游（`_loop_baseline`
-复用、`_parse_failing_tests`、`_BASELINE_RED_MAP`、worker baseline_failures、
-自适应超时锚）零改动消费。map 缺失/过期/与当前树不一致 → 具名
+`map` 模式下判定基线不再冷启动 GUT——由账本判定快照（经 `map_baseline_snapshots`
+薄委托 `ledger_entry.verdict_baseline_snapshots`）合成与既有快照同形的
+baseline（rc/tail/elapsed），全部下游（`_loop_baseline` 复用、
+`_parse_failing_tests`、`_BASELINE_RED_MAP`、worker baseline_failures、
+自适应超时锚）零改动消费。账本缺失/不新鲜/与当前树不一致 → 具名
 `BaselineSourceError` fail-loud（不静默退化全脸）；cold 为显式 opt-out。
 parity 门（首 mutant 双通道预检）与 re-canary/cold 回退链保持原语义；
 map 源下 parity 失配由 runner 升级为具名 fail-loud（见 runner）。
@@ -14,7 +15,6 @@ map 源下 parity 失配由 runner 升级为具名 fail-loud（见 runner）。
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
 
 ENV_BASELINE_SOURCE = "GQT_MUTATION_BASELINE_SOURCE"
@@ -27,15 +27,11 @@ from godot_qa_toolkit.map_error_types import BaselineSourceError
 # assert_map_fresh→增量腿装填后校验、_assert_fresh→基线合成与装填复检、
 # _production_universe→prepare 宇宙）；非 map_fresh 兼容再导出层——
 # r2.3 已撤除，断言/drift 助手消费方直取 attrmap.map_fresh。
-from godot_qa_toolkit.attrmap.map_fresh import assert_map_fresh, _production_universe
+from godot_qa_toolkit.attrmap.map_fresh import assert_map_fresh
 _assert_fresh = assert_map_fresh  # 内部历史调用点别名
 # P3b（r2.4）：视图契约三断言与可执行红集读取逻辑归 `map_view` 值对象
-# 家（自本模块/map_plan 迁入），本模块只保留消费。
+# 家（自本模块/map_plan 迁入），本模块只保留消费与命名接口再导出。
 from godot_qa_toolkit.attrmap.map_view import _red_entries, check_view_contract
-# P3c（r2.5）：map 装载与漂移面归类分别迁 `map_source._load_map_doc` 与
-# `map_fresh._prepare_drift_state`（读侧基座/新鲜度域），本模块只保留
-# 消费绑定（patch 缝：c2r2 对本模块属性手工置/还原 _load_map_doc）。
-from godot_qa_toolkit.attrmap.map_source import _load_map_doc
 
 
 def baseline_source() -> str:
@@ -43,75 +39,18 @@ def baseline_source() -> str:
     return raw if raw in ("map", "cold") else "map"
 
 
-def _synthesize_tail(red_pairs: "set[tuple[str, str]]") -> str:
-    """合成 GUT 输出形态的 tail：`res://script` 头 + `* test` + `[Failed]`
-    行——`_parse_failing_tests` / `parse_failures_with_scripts` 逐位可解析
-    （下游零改动消费）。"""
-    lines: list[str] = []
-    by_script: dict[str, list[str]] = {}
-    for (script, name) in sorted(red_pairs):
-        # §SPEC-032/D13：header 用 res://<basename>——合成身份与行选面
-        # wrapper / 失败差集三处按 basename 对齐（header 需 res:// + .gd
-        # 才被 parse_failures_with_scripts 识别为脚本标题行）
-        by_script.setdefault(script if script.startswith("res://")
-                             else f"res://{script}", []).append(name)
-    for script, names in sorted(by_script.items()):
-        lines.append(script)  # script 已是 res://<original>（完整路径）
-        for name in names:
-            lines.append(f"* {name}")
-            lines.append(f"[Failed] {name}")
-    lines.append("Run Summary")
-    for script, names in sorted(by_script.items()):
-        for name in names:
-            lines.append(f"- {name}")
-            lines.append(f"[Failed] {name}")
-    return "\n".join(lines) + "\n"
-
-
 def map_baseline_snapshots(files: list[str], project_root: str,
                            tests_glob: str | None,
                            select_mode: str = "full") -> "tuple[dict, dict]":
-    """map verdict 表 → per-glob 合成基线快照（与 `_run_baseline_snapshot`
-    同形：{rc, tail, elapsed}；elapsed=0 → 自适应超时锚回落参数值）。
+    """薄委托 `ledger_entry.verdict_baseline_snapshots`（P18 单向精简壳，签名不变）。
 
-    返回 (baselines, failures)：baselines 键与既有消费一致（scoped glob /
-    None=全量面）；failures 恒空（map 源不产生"尝试失败"——不可用直接
-    fail-loud）。tests_glob 过滤：None = 全部 gut 身份；非 None = 脚本
-    前缀在 glob 目录内的身份。"""
-    doc = _load_map_doc(project_root)
-    _assert_fresh(project_root, doc, files)
-    reds = _red_entries(doc)
-    prefix = None
-    if tests_glob:
-        base = str(tests_glob)
-        if base.startswith("res://"):
-            base = base[len("res://"):]
-        # 选面目录只承载选中脚本的 wrapper（wrapper 名 = 原脚本名）——
-        # 按 basename 对应，不做目录前缀过滤（prefix 保持 None）。
-        if ".gqt-attr-select/" not in base:
-            prefix = base.rstrip("/") + "/"
-    face_pairs: set[tuple[str, str]] = set()
-    prefix_res = "res://" + prefix if prefix is not None else None
-    for ident, (_cls, script, name) in reds.items():
-        rel = script[len("res://"):] if script.startswith("res://") else script
-        # C3-R10：裸 basename 回退（绿测条目无 script 键）统一规范为
-        # res:// 形态再比对目录前缀——否则 --tests 目录选面的红对被
-        # 误滤空（基线 tail 缺红测 → parity 期望集恒空 → 负对照失效）
-        rel_res = rel if rel.startswith("res://") else "res://" + rel
-        if prefix_res is not None and not rel_res.startswith(prefix_res):
-            continue
-        # §SPEC-032/D13（Leader 修正）：脚本身份 = 完整路径；行选面
-        # wrapper 由 skip 下发前按 basename 映射回原脚本完整路径（见
-        # runhelp 直驱 cfg 组装；同名歧义由选择目录具名拒绝）
-        face_pairs.add((script, name))
-    baselines: dict = {}
-    tail = _synthesize_tail(face_pairs)
-    key = tests_glob if tests_glob is not None else None
-    baselines[key] = {"rc": (1 if face_pairs else 0), "tail": tail,
-                      "elapsed": 0.0, "source": _SNAPSHOT_SOURCE,
-                      "red_names": sorted(n for _s, n in face_pairs),
-                      "red_pairs": sorted(face_pairs)}
-    return baselines, {}
+    `baseline_source()` 的 `"map"` 语义为读账本判定快照（B08-2 起）；旧图 doc
+    实现体已删除，账本层单源在 `ledger_query.verdict_baseline_snapshots`。
+    `files`/`select_mode` 为兼容参数，新鲜度由账本 `records_state` 判定。"""
+    from godot_qa_toolkit.attrmap.ledger_entry import verdict_baseline_snapshots
+
+    return verdict_baseline_snapshots(
+        files, project_root, tests_glob, select_mode)
 
 
 # SEE-1771 H1 去重：盘键口径与 feature 指纹的唯一实现中立在
@@ -123,37 +62,7 @@ from godot_qa_toolkit.map_facts import (ATTRIBUTION_SCHEMA,  # noqa: F401 — �
                          features_disk_sha256)  # noqa: F401 — 同上
 
 
-def _prepare_build_missing(project_root: str, files: list[str],
-                           timeout_s: int, *,
-                           reason: str = "attribution map missing",
-                           renew_deadline: "float | None" = None,
-                           renew_budget_s: "int | float | None" = None,
-                           renew_budget_source: str = "",
-                           shard_width: int = 6,
-                           gherkin_shards: int = 4) -> str:
-    """阶梯第一级：map 缺失 → `ensure_map` 全脸自动建图（measure run
-    同形态；宇宙 = §SPEC-031 清单 production 全集）。L-Q：`reason` 由
-    调用方给实际触发原因（O-1 的不可装载重建 ≠ 缺失），stderr 不误报。
-    SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段边界。"""
-    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
-    from godot_qa_toolkit.attrmap.map_build import ensure_map
-
-    build_files = _production_universe(project_root, files)
-    print(f"mutation prepare: {reason} — building "
-          f"(universe={len(build_files)} production .gd, §SPEC-021/029)",
-          file=sys.stderr)
-    try:
-        ensure_map(project_root, build_files, timeout_s=timeout_s,
-                   renew_deadline=renew_deadline,
-                   renew_budget_s=renew_budget_s,
-                   renew_budget_source=renew_budget_source,
-                   shard_width=shard_width, gherkin_shards=gherkin_shards)
-    except MutationSelectionError as e:
-        raise BaselineSourceError(
-            f"prepare renewal failed (map build): {e}") from e
-    return _verify_prepared(project_root, build_files)
-
-
+# 过渡保留：仍供 ledger_renew 旧单轮调用，B09/B10 随 ledger_renew 退役删除。
 def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
                                changed: list[str], timeout_s: int, *,
                                plan: "object" = None,
@@ -258,40 +167,12 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
         Path(tmp).unlink(missing_ok=True)
 
 
-def _prepare_full_rebuild(project_root: str, files: list[str], path: str,
-                          timeout_s: int, *,
-                          renew_deadline: "float | None" = None,
-                          renew_budget_s: "int | float | None" = None,
-                          renew_budget_source: str = "",
-                          shard_width: int = 6,
-                          gherkin_shards: int = 4) -> None:
-    """全脸重建（measure run 同形态；recipe pristine 失配/结构性漂移
-    不可增量）——宇宙 = §SPEC-031 清单 production 全集（§SPEC-029）。
-
-    C3-R3 项2：**不删旧 map**——ensure_map(force=True) 直接原子替换
-    默认位置目标路径；生成/校验失败时旧 map 字节不变。
-    SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段边界。"""
-    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
-    from godot_qa_toolkit.attrmap.map_build import ensure_map
-
-    build_files = _production_universe(project_root, files)
-    try:
-        ensure_map(project_root, build_files, timeout_s=timeout_s,
-                   force=True,
-                   renew_deadline=renew_deadline,
-                   renew_budget_s=renew_budget_s,
-                   renew_budget_source=renew_budget_source,
-                   shard_width=shard_width, gherkin_shards=gherkin_shards)
-    except MutationSelectionError as e:
-        raise BaselineSourceError(
-            f"prepare renewal failed (rebuild): {e}") from e
-
-
 # prepare_map_for_baseline（§SPEC-021/032 薄适配器）自 P3d（r2.6）迁
 # `attrmap/map_contract.py` 公共门面——verdict_source 不再回指 refresh
 # （本模块对 map_contract 的 import 边清零）。
 
 
+# 过渡保留：旧复检桩仍由 test_see1666_ledger_mode_shape 钉，B09/B10 清理。
 def _verify_prepared(project_root: str, files: list[str]) -> str:
     """续新后一致性复检：失配即具名 fail-loud（不静默进入 run）。"""
     from godot_qa_toolkit.attrmap.map_source import load_map, map_path

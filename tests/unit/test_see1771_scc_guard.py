@@ -9,7 +9,7 @@
 AST 实算，基于源码而非 JSON 快照）；本文件保留全部合成 AST/合成图
 解析与 SCC 对抗用例，并已在 P5 更新口径消除「另启用」未来时残留。
 """
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import ast
 import sys

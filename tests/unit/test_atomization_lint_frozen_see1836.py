@@ -8,7 +8,7 @@
 """
 
 import hashlib
-import json
+import json  # gazelle:include_dep //:cat_src_all_info
 
 import pytest
 

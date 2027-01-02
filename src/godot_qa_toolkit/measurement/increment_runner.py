@@ -62,6 +62,90 @@ def _attr_template_entry(root: Path, rel: str, src: str, src_sha: str,
     return template, built["probe_lines"], built["block_map"], registry
 
 
+_TEMPLATE_EXECUTOR_FACTORY = None
+
+
+def set_template_executor_factory(factory) -> None:
+    """注入并行执行器工厂（SEE-1825 实现批 B）：factory(workers) 返回
+    带 ``submit`` 与上下文协议的对象；None（默认）时即使设置了
+    ``GQT_TEMPLATE_PARALLEL_WORKERS`` 也走串行——执行器完全可注入，
+    单测进程内跑、不派生子进程。"""
+    global _TEMPLATE_EXECUTOR_FACTORY
+    _TEMPLATE_EXECUTOR_FACTORY = factory
+
+
+TEMPLATE_PARALLEL_MIN_FILES = 200
+"""§SPEC-076①（D-020）：模板并行启用的目标文件数阈值。
+
+盈亏平衡算式：串行 ``T_s(N)=N·c_s``，并行 ``T_p(N)=P+N·c_p``（w 个
+worker，``c_p≈c_s/w+m``），并行更快当且仅当 ``N > N* = P/(c_s·(w−1)/w − m)``。
+
+量测锚点（KOL 规模 40 个真实生产文件冷缓存计时，各自独立复制件，
+校准文件 ``evidence/b06e2_mig/calib_tf_serial.json`` /
+``calib_tf_parallel.json``，§SPEC-077 终证探针复测同口径）：
+- 串行 ``T_s(40)=16.875s`` → ``c_s≈0.42s/文件``；并行 ``T_p(40, w=4)=7.8s``
+  → KOL 规模大文件 40 个已过盈亏平衡（并行已赢），按 ``c_p≈c_s/4``
+  反推固定开销 ``P≈3.6s``，对 KOL 大文件 ``N*≈11``。
+- 历史 small 26 文件回归（并行 3.28 vs 串行 2.43s，``c_s≈0.09``）与
+  mid 90 文件回归（3.16 vs 2.69s，``c_s≈0.03``）：同一 ``P`` 代入得
+  ``N*≈51`` 与 ``N*≈160``——90 文件仍亏即其证。
+200 偏保守而合适：它高于全部三个锚点的盈亏平衡（11/51/160），小批
+永不启并行（消除 mid/small 回归）；而 ≥200 文件的批只在 KOL 全量档
+出现（如全量 429 大文件），该档单文件成本高、任何 ``P`` 都被立刻摊薄，
+200 只是把赢利点推迟了不足一个档位。"""
+
+
+def _parallel_workers_from_env() -> int:
+    """模板并行默认并发度（§SPEC-076①，默认生效）：默认
+    ``DEFAULT_TEMPLATE_WORKERS=4``，按 ``min(4, cpu)`` 封顶——依据：KOL
+    全量 229 个目标文件、单文件解析约 0.38s 纯 CPU（lark 解析 GIL 绑定，
+    线程无收益），4 个解析进程在典型 8 核机器上占一半算力、留一半给
+    引擎腿与采样器；解析宽度受 §SPEC-068 预算公式的 stall 判定约束，
+    不会挤占腿超时。
+    ``GQT_TEMPLATE_PARALLEL_WORKERS`` 是关闭/回退开关：显式 ``0`` 走
+    串行原路径，显式正整数覆盖默认值；未设环境变量即默认并行。"""
+    raw = os.environ.get("GQT_TEMPLATE_PARALLEL_WORKERS")
+    if raw is None:
+        return max(1, min(4, os.cpu_count() or 1))
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return 0
+
+
+def _prepare_one(args: tuple) -> tuple:
+    """单目标文件模板准备（可pickle，供执行器远端执行）：返回
+    ``(rel, item_or_None, err_or_None)``；逐文件隔离语义与串行路径
+    逐字一致（解析失败返回 err 由主进程具名披露，不穿透增量臂）。"""
+    import sys
+
+    path_str, root, recipe, algo, causal = args
+    p = Path(path_str)
+    if not p.is_file():
+        return (path_str, None, None)
+    try:
+        src = p.read_text(encoding="utf-8")
+    except OSError as e:
+        # §SPEC-076②：源码读取失败与解析失败同口径逐文件隔离披露，
+        # 串行与并行两条路径行为一致。
+        return (str(p.resolve().relative_to(root)) if root else path_str,
+                None, f"OSError: {e}")
+    rel = str(p.resolve().relative_to(root))
+    key8 = hashlib.sha1(rel.encode("utf-8")).hexdigest()[:8]
+    src_sha = sha256_text(src)
+    try:
+        template, probe_lines, block_map, registry = _attr_template_entry(
+            root, rel, src, src_sha, recipe, algo, causal)
+    except Exception as e:  # noqa: BLE001 — 逐文件隔离，与全量
+        # _prepare_fresh 的 BLE001 同宽：lark 原始异常不穿透增量臂
+        return (rel, None, f"{type(e).__name__}: {e}")
+    return (rel, {
+        "abs": str(p.resolve()), "src": src, "template": template,
+        "probe_lines": probe_lines, "block_map": block_map,
+        "key8": key8, "registry": registry,
+    }, None)
+
+
 def prepare_attr_templates(root: Path, target_files: list[str],
                            recipe: dict, causal: bool) -> dict:
     """每目标文件准备 attr 模板（prep 缓存优先，未命中现建）；返回
@@ -70,34 +154,50 @@ def prepare_attr_templates(root: Path, target_files: list[str],
     orchestrator._instrument_pair（SEE-1585 教训）。
     SEE-1610 §SPEC-N1：单文件插桩解析失败逐文件隔离（stderr 具名披露后
     跳过）——与全量路径 unmeasured 口径对称；绝不整体硬抛（一个不可插桩
-    文件不得炸掉整个增量臂），也不静默（无披露的缩面 = 假新鲜）。"""
+    文件不得炸掉整个增量臂），也不静默（无披露的缩面 = 假新鲜）。
+    SEE-1825 实现批 B：``GQT_TEMPLATE_PARALLEL_WORKERS``>0 且注入了执行
+    器工厂时按文件粒度并行（文件间相互独立）；默认串行行为不变。生产侧
+    由调用方注入执行器工厂（perf 白名单内构建），本模块不自建进程池。"""
     import sys
 
     algo = _algo_for(causal)
     out: dict[str, dict] = {}
-    for path_str in target_files:
-        p = Path(path_str)
-        if not p.is_file():
-            continue
-        src = p.read_text(encoding="utf-8")
-        rel = str(p.resolve().relative_to(root))
-        key8 = hashlib.sha1(rel.encode("utf-8")).hexdigest()[:8]
-        src_sha = sha256_text(src)
-        try:
-            template, probe_lines, block_map, registry = _attr_template_entry(
-                root, rel, src, src_sha, recipe, algo, causal)
-        except Exception as e:  # noqa: BLE001 — 逐文件隔离，与全量
-            # _prepare_fresh 的 BLE001 同宽：lark 原始异常不穿透增量臂
+    items = [(ps, root, recipe, algo, causal) for ps in target_files]
+    workers = _parallel_workers_from_env()
+    factory = _TEMPLATE_EXECUTOR_FACTORY if workers > 0 else None
+    results: list = []
+
+    def _isolated(it, e):
+        ps = it[0]
+        p = Path(ps)
+        rel = (str(p.resolve().relative_to(root)) if p.is_file() else str(ps))
+        return (rel, None, f"{type(e).__name__}: {e}")
+
+    if factory is not None:
+        with factory(workers) as ex:
+            futures = []
+            for it in items:
+                try:
+                    futures.append((it, ex.submit(_prepare_one, it)))
+                except Exception as e:  # noqa: BLE001 — 执行器层失败同口径隔离
+                    results.append(_isolated(it, e))
+            for it, fut in futures:
+                try:
+                    results.append(fut.result())
+                except Exception as e:  # noqa: BLE001 — 执行器层失败同口径隔离
+                    results.append(_isolated(it, e))
+    else:
+        results = [_prepare_one(it) for it in items]
+    for rel, item, err in results:
+        if err is not None:
             print(f"measure: increment attr template skipped for {rel}: "
-                  f"{type(e).__name__}: {e} — file excluded from this "
+                  f"{err} — file excluded from this "
                   f"increment arm (unmeasured, same as full-face "
                   f"isolation)", file=sys.stderr)
             continue
-        out[rel] = {
-            "abs": str(p.resolve()), "src": src, "template": template,
-            "probe_lines": probe_lines, "block_map": block_map,
-            "key8": key8, "registry": registry,
-        }
+        if item is None:
+            continue
+        out[rel] = item
     return out
 
 def _rerun_stage(root: Path, templates: dict, hook_files: list,
@@ -126,23 +226,29 @@ def _execution_record(name: str, rc, full_out: str,
             "error": error, "evidence": script_evidence(full_out)}
 
 
+def _rerun_env(xdg: str, home: str, tmpdir: str, env_extra=None) -> dict:
+    env = dict(os.environ)
+    env.update({"XDG_DATA_HOME": xdg, "HOME": home, "TMPDIR": tmpdir})
+    env.update(env_extra or {})
+    return env
+
+
 def _rerun_one(root: Path, name: str, args_head: list[str], timeout_s: int,
-               xdg: str) -> dict:
+               xdg: str, *, env_extra=None) -> dict:
     """单脚本 `-gselect` 跑 GUT（独立 XDG user:// + 独立 HOME/TMPDIR，
     SEE-1805 §3.6 范围 10；临时目录用后即清）；单脚本失败不断链。
     §SPEC-047：超时与其它执行失败是两种语义——`error_kind` 区分
-    （timeout → 按名排除；其余 → 续新作废）。"""
+    （timeout → 按名排除；其余 → 续新作废）。`env_extra` 可选追加到子进程 env。"""
     from godot_qa_toolkit.measurement.backup import GutTimeoutError
     from godot_qa_toolkit.measurement.shadowio import force_rmtree
     from godot_qa_toolkit.gutexec import exec_slot
 
     home = tempfile.mkdtemp(prefix="gqt-incr-home-")
     tmpdir = tempfile.mkdtemp(prefix="gqt-incr-tmp-")
-    env = dict(os.environ)
+    env = _rerun_env(xdg, home, tmpdir, env_extra)
+    # master 侧 godot_bin_slot 语义与本分支 _rerun_env（续新压降提取）并存：
+    # 先按 _rerun_env 组装基础 env，再并入 godot bin slot 覆盖项。
     godot_bin_slot.merge_into_env(env)
-    env["XDG_DATA_HOME"] = xdg
-    env["HOME"] = home
-    env["TMPDIR"] = tmpdir
     argv_gut = [*args_head, f"-gselect={name}",
                 "-gpre_run_script=res://" + _PRE_HOOK_RELPATH]
     try:
@@ -199,85 +305,89 @@ def _increment_backup_stage(root: Path, started_files: "dict[str, str]",
     return backup_dir
 
 
+def _rerun_hook_files(run_uuid: str, causal: bool) -> list:
+    pre_hook_gd = _ATTR_PRE_HOOK_GD.replace(_ATTR_RUN_UUID_PLACEHOLDER, run_uuid)
+    extra = [(_ATTR_CTX_RELPATH, _ATTR_CTX_GD)] if causal else []
+    return [(_FLUSHER_RELPATH, _ATTR_FLUSHER_GD), (_PRE_HOOK_RELPATH, pre_hook_gd)] + extra
+
+
+def _rerun_args_head(gut_dirs: list[str]) -> list:
+    return ([("-gdir=" + ",".join(gut_dirs))] if gut_dirs else []) + ["-ginclude_subdirs"]
+
+
+def _call_rerun_one(root, name, args_head, timeout_s, xdg, env_extra=None) -> dict:
+    # 未传 env_extra 时保持严格 5 位置参（兼容只收 5 参的既有 `_rerun_one` 测试替身）
+    if env_extra:
+        return _rerun_one(root, name, args_head, timeout_s, xdg, env_extra=env_extra)
+    return _rerun_one(root, name, args_head, timeout_s, xdg)
+
+
+def _map_slot_stages(slot_root: Path, root_resolved: Path, started_files, instrumented) -> tuple:
+    slot_started, slot_instrumented = {}, {}
+    for abs_path, src in started_files.items():
+        spath = str(slot_root / Path(abs_path).resolve().relative_to(root_resolved))
+        slot_started[spath] = src
+        slot_instrumented[spath] = instrumented[abs_path]
+    return slot_started, slot_instrumented
+
+
+def _put_text_map(mapping: dict) -> None:
+    for p, text in mapping.items():
+        Path(p).write_text(text, encoding="utf-8")
+
+
+def _run_slot_rerun_stage(slot, root_resolved: Path, gut_dirs, script_names, timeout_s,
+                          started_files, instrumented, hook_files, run_uuid, env_extra) -> tuple:
+    from godot_qa_toolkit.measurement.shadowio import force_rmtree
+
+    slot_started, slot_instrumented = _map_slot_stages(
+        slot.root, root_resolved, started_files, instrumented)
+    backup_dir = _increment_backup_stage(slot.root, slot_started, hook_files, run_uuid)
+    args_head, results, xdg_homes = _rerun_args_head(gut_dirs), [], []
+    try:
+        _put_text_map(slot_instrumented)
+        for relpath, text in hook_files:
+            hp = slot.root / relpath
+            hp.parent.mkdir(parents=True, exist_ok=True)
+            hp.write_text(text, encoding="utf-8")
+        for name in script_names:
+            xdg = tempfile.mkdtemp(prefix=f"gqt-incr-{run_uuid[:8]}-")
+            xdg_homes.append(xdg)
+            results.append(_call_rerun_one(slot.root, name, args_head, timeout_s, xdg, env_extra))
+    finally:
+        _put_text_map(slot_started)
+        for relpath, _text in hook_files:
+            (slot.root / relpath).unlink(missing_ok=True)
+        force_rmtree(backup_dir, "increment backup")
+    return results, xdg_homes
+
+
 def execute_rerun_scripts(root: Path, gut_dirs: list[str],
                           script_names: list[str], timeout_s: int,
                           templates: dict, causal: bool,
-                          run_uuid: str) -> tuple[list[dict], list[str]]:
-    """SEE-1805 D12：隔离槽内写插桩与钩子并逐脚本 `-gselect` 跑 GUT
-    （源树零插桩写；真实根只保留恢复走廊守卫），finally 恢复槽内原文/
-    清槽内钩子/清槽内备份。返回 (逐脚本结果, xdg_homes)——xdg 由调用方
-    读回 sink 后清理，结构与键不变。"""
-    started_files, instrumented = _rerun_stage(root, templates, None,
-                                               run_uuid)
-    # 归属模板必须配 ATTR finalizer/pre-hook（默认 flusher 不排空
-    # gqt_cov_attr——实测踩过：错配默认 flusher 时 hits 正常、归属静默全空）
-    flusher_gd = _ATTR_FLUSHER_GD
-    pre_hook_gd = _ATTR_PRE_HOOK_GD.replace(_ATTR_RUN_UUID_PLACEHOLDER,
-                                            run_uuid)
-    extra = [(_ATTR_CTX_RELPATH, _ATTR_CTX_GD)] if causal else []
-    hook_files = [(_FLUSHER_RELPATH, flusher_gd),
-                  (_PRE_HOOK_RELPATH, pre_hook_gd)] + extra
-    # SEE-1665 §SPEC-011：扫描面 = 项目生产面 ∪ 本次改写面（started_files，
-    # 真实根路径）；写入前「恢复 → 残留守卫」在真实根执行（守卫语义不变）。
+                          run_uuid: str, *, env_extra=None) -> tuple[list[dict], list[str]]:
+    """SEE-1805 D12：隔离槽内写插桩与钩子并逐脚本 `-gselect` 跑 GUT（源树零插桩写），
+    finally 恢复槽内原文/清槽内钩子/清槽内备份。返回 (逐脚本结果, xdg_homes)。
+    可选 `env_extra` 透传子进程 env（如 `GQT_CSV_READ_LOG`），缺省 None 行为不变。"""
+    started_files, instrumented = _rerun_stage(root, templates, None, run_uuid)
+    hook_files = _rerun_hook_files(run_uuid, causal)
     from godot_qa_toolkit.measurement.backup import _recover_stale_backups, require_clean_stage_face
+    from godot_qa_toolkit.gutexec import exec_slot
+    from godot_qa_toolkit.measurement.errors import MeasurementError
 
     recovered = _recover_stale_backups(root)
-    require_clean_stage_face(
-        root, recovered=recovered, rewrite_face=started_files.keys(),
-        hook_relpaths=tuple(rel for rel, _text in hook_files))
-    from godot_qa_toolkit.gutexec import exec_slot
-
-    root_resolved = Path(root).resolve()
-    from godot_qa_toolkit.measurement.errors import MeasurementError
+    require_clean_stage_face(root, recovered=recovered, rewrite_face=started_files.keys(),
+                             hook_relpaths=tuple(rel for rel, _text in hook_files))
     try:
-        with exec_slot.acquire_exec_slot(str(root),
-                                         group="incr-gut") as slot:
+        with exec_slot.acquire_exec_slot(str(root), group="incr-gut") as slot:
             exec_slot.sync_slot_tree(root, slot.root)
-            # 源 abs → 槽 abs：插桩与备份走廊全部落槽副本
-            slot_started: dict = {}
-            slot_instrumented: dict = {}
-            for abs_path, src in started_files.items():
-                rel = Path(abs_path).resolve().relative_to(root_resolved)
-                spath = str(slot.root / rel)
-                slot_started[spath] = src
-                slot_instrumented[spath] = instrumented[abs_path]
-            backup_dir = _increment_backup_stage(slot.root, slot_started,
-                                                 hook_files, run_uuid)
-            results: list[dict] = []
-            xdg_homes: list[str] = []
-            try:
-                for spath, inst in slot_instrumented.items():
-                    Path(spath).write_text(inst, encoding="utf-8")
-                for relpath, text in hook_files:
-                    hp = slot.root / relpath
-                    hp.parent.mkdir(parents=True, exist_ok=True)
-                    hp.write_text(text, encoding="utf-8")
-                args_head = ([("-gdir=" + ",".join(gut_dirs))]
-                             if gut_dirs else [])
-                args_head += ["-ginclude_subdirs"]
-                for name in script_names:
-                    xdg = tempfile.mkdtemp(prefix=f"gqt-incr-{run_uuid[:8]}-")
-                    xdg_homes.append(xdg)
-                    # 严格 5 位置参：第 1 参 = 槽根（gate 锚真实根在
-                    # _rerun_one 内解析）
-                    results.append(_rerun_one(slot.root, name, args_head,
-                                              timeout_s, xdg))
-            finally:
-                for spath, original in slot_started.items():
-                    Path(spath).write_text(original, encoding="utf-8")
-                for relpath, _text in hook_files:
-                    Path(slot.root / relpath).unlink(missing_ok=True)
-                from godot_qa_toolkit.measurement.shadowio import force_rmtree
-
-                force_rmtree(backup_dir, "increment backup")
+            results, xdg_homes = _run_slot_rerun_stage(
+                slot, Path(root).resolve(), gut_dirs, script_names, timeout_s,
+                started_files, instrumented, hook_files, run_uuid, env_extra)
     except exec_slot.engine.GateWaitTimeoutError as e:
-        # SEE-1813 DEF-14：等槽超时转本路径既用领域错误（具名原因保留）
         raise MeasurementError(f"gate_wait_timeout: {e}") from e
     except exec_slot.SlotSyncError as e:
         raise MeasurementError(str(e)) from e
-    # SEE-1805 §3.5：耗时采集（xdg 由调用方读回 sink 后清理，这里在
-    # 清理前读——注册表 consume=False，不干扰调用方的归属读回；摘要只
-    # 写真实根 .qa-cache）。
     if results:
         from godot_qa_toolkit.measurement.shadowio import persist_duration_summary
 
@@ -312,6 +422,16 @@ def _gherkin_run_names():
     return GherkinRunError, replay_check
 
 
+def suite_dir_token(run_uuid: str) -> str:
+    """私有 gherkin 套件目录 token（§SPEC-043，D-013 返工第①步）：对**完整**
+    腿级 run_uuid 取 sha256 前 16 位十六进制——并发 feature 分片的
+    ``f"{uuid}_{leg_id}"`` 形态 token 不再被截断成同名前缀（旧 ``run_uuid[:12]``
+    把每条腿的后缀截掉，同轮并发分片同名相撞 `File exists`）；对同一条腿
+    稳定（确定性），跨腿互不相同，且满足 ``create_suite_dir`` 的字符集与
+    长度校验（≤64，路径安全字符）。"""
+    return hashlib.sha256(str(run_uuid).encode("utf-8")).hexdigest()[:16]
+
+
 def _gherkin_leg_compile_suite(root: Path, keys: list[str], run_uuid: str
                                ) -> "tuple[Path, dict, str, object, dict]":
     """编译 rerun keys 进私有 suite 并做 validator 预检恰好一次
@@ -337,7 +457,7 @@ def _gherkin_leg_compile_suite(root: Path, keys: list[str], run_uuid: str
     # 缺标记 → 清理恒判「调用方持有」→ 失败路径目录全部泄漏。
     # 本函数自回收：预检/编译/重放/validator 任一步失败零 `.gqt-run-*`
     # 残留（决策 25 零残留要求；失败路径早于调用方 try/finally）。
-    suite_dir = create_suite_dir(root, run_uuid=run_uuid[:12])
+    suite_dir = create_suite_dir(root, run_uuid=suite_dir_token(run_uuid))
     try:
         out = compile_keys_to_suite(root, keys, suite_dir)
         identities = {k: (out["manifests"].get(k) or {}).get("attribution")
@@ -508,64 +628,82 @@ def _failing_scenarios_backfill(executions: list[dict],
              if t in scenario_of_test})
 
 
-def _gherkin_leg_readback(root: Path, run_uuid: str, templates: dict,
-                          xdg_homes: "list[str]", rw: "object") -> dict:
-    """归属读回（身份改写为 gherkin:// 规范形态）+ 证据键本轮现算。
-    C3-R32（§2.4 整臂替换档）：证据键与全量臂同一读回函数（X47/X50：
-    归属模板仍写覆盖命中 sink）——随 fresh 臂以 `leg_evidence` 键出场，
-    装配期剥离，不进产物 arms 块。"""
-    import shutil
-
+def _build_probe_arm_map(arm_label: str, root: Path, run_uuid: str,
+                         templates: dict, xdg_homes: list[str], rw) -> dict:
     from godot_qa_toolkit.measurement.attribution import (
         _fid_by_line_from_registry,
         build_attribution_map,
     )
-    from godot_qa_toolkit.measurement.shadowio import _read_attr_merged, _read_registries
+    from godot_qa_toolkit.measurement.shadowio import _read_attr_merged, _read_registries, persist_duration_summary
 
-    attr_by_rel = {}
-    for rel, item in templates.items():
-        attr_by_rel[rel] = _read_attr_merged(root, run_uuid, rel,
-                                             xdg_homes)
-    # SEE-1805 §3.5：耗时采集在注册表消费读回之前（consume=False 读注册
-    # 表 join 身份，随后 consume=True 的归属读回不受影响）。
-    from godot_qa_toolkit.measurement.shadowio import persist_duration_summary
-
+    attr_by_rel = {rel: _read_attr_merged(root, run_uuid, rel, xdg_homes)
+                   for rel in templates}
+    # 耗时采集须在 consume=True 注册表读回之前（consume=False 旁读，SEE-1810 DEF-5）
     persist_duration_summary(root, run_uuid, xdg_homes)
-    registries = _read_registries(root, run_uuid, xdg_homes,
-                                  consume=True)
+    registries = _read_registries(root, run_uuid, xdg_homes, consume=True)
     fid_by_line = {rel: _fid_by_line_from_registry(it["registry"])
                    for rel, it in templates.items()
                    if it.get("registry") is not None}
-    fresh = build_attribution_map(
-        "gherkin", attr_by_rel, registries,
-        probe_lines_by_rel={rel: it["probe_lines"]
-                            for rel, it in templates.items()},
-        block_map_by_rel={rel: it["block_map"]
-                          for rel, it in templates.items()},
-        fid_by_line_by_rel=fid_by_line,
-        identity_rewrite=rw)
+    return build_attribution_map(
+        arm_label, attr_by_rel, registries,
+        probe_lines_by_rel={rel: it["probe_lines"] for rel, it in templates.items()},
+        block_map_by_rel={rel: it["block_map"] for rel, it in templates.items()},
+        fid_by_line_by_rel=fid_by_line, identity_rewrite=rw)
+
+
+def _count_leg_probes(root: Path, run_uuid: str, templates: dict,
+                      xdg_homes: list[str]) -> int:
     from godot_qa_toolkit.measurement.shadowio import _read_hits_merged
 
-    probes_fired = 0
+    total = 0
     for rel, item in templates.items():
         manifest = list(item.get("probe_lines") or [])
-        if not manifest:
-            continue
-        _hits, fired = _read_hits_merged(root, run_uuid, rel, manifest,
-                                         xdg_homes)
-        probes_fired += fired
-    fresh["leg_evidence"] = {
-        "bundles": len(templates),
-        "probes_fired": probes_fired,
-        "vacuous": bool(templates) and all(
-            not (it.get("probe_lines") or [])
-            for it in templates.values()),
-    }
+        if manifest:
+            _hits, fired = _read_hits_merged(root, run_uuid, rel, manifest,
+                                             xdg_homes)
+            total += fired
+    return total
+
+
+def _collect_probe_payload(root: Path, run_uuid: str, templates: dict,
+                           xdg_homes: list[str], arm_label: str, rw,
+                           cleanup_reason: str) -> dict:
     from godot_qa_toolkit.measurement.shadowio import force_rmtree
 
-    for xdg in xdg_homes:
-        force_rmtree(Path(xdg), "increment gherkin xdg")
-    return fresh
+    try:
+        fresh = _build_probe_arm_map(arm_label, root, run_uuid, templates,
+                                     xdg_homes, rw)
+        fired = _count_leg_probes(root, run_uuid, templates, xdg_homes)
+        fresh["leg_evidence"] = {
+            "bundles": len(templates), "probes_fired": fired,
+            "vacuous": bool(templates) and all(
+                not (it.get("probe_lines") or [])
+                for it in templates.values()),
+        }
+        return fresh
+    finally:
+        for xdg in xdg_homes:
+            force_rmtree(Path(xdg), cleanup_reason)
+
+
+def _gherkin_leg_readback(root: Path, run_uuid: str, templates: dict,
+                          xdg_homes: "list[str]", rw: "object") -> dict:
+    """归属读回（身份改写为 gherkin:// 规范形态）+ 证据键本轮现算（共享 _collect_probe_payload）。"""
+    return _collect_probe_payload(root, run_uuid, templates, xdg_homes,
+                                  "gherkin", rw, "increment gherkin xdg")
+
+
+def read_probe_facts(project_root, run_uuid: str, templates: dict,
+                     xdg_homes: list[str], *, arm: str = "gut_full") -> dict:
+    """公开探针 facts 读回原语（SEE-1807 B05a 账本原生续新闭环复用）。
+
+    读回 `templates` 各文件的 ATTR 归属 sink 与注册表，聚合出含 `test_to_lines`/
+    `script_to_lines`/`test_to_functions`/`script_to_functions` 与 `leg_evidence`
+    （`bundles`/`probes_fired`/`vacuous`）的行事实字典；`finally` 回收 `xdg_homes`，
+    不触碰任何 `attribution-map.json`。"""
+    return _collect_probe_payload(Path(project_root).resolve(), run_uuid,
+                                  templates, xdg_homes, arm, None,
+                                  "increment gut xdg")
 
 
 def _red_feature_keys(keys: list[str], identities: dict,

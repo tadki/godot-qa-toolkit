@@ -171,6 +171,11 @@ def _map_project_with_sites(tmp_path):
     doc["test_verdicts"] = {
         "res://tests/unit/test_a.gd::test_a": {"verdict": "red"}}
     _write_map(proj, doc)
+    # B08-2 (a)：账本判定快照取代旧图 doc 读表；同一红行种进账本供面
+    from tests.support import ledger_seed as seed
+    seed.seed_ledger(proj, [seed.make_rec(
+        str(proj), "res://tests/unit/test_a.gd::test_a",
+        "res://tests/unit/test_a.gd", {}, verdict="red")])
     return proj
 
 

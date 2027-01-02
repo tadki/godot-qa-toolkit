@@ -132,6 +132,7 @@ py_library(
     visibility = ["//:__subpackages__"],
 )
 
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
 # keep
 filegroup(
     name = "py_tree",
@@ -184,5 +185,83 @@ py_library(
 py_library(
     name = "r6_child_env",
     srcs = ["r6_child_env.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "ledger_seed",
+    srcs = ["ledger_seed.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:gdself",
+        "//src/godot_qa_toolkit:map_facts",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "runplan_e2e_verify",
+    srcs = ["runplan_e2e_verify.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "lint_tree_guard",
+    srcs = ["lint_tree_guard.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "pin_scan",
+    srcs = ["pin_scan.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "budget_measure_guards",
+    srcs = ["budget_measure_guards.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "phase_profile",
+    srcs = ["phase_profile.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "budget_script_guards",
+    srcs = ["budget_script_guards.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "no_legacy_map_io",
+    srcs = ["no_legacy_map_io.py"],
     visibility = ["//:__subpackages__"],
 )

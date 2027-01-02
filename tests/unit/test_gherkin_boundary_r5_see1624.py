@@ -12,7 +12,7 @@
 
 from __future__ import annotations
 
-import json
+import json  # gazelle:include_dep //:cli_subproc_py_info
 import os
 import subprocess
 import sys
@@ -170,6 +170,7 @@ def test_validator_isolated_env_destroyed_after(project: Path,
 def test_gut_run_uses_isolated_env(project: Path, monkeypatch) -> None:
     import godot_qa_toolkit.gherkin.addon as addon_mod
     import godot_qa_toolkit.gherkin.run as run_mod
+    import godot_qa_toolkit.gutexec.engine as engine_mod
 
     captured: dict = {}
 
@@ -192,7 +193,7 @@ def test_gut_run_uses_isolated_env(project: Path, monkeypatch) -> None:
     # validator 阶段同样 stub（否则本用例依赖环境里的 Godot）
     monkeypatch.setattr(addon_mod, "spawn_godot",
                         lambda argv, **kwargs: _Verdict())
-    monkeypatch.setattr(run_mod, "spawn_godot", fake_spawn)
+    monkeypatch.setattr(engine_mod, "spawn_godot", fake_spawn)
     # 先 compile 产物
     from godot_qa_toolkit.gherkin.compile import compile_feature
     compile_feature(

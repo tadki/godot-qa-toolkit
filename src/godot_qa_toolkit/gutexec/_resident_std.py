@@ -40,7 +40,9 @@ class ResidentSession:
 
     def __init__(self, workspace: Workspace, leg_timeout_s: int = 600,
                  env_extra: dict | None = None,
-                 godot_bin: str | None = None):
+                 godot_bin: str | None = None,
+                 allow_bail: bool = True,
+                 worker_factory=None):
         # 惰性 import：权威 WorkerSession 居 resident 本体（其补丁接缝
         # 不受本私有承载影响），避免模块级环。
         from .resident import WorkerSession
@@ -50,7 +52,9 @@ class ResidentSession:
                 "(Workspace.slot) — host script and rendezvous dir must "
                 "live inside the project tree")
         self.workspace = workspace
-        self._session = WorkerSession(
+        self._allow_bail = allow_bail
+        factory = worker_factory if worker_factory is not None else WorkerSession
+        self._session = factory(
             workspace.slot_root, workspace.project_root, workspace.kind,
             godot_bin=godot_bin, leg_timeout_s=leg_timeout_s,
             env_extra=env_extra)
@@ -98,6 +102,19 @@ class ResidentSession:
                 "are projected from Selection; verbatim args are the "
                 "cold-channel map-leg form) — route this leg to the cold "
                 "channel")
+        if request.script_batch:
+            # N5：B06c 新字段在常驻腿无投影语义——静默忽略会按缺省选面跑成
+            # 全量审计面；精确多脚本批走冷通道 run_script_batch。
+            raise ResidentUnsupportedRequestError(
+                "script_batch cannot apply to a resident leg (the host selects "
+                "via Selection/add_script; the exact multi-script batch is the "
+                "cold-channel form) — use gutexec cold.run_script_batch")
+        if request.pre_run_hook_res is not None:
+            raise ResidentUnsupportedRequestError(
+                "pre_run_hook_res cannot apply to a resident leg (per-leg "
+                "-gpre_run_script is a cold-channel form; resident hook wiring "
+                "is mark_current_test at request level) — route this leg to "
+                "the cold channel")
 
     def _reject_timeout_mismatch(self, request: RunRequest) -> None:
         """腿超时必须与会话 ``leg_timeout_s`` 一致（宿主目录面上限与之
@@ -162,7 +179,8 @@ class ResidentSession:
             drop_unloadable=True,
             # SEE-1806 批 6：当前测试标记（宿主按键连五信号；mutation 腿
             # 缺省 False → req 不带键、字节形态不变）。
-            mark_current_test=request.mark_current_test)
+            mark_current_test=request.mark_current_test,
+            **({"allow_bail": False} if not getattr(self, "_allow_bail", True) else {}))
         return self._project(leg, request)
 
     def close(self) -> None:
@@ -244,6 +262,9 @@ class ResidentSession:
             return rejected
         return self._terminal_status(leg, leg_out)
 
+    def _is_timeout_projection(self, leg: WorkerLegResult) -> bool:
+        return leg.timeout or (not getattr(self, "_allow_bail", True) and leg.dir_capped)
+
     def _counts_of(self, leg: WorkerLegResult) -> tuple:
         """``RunResult`` 的三项计数（SEE-1706 §SPEC-003/§SPEC-004 ①）。
 
@@ -254,7 +275,7 @@ class ResidentSession:
           断言级字段（语义不变）。tests_ran 可能比 pass+fail 大一个
           pending/risky 档（GUT 汇总口径），差额在 evidence.test_counts 披露。
         """
-        if leg.timeout:
+        if self._is_timeout_projection(leg):
             return None, None, None
         tests_ran = (leg.test_ran_count if leg.test_ran_count is not None
                      else leg.tests_ran)

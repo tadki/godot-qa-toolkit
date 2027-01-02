@@ -8,7 +8,7 @@ contract, and the metadata-less census skip.
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import json
 from pathlib import Path
@@ -23,6 +23,7 @@ from godot_qa_toolkit.coverage.runner import ExecutableLine, _coverage_report
 from godot_qa_toolkit.risk.contract import build_shadow_record
 from godot_qa_toolkit.registry.manifest import _statement_lines
 from godot_qa_toolkit.risk.shadow import _report_document
+from tests.support.lint_tree_guard import require_tree_dir_has_sentinels
 
 GD_SNIPPET = "func a():\n\treturn 1\n"
 
@@ -336,7 +337,7 @@ def test_report_routing_thresholds():
         ranking=[], unknown=[], coverage_diagnostic=[], negatives=[],
         per_file=[], sample_files=0, negative_files=0,
     )
-    assert empty["routing"] == {"tidy": 0, "harti_safety_net": 0, "tool_chain_gap": 0}
+    assert empty["routing"] == {"tidy": 0, "harti_safety_net": 0, "tool_chain_gap": 0}  # pin: implementation-behavior: empty 报告三类路由阈值计数全部期望为 0 次
     doc = _report_document(
         ranking=[tidy, mid, low], unknown=[], coverage_diagnostic=[],
         negatives=[], per_file=[], sample_files=1, negative_files=0,
@@ -516,18 +517,20 @@ def test_spec024_private_census_symbol_debt_gate():
     """§SPEC-024 debt gate as a suite assertion: no private coverage.runner
     census symbol may be imported under risk/ (public run_coverage is the
     only legal measurement adapter until PR-C removes it)."""
-    import subprocess
+    import os
+    from tests.support.pin_scan import scan_dir_for_pattern
 
     repo = Path(__file__).parent.parent.parent
+    require_tree_dir_has_sentinels(
+        repo / "src/godot_qa_toolkit/risk", ["shadow.py"])
+    rf = os.environ.get("RUNFILES_DIR") or os.environ.get("TEST_SRCDIR")
+    base_dir = Path(rf) / "_main" if rf else repo
     pattern = (
         r"from ..coverage.runner import .*( _EXECUTABLE_NODE_NAMES"
         r"|_collect_executable_lines|_node_line|_paren_depths)"
     )
-    proc = subprocess.run(
-        ["grep", "-rnE", pattern, "src/godot_qa_toolkit/risk/"],
-        cwd=str(repo), capture_output=True,
-    )
-    assert proc.returncode == 1, proc.stdout.decode()
+    hits = scan_dir_for_pattern(base_dir, "src/godot_qa_toolkit/risk/", pattern)
+    assert not hits, "\n".join(hits)
 
 
 # --------------------------------------------------------------------------

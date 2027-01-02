@@ -5,7 +5,7 @@
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import ast
 import sys
@@ -95,15 +95,18 @@ class TestPoolRule:
         files = [(rel, _tree(p.read_text()))]
         assert rules.perf_pool_offenders(files) == []
 
-    def test_pool_baseline_stale_when_site_disappears(self):
-        # SEE-1803 第 3 轮：池基线收敛后仅 arms 在册（×2）——负例夹具随之
-        # 改指 arms（计数 0 → 摘除登记），断言强度不变。
+    def test_pool_baseline_stale_when_site_disappears(self, monkeypatch):
+        # U3 真实树池基线已清零；负对照用临时基线钉「计数 0 → 摘除登记」语义不变。
+        monkeypatch.setattr(rules, "_POOL_BASELINE", {
+            ("src/godot_qa_toolkit/measurement/arms.py", "ThreadPoolExecutor"): 1})
         files = [("src/godot_qa_toolkit/measurement/arms.py",
                   _tree("X = 1\n"))]
         out = rules.perf_pool_baseline_stale(files)
         assert out and "摘除登记" in out[0]
 
-    def test_pool_baseline_growth_is_red(self, tmp_path):
+    def test_pool_baseline_growth_is_red(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(rules, "_POOL_BASELINE", {
+            ("src/godot_qa_toolkit/measurement/arms.py", "ThreadPoolExecutor"): 1})
         p = tmp_path / "arms.py"
         p.write_text(
             "from concurrent.futures import ThreadPoolExecutor\n"

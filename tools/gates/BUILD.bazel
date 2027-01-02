@@ -2,6 +2,14 @@ load("@rules_python//python:defs.bzl", "py_binary")
 
 package(default_visibility = ["//:__subpackages__"])
 
+# keep_reason: 固定文件聚合包 py_tree 标签与成员集合由维护者稳定声明
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(["*.py"]),
+    visibility = ["//:__subpackages__"],
+)
+
 exports_files(
     ["import_gate.py", "complexity_gate.py"],
     visibility = ["//:__pkg__"],
@@ -10,8 +18,33 @@ exports_files(
 py_binary(
     name = "gqt_cli",
     srcs = ["gqt_cli_main.py"],
+    # keep_reason: 补齐 gqt_cli runfiles 的 src 文件闭包（含未被静态 import 到的模块，由 §SPEC-055 要求）
+    data = ["//:cat_src_all_files"],  # keep
     imports = ["../.."],
     main = "gqt_cli_main.py",
     visibility = ["//:__subpackages__"],
     deps = ["//src/godot_qa_toolkit:cli"],
 )
+
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
+)
+

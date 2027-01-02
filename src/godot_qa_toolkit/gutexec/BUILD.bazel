@@ -23,6 +23,7 @@ py_library(
         "godot_bin_slot.py",
         "host_gd.py",
         "isolation.py",
+        "measured_budget.py",
         "parse.py",
         "paths.py",
         "perf.py",
@@ -37,12 +38,36 @@ py_library(
     deps = ["//src/godot_qa_toolkit:digest"],
 )
 
+# keep_reason: 固定文件聚合包 py_tree 由生成器维护并通过 # keep 保鲜
 # keep
 filegroup(
     name = "py_tree",
     srcs = glob(
         ["*.py"],
         allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+# keep_reason: 固定文件聚合包 pkg_files 由生成器维护并通过 # keep 保鲜
+# keep
+filegroup(
+    name = "pkg_files",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            ".git/**",
+            ".qa-cache/**",
+            ".grepai/**",
+            ".pytest_cache/**",
+            ".dev/**",
+            ".coverage*",
+            "bazel-*",
+            "third_party/**",
+        ],
     ),
     visibility = ["//:__subpackages__"],
 )

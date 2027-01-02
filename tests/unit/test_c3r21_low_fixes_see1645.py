@@ -43,63 +43,21 @@ def test_status_production_content_factor_label_matches_payload(
         tmp_path):
     """生产内容改动：唯一漂移因素标签为 content:（载荷 changed:<file>
     语义一致）；不再重复出现标签相悖的 new_production: 因素。"""
-    import hashlib
-    import sys as _sys
+    from tests.support import ledger_seed as seed
 
-    from tests.unit.attribution_fixtures import install_recipe
-    from tests.unit.gherkin_fixtures import ensure_addon_metadata
-
-    proj = tmp_path / "proj"
-    proj.mkdir(parents=True)
-    install_recipe(proj)
-    ensure_addon_metadata(proj)
-    (proj / "tests" / "unit").mkdir(parents=True, exist_ok=True)
-    (proj / "tests" / "unit" / "test_a.gd").write_text(
-        "extends GutTest\n", encoding="utf-8")
-    (proj / "prod.gd").write_text("extends Node\n", encoding="utf-8")
-    (proj / "data").mkdir()
-    content = proj / "data" / "table.csv"
-    content.write_text("k,v\n1,2\n", encoding="utf-8")
-    (proj / ".gqt-scope.json").write_text(json.dumps({
-        "production": {"include": [{"kind": "dir", "value": "data"}]}}),
-        encoding="utf-8")
-
-    def sha(p: Path) -> str:
-        return hashlib.sha256(p.read_bytes()).hexdigest()
-
-    doc = {
-        "schema_version": "test-attribution/7",
-        "report_recipe_hash": "synthetic",
-        "recipe_hash_pristine": "synthetic",
-        "project_root": str(proj),
-        "identity": "res://script::test_name",
-        "causal": {"enabled": False},
-        "file_sha256": {"prod.gd": sha(proj / "prod.gd")},
-        "target_files": ["prod.gd"],
-        "tests_face": {"tests/unit/test_a.gd": sha(
-            proj / "tests" / "unit" / "test_a.gd")},
-        "production_content_sha256": {"data/table.csv": sha(content)},
-        "arms": {"gut_full": {}},
-        "arms_state": {"gut_full": {"state": "valid", "bundles": 1,
-                                    "pairs": 0, "probes_fired": 1,
-                                    "vacuous": False}},
-        "test_verdicts": {},
-        "feature_sha256": {},
-        "notes": [],
-    }
-    cache = proj / ".qa-cache"
-    cache.mkdir()
-    (cache / "attribution-map.json").write_text(json.dumps(doc),
-                                                encoding="utf-8")
-    # 生产内容改动（非 .gd、非新增/删除 → 纯内容修改漂移）
-    content.write_text("k,v\n1,2,3\n", encoding="utf-8")
-    from godot_qa_toolkit.attrmap.map_contract import status
-
-    st = status(str(proj), ["prod.gd"])
-    factors = st.get("factors") or []
-    drift = [f for f in factors if "production content drift" in f]
-    assert drift, factors
-    assert all(f.startswith("content:") for f in drift), factors
-    assert not any(f.startswith("new_production:") for f in factors), \
-        factors
-    assert st.get("fresh") is False
+    proj = seed.make_project(tmp_path, "factor_label", files={
+        "prod.gd": "extends Node\nfunc f():\n\treturn 1\n",
+        "tests/unit/test_a.gd": seed.gut_src(["t1"]),
+    }, features=())
+    rec = seed.make_rec(str(proj), "res://tests/unit/test_a.gd::t1",
+                        "res://tests/unit/test_a.gd", {"prod.gd": [2]})
+    seed.seed_ledger(proj, [rec])
+    (proj / "prod.gd").write_text("extends Node\nfunc f():\n\treturn 2\n")
+    from godot_qa_toolkit.attrmap.map_status import status
+    st = status(str(proj), [])
+    # B08-3a (b)：标签与载荷 reason 一致（每条 factor 含对应 mismatch 的
+    # reason 与文件段，不混贴相悖标签）。
+    assert st["fresh"] is False and st["mismatches"] and st["factors"]
+    for f in st["factors"]:
+        assert any(m["reason"] in f for m in st["mismatches"]), f
+    assert not any("new_production" in f for f in st["factors"])

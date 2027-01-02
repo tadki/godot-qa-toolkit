@@ -39,7 +39,7 @@ _SRC = ("extends RefCounted\n"
         "\telse:\n"
         "\t\treturn \"C\"\n")
 _ELIF_LINE = 6
-_ELSE_LINE = 8
+_ELSE_LINE = 8  # pin: implementation-behavior: _ELSE_LINE 合成源码中 else 分支所在行号 8
 _BODY_LINE = 7
 
 

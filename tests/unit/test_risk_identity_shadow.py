@@ -10,7 +10,7 @@ and the performance field contract (§SPEC-014)."""
 
 from __future__ import annotations
 
-import json
+import json  # gazelle:include_dep //:cli_subproc_py_info
 from pathlib import Path
 
 import pytest
@@ -373,48 +373,63 @@ def test_run_shadow_from_paths_delegates_to_default_measure(
         fake_run_coverage
     )
     # SEE-1717 §SPEC-023 改钉：动态面默认单次装载闭包——不再逐文件
-    # （文件 × 测试面）各跑一轮 run_coverage（基点三连测）。投影缝打桩
-    # （与 see1605/单扫用例同一手法），行事实按全路径身份归属。
-    (root / ".qa-cache").mkdir(parents=True, exist_ok=True)
-    map_rows = {
-        "good.gd": {
-            "4": ["res://tests/unit/test_a.gd::t1"],
-            "5": ["res://tests/unit/test_a.gd::t1",
-                  "res://tests/integration/test_b.gd::t2"],
-            "7": ["res://tests/integration/test_b.gd::t2"],
+    # （文件 × 测试面）各跑一轮 run_coverage（基点三连测）。B07a 等价
+    # 适配：行事实经账本探针记录种子（全路径身份），闭包批量装载。
+    (root / "tests" / "unit").mkdir(parents=True, exist_ok=True)
+    (root / "tests" / "integration").mkdir(parents=True, exist_ok=True)
+    (root / "tests" / "unit" / "test_a.gd").write_text(
+        "extends GutTest\n", encoding="utf-8")
+    (root / "tests" / "integration" / "test_b.gd").write_text(
+        "extends GutTest\n", encoding="utf-8")
+    (root / "addons" / "gqt_gherkin").mkdir(parents=True, exist_ok=True)
+    (root / "addons" / "gqt_gherkin" / "adapter.gd").write_text(
+        "# adapter\n", encoding="utf-8")
+    (root / "addons" / "gqt_gherkin" / "harness.gd").write_text(
+        "# harness\n", encoding="utf-8")
+    from godot_qa_toolkit import toolchain_face
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit.digest import sha256_file
+
+    root_s = str(root)
+    recs = [
+        ls.make_record(root_s, lane="test", arm="gut_full",
+                       identity="res://tests/unit/test_a.gd::t1",
+                       script="res://tests/unit/test_a.gd",
+                       lines={"good.gd": [4, 5]}, verdict="green"),
+        ls.make_record(root_s, lane="test", arm="gut_full",
+                       identity="res://tests/integration/test_b.gd::t2",
+                       script="res://tests/integration/test_b.gd",
+                       lines={"good.gd": [5, 7]}, verdict="green"),
+        ls.make_record(root_s, lane="test", arm="gherkin",
+                       identity="gherkin://features/g.feature::s1",
+                       script="res://features/g.feature",
+                       lines={"good.gd": [7]}, verdict="green",
+                       feature_key="g", feature_path="features/g.feature"),
+    ]
+    meta = {
+        "arms_state": {
+            "gut_full": {"bundles": 1, "pairs": 3, "probes_fired": 3,
+                         "state": "valid", "vacuous": False},
+            "gherkin": {"bundles": 1, "pairs": 1, "probes_fired": 1,
+                        "state": "valid", "vacuous": False},
         },
+        "file_sha256": {"good.gd": sha256_file(good)},
+        "tests_face": {"tests/unit/test_a.gd": sha256_file(
+            root / "tests" / "unit" / "test_a.gd"),
+            "tests/integration/test_b.gd": sha256_file(
+                root / "tests" / "integration" / "test_b.gd")},
+        "feature_sha256": {},
     }
-    (root / ".qa-cache" / "attribution-map.json").write_text(
-        json.dumps({
-            "schema_version": "test-attribution/7",
-            "arms_state": {
-                "gut_full": {"bundles": 1, "pairs": 3, "probes_fired": 3,
-                             "state": "valid"},
-                "gherkin": {"bundles": 1, "pairs": 1, "probes_fired": 1,
-                            "state": "valid"},
-            },
-            "arms": {
-                "gut_full": {"line_to_tests": map_rows},
-                "gherkin": {"test_to_lines": {
-                    "gherkin://features/g.feature::s1": {"good.gd": [7]}}},
-            },
-            "instrumentable_lines": {"good.gd": [4, 5, 7]},
-        }), encoding="utf-8")
-    from godot_qa_toolkit import coverlink as cl_mod
-
-    def fake_projection(root, doc, target_file, scripts, tests_glob, **kw):
-        script_set = {s.split("::", 1)[0] for s in scripts}
-        covered = set()
-        for ln, tests in map_rows["good.gd"].items():
-            if any(t.split("::", 1)[0] in script_set for t in tests):
-                covered.add(int(ln))
-        return covered, None
-
-    monkeypatch.setattr(cl_mod, "project_coverage_from_map", fake_projection)
+    ls.put_records(root_s, recs, meta_updates=meta)
+    ls.merge_heads(root_s, {
+        "target_files": toolchain_face.production_gd_universe(root_s),
+        "instrumentable_lines": {"good.gd": [4, 5, 7]},
+        "file_identities": {},
+    })
     report = shadow_mod.run_shadow_from_paths(
         paths=[good], project_root=str(root), skip_measure=False
     )
-    # 单次装载：run_coverage 零调用；覆盖行集来自地图一次扫描。
+    # 单次装载：run_coverage 零调用；覆盖行集来自账本一次批量扫描。
     assert calls == []
     assert report["performance"]["extra_gut_rounds"] == 0
     assert report["records"]

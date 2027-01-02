@@ -9,7 +9,7 @@ SEE-1665 之后默认 clean 的语义已变（只清理能确认归属的顶层�
 自包含：CLI help 行为断言（subprocess，PYTHONPATH 固定本树）。
 """
 
-import os
+import os  # gazelle:include_dep //:cli_subproc_py_info
 import subprocess
 import sys
 from pathlib import Path

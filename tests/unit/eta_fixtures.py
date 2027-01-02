@@ -2,7 +2,7 @@
 
 from godot_qa_toolkit.mutation import runner_batch  # noqa: E402,F401 — SEE-1831② 补丁宿主随定义模块（E4a 可见）
 
-import json
+import json  # gazelle:include_dep //:cat_tests_all_info
 from pathlib import Path
 
 import pytest

@@ -90,22 +90,27 @@ class TestSpec007LineToFeatures:
         assert out2["expired_script_windows"] == [SCRIPT]
         assert out2["stale"] is True
 
-    def test_line_to_features_no_ledger_fallback_legacy_gate(
-            self, tmp_path, monkeypatch):
-        """无账本回退现行门：磁盘图六面净 → 正常返回；图失配 → 整体
-        stale 且保留数据。"""
+    def test_line_to_features_no_ledger_map_missing_no_legacy_read(
+            self, tmp_path):
+        """B02（D18 去旧图回退，P2）：无 heads 不读旧图，返回空集 + stale=True
+        + details.kind=map_missing；预置账本后按账本行返回（正/负对照）。"""
         proj = _proj(tmp_path)
         doc = _fresh_doc(proj)
         _write_map(proj, doc)
         out = lq.line_to_features(str(proj), "prod.gd", 2)
-        assert out["tests"] == [IDENT]
-        assert out["stale"] is False
-        (proj / "prod.gd").write_text(
-            "extends Node\nfunc f() -> void:\n\tprint(9)\n",
-            encoding="utf-8")
-        out2 = lq.line_to_features(str(proj), "prod.gd", 2)
-        assert out2["stale"] is True
-        assert out2["tests"] == [IDENT], "失配时保留数据不拒查"
+        assert out["tests"] == [] and out["features"] == []
+        assert out["script_windows"] == [] and out["expired_tests"] == []
+        assert out["stale"] is True and out["gherkin_stale"] is False
+        assert out["details"] == [{"identity": None, "kind": "map_missing",
+                                   "file": None, "reason": "map_missing"}]
+        doc2 = _fresh_doc(proj)
+        doc2["arms"]["gut_full"]["test_to_lines"][IDENT]["prod.gd"] = [2, 7]
+        _write_map(proj, doc2)
+        assert lq.line_to_features(str(proj), "prod.gd", 2) == out, \
+            "无账本时改写旧图内容不影响查询结果（不回读旧图）"
+        li.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}))
+        fresh_out = lq.line_to_features(str(proj), "prod.gd", 2)
+        assert fresh_out["tests"] == [IDENT] and fresh_out["stale"] is False
 
     def test_view_line_to_features_delegate_and_signatures_pinned(
             self, tmp_path):
@@ -126,7 +131,7 @@ class TestSpec007LineToFeatures:
                                        "timeout_s", "renew_budget_s",
                                        "shard_width", "gherkin_shards"]
         assert _params(map_view.MapView.__init__) == \
-            ["self", "project_root", "doc", "map_path"]
+            ["self", "project_root", "map_path"]
         assert _params(map_view.MapView.tests_for) == ["self", "rel"]
         assert _params(map_view.MapView.executable_reds) == ["self"]
         assert _params(map_view.MapView.gherkin_gate) == ["self", "rel"]

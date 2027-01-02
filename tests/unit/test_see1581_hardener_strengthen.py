@@ -16,7 +16,7 @@ import pytest
 
 from godot_qa_toolkit.attrmap import map_source as ams
 
-from tests.unit.attribution_fixtures import write_map
+from tests.unit.attribution_fixtures import line_facts_map, write_map
 from godot_qa_toolkit.measurement import increment as inc_mod
 import godot_qa_toolkit.map_decision as md_mod
 from godot_qa_toolkit.measurement import increment_runner as runner_mod
@@ -47,8 +47,9 @@ def _project(tmp_path: Path) -> Path:
 
 
 def _map_doc(proj: Path) -> dict:
-    return ams.load_map(
-        proj / ".qa-cache" / "attribution-map.json")
+    from godot_qa_toolkit.attrmap import ledger_projection as lp
+
+    return lp.project_legacy_doc(str(proj))
 
 
 # ------------------------------------------------------------ truth_select
@@ -75,21 +76,35 @@ def test_refresh_requires_script_level_identity(tmp_path):
     assert ams._script_names(doc) == {"res://tests/a.gd"}
 
 
-def test_stale_recipe_hash_fails_loud(tmp_path):
+def test_stale_recipe_hash_fails_loud(tmp_path, monkeypatch):
+    """B08-1 (b) 改钉（D-P12 拍板）：recipe_hash_pristine 六面退役——
+    工具链/配方漂移的账本对应物 = `env_subkey` 失配，P12 映射回
+    `report_recipe_hash_drift` 标签（契约 mutation-selection.md 注明
+    判据来源已是账本失配）。旧图文件直改的构造方式随六面退役；数据源
+    经 `selection_facts` 缝注入失配事实（结构门走真实账本种子）。"""
     proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
-    path = proj / ".qa-cache" / "attribution-map.json"
-    doc = json.loads(path.read_text(encoding="utf-8"))
-    doc["recipe_hash_pristine"] = "0" * 64
-    path.write_text(json.dumps(doc), encoding="utf-8")
+    line_facts_map(proj, {"test_hit.gd::test_ok": {"calc.gd": [2]}},
+                   instrumentable={"calc.gd": [2, 3]})
+    real_facts = truth_select.selection_facts(str(proj), "calc.gd")
+    drifted = dict(real_facts)
+    drifted["fresh"] = False
+    drifted["mismatches"] = [{"identity": "test_hit.gd::test_ok",
+                              "kind": "env_subkey",
+                              "field": "godot_version",
+                              "reason": "env drift"}]
+    monkeypatch.setattr(truth_select, "selection_facts",
+                        lambda *a, **k: drifted)
     with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
-    assert "recipe_hash_stale" in ei.value.reason
+    assert "report_recipe_hash_drift" in ei.value.reason
 
 
 def test_removed_test_script_marks_tests_face_stale(tmp_path):
+    """B08-1 等价适配：账本供面（删测试脚本 → M missing_record →
+    tests_face_drift，P12）。"""
     proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    line_facts_map(proj, {"test_hit.gd::test_ok": {"calc.gd": [2]}},
+                   instrumentable={"calc.gd": [2, 3]})
     (proj / "tests" / "unit" / "test_hit.gd").unlink()
     with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
@@ -97,11 +112,14 @@ def test_removed_test_script_marks_tests_face_stale(tmp_path):
 
 
 def test_ambiguous_test_names_fail_loud(tmp_path):
+    """B08-1 等价适配：账本供面（同 basename 跨目录双脚本候选 →
+    ambiguous_test_names）。"""
     proj = _project(tmp_path)
     (proj / "tests" / "other").mkdir(parents=True)
     (proj / "tests" / "other" / "test_hit.gd").write_text(
         "extends GutTest\nfunc test_ok() -> void:\n\tpass\n")
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    line_facts_map(proj, {"test_hit.gd::test_ok": {"calc.gd": [2]}},
+                   instrumentable={"calc.gd": [2, 3]})
     with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
     assert ei.value.reason == "ambiguous_test_names"
@@ -112,7 +130,13 @@ def test_map_path_decided_by_code_env_ignored(tmp_path, monkeypatch):
     代码决定；遗留 GQT_ATTRIBUTION_MAP 环境变量被无视，不改变默认位置
     的解析。"""
     proj = _project(tmp_path)
-    default_map = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    from godot_qa_toolkit.attrmap import ledger_projection as lp
+
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    default_map = ams.default_map_path(proj)
+    Path(default_map).write_text(
+        json.dumps(lp.project_legacy_doc(str(proj)), ensure_ascii=False),
+        encoding="utf-8")
     other = tmp_path / "other.json"
     other.write_text("{}", encoding="utf-8")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP", str(other))
@@ -170,10 +194,10 @@ def test_ownership_returns_none_when_binding_missing(tmp_path, capsys):
     """A09：映射在但缺 file_sha256 绑定 → None（证书不产出，保守重跑）
     + 具名披露；绝不静态兜底。"""
     proj = _project(tmp_path)
-    path = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
-    doc = json.loads(Path(path).read_text(encoding="utf-8"))
-    doc["file_sha256"] = {}
-    Path(path).write_text(json.dumps(doc), encoding="utf-8")
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+
+    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    ls.heads_path(proj).unlink()  # 账本绑定缺失 → 不签发 kill 证书
     owner = truth_select.ownership_for(str(proj), str(proj / "calc.gd"))
     assert owner is None
     err = capsys.readouterr().err
@@ -186,8 +210,12 @@ def test_ownership_returns_none_when_binding_missing(tmp_path, capsys):
 
 
 def test_function_selection_passes_through_zero_ref(tmp_path):
-    proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": []})
+    """B08-1 等价适配：账本供面（零引用场景 = 独立 proj 无测试文件 +
+    instrumentable 在册，facts={}——M 判据天然为零）。"""
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "calc.gd").write_text("func add(a, b):\n\treturn a + b\n")
+    line_facts_map(proj, {}, instrumentable={"calc.gd": [2, 3]})
     sel = truth_select.resolve_selection(proj, str(proj / "calc.gd"))
     fn = truth_select.resolve_function_selection(
         proj, str(proj / "calc.gd"), "calc.gd::add", file_selection=sel)
@@ -276,7 +304,7 @@ def test_increment_artifact_counts_since_full(tmp_path):
     art = inc_mod._build_increment_artifact(
         {"report_recipe_hash": "h", "recipe_hash_pristine": "p",
          "arms_state": {}, "notes": []},
-        {"tests": 0, "scripts": 0, "files": 0, "pairs": 0,
+        {"tests": 0, "scripts": 0, "files": 0, "pairs": 0,  # pin: implementation-behavior: 增量产物相对全量计数差值五类指标全部归零 0
          "function_pairs": 0},
         {"recipe_hash": "h"}, tmp_path,
         {"test_changed": [], "test_new": [], "test_removed": [],
@@ -610,28 +638,26 @@ def test_tests_face_map_hashes_test_scripts(tmp_path):
     (root / "tests" / "test_a.gd").write_text("# a\n")
     face = _tests_face_map(root)
     assert list(face) == ["tests/test_a.gd"]
-    assert len(face["tests/test_a.gd"]) == 64
+    assert len(face["tests/test_a.gd"]) == 64  # pin: implementation-behavior: face 字典值哈希串 sha256 宽度固定 64
 
 
 # ---------------------------------------------------------- fn grouping layer
 
 
 def _fn_project(tmp_path: Path) -> tuple[Path, Path]:
+    """B08-1 等价适配：fn 边经 fx.functions 参数入账本（替代旧图
+    test_to_functions 手术）。"""
     proj = _project(tmp_path)
     (proj / "tests" / "unit" / "test_second.gd").write_text(
         "extends GutTest\nfunc test_ok() -> void:\n\tpass\n")
     (proj / "calc.gd").write_text(
         "func add(a, b):\n\tif a > b:\n\t\treturn a - b\n\treturn a + b\n"
         "\n\nfunc mul(a, b):\n\treturn a * b\n")
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok",
-                                 "test_second.gd::test_ok"]})
-    path = proj / ".qa-cache" / "attribution-map.json"
-    doc = json.loads(path.read_text(encoding="utf-8"))
-    doc["arms"]["gut_full"]["test_to_functions"] = {
-        "test_hit.gd::test_ok": ["calc.gd::add"],
-        "test_second.gd::test_ok": ["calc.gd::mul"],
-    }
-    path.write_text(json.dumps(doc), encoding="utf-8")
+    line_facts_map(proj, {"test_hit.gd::test_ok": {"calc.gd": [2]},
+                          "test_second.gd::test_ok": {"calc.gd": [2]}},
+                   instrumentable={"calc.gd": list(range(1, 9))},
+                   functions={"test_hit.gd::test_ok": ["calc.gd::add"],
+                              "test_second.gd::test_ok": ["calc.gd::mul"]})
     return proj, proj / "calc.gd"
 
 
@@ -711,11 +737,13 @@ def test_zero_ref_terminal_requires_sites(tmp_path):
 
 
 def test_serial_gate_never_shortcuts_fn_mode(tmp_path, monkeypatch):
-    """fn 级分组的 per-group glob 依赖编排分片；串行快路径不得截走。"""
+    """fn 级分组的 per-group glob 依赖编排分片；串行快路径不得截走。
+    B08-1 等价适配：账本供面。"""
     proj = _project(tmp_path)
     (proj / "calc.gd").write_text(
         "func add(a, b):\n\tif a > b:\n\t\treturn a - b\n\treturn a + b\n")
-    write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
+    line_facts_map(proj, {"test_hit.gd::test_ok": {"calc.gd": [2]}},
+                   instrumentable={"calc.gd": [2, 3, 4]})
     called: list[str] = []
     monkeypatch.setattr(executor, "run_mutation",
                         lambda *a, **k: called.append("serial") or {
@@ -762,8 +790,13 @@ def test_killed_certificate_absent_without_owner(tmp_path):
 
 
 def test_zero_ref_stderr_disclosure(tmp_path, capsys):
-    proj = _project(tmp_path)
-    write_map(proj, {"calc.gd": []})
+    """B08-1 等价适配：账本供面（零引用场景 = 无测试文件 + instrumentable
+    在册，facts={}）。"""
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "calc.gd").write_text(
+        "func add(a, b):\n\tif a > b:\n\t\treturn a - b\n\treturn a + b\n")
+    line_facts_map(proj, {}, instrumentable={"calc.gd": [2, 3, 4]})
     glob, meta = _auto_scan_tests_glob_meta(
         str(proj / "calc.gd"), str(proj), select_mode="file")
     assert glob is None and meta["zero_ref"] is True

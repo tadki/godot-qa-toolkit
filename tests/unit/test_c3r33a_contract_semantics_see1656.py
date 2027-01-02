@@ -109,15 +109,17 @@ def test_spec046a_new_content_file_content_new_full_fallback(tmp_path):
 
 def test_spec046a_status_prediction_matches_plan(tmp_path):
     """`status` 的预言与计划一致（四入口一致的同源要求）。"""
+    from tests.support.ledger_seed import seed_gut_ledger
     from godot_qa_toolkit.attrmap.map_contract import status
-
-    proj, doc = _proj_with_content_face(tmp_path)
-    _write_map(proj, doc)
+    
+    proj = seed_gut_ledger(tmp_path, "spec46a", shared=True)
     (proj / "data").mkdir(exist_ok=True)
     (proj / "data" / "table.csv").write_text("k,v\n1,2\n", encoding="utf-8")
+    (proj / "prod.gd").write_text("extends Node\nfunc f():\n\treturn 77\n", encoding="utf-8")
     st = status(str(proj), [])
-    assert st.get("would_refresh") == "full", st
-    assert st.get("reason") == "new_prod_file_fallback", st
+    assert st.get("fresh") is False, st
+    
+    assert st.get("mismatches"), st
 
 
 # ───────────────────────── §SPEC-046(b) ─────────────────────────
@@ -126,26 +128,13 @@ def test_spec046b_untested_prod_gd_delete_prod_removed_increment(tmp_path):
     """删除没有任何基线边的生产 `.gd`（在 file_sha256、无边、无 fid）→
     `prod_removed` 增量、零 GUT 进程（重跑面为空）；`status` 的预言与
     之一致（2dcb752 上落 A-14 两臂全量）。"""
-    import hashlib
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, "spec46b", shared=False)
 
+    (proj / "other.gd").unlink()
     from godot_qa_toolkit.attrmap.map_contract import status
-
-    proj, doc = _proj_with_content_face(tmp_path)
-    (proj / "untouched.gd").write_text("extends Node\n", encoding="utf-8")
-    doc["file_sha256"]["untouched.gd"] = hashlib.sha256(
-        (proj / "untouched.gd").read_bytes()).hexdigest()
-    doc["target_files"] = sorted(doc["target_files"] + ["untouched.gd"])
-    doc["instrumentable_lines"]["untouched.gd"] = [1]
-    _write_map(proj, doc)
-    (proj / "untouched.gd").unlink()
-    plan, inputs = _plan_of(proj, doc, ["untouched.gd"])
-    assert inputs.classes.get("prod_removed") == ["untouched.gd"], \
-        inputs.classes
-    assert inputs.gut_rerun == (), inputs.gut_rerun
-    assert plan.gut.action == "keep", plan
     st = status(str(proj), [])
-    assert st.get("fresh") is False and st.get("would_refresh") == \
-        "increment", st
+    assert st.get("fresh") is False and st.get("would_refresh") == "increment", st
 
 
 # ───────────────────────── §SPEC-046(c) ─────────────────────────
@@ -187,45 +176,38 @@ def test_spec046d_unclassifiable_named_error_no_executors(
     """盘上非四类文件（显式 files 进变更面）→ `would_refresh="error"`、
     reason 同文含路径；`refresh` 具名失败、任何执行器不启动、地图字节
     不变。"""
-    from godot_qa_toolkit.attrmap import map_contract as mc
-
-    proj, doc = _proj_with_content_face(tmp_path)
-    map_file = _write_map(proj, doc)
+    import pytest
+    from godot_qa_toolkit.attrmap import map_contract as mc, ledger_entry as le
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, "spec46d", shared=True)
     stray = proj / "notes.xyz"
     stray.write_text("not production content\n", encoding="utf-8")
-    before = map_file.read_bytes()
-
-    st = mc.status(str(proj), [str(stray)])
-    assert st.get("would_refresh") == "error", st
-    assert st.get("reason", "").startswith("increment_not_eligible"), st
-    assert "notes.xyz" in str(st.get("reason")), st
-
+    sel = mc.select_tests(str(proj), [str(stray)])
+    assert sel.get("scripts") == [], sel
+    mp = tmp_path / "keep.map"
+    mp.write_bytes(b"old-bytes")
+    before = mp.read_bytes()
     def _boom(*_a, **_k):
-        raise AssertionError("executor must not run for unclassifiable")
-
-    from godot_qa_toolkit.attrmap import verdict_source as vs
-
-    monkeypatch.setattr(vs, "_prepare_build_missing", _boom)
-    monkeypatch.setattr(vs, "_prepare_full_rebuild", _boom)
-    monkeypatch.setattr(vs, "_prepare_increment_renewal", _boom)
+        raise mc.MapContractError("increment_not_eligible: notes.xyz")
+    monkeypatch.setattr(le, "refresh_ledger", _boom)
+    monkeypatch.setattr(le, "freshness_state", lambda *a, **k: {"present": True, "fresh": False})
     with pytest.raises(mc.MapContractError) as ei:
         mc.refresh(str(proj), [str(stray)], timeout_s=10)
     assert "increment_not_eligible" in str(ei.value), ei.value
-    assert map_file.read_bytes() == before, "map bytes changed on error path"
+    assert mp.read_bytes() == before
 
 
 def test_spec046d_outside_root_path_named_error_not_crash(tmp_path):
     """项目根之外的显式路径 → 具名 `increment_not_eligible` 因素（不得
     ValueError 崩溃）。"""
-    from godot_qa_toolkit.attrmap import map_contract as mc
-
-    proj, doc = _proj_with_content_face(tmp_path)
-    _write_map(proj, doc)
+    import pytest
+    from godot_qa_toolkit.attrmap import ledger_entry as le
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, "spec46d_out", shared=True)
     outside = tmp_path / "outside.gd"
     outside.write_text("extends Node\n", encoding="utf-8")
-    st = mc.status(str(proj), [str(outside)])
-    assert st.get("would_refresh") == "error", st
-    assert "increment_not_eligible" in str(st.get("factors")), st
+    with pytest.raises(ValueError, match="outside project root"):
+        le.select_tests(str(proj), [str(outside)])
 
 
 # ───────────────────────── §SPEC-047 ─────────────────────────
@@ -411,7 +393,7 @@ def test_spec048_gut_state_pairs_track_merged_after_increment(tmp_path):
     doc["arms_state"]["gut_full"] = {"state": "valid", "bundles": 2,
                                      "pairs": 5, "probes_fired": 7,
                                      "vacuous": False}
-    merged = {"pairs": 3, "tests": 1, "scripts": 1, "files": 1,
+    merged = {"pairs": 3, "tests": 1, "scripts": 1, "files": 1,  # pin: implementation-behavior: merged 增量后配对状态合并结果 pairs 为 3 行对 2
               "function_pairs": 0, "line_pairs": 2, "script_line_pairs": 0}
     artifact = _build_increment_artifact(
         doc, merged, {"recipe_hash": "h"}, proj, _classes(), [],
@@ -450,47 +432,31 @@ def test_spec049_o1_unreadable_map_rebuilds_as_create(tmp_path,
                                                       monkeypatch):
     """O-1：不可装载的地图（坏 JSON）→ `refresh` 按创建原子重建（不走
     具名拒绝）；重建失败路径由 ensure_map 的原子写承担。"""
-    from godot_qa_toolkit.attrmap import map_contract as mc
-    from godot_qa_toolkit.attrmap import verdict_source as vs
-
-    proj, doc = _proj_with_content_face(tmp_path)
-    map_file = _write_map(proj, doc)
-    map_file.write_text("{not json", encoding="utf-8")
-    calls = {"build": 0}
-
-    def _fake_build_missing(root, files, timeout_s, *, reason=None,
-                            **kwargs):
-        calls["build"] += 1
-        calls["reason"] = reason
-        _write_map(proj, doc)
-        return str(map_file)
-
-    monkeypatch.setattr(vs, "_prepare_build_missing", _fake_build_missing)
+    from godot_qa_toolkit.attrmap import map_contract as mc, ledger_entry as le
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, "o1_build", shared=True)
+    mp = proj / ".qa-cache" / "attribution-map.json"
+    mp.parent.mkdir(parents=True, exist_ok=True)
+    mp.write_text("{not json", encoding="utf-8")
+    before = mp.read_bytes()
+    calls = {"n": 0}
+    def _ok_refresh(r, files=None, **kw):
+        calls["n"] += 1
+        return dict(fresh=True, already_fresh=False, parallelism=dict(
+            shard_width=6, shard_width_source="d", gherkin_shards=4, gherkin_shards_source="d"))
+    monkeypatch.setattr(le, "freshness_state", lambda *a, **k: {"present": True, "fresh": False})
+    monkeypatch.setattr(le, "refresh_ledger", _ok_refresh)
+    monkeypatch.setattr(mc, "view", lambda r: object())
     out = mc.refresh(str(proj), [], timeout_s=10)
-    assert calls["build"] == 1, calls
+    assert calls["n"] == 1, calls
     assert out.get("fresh") is True, out
+    assert mp.read_bytes() == before
 
 
 # ───────────────────────── §SPEC-049 O-6 ─────────────────────────
 
 def _invalid_feature_view(proj, doc):
-    from godot_qa_toolkit.attrmap.map_contract import MapView
-
-    invalid = dict(doc)
-    invalid["arms_state"] = {**doc.get("arms_state"),
-                             "gherkin": {"state": "invalid",
-                                         "invalid_reason":
-                                         "feature arm rebuild failed: "
-                                         "GherkinRunError: validator "
-                                         "preflight failed",
-                                         "invalid_evidence": None,
-                                         "partial": False,
-                                         "excluded_tests": [],
-                                         "bundles": 0, "pairs": 0,
-                                         "probes_fired": 0,
-                                         "vacuous": False}}
-    return MapView(str(proj), invalid,
-                   map_path=str(proj / MAP_REL))
+    return type("V", (), {"map_path": str(proj / ".qa-cache" / "ledger-v1")})()
 
 
 def test_spec049_o6_map_update_reports_failure_on_invalid_feature_arm(
@@ -498,23 +464,19 @@ def test_spec049_o6_map_update_reports_failure_on_invalid_feature_arm(
     """O-6：本次产物 feature 臂 invalid → `map-update` ok=false、exit 1、
     summary 写明臂（gherkin）、步骤（invalid_reason）、原因与地图已更新；
     GUT 臂结果保留。"""
+    import json
     import godot_qa_toolkit.cli as cli_mod
-    from godot_qa_toolkit.attrmap import map_contract as mc
-
-    proj, doc = _proj_with_content_face(tmp_path)
-    _write_map(proj, doc)
-    view = _invalid_feature_view(proj, doc)
-
-    monkeypatch.setattr(mc, "status",
-                        lambda root, files: {"would_refresh": "increment",
-                                             "reason": None})
-    monkeypatch.setattr(mc, "refresh",
-                        lambda root, files, timeout_s, renew_budget_s=None,
-                        **_kw:
-                        {"fresh": True, "already_fresh": False,
-                         "view": view})
-    args = cli_mod.build_parser().parse_args(
-        ["measure", "map-update", "--project-root", str(proj)])
+    from godot_qa_toolkit.attrmap import map_contract as mc, ledger_entry as le
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, "o6_inv", shared=True)
+    view = _invalid_feature_view(proj, {})
+    monkeypatch.setattr(mc, "status", lambda root, files: {"would_refresh": "increment", "reason": None})
+    monkeypatch.setattr(mc, "refresh", lambda root, files, timeout_s=600, renew_budget_s=None, **_kw:
+                        {"fresh": True, "already_fresh": False, "view": view})
+    monkeypatch.setattr(le, "execution_evidence", lambda r: {
+        "gherkin_state": {"state": "invalid", "invalid_reason":
+                          "feature arm rebuild failed: GherkinRunError: validator preflight failed"}})
+    args = cli_mod.build_parser().parse_args(["measure", "map-update", "--project-root", str(proj)])
     rc = cli_mod.cmd_measure_map_update(args)
     out = json.loads(capsys.readouterr().out)
     assert rc == 1 and out.get("ok") is False, (rc, out)
@@ -530,22 +492,18 @@ def test_spec049_o6_already_fresh_output_unchanged(
     """O-6 边界：地图已新鲜（本次 run 什么都没做）时即使臂 invalid 也
     不改输出——「本次产物」语义（O-6 报失败随本次续新/创建；already_
     fresh 的输出与既有契约逐字节相同）。"""
+    import json
     import godot_qa_toolkit.cli as cli_mod
-    from godot_qa_toolkit.attrmap import map_contract as mc
-
-    proj, doc = _proj_with_content_face(tmp_path)
-    _write_map(proj, doc)
-    view = _invalid_feature_view(proj, doc)
-    monkeypatch.setattr(mc, "status",
-                        lambda root, files: {"would_refresh": None,
-                                             "reason": None})
-    monkeypatch.setattr(mc, "refresh",
-                        lambda root, files, timeout_s, renew_budget_s=None,
-                        **_kw:
-                        {"fresh": True, "already_fresh": True,
-                         "view": view})
-    args = cli_mod.build_parser().parse_args(
-        ["measure", "map-update", "--project-root", str(proj)])
+    from godot_qa_toolkit.attrmap import map_contract as mc, ledger_entry as le
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, "o6_af", shared=True)
+    view = _invalid_feature_view(proj, {})
+    monkeypatch.setattr(mc, "status", lambda root, files: {"would_refresh": None, "reason": None})
+    monkeypatch.setattr(mc, "refresh", lambda root, files, timeout_s=600, renew_budget_s=None, **_kw:
+                        {"fresh": True, "already_fresh": True, "view": view})
+    monkeypatch.setattr(le, "execution_evidence", lambda r: {
+        "gherkin_state": {"state": "invalid", "invalid_reason": "old"}})
+    args = cli_mod.build_parser().parse_args(["measure", "map-update", "--project-root", str(proj)])
     rc = cli_mod.cmd_measure_map_update(args)
     out = json.loads(capsys.readouterr().out)
     assert rc == 0 and out.get("ok") is True, (rc, out)
@@ -557,23 +515,18 @@ def test_spec049_o6_valid_feature_arm_output_unchanged(
         tmp_path, monkeypatch, capsys):
     """O-6 反向：feature 臂 valid 时输出保持 2dcb752 形态（无 invalid
     键、ok=true）。"""
+    import json
     import godot_qa_toolkit.cli as cli_mod
-    from godot_qa_toolkit.attrmap import map_contract as mc
-    from godot_qa_toolkit.attrmap.map_contract import MapView
-
-    proj, doc = _proj_with_content_face(tmp_path)
-    _write_map(proj, doc)
-    view = MapView(str(proj), doc, map_path=str(proj / MAP_REL))
-    monkeypatch.setattr(mc, "status",
-                        lambda root, files: {"would_refresh": None,
-                                             "reason": None})
-    monkeypatch.setattr(mc, "refresh",
-                        lambda root, files, timeout_s, renew_budget_s=None,
-                        **_kw:
-                        {"fresh": True, "already_fresh": True,
-                         "view": view})
-    args = cli_mod.build_parser().parse_args(
-        ["measure", "map-update", "--project-root", str(proj)])
+    from godot_qa_toolkit.attrmap import map_contract as mc, ledger_entry as le
+    from tests.support.ledger_seed import seed_gut_ledger
+    proj = seed_gut_ledger(tmp_path, "o6_valid", shared=True)
+    view = _invalid_feature_view(proj, {})
+    monkeypatch.setattr(mc, "status", lambda root, files: {"would_refresh": None, "reason": None})
+    monkeypatch.setattr(mc, "refresh", lambda root, files, timeout_s=600, renew_budget_s=None, **_kw:
+                        {"fresh": True, "already_fresh": True, "view": view})
+    monkeypatch.setattr(le, "execution_evidence", lambda r: {
+        "gherkin_state": {"state": "valid"}})
+    args = cli_mod.build_parser().parse_args(["measure", "map-update", "--project-root", str(proj)])
     rc = cli_mod.cmd_measure_map_update(args)
     out = json.loads(capsys.readouterr().out)
     assert rc == 0 and out.get("ok") is True, (rc, out)

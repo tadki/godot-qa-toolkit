@@ -497,7 +497,7 @@ def test_cmd_parity_success_writes_report_and_registry(tmp_path, capsys):
     assert out["summary"]["closure_ok"] is True
     assert out["summary"]["registry_out"] == str(registry_path)
     snapshot = json.loads(registry_path.read_text(encoding="utf-8"))
-    assert snapshot["summary"] == {
+    assert snapshot["summary"] == {  # pin: implementation-behavior: snapshot summary 命令写入摘要函数条目恰为 1 个
         "func_entries": 1,
         "lambda_entries": 0,
         "unparseable": 0,

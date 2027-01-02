@@ -150,6 +150,32 @@ def _map_doc(tmp_path: Path, files: dict[str, str]) -> dict:
     }
 
 
+def _seed_vs_ledger(tmp_path: Path, *, green_only: bool = False) -> Path:
+    """为 `map_baseline_snapshots` 薄委托准备新鲜账本（B08-2 P18 账本判定源）。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from tests.support import ledger_seed as seed
+
+    proj = seed.make_project(tmp_path, "vs_ledger_proj", files={
+        "src/prod.gd": "extends Node\nfunc f():\n\tpass\nfunc g():\n\tpass\n",
+        "tests/unit/test_a.gd": seed.gut_src(["test_red1", "test_green"]),
+    }, features=())
+    root = str(proj)
+    recs = [
+        ls.make_record(
+            root, lane="test", arm="gut_full",
+            identity="res://tests/unit/test_a.gd::test_red1",
+            script="res://tests/unit/test_a.gd", lines={"src/prod.gd": [2]},
+            verdict=("green" if green_only else "red"),
+            classification=(None if green_only else "pre_existing")),
+        ls.make_record(
+            root, lane="test", arm="gut_full",
+            identity="res://tests/unit/test_a.gd::test_green",
+            script="res://tests/unit/test_a.gd", lines={}, verdict="green"),
+    ]
+    seed.seed_ledger(proj, recs)
+    return proj
+
+
 def test_map_source_synthesizes_snapshot_with_red_tail(
         tmp_path, monkeypatch):
     from godot_qa_toolkit.gutexec.parse import (
@@ -161,13 +187,9 @@ def test_map_source_synthesizes_snapshot_with_red_tail(
     )
 
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    (tmp_path / "tests" / "unit").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "tests" / "unit" / "test_a.gd").write_text(
-        "extends GutTest\n", encoding="utf-8")
-    files = {"tests/unit/test_a.gd": "extends GutTest\n"}
-    _write_map(tmp_path, _map_doc(tmp_path, files))
+    proj = _seed_vs_ledger(tmp_path)
     baselines, failures = map_baseline_snapshots(
-        ["tests/unit/test_a.gd"], str(tmp_path), None)
+        ["tests/unit/test_a.gd"], str(proj), None)
     assert failures == {}
     snap = baselines[None]
     assert snap["source"] == "map"
@@ -185,17 +207,10 @@ def test_map_source_green_face_rc0_no_failures(tmp_path, monkeypatch):
         map_baseline_snapshots,
     )
 
-    (tmp_path / "tests" / "unit").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "tests" / "unit" / "test_a.gd").write_text(
-        "extends GutTest\n", encoding="utf-8")
-    files = {"tests/unit/test_a.gd": "extends GutTest\n"}
-    doc = _map_doc(tmp_path, files)
-    doc["test_verdicts"] = {
-        "res://tests/unit/test_a.gd::test_green": {"verdict": "green"}}
-    _write_map(tmp_path, doc)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    proj = _seed_vs_ledger(tmp_path, green_only=True)
     baselines, _f = map_baseline_snapshots(["tests/unit/test_a.gd"],
-                                           str(tmp_path), None)
+                                           str(proj), None)
     assert baselines[None]["rc"] == 0
     assert _parse_failing_tests(baselines[None]["tail"]) == set()
 
@@ -209,7 +224,7 @@ def test_map_missing_fail_loud(tmp_path, monkeypatch):
     with pytest.raises(BaselineSourceError) as ei:
         map_baseline_snapshots(["tests/unit/test_a.gd"], str(tmp_path),
                                None)
-    assert "no attribution map" in str(ei.value)
+    assert "no ledger" in str(ei.value)
 
 
 def test_map_stale_tests_face_fail_loud(tmp_path, monkeypatch):
@@ -217,34 +232,36 @@ def test_map_stale_tests_face_fail_loud(tmp_path, monkeypatch):
         BaselineSourceError, map_baseline_snapshots,
     )
 
-    (tmp_path / "tests" / "unit").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "tests" / "unit" / "test_a.gd").write_text(
-        "extends GutTest\n", encoding="utf-8")
-    files = {"tests/unit/test_a.gd": "extends GutTest\n"}
-    doc = _map_doc(tmp_path, files)
-    doc["tests_face"]["tests/unit/test_a.gd"] = "deadbeef"
-    _write_map(tmp_path, doc)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    proj = _seed_vs_ledger(tmp_path)
+    # 测试脚本内容变化 → 账本 tests_face / 记录 input 失配（D18 账本判据）
+    tf = proj / "tests" / "unit" / "test_a.gd"
+    tf.write_text(tf.read_text(encoding="utf-8") + "# face drift\n",
+                  encoding="utf-8")
     with pytest.raises(BaselineSourceError) as ei:
-        map_baseline_snapshots(["tests/unit/test_a.gd"], str(tmp_path),
-                               None)
-    assert "tests_face drift" in str(ei.value)
+        map_baseline_snapshots(["tests/unit/test_a.gd"], str(proj), None)
+    assert "not fresh" in str(ei.value) and ei.value.mismatches
 
 
 def test_map_stale_recipe_fail_loud(tmp_path, monkeypatch):
+    from godot_qa_toolkit import toolchain_face
     from godot_qa_toolkit.attrmap.verdict_source import (
         BaselineSourceError, map_baseline_snapshots,
     )
+    from tests.support import ledger_seed as seed
 
-    files = {"tests/unit/test_a.gd": "extends GutTest\n"}
-    doc = _map_doc(tmp_path, files)
-    doc["recipe_hash_pristine"] = "stale"
-    _write_map(tmp_path, doc)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    proj = _seed_vs_ledger(tmp_path)
+
+    def _drift_env(root, arm, lane):
+        env = seed.fake_env_subkeys(root, arm, lane)
+        env["common"] = {**env["common"], "gqt_version": "drifted-recipe-9"}
+        return env
+
+    monkeypatch.setattr(toolchain_face, "env_subkeys", _drift_env)
     with pytest.raises(BaselineSourceError) as ei:
-        map_baseline_snapshots(["tests/unit/test_a.gd"], str(tmp_path),
-                               None)
-    assert "stale" in str(ei.value)
+        map_baseline_snapshots(["tests/unit/test_a.gd"], str(proj), None)
+    assert "not fresh" in str(ei.value) and ei.value.mismatches
 
 
 def test_cold_optout_env(monkeypatch):

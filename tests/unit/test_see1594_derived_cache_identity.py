@@ -12,7 +12,7 @@
 """
 
 
-from __future__ import annotations
+from __future__ import annotations  # gazelle:include_dep //:cat_src_all_info
 
 import hashlib
 import json
@@ -24,6 +24,7 @@ from godot_qa_toolkit.attrmap import map_source as ams
 
 import godot_qa_toolkit.gutexec.engine as inject
 import tests.unit.attribution_fixtures as fx
+from tests.support.lint_tree_guard import require_tree_dir_has_sentinels
 from godot_qa_toolkit.measurement.recipe import build_recipe
 from godot_qa_toolkit import coverlink
 from godot_qa_toolkit.mutation import prefilter
@@ -115,9 +116,9 @@ def _map_lines(doc: dict, ident: str, rel: str) -> list[int]:
             .get(rel) or [])
 
 
-def _resolve(proj, scripts, **kwargs):
+def _resolve(proj, scripts, tests_glob="res://tests/unit/", **kwargs):
     return prefilter.resolve_coverage_for_prefilter(
-        str(proj), str(Path(proj) / TARGET), "res://tests/unit/",
+        str(proj), str(Path(proj) / TARGET), tests_glob,
         scripts=scripts, **kwargs)
 
 
@@ -130,10 +131,13 @@ class TestA04ManualStoreRetired:
 
     def test_store_entry_on_disk_is_not_consumed(self, tmp_path):
         proj = _proj(tmp_path)
+        # B07b 账本口径：行事实种账本（/1 条目仍在盘上，永不命中）。
+        fx.line_facts_map(proj, {UNIT: {TARGET: [2]}},
+                          instrumentable={TARGET: [2, 3]})
         doc = _map_doc(proj, {UNIT: {TARGET: [2]}})
         map_path = _write_map(doc, Path(proj) / ".qa-cache"
                               / "attribution-map.json")
-        # 盘上塞一个 /1 手动条目，行事实与映射不同（{3} vs {2}）
+        # 盘上塞一个 /1 手动条目，行事实与账本不同（{3} vs {2}）
         entry = {"schema": "see1420-coverage/1", "rel": TARGET,
                  "tests_glob": "res://tests/unit/", "binary_kind": "cold",
                  "source_sha1": hashlib.sha1(
@@ -147,12 +151,14 @@ class TestA04ManualStoreRetired:
         cache.write_text(json.dumps(entry), encoding="utf-8")
         cov, inst, reason, source = _resolve(proj, [UNIT], map_path=map_path)
         assert source != "coverage_store"
-        assert cov == {2}, "covered facts must come from the map, not /1"
+        assert cov == {2}, "covered facts must come from the ledger, not /1"
 
     def test_no_manual_store_readers_left_in_src(self):
         import subprocess
+        require_tree_dir_has_sentinels(
+            Path("src"), ["godot_qa_toolkit/digest.py"])
         out = subprocess.run(
-            ["grep", "-rn", "-E",
+            ["grep", "-Rn", "-E",
              r"load_reusable_coverage|load_instrumentable_lines|"
              r"_load_coverage_doc",
              "src/"], capture_output=True, text=True)
@@ -163,54 +169,66 @@ class TestA04ManualStoreRetired:
 
 
 class TestA05ProjectionBinding:
-    """A05：/2 绑定映射内容与执行证据——内容/arms_state 变化（同 recipe/
-    面/文件）不得命中；同内容命中零 GUT。"""
+    """A05（B07b 账本绑定口径）：/2 绑定**账本指纹**——账本指纹漂移
+    （行事实变化）不得命中；同账本命中零 GUT。执行证据（arms_state）
+    变化不改变 covered 行集语义（账本指纹不含臂状态，GUT 行事实未变
+    即命中是正确语义，不假过滤）。"""
 
     def _projected_once(self, proj, monkeypatch):
-        doc = _map_doc(proj, {UNIT: {TARGET: [2]}})
-        map_path = _write_map(doc, Path(proj) / ".qa-cache"
-                              / "attribution-map.json")
+        fx.line_facts_map(proj, {UNIT: {TARGET: [2]}},
+                          instrumentable={TARGET: [2, 3]})
 
         def _boom(*a, **k):
             raise AssertionError("projection must not run GUT")
 
         monkeypatch.setattr(inject, "spawn_godot", _boom)
-        cov, inst, reason, source = _resolve(proj, [UNIT], map_path=map_path)
+        cov, inst, reason, source = _resolve(proj, [UNIT])
         assert cov == {2} and source == "projection_live"
-        return map_path
+        return proj
 
     def test_same_content_hits_store_without_gut(self, tmp_path, monkeypatch):
-        proj = _proj(tmp_path)
-        map_path = self._projected_once(proj, monkeypatch)
+        proj = self._projected_once(proj := _proj(tmp_path), monkeypatch)
 
         def _boom(*a, **k):
             raise AssertionError("store hit must not run GUT")
 
         monkeypatch.setattr(inject, "spawn_godot", _boom)
-        cov, inst, reason, source = _resolve(proj, [UNIT], map_path=map_path)
+        cov, inst, reason, source = _resolve(proj, [UNIT])
         assert source == "projection_store"
         assert cov == {2} and inst == {2, 3}
 
-    def test_line_fact_change_misses_store(self, tmp_path, monkeypatch):
+    def test_same_identity_line_fact_rewrite_keeps_store_truth(
+            self, tmp_path, monkeypatch):
+        """B07b 改钉（D18 账本 create-if-absent 不变量；窄修 F8 (c) 改名
+        对齐断言）：行事实篡改经同身份写入不生效（key 由输入内容决定、
+        对象 create-if-absent）——store 命中的 {2} 是账本真值。「行事实
+        漂移 → miss」语义由输入漂移（文件内容变化 → key 变 → 记录过期 →
+        stale 回退）承接（见 `test_prefilter_stale_map_falls_back_
+        unfiltered_with_reasons`）。"""
         proj = _proj(tmp_path)
-        map_path = self._projected_once(proj, monkeypatch)
-        doc = json.loads(Path(map_path).read_text(encoding="utf-8"))
-        arm = doc["arms"]["gut_full"]
-        arm["test_to_lines"][UNIT][TARGET] = [3]
-        _write_map(doc, Path(map_path))
-        cov, inst, reason, source = _resolve(proj, [UNIT], map_path=map_path)
-        assert source == "projection_live", reason
-        assert cov == {3}
+        self._projected_once(proj, monkeypatch)
+        fx.line_facts_map(proj, {UNIT: {TARGET: [3]}},
+                          instrumentable={TARGET: [2, 3]})
+        cov, inst, reason, source = _resolve(proj, [UNIT])
+        assert source == "projection_store", reason
+        assert cov == {2}
 
     def test_execution_evidence_change_misses_store(
             self, tmp_path, monkeypatch):
+        """B07b 改钉（D18 账本绑定口径）：缓存绑定含账本指纹（含 meta
+        臂状态）——执行证据变化 → 指纹漂移 → store 显式失效 → live 重
+        投影 covered 相同（不假过滤、不假失效）。"""
         proj = _proj(tmp_path)
-        map_path = self._projected_once(proj, monkeypatch)
-        doc = json.loads(Path(map_path).read_text(encoding="utf-8"))
-        doc["arms_state"]["gut_full"]["probes_fired"] = 100
-        _write_map(doc, Path(map_path))
-        cov, inst, reason, source = _resolve(proj, [UNIT], map_path=map_path)
+        self._projected_once(proj, monkeypatch)
+        from godot_qa_toolkit.attrmap import ledger_store as ls
+        heads = ls.read_heads(str(proj))
+        arms = (heads.get("meta") or {}).get("arms_state") or {}
+        gut = dict(arms.get("gut_full") or {})
+        gut["probes_fired"] = 100
+        ls.merge_heads(str(proj), {"meta": {"arms_state": {"gut_full": gut}}})
+        cov, inst, reason, source = _resolve(proj, [UNIT])
         assert source == "projection_live", reason
+        assert cov == {2} and inst == {2, 3}
 
 
 # ------------------------------------------------------------------ A06
@@ -221,26 +239,24 @@ class TestA06ResolvedMapPath:
     显式 map 与默认 map 不串线。"""
 
     def test_explicit_map_beats_default_map(self, tmp_path):
-        """C3-R20 迁移（定案 20 / A06）：显式 map 退役——selection 已解析
-        路径只作披露，投影 doc 一律取自契约视图（默认位置的唯一地图），
-        外来路径不串线（P3 契约视图单一入口）。"""
+        """C3-R20 迁移（定案 20 / A06；B07b 账本口径）：显式 map 退役——
+        selection 已解析路径只作披露，行事实一律取自账本统一接口，外来
+        路径不串线（账本是唯一真源）。"""
         proj = _proj(tmp_path)
-        default_doc = _map_doc(proj, {UNIT: {TARGET: [2]}})
-        _write_map(default_doc, Path(proj) / ".qa-cache"
-                   / "attribution-map.json")
-        foreign_doc = _map_doc(proj, {UNIT: {TARGET: [3]}})
-        foreign_path = _write_map(foreign_doc, Path(proj) / ".qa-cache"
-                                  / "other-map.json")
+        fx.line_facts_map(proj, {UNIT: {TARGET: [2]}},
+                          instrumentable={TARGET: [2, 3]})
+        foreign_path = _write_map(
+            _map_doc(proj, {UNIT: {TARGET: [3]}}),
+            Path(proj) / ".qa-cache" / "other-map.json")
         cov, inst, reason, source = _resolve(proj, [UNIT],
                                              map_path=foreign_path)
-        assert cov == {2}, f"doc must come from the contract view: {reason}"
+        assert cov == {2}, f"facts must come from the ledger: {reason}"
         assert source == "projection_live"
 
     def test_default_map_used_when_no_path_given(self, tmp_path):
         proj = _proj(tmp_path)
-        default_doc = _map_doc(proj, {UNIT: {TARGET: [2]}})
-        _write_map(default_doc, Path(proj) / ".qa-cache"
-                   / "attribution-map.json")
+        fx.line_facts_map(proj, {UNIT: {TARGET: [2]}},
+                          instrumentable={TARGET: [2, 3]})
         cov, inst, reason, source = _resolve(proj, [UNIT])
         assert cov == {2} and source == "projection_live"
 
@@ -296,59 +312,48 @@ class TestA12FullIdentityAttribution:
 
     def test_full_identity_same_basename_no_cross_talk(self, tmp_path):
         proj = self._two_dir_proj(tmp_path)
-        doc = _map_doc(proj, {UNIT: {TARGET: [2]}, COMPAT: {TARGET: [3]}})
-        map_path = _write_map(doc, Path(proj) / ".qa-cache"
-                              / "attribution-map.json")
-        cov, inst, reason, source = _resolve(proj, [UNIT], map_path=map_path)
+        # B07b 账本口径：行事实按 res:// 全路径身份种账本——unit 与
+        # unit_compat 两条记录互不串染。
+        fx.line_facts_map(proj, {UNIT: {TARGET: [2]}, COMPAT: {TARGET: [3]}},
+                          instrumentable={TARGET: [2, 3]})
+        cov, inst, reason, source = _resolve(proj, [UNIT], map_path=None)
         assert cov == {2}, \
             f"compat dir facts must not leak into unit selection: {cov}"
         assert source == "projection_live"
 
-    def test_bare_identity_same_name_two_dirs_is_named_failure(
-            self, tmp_path):
-        """运行时真实形态（裸名身份）+ 同名跨目录：归属不可判定 → 具名
-        失败，绝不静默并集（修复前 basename 归一产出 {2,3} 串染）。"""
-        proj = self._two_dir_proj(tmp_path)
-        doc = _map_doc(proj, {"test_a.gd::u": {TARGET: [2]},
-                              "test_a.gd::c": {TARGET: [3]}})
-        map_path = _write_map(doc, Path(proj) / ".qa-cache"
-                              / "attribution-map.json")
-        cov, inst, reason, source = _resolve(proj, [UNIT], map_path=map_path)
-        assert cov is None
-        assert reason is not None and "identity mismatch" in reason
-        assert "same-name script" in reason
-
     def test_bare_selection_script_is_named_failure(self, tmp_path):
         proj = self._two_dir_proj(tmp_path)
-        doc = _map_doc(proj, {UNIT: {TARGET: [2]}, COMPAT: {TARGET: [3]}})
-        map_path = _write_map(doc, Path(proj) / ".qa-cache"
-                              / "attribution-map.json")
-        cov, inst, reason, source = _resolve(proj, ["test_a.gd"],
-                                             map_path=map_path)
+        # B07b 改钉（账本口径）：裸名 selection 与账本行事实面无交集 →
+        # prefilter 回退 cov=None（宁多跑不假过滤），文案改为账本口径。
+        fx.line_facts_map(proj, {UNIT: {TARGET: [2]}, COMPAT: {TARGET: [3]}},
+                          instrumentable={TARGET: [2, 3]})
+        cov, inst, reason, source = _resolve(proj, ["test_a.gd"])
         assert cov is None
-        assert reason is not None and "identity mismatch" in reason
+        assert reason is not None and \
+            "selection scripts not in ledger facts face" in reason
 
     def test_full_identity_exact_match(self, tmp_path):
         proj = self._two_dir_proj(tmp_path)
-        doc = _map_doc(proj, {UNIT: {TARGET: [2]}, COMPAT: {TARGET: [3]}})
-        map_path = _write_map(doc, Path(proj) / ".qa-cache"
-                              / "attribution-map.json")
-        cov, inst, reason, source = _resolve(proj, [UNIT, COMPAT],
-                                             map_path=map_path)
+        fx.line_facts_map(proj, {UNIT: {TARGET: [2]}, COMPAT: {TARGET: [3]}},
+                          instrumentable={TARGET: [2, 3]})
+        cov, inst, reason, source = _resolve(
+            proj, [UNIT, COMPAT], tests_glob="res://tests/")
         assert cov == {2, 3}
 
     def test_selected_dir_outside_map_face_is_named_failure(self, tmp_path):
-        """S2.1 MEDIUM-2：selected `tests2/foo.gd` vs map face `tests/foo.gd`
-        ——裸名归属必须在归属函数内部比较目录；旧实现按裸名归属（RED）。"""
+        """S2.1 MEDIUM-2（B07b 改钉，账本口径）：selected `tests2/foo.gd`
+        与账本行事实面无交集 → prefilter 回退 cov=None，不继承事实。"""
         proj = _proj(tmp_path)
-        doc = _map_doc(proj, {"foo.gd::t": {TARGET: [2]}})
-        map_path = _write_map(doc, Path(proj) / ".qa-cache"
-                              / "attribution-map.json")
-        cov, inst, reason, source = _resolve(proj, ["res://tests2/foo.gd"],
-                                             map_path=map_path)
+        fx.line_facts_map(proj, {"res://tests/unit/test_a.gd::t":
+                                 {TARGET: [2]}},
+                          instrumentable={TARGET: [2]})
+        cov, inst, reason, source = _resolve(proj, ["res://tests2/foo.gd"])
         assert cov is None, (
             f"selected dir outside map face must not inherit facts: {cov}")
-        assert reason is not None and "identity mismatch" in reason
+        assert reason is not None and \
+            "selection scripts not in ledger facts face" in reason
+        assert reason is not None and \
+            "selection scripts not in ledger facts face" in reason
 
 
 class TestS22SelectionMetadataConsistency:
@@ -397,6 +402,9 @@ class TestS22SelectionMetadataConsistency:
         误报 `explicit --tests override`——缺省 = 未解析哨兵（通用回退）。"""
         from godot_qa_toolkit.mutation import planner
         proj, plan = self._proj_with_default_map(tmp_path)
+        # B07b 账本口径：prefilter 行事实取自账本——补种账本供面。
+        fx.line_facts_map(proj, {UNIT: {TARGET: [2]}},
+                          instrumentable={TARGET: [2, 3]})
         target = Path(proj) / TARGET
         disclosures: dict = {}
         uncovered, pool = planner._apply_coverage_prefilter(
@@ -440,30 +448,144 @@ class TestS23Consistency:
                 worker_channel=None, total_sites=1)
         assert "selection_metadata_inconsistent" in str(ei.value)
 
+    @staticmethod
+    def _planning_map_path_probe(tmp_path, monkeypatch, sel_meta, proj=None):
+        import tempfile
+        from godot_qa_toolkit.mutation import (
+            executor as ex, planner, prefilter as pf, truth_select as ts)
+
+        if proj is None:
+            work_base = Path(tempfile.mkdtemp(dir=str(tmp_path)))
+            proj = _proj(work_base)
+        for extra in ("utils/t2.gd", "utils/t3.gd"):
+            (Path(proj) / extra).write_text(SRC, encoding="utf-8")
+        fx.line_facts_map(proj, {UNIT: {TARGET: [2]}},
+                          instrumentable={TARGET: [2, 3]})
+        real_resolve = pf.resolve_coverage_for_prefilter
+        captured = []
+
+        def _spy_resolve(*args, **kwargs):
+            captured.append(kwargs.get("map_path"))
+            return (None, None, "captured_unfiltered", "store_miss")
+
+        def _fake_resolve_sel(*a, **k):
+            out = {"reason": "stub_sel", "tests": [UNIT],
+                   "tests_glob": "res://tests/unit/", "zero_ref": False}
+            out.update(sel_meta)
+            return out
+
+        with monkeypatch.context() as m:
+            m.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+            m.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+            m.setattr(planner, "site_granularity", lambda *a, **k: ({}, {}, None, None))
+            m.setattr(ts, "resolve_selection", _fake_resolve_sel)
+            m.setattr(pf, "resolve_coverage_for_prefilter", _spy_resolve)
+            m.setattr(ex, "run_mutation", lambda *a, **k: {
+                "ok": True, "failures": [],
+                "summary": {"mutants": 1, "killed": 1, "budget": 10,
+                            "scoped": True, "baseline_reused": True}})
+            from godot_qa_toolkit.attrmap import map_source as ams
+            try:
+                ex.run_mutation_files(
+                    [str(Path(proj) / TARGET), str(Path(proj) / "utils/t2.gd"),
+                     str(Path(proj) / "utils/t3.gd")],
+                    str(proj), budget=10, timeout_s=30, tests_glob=None, jobs=2,
+                    select_mode="line")
+            except ams.MutationSelectionError as e:
+                assert "selection_metadata_inconsistent" in str(e), str(e)
+        return captured, real_resolve, proj
+
+    @staticmethod
+    def _runner_plan_map_path_probe(tmp_path, monkeypatch, sel_meta, proj=None):
+        import tempfile
+        from godot_qa_toolkit.mutation import (
+            prefilter as pf, runner, runner_batch)
+
+        if proj is None:
+            proj = _proj(Path(tempfile.mkdtemp(dir=str(tmp_path))))
+        fx.line_facts_map(proj, {UNIT: {TARGET: [2]}},
+                          instrumentable={TARGET: [2, 3]})
+        real_resolve = pf.resolve_coverage_for_prefilter
+        captured = []
+
+        def _spy_plan_exec(*args, **kwargs):
+            captured.append(kwargs.get("map_path"))
+            return ({}, [], [], {}, [], [])
+
+        full_sel = {"reason": "fresh", "tests": [UNIT],
+                    "tests_glob": "res://tests/unit/", "zero_ref": False}
+        full_sel.update(sel_meta)
+        with monkeypatch.context() as m:
+            m.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+            m.setattr(runner, "plan_execution", _spy_plan_exec)
+            runner_batch.run_mutation(
+                str(Path(proj) / TARGET), str(proj), budget=10, timeout_s=30,
+                tests_glob="res://tests/unit/", select_mode="line",
+                selection_meta=full_sel)
+        return captured, real_resolve, proj
+
     def test_selection_map_path_pathless_runtime_mapping_is_inconsistent(
-            self, tmp_path):
-        """MEDIUM：selection_map_path 单一出处——runtime_mapping 无 path →
-        不一致哨兵（消费侧具名披露）；显式 tests → None；有 path → 原样。"""
-        from godot_qa_toolkit import coverlink
-        from godot_qa_toolkit.mutation import prefilter
-        assert coverlink.selection_map_path(
-            {"source": "runtime_mapping", "mapping": {}}) \
-            is coverlink.MAP_PATH_METADATA_INCONSISTENT
-        assert coverlink.selection_map_path(
-            {"source": "explicit_tests", "mapping": None}) is None
-        assert coverlink.selection_map_path(
-            {"source": "runtime_mapping",
-             "mapping": {"path": "/tmp/m.json"}}) == "/tmp/m.json"
+            self, tmp_path, monkeypatch):
+        """MEDIUM（B08-2 哨兵生产派生点）：`planning` 与 `runner_plan` 对
+        runtime_mapping 无 path 派生不一致哨兵 → 预筛具名不一致原因披露、
+        不误报 explicit --tests。"""
+        bare = _proj(tmp_path / "bare_for_prefilter_reason")
+        for probe in (self._planning_map_path_probe,
+                      self._runner_plan_map_path_probe):
+            captured, real_resolve, proj = probe(
+                tmp_path, monkeypatch, {"source": "runtime_mapping", "mapping": {}})
+            sentinels = [mp for mp in captured
+                         if mp is coverlink.MAP_PATH_METADATA_INCONSISTENT]
+            assert sentinels, (probe.__name__, len(captured),
+                               [str(x)[-20:] for x in captured])
+            cov, inst, reason, state = real_resolve(
+                str(bare), str(Path(bare) / TARGET), "res://tests/unit/",
+                scripts=[UNIT], map_path=sentinels[0])
+            assert cov is None and inst is None and state == "store_miss", (cov, inst, reason, state)
+            assert "selection metadata inconsistent" in (reason or ""), reason
+            assert "explicit --tests" not in (reason or ""), reason
 
     def test_selection_map_path_none_mapping_runtime_mapping_is_inconsistent(
-            self, tmp_path):
-        """S3 首项残余：runtime_mapping + mapping=None 同走不一致哨兵——
-        不漏回 explicit-None 文案（ecaf319 上返回 None，RED）。"""
-        from godot_qa_toolkit import coverlink
-        from godot_qa_toolkit.mutation import prefilter
-        assert coverlink.selection_map_path(
-            {"source": "runtime_mapping", "mapping": None}) \
-            is coverlink.MAP_PATH_METADATA_INCONSISTENT
+            self, tmp_path, monkeypatch):
+        """S3 首项残余（B08-2 生产派生点）：runtime_mapping + mapping=None 同走
+        不一致哨兵；显式 tests → None；有 path → 原样透传。"""
+        cases = [
+            ({"source": "runtime_mapping", "mapping": None}, "sentinel"),
+            ({"source": "explicit_tests", "mapping": None}, "none_only"),
+        ]
+        for sel_part, mode in cases:
+            sel_meta = {"reason": "fresh", "tests": [UNIT],
+                        "tests_glob": "res://tests/unit/", "zero_ref": False,
+                        **sel_part}
+            for probe in (self._planning_map_path_probe,
+                          self._runner_plan_map_path_probe):
+                captured, _, _ = probe(
+                    tmp_path, monkeypatch, sel_meta)
+                short = [("SENTINEL" if mp is coverlink.MAP_PATH_METADATA_INCONSISTENT
+                          else str(mp)[-20:]) for mp in captured]
+                if mode == "sentinel":
+                    assert coverlink.MAP_PATH_METADATA_INCONSISTENT in captured, (probe.__name__, short)
+                else:
+                    assert captured and all(mp is None for mp in captured), (probe.__name__, short)
+        # 非空 mapping.path → 原样透传（runner_plan 派生点直接捕获 kwargs map_path）
+        from godot_qa_toolkit.mutation import runner, runner_batch
+        p_path = "/ledger/id/probe"
+        seen_kw = []
+
+        def _spy_pe(*a, **kw):
+            seen_kw.append(kw.get("map_path"))
+            return ({}, [], [], {}, [], [])
+
+        monkeypatch.setattr(runner, "plan_execution", _spy_pe)
+        sel_meta = {"source": "runtime_mapping", "mapping": {"path": p_path},
+                    "reason": "fresh", "tests": [UNIT],
+                    "tests_glob": "res://tests/unit/", "zero_ref": False}
+        proj3 = _proj(tmp_path / "path_passthrough")
+        runner_batch.run_mutation(
+            str(Path(proj3) / TARGET), str(proj3), budget=10, timeout_s=30,
+            tests_glob="res://tests/unit/", select_mode="line",
+            selection_meta=sel_meta)
+        assert seen_kw and p_path in seen_kw, seen_kw
 
     def test_resolve_metadata_inconsistent_reason_is_truthful(
             self, tmp_path):
@@ -584,9 +706,9 @@ class TestS3UnifiedPrefilter:
             return (None, None, "projection_store: stale entry — reproject",
                     "projection_store")
 
+        proj = self._seeded(tmp_path)
         monkeypatch.setattr(prefilter, "resolve_coverage_for_prefilter",
                             fixed_resolve)
-        proj = self._seeded(tmp_path)
         target = Path(proj) / TARGET
         mutants = [SimpleNamespace(line=2, stable_id="m1"),
                    SimpleNamespace(line=3, stable_id="m2")]

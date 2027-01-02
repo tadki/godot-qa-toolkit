@@ -340,6 +340,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:arm_leg_driver",
         "//tests/support:gherkin_cmp_conditions",
         "@pypi//pytest",
     ],

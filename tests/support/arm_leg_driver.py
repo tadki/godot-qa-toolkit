@@ -93,6 +93,40 @@ def write_compiled_suite(suite_dir, keys) -> dict:
     return {"keys": list(keys), "suite_dir": str(sd), "manifests": mans}
 
 
+def make_mini_mutation_project(base_dir) -> tuple[str, str]:
+    proj = Path(base_dir)
+    (proj / "addons" / "gut").mkdir(parents=True, exist_ok=True)
+    (proj / "tests").mkdir(parents=True, exist_ok=True)
+    (proj / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+    (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n", encoding="utf-8")
+    (proj / "addons" / "gut" / "gut.gd").write_text("extends Node\n", encoding="utf-8")
+    (proj / "tests" / "test_calc.gd").write_text(
+        "extends GutTest\nfunc test_add():\n\tpass\n", encoding="utf-8")
+    target = proj / "calc.gd"
+    target.write_text(
+        "extends RefCounted\nfunc add(a, b):\n\treturn a + b\nfunc sub(a, b):\n\treturn a - b\n",
+        encoding="utf-8")
+    return str(proj), str(target)
+
+
+def install_baseline_mut_counter(monkeypatch) -> tuple[list, list]:
+    from tests.support.gut_leg_fake import in_baseline_context, make_leg_result
+    base: list = []
+    mut: list = []
+    pass_t = "res://tests/test_calc.gd\n* test_add\n\t[Passed]\nRun Summary\n"
+    kill_t = "res://tests/test_calc.gd\n* test_add\n\t[Failed]\nRun Summary\n"
+
+    def _leg(req):
+        if in_baseline_context():
+            base.append(req)
+            return make_leg_result(0, pass_t, stdout=pass_t, status="passed")
+        mut.append(req)
+        return make_leg_result(1, kill_t, stdout=kill_t, status="failed")
+
+    monkeypatch.setattr("godot_qa_toolkit.gutexec.cold.run_once", _leg)
+    return base, mut
+
+
 def install_arm_legs(
     monkeypatch,
     *,

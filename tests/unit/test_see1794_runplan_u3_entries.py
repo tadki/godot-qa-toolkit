@@ -155,22 +155,33 @@ def test_rpg4_explicit_channel_and_bail_consumed():
     assert plan.legs and all(not leg.bail for leg in plan.legs)
 
 
-def test_u3_four_entries_call_runplan_execute_run():
-    import ast
-    import inspect
+def test_u3_four_entries_call_runplan_execute_run(monkeypatch):
+    from types import SimpleNamespace
 
-    from godot_qa_toolkit import gutrun
-    from godot_qa_toolkit.gherkin import suite as g_suite
-    from godot_qa_toolkit.measurement import (
-        arms_exec, baseline, diagnose, runplan_gut)
+    from godot_qa_toolkit import runplan
+    from godot_qa_toolkit.measurement import baseline, runplan_gut
 
-    for mod in (gutrun, g_suite, runplan_gut):
-        tree = ast.parse(inspect.getsource(mod))
-        calls = [ast.unparse(n.func) for n in ast.walk(tree)
-                 if isinstance(n, ast.Call)]
-        assert "runplan.execute_run" in calls, mod.__name__
-    for mod in (arms_exec, baseline, diagnose):
-        assert "run_gut_via_runplan" in inspect.getsource(mod), mod.__name__
+    seen = []
+    ok_out = ("res://tests/unit/test_a.gd\n* test_a\n  [Passed]\n\n"
+              "Run Summary\n- test_a\n  [Passed]\nTotals\n\tTests: 1\n")
+
+    def _fake_execute(request, options=None, **kw):
+        seen.append((request.kind, list(request.units), options, kw))
+        assert not any(str(u).startswith("-g") for u in request.units)
+        return runplan.RunObservation(leg_reports=[
+            {"stdout": ok_out, "stderr": "", "rc": 0, "status": "passed"}])
+
+    monkeypatch.setattr(runplan, "execute_run", _fake_execute)
+    r, _w = runplan_gut.run_gut_via_runplan(
+        "/tmp/u3-proj", ["-gdir=res://tests/"], 30,
+        lambda *a, **k: (SimpleNamespace(
+            stdout=ok_out, stderr="", returncode=0, gqt_status=None), {}))
+    assert r.returncode == 0 and ok_out in r.stdout
+    pairs, meta = baseline.acquire_lazy_baseline(
+        "/tmp/u3-proj", ["-gdir=res://tests/"], 30)
+    assert pairs == set() and meta["count"] == 0
+    assert len(seen) >= 2 and all(s[0] == runplan.RunKind.GUT_ASSERT
+                                  for s in seen)
 
 
 def test_u3_runplan_adapter_seam_executes_injected_runner():
@@ -190,24 +201,239 @@ def test_u3_runplan_adapter_seam_executes_injected_runner():
     assert r.returncode == 0 and isinstance(w, dict)
 
 
-def test_u3_diagnose_never_mutates_real_root(tmp_path):
+def test_u3_diagnose_never_mutates_real_root(tmp_path, monkeypatch):
     from godot_qa_toolkit.measurement import diagnose
 
     from godot_qa_toolkit.measurement import recipe
     from tests.support import ledger_seed as seed
 
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
+
     root = seed.make_project(tmp_path, "proj", features=("demo",))
-    (root / "addons/gqt_gherkin/harness.gd").write_text(
-        "extends RefCounted\n", encoding="utf-8")
-    (root / "addons/gqt_gherkin/schema.json").write_text(
-        '{"schema_version": 1}\n', encoding="utf-8")
-    (root / "addons/gqt_gherkin/validator.gd").write_text(
-        "extends SceneTree\n", encoding="utf-8")
+    (root / "addons/gut").mkdir(parents=True, exist_ok=True)
+    (root / "addons/gut/gut_cmdln.gd").write_text("extends SceneTree\n",
+                                                  encoding="utf-8")
+    ensure_addon_metadata(root)
+    (root / "addons/gqt_gherkin/features/demo.feature").write_text(
+        "Feature: demo\n  Scenario Outline: s\n"
+        "    Then hp is <left>\n"
+        "    # types: <hp>:int, <left>:numeric\n"
+        "    Examples:\n      | hp | left |\n      | 7  | 7    |\n",
+        encoding="utf-8")
     valid_recipe, err = recipe.build_recipe(str(root))
     assert err is None, err
+    from godot_qa_toolkit import runplan
+    from godot_qa_toolkit.gutexec import RunResult
+
     pg = root / "project.godot"
-    before = hashlib.sha256(pg.read_bytes()).hexdigest()
+    prod = root / "prod.gd"
+    before_pg = hashlib.sha256(pg.read_bytes()).hexdigest()
+    before_prod = hashlib.sha256(prod.read_bytes()).hexdigest()
+    calls = []
+    ok_out = ("res://tests/unit/test_a.gd\n* test_a\n  [Passed]\n\n"
+              "Run Summary\nTotals\n\tTests: 1\n\tPassed: 1\n")
+
+    def _fake_execute(request, options=None, **kw):
+        calls.append((request.kind, list(request.units), options))
+        return runplan.RunObservation(leg_reports=[
+            {"stdout": ok_out, "stderr": "", "rc": 0, "status": "passed"}])
+
+    monkeypatch.setattr(runplan, "execute_run", _fake_execute)
     report = diagnose.run_measurement_diagnose(
-        root, [], valid_recipe, [], timeout_s=10)
+        root, [], valid_recipe, ["demo"], timeout_s=10)
     assert report["report_version"]
-    assert hashlib.sha256(pg.read_bytes()).hexdigest() == before
+    assert len(report["features"]) == 1
+    assert len(calls) >= 2
+    assert hashlib.sha256(pg.read_bytes()).hexdigest() == before_pg
+    assert hashlib.sha256(prod.read_bytes()).hexdigest() == before_prod
+
+
+def test_u3_gut_run_multishard_real_concurrency(tmp_path, monkeypatch):
+    import threading
+
+    from godot_qa_toolkit import gutrun, runplan
+    from godot_qa_toolkit.cli import build_parser
+    from godot_qa_toolkit.gutexec import RunResult
+
+    root = tmp_path / "proj"
+    (root / "addons/gut").mkdir(parents=True)
+    (root / "addons/gut/gut_cmdln.gd").write_text("extends SceneTree\n",
+                                                  encoding="utf-8")
+    (root / ".gutconfig.json").write_text(
+        '{"dirs": ["res://tests/"], "include_subdirs": true}',
+        encoding="utf-8")
+    (root / "tests/unit").mkdir(parents=True)
+    for name in ("test_a", "test_b"):
+        (root / f"tests/unit/{name}.gd").write_text(
+            "extends GutTest\nfunc test_ok() -> void:\n\tassert_true(true)\n",
+            encoding="utf-8")
+    barrier = threading.Barrier(2, timeout=5)
+    seen = []
+    out = ("res://tests/unit/test_a.gd\n* test_ok\n  [Passed]\n\n"
+           "Run Summary\nTotals\n\tTests: 1\n\tPassed: 1\n")
+
+    def _fake_legs(ws, sel, specs, **kw):
+        seen.append(tuple(sel.scripts or ()))
+        barrier.wait()
+        return type("Led", (), {"legs": [RunResult(
+            status="passed", rc=0, stdout=out, stderr="", tail="",
+            tests_ran=1, pass_count=1, fail_count=0,
+            elapsed_s=0.01)]})()
+
+    class _FakeSession:
+        boot_s = 0.0
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr(gutrun, "run_legs", _fake_legs)
+    monkeypatch.setattr(gutrun, "create_slot",
+                        lambda *a, **k: (tmp_path / "slot", {}))
+    monkeypatch.setattr(gutrun, "open_session",
+                        lambda *a, **k: _FakeSession())
+    real_exec = runplan.execute_run
+    snap = {"sampled_at": 0.0, "mem_total_mib": 131072,
+            "mem_available_mib": 120000, "cgroup_mem_max_mib": None,
+            "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+            "cores": 64}
+
+    def _wrap(request, options=None, **kw):
+        kw["machine_snapshot"] = snap
+        return real_exec(request, options, **kw)
+
+    monkeypatch.setattr(runplan, "execute_run", _wrap)
+    args = build_parser().parse_args([
+        "gut", "run", "--project-root", str(root), "--jobs", "2",
+        "--tests", "res://tests/unit/"])
+    rc = gutrun.cmd_gut_run(args)
+    assert rc == 0
+    assert len(seen) == 2
+
+
+def test_u3_arms_parallel_restores_overlap(tmp_path, monkeypatch):
+    import threading
+
+    from godot_qa_toolkit import runplan
+    from godot_qa_toolkit.gutexec import RunResult
+    from godot_qa_toolkit.measurement import arms
+
+    lock = threading.Lock()
+    active = {"n": 0, "max": 0}
+    snap = {"sampled_at": 0.0, "mem_total_mib": 131072,
+            "mem_available_mib": 120000, "cgroup_mem_max_mib": None,
+            "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+            "cores": 64}
+
+    def _fake_arm(*a, **kw):
+        with lock:
+            active["n"] += 1
+            active["max"] = max(active["max"], active["n"])
+        import time
+        time.sleep(0.05)
+        with lock:
+            active["n"] -= 1
+        return {"name": a[0] if a else "gherkin"}
+
+    monkeypatch.setattr(arms, "run_arm", _fake_arm)
+    monkeypatch.setattr(arms, "run_gherkin_flow", _fake_arm)
+    real_exec = runplan.execute_run
+
+    def _wrap(request, options=None, **kw):
+        kw["machine_snapshot"] = snap
+        return real_exec(request, options, **kw)
+
+    monkeypatch.setattr(runplan, "execute_run", _wrap)
+    a_on, b_on = arms.execute_arms(
+        root=tmp_path, recipe={}, arms_parallel=True,
+        gherkin_keys=None, gherkin_shards=1, gherkin_adaptive=False,
+        arm_kwargs={})
+    assert a_on and b_on and active["max"] == 2
+    active["max"] = 0
+    a_off, b_off = arms.execute_arms(
+        root=tmp_path, recipe={}, arms_parallel=False,
+        gherkin_keys=None, gherkin_shards=1, gherkin_adaptive=False,
+        arm_kwargs={})
+    assert a_off and b_off and active["max"] == 1
+
+
+def test_u3_outer_hold_survives_all_shards(tmp_path, monkeypatch):
+    from godot_qa_toolkit import gutrun, runplan
+    from godot_qa_toolkit.cli import build_parser
+    from godot_qa_toolkit.gutexec import RunResult, perf
+
+    root = tmp_path / "proj"
+    (root / "addons/gut").mkdir(parents=True)
+    (root / "addons/gut/gut_cmdln.gd").write_text("extends SceneTree\n",
+                                                  encoding="utf-8")
+    (root / ".gutconfig.json").write_text(
+        '{"dirs": ["res://tests/"], "include_subdirs": true}',
+        encoding="utf-8")
+    (root / "tests/unit").mkdir(parents=True)
+    for name in ("test_a", "test_b"):
+        (root / f"tests/unit/{name}.gd").write_text(
+            "extends GutTest\nfunc test_ok() -> void:\n\tassert_true(true)\n",
+            encoding="utf-8")
+    events = []
+    out = ("res://tests/unit/test_a.gd\n* test_ok\n  [Passed]\n\n"
+           "Run Summary\nTotals\n\tTests: 1\n\tPassed: 1\n")
+
+    def _fake_legs(ws, sel, specs, **kw):
+        events.append("shard")
+        return type("Led", (), {"legs": [RunResult(
+            status="passed", rc=0, stdout=out, stderr="", tail="",
+            tests_ran=1, pass_count=1, fail_count=0,
+            elapsed_s=0.01)]})()
+
+    class _FakeSession:
+        boot_s = 0.0
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr(gutrun, "run_legs", _fake_legs)
+    monkeypatch.setattr(gutrun, "create_slot",
+                        lambda *a, **k: (tmp_path / "slot", {}))
+    monkeypatch.setattr(gutrun, "open_session",
+                        lambda *a, **k: _FakeSession())
+    real_exec = runplan.execute_run
+    snap = {"sampled_at": 0.0, "mem_total_mib": 131072,
+            "mem_available_mib": 120000, "cgroup_mem_max_mib": None,
+            "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+            "cores": 64}
+
+    def _wrap(request, options=None, **kw):
+        kw["machine_snapshot"] = snap
+        return real_exec(request, options, **kw)
+
+    real_hold = perf.hold
+    depth = {"n": 0}
+
+    class _TrackingHold:
+        def __init__(self, plan):
+            self.plan = plan
+            self.inner = None
+
+        def __enter__(self):
+            if depth["n"] == 0:
+                events.append("outer_enter")
+            depth["n"] += 1
+            self.inner = real_hold(self.plan)
+            return self.inner.__enter__()
+
+        def __exit__(self, *exc):
+            depth["n"] -= 1
+            if depth["n"] == 0:
+                events.append("outer_exit")
+            return self.inner.__exit__(*exc)
+
+    monkeypatch.setattr(perf, "hold", lambda plan: _TrackingHold(plan))
+    monkeypatch.setattr(runplan, "execute_run", _wrap)
+    args = build_parser().parse_args([
+        "gut", "run", "--project-root", str(root), "--jobs", "2",
+        "--tests", "res://tests/unit/"])
+    rc = gutrun.cmd_gut_run(args)
+    assert rc == 0
+    assert events.count("shard") == 2
+    assert events.index("outer_enter") < events.index("shard")
+    last_shard = len(events) - 1 - events[::-1].index("shard")
+    assert events.index("outer_exit") > last_shard

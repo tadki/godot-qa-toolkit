@@ -556,6 +556,22 @@ def test_gut_run_u3_public_entry_real(gut_proj, tmp_path, monkeypatch, capsys):
     assert summary["shards"][0]["status"] == "passed"
     assert "totals" in summary and "plan" in summary
     assert not (root / "addons" / "gut" / "gqt_cov_flusher.gd").exists()
+    green = root / "tests" / "green2"
+    green.mkdir(parents=True, exist_ok=True)
+    for name in ("test_alpha", "test_gamma"):
+        (green / f"{name}.gd").write_text(
+            (root / "tests/unit" / f"{name}.gd").read_text(encoding="utf-8"),
+            encoding="utf-8")
+    args2 = build_parser().parse_args([
+        "gut", "run", "--project-root", str(root), "--jobs", "2",
+        "--tests", "res://tests/green2/"])
+    rc2 = gutrun.cmd_gut_run(args2)
+    out2 = json.loads(capsys.readouterr().out)
+    assert rc2 == 0, out2
+    summary2 = out2["summary"]
+    assert len(summary2["shards"]) >= 2
+    assert all(s["status"] == "passed" for s in summary2["shards"])
+    assert "totals" in summary2 and "plan" in summary2
 
 
 def test_routes_self_certified():

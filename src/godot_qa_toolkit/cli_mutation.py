@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 
 import argparse
@@ -354,7 +353,7 @@ def _mutation_entry_gates(args: argparse.Namespace) -> "int | None":
         return cli_envelope._usage_exit(_num_err)
     # SEE-1773 A3：--check-baseline / --intolerant-tests 的开关经
     # run_switches 会话槽显式注入（cmd_mutation 入口门后 set、命令出口
-    # finally reset），不再写 os.environ——消费点保持「槽优先、
+    # finally reset），不再写 环境表——消费点保持「槽优先、
     # env 回退」，所有会建图的形态都能到达消费点。入口即校验（(2)）：
     # 损坏/形态不符 dry-run 同样即拒。
     if getattr(args, "intolerant_tests", None):
@@ -437,7 +436,7 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     # SEE-1773 A3：CLI 旗标开关（--check-baseline / --intolerant-tests /
     # --fail-on-red-baseline）经 run_switches 会话槽显式注入——入口门后
     # set、命令出口 finally 复位（等价旧「入口门写 env + 串行局部恢复 +
-    # main() 进程级枚举恢复」的防跨命令泄漏语义，且不再触碰 os.environ）。
+    # main() 进程级枚举恢复」的防跨命令泄漏语义，且不再触碰 环境表）。
     # 注入必须先于 plan 门与 prepare 阶段（二者先于 dispatch 消费开关）。
     from godot_qa_toolkit.run_switches import RunSwitches, set_active_switches
     set_active_switches(RunSwitches(

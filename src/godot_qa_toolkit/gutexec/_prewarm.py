@@ -41,6 +41,7 @@ import time
 from pathlib import Path
 
 from godot_qa_toolkit.digest import sha256_file
+from .env_config import env_get
 
 SCHEMA = "gqt-prewarm-proof/1"
 PROOF_DIRNAME = ".qa-cache/gqt-prewarm"
@@ -74,7 +75,7 @@ class TreeAmbiguity(Exception):
 
 
 def _env_disabled() -> bool:
-    return os.environ.get(ENV_TOGGLE, "").strip().lower() in ("0", "false", "no")
+    return env_get(ENV_TOGGLE, "").strip().lower() in ("0", "false", "no")
 
 
 def _proof_paths(project_root: str) -> tuple[Path, Path]:

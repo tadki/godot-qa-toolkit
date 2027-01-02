@@ -17,12 +17,12 @@ major bump /2 → /3，旧 recipe verify fail-loud）；wiring 改指单根
 from __future__ import annotations
 
 import json
-import os
 import re
 from pathlib import Path
 
 from godot_qa_toolkit.digest import canonical_sha256, sha256_file, sha256_text
 from godot_qa_toolkit.gherkin.addon import normalize_feature_key
+from godot_qa_toolkit.gutexec.env_config import env_get
 
 RECIPE_VERSION = "measurement-suite/3"
 _GUTCONFIG = ".gutconfig.json"
@@ -317,7 +317,7 @@ def _probe_toolchain(project_root: Path) -> "dict[str, str]":
     out: dict[str, str] = {}
     from godot_qa_toolkit.gutexec import godot_bin_slot  # noqa: PLC0415
     godot = godot_bin_slot.session_godot_bin(
-        os.environ.get("GQT_GODOT_BIN")) or _shutil.which("godot")
+        env_get("GQT_GODOT_BIN")) or _shutil.which("godot")
     if godot:
         try:
             r = run_godot([str(godot), "--version"], timeout=30)

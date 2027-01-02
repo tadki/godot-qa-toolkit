@@ -284,7 +284,7 @@ class WorkerSession:
             stray.unlink(missing_ok=True)
         (Path(self.slot_root) / HOST_SCRIPT_NAME).write_text(
             WORKER_HOST_GD, encoding="utf-8")
-        env = dict(os.environ)
+        env = env_snapshot()
         # SEE-1836-s3 §SPEC-010：会话槽并入子进程 env（godot worker 解析链）
         from . import godot_bin_slot  # noqa: PLC0415
         godot_bin_slot.merge_into_env(env)
@@ -791,3 +791,4 @@ class WorkerSession:
 # ======================================================================
 
 from ._resident_std import ResidentSession  # noqa: E402,F401
+from .env_config import env_snapshot

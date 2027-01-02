@@ -217,6 +217,7 @@ py_library(
     srcs = ["doctor.py"],
     imports = [".."],
     visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/gutexec"],
 )
 
 py_library(

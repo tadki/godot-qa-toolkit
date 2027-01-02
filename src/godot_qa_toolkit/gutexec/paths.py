@@ -8,6 +8,7 @@ import re
 import subprocess
 import shutil
 from pathlib import Path
+from .env_config import env_get
 
 class BinaryConfigError(Exception):
     """`GQT_GODOT_BIN` 显式路径不可用（不存在/不可读/不可执行）——统一错误
@@ -55,8 +56,8 @@ def resolve_env_godot_bin_relative(base_dir: str) -> str | None:
     解析为绝对路径并注入会话槽——下游解析链（会话槽优先）与子进程 env
     合并面（godot_bin_slot.merge_into_env）均见同一绝对路径，消除 CLI
     cwd 漂移窗口。绝对路径与裸名原样入槽。空值/未设置 → 会话槽清零
-    （None = 无显式路径，不向子进程注入空串）。进程级 os.environ 零写点。"""
-    explicit = os.environ.get(ENV_GODOT_BIN, "").strip()
+    （None = 无显式路径，不向子进程注入空串）。进程级 环境表 零写点。"""
+    explicit = env_get(ENV_GODOT_BIN, "").strip()
     from . import godot_bin_slot  # noqa: PLC0415
     if explicit and not os.path.isabs(explicit) and _is_path_form(explicit):
         godot_bin_slot.set_godot_bin(_require_usable_binary(
@@ -80,7 +81,7 @@ def apply_godot_bin_override(explicit_path: str | None,
     _require_usable_binary（标签 --godot-bin）。flag 未传时零动作
     （§SPEC-1525-006 冻结红线：不触碰解析面任何字节）。
     §SPEC-078 M2：base_dir = 子进程 cwd（project_root）——相对路径在此
-    解析为绝对后入槽，入口层即按子进程 cwd 校验。进程级 os.environ
+    解析为绝对后入槽，入口层即按子进程 cwd 校验。进程级 环境表
     零写点。
     """
     if explicit_path is None:
@@ -282,7 +283,7 @@ def _win_env(cfg_fs: str, user_dir: str | None) -> tuple[dict, str]:
     # win64 godot（WSL interop 启动）不继承 WSL 自定义 env——必须经
     # WSLENV 显式放行（/w = 仅 Windows 侧可见）。调用方已有 WSLENV 时
     # 追加不覆写（LOW-4）。
-    existing_wslenv = os.environ.get("WSLENV", "").rstrip(":")
+    existing_wslenv = env_get("WSLENV", "").rstrip(":")
     ours = f"{ENV_MUTATION_CFG}/w:XDG_DATA_HOME/w:APPDATA/w"
     env["WSLENV"] = f"{existing_wslenv}:{ours}" if existing_wslenv else ours
     return env, cfg_fs

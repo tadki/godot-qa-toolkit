@@ -120,12 +120,14 @@ def _gherkin_active() -> bool:
     上次写回留下的 valid/invalid/disabled/无状态一律不豁免。退役旧变量
     在场按领域异常具名拒绝（不裸 ValueError 给 status）。"""
     from godot_qa_toolkit import run_switches
+    from godot_qa_toolkit.gutexec.env_config import (
+        gherkin_arm_disabled_fact, retired_acceptance_disabled_set)
     from godot_qa_toolkit.map_error_types import MapContractError
 
-    if run_switches.retired_acceptance_disabled_set():
+    if retired_acceptance_disabled_set():
         raise MapContractError(
             run_switches.retired_acceptance_disabled_message())
-    return not run_switches.gherkin_arm_disabled_fact()
+    return not gherkin_arm_disabled_fact()
 
 
 def _recorded_feature_keys(records: list) -> set:

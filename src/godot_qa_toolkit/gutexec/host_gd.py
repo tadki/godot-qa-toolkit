@@ -17,7 +17,7 @@ GDScript 源码常量逐字节不动（测试对模板文本有钉子断言）�
 
 from __future__ import annotations
 
-import os
+from .env_config import env_get
 
 # ---- 宿主↔Python marker 协议（原 mutation/killbail.py 逐字节搬移）----
 
@@ -52,7 +52,7 @@ HOST_HUNG_MARKER = "GQT_HOST_HUNG"
 def host_wait_env_ms() -> "int | None":
     """§SPEC-019（K-R11）：环境变量原始值——未设/非法 → None（调用方可
     与缺省 120000 区分，让按选面推导有机会生效）；显式参数仍优先。"""
-    raw = os.environ.get(ENV_HOST_WAIT, "").strip()
+    raw = env_get(ENV_HOST_WAIT, "").strip()
     try:
         v = int(raw)
         return v if v > 0 else None
@@ -64,7 +64,7 @@ def resolve_host_wait_ms(flag: int | None = None) -> int:
     """直驱宿主 chunk 等待上限：显式 > env 正整数 > 默认 120s。"""
     if flag is not None and int(flag) > 0:
         return int(flag)
-    raw = os.environ.get(ENV_HOST_WAIT, "").strip()
+    raw = env_get(ENV_HOST_WAIT, "").strip()
     try:
         v = int(raw)
         return v if v > 0 else DEFAULT_HOST_WAIT_MS
@@ -76,7 +76,7 @@ def resolve_bail_chunk(flag: int | None = None) -> int:
     """顺序执行 chunk 大小：显式 > env 正整数 > 默认 32（非法值诚实回落）。"""
     if flag is not None and int(flag) > 0:
         return int(flag)
-    raw = os.environ.get(ENV_BAIL_CHUNK, "").strip()
+    raw = env_get(ENV_BAIL_CHUNK, "").strip()
     try:
         v = int(raw)
         return v if v > 0 else DEFAULT_BAIL_CHUNK

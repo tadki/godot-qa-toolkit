@@ -7,6 +7,7 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit/gutexec",
         "//src/godot_qa_toolkit/registry:functions",
         "//src/godot_qa_toolkit/registry:manifest",
     ],

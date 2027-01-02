@@ -1,7 +1,6 @@
 """mutation runner dry-run/core 段（SEE-1754 Tidy 自 runner_support 再拆，零行为搬移）：前置探测与 dry-run 静态门、setup/caliper、ETA 回填投影、卡尺并行入口。经 runner 与 runner_support 重导出保持原引用面；回引 runner 命名空间时用函数级导入（仓内既有惯用法）。"""
 
 from __future__ import annotations
-import os
 import sys
 import time
 from pathlib import Path
@@ -79,6 +78,7 @@ from godot_qa_toolkit.mutation.runhelp import (  # noqa: F401
 )
 from godot_qa_toolkit.mutation import caliperchunks, killbail
 from godot_qa_toolkit.attrmap import face_events
+from godot_qa_toolkit.gutexec.env_config import env_get
 
 
 def _godot_project_path(project_root: str) -> str:
@@ -466,7 +466,7 @@ def _check_baseline_requested() -> bool:
     if explicit is not None:
         return explicit
     from godot_qa_toolkit.mutation.runner_support import _ENV_CHECK_BASELINE
-    return os.environ.get(_ENV_CHECK_BASELINE, "").strip() \
+    return env_get(_ENV_CHECK_BASELINE, "").strip() \
         not in ("", "0", "false")
 
 

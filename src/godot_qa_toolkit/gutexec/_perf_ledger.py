@@ -38,7 +38,7 @@ import uuid as _uuid
 
 from . import _perf_model as _model
 from . import _perf_probe as _probe
-
+from .env_config import env_get
 HEADER_SIZE = 256
 ENV_BUDGET_DIR = "GQT_PERF_BUDGET_DIR"
 
@@ -64,7 +64,7 @@ class LedgerWaitTimeout(Exception):
 
 
 def budget_root() -> str:
-    root = os.environ.get(ENV_BUDGET_DIR, "").strip()
+    root = env_get(ENV_BUDGET_DIR, "").strip()
     if root:
         path = root
     else:
@@ -77,7 +77,7 @@ def budget_root() -> str:
 def peek_root() -> "str | None":
     """只读视角：目录已存在则返回路径，不存在返回 None（不建任何文件，
     复核 M7）。"""
-    root = os.environ.get(ENV_BUDGET_DIR, "").strip()
+    root = env_get(ENV_BUDGET_DIR, "").strip()
     if root:
         path = root
     else:

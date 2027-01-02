@@ -32,6 +32,7 @@ import os
 import subprocess
 import time
 from pathlib import Path
+from godot_qa_toolkit.gutexec.env_config import env_get
 
 SCHEMA = "see1405-fsprobe/1"
 TTL_DAYS = 30
@@ -236,7 +237,7 @@ class FsBaselineStore:
 def thresholds() -> tuple[float, float]:
     """T/S 判定阈值：env 可覆写，缺省 T=2.0s / S=10%（§SPEC-011 校准初值）。"""
     def _num(env: str, default: float) -> float:
-        raw = os.environ.get(env, "")
+        raw = env_get(env, "")
         try:
             v = float(raw)
             return v if v > 0 else default

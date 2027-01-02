@@ -55,7 +55,7 @@ from ._perf_run import budgeted_pool_factory, thread_fanout
 
 
 def _scheduler_mode() -> str:
-    raw = os.environ.get("GQT_PERF_SCHEDULER", "").strip()
+    raw = env_get("GQT_PERF_SCHEDULER", "").strip()
     if raw == "legacy_cpu_only":
         return raw
     return "dynamic"
@@ -403,6 +403,7 @@ from ._perf_entry import (clamp_shards, cleanup_worker_session_state,
 from ._perf_entry import _tl_push as _tl_window_push
 from ._perf_entry import _tl_pop as _tl_window_pop
 from ._perf_ledger import register_worker_cleanup as _register_worker_cleanup
+from .env_config import env_get
 
 _register_worker_cleanup(cleanup_worker_session_state)
 

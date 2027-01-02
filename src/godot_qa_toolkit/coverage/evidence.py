@@ -26,6 +26,7 @@ from pathlib import Path
 
 from godot_qa_toolkit.registry.functions import build_file_registry
 from godot_qa_toolkit.registry.manifest import build_probe_manifest_v2
+from godot_qa_toolkit.gutexec.env_config import env_get
 
 EVIDENCE_VERSION = "coverage-evidence/2"
 SINK_PREFIX = "qa-coverage-hits-"
@@ -328,7 +329,7 @@ def _resolve_user_sink(project_root: str, sink_name: str) -> str | None:
     candidates = [
         os.path.expanduser(f"~/.local/share/godot/app_userdata/{project_name}"),
         os.path.expanduser(f"~/Library/Application Support/Godot/app_userdata/{project_name}"),
-        os.path.join(os.environ.get("APPDATA", ""), "Godot", "app_userdata", project_name),
+        os.path.join(env_get("APPDATA", ""), "Godot", "app_userdata", project_name),
     ]
     # win64 godot 跑在 WSL 侧：探针写进 Windows APPDATA（/mnt/c/Users/<user>/...），
     # Linux 侧 runner 必须跨过去读——否则 sink 永远"不存在"，探针点火被误判为 0

@@ -25,6 +25,7 @@ import os
 import subprocess
 import time
 from pathlib import Path
+from godot_qa_toolkit.gutexec.env_config import env_get
 
 # 预算封顶（秒）：只有"无 explicit"的派生预算被截断到它；explicit 不受 cap。
 BUDGET_CAP_S = 600
@@ -40,7 +41,7 @@ ENV_BOOTSTRAP_S = "GQT_BOOTSTRAP_TIMEOUT_S"
 
 
 def timeout_scale() -> float:
-    raw = os.environ.get(ENV_TIMEOUT_SCALE, "")
+    raw = env_get(ENV_TIMEOUT_SCALE, "")
     try:
         v = float(raw)
         return v if v > 0 else DEFAULT_TIMEOUT_SCALE
@@ -49,7 +50,7 @@ def timeout_scale() -> float:
 
 
 def bootstrap_timeout_s() -> int:
-    raw = os.environ.get(ENV_BOOTSTRAP_S, "")
+    raw = env_get(ENV_BOOTSTRAP_S, "")
     try:
         v = int(float(raw))
         return v if v > 0 else BOOTSTRAP_TIMEOUT_S

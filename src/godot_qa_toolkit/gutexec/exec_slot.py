@@ -31,6 +31,7 @@ except ImportError:  # pragma: no cover - 原生 Windows 降级
     fcntl = None
 
 from . import engine
+from .env_config import env_snapshot
 
 SLOT_MARK = ".gqt-exec-slot.json"
 ENV_EXEC_SLOT_GROUP = "GQT_EXEC_SLOT_GROUP"
@@ -101,7 +102,7 @@ def leg_env_for_xdg(xdg, base_env: "dict | None" = None,
     其余继承 base_env（缺省宿主 env）。"""
     xdg = Path(xdg)
     xdg.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ if base_env is None else base_env)
+    env = dict(env_snapshot() if base_env is None else base_env)
     env["XDG_DATA_HOME"] = str(xdg)
     if isolate_home:
         home = xdg.parent / "home"
@@ -134,7 +135,7 @@ def rep_env_for(run_root, run_uuid: str, idx: int, rep: int) -> tuple:
         return env, str(xdg)
     xdg = tempfile.mkdtemp(
         prefix=f"gqt-shard-{run_uuid[:8]}-{idx}-r{rep}-")
-    env = dict(os.environ)
+    env = env_snapshot()
     from . import godot_bin_slot  # noqa: PLC0415
     godot_bin_slot.merge_into_env(env)
     env["XDG_DATA_HOME"] = xdg

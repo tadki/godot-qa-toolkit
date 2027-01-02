@@ -1,6 +1,6 @@
 """SEE-1773 A3（§SPEC-001）：CLI 旗标 → 域开关的显式会话上下文。
 
-历史通道是入口层把旗标写进 ``os.environ``、域消费点直接读环境变量——
+历史通道是入口层把旗标写进 ``环境表``、域消费点直接读环境变量——
 参数流不经 argparse 不可静态审计，进程级恢复靠 ``main()`` 手工枚举
 （SEE-1768 A3）。本模块把该黑板收口为单一持有者：入口层构造
 :class:`RunSwitches` 并经 :func:`set_active_switches` 注入，域消费点经
@@ -105,22 +105,6 @@ def session_fail_on_red_baseline() -> "bool | None":
 # SEE-1806：Gherkin 臂运行时开关单源（orchestrator 与账面读门共用）。
 ENV_GHERKIN_DISABLED = "GQT_MEASUREMENT_GHERKIN_DISABLED"
 ENV_ACCEPTANCE_DISABLED_RETIRED = "GQT_MEASUREMENT_ACCEPTANCE_DISABLED"
-_GHERKIN_DISABLED_OFF = ("", "0", "false")
-
-
-def retired_acceptance_disabled_set() -> bool:
-    """退役旧开关是否被设置（存在即 fail-loud，含空串/空白）。"""
-    import os as _os
-
-    return ENV_ACCEPTANCE_DISABLED_RETIRED in _os.environ
-
-
-def gherkin_arm_disabled_fact() -> bool:
-    """Gherkin 臂当前是否停用（只读 env；不回查上次写回的臂状态）。"""
-    import os as _os
-
-    raw = _os.environ.get(ENV_GHERKIN_DISABLED, "0")
-    return raw.strip() not in _GHERKIN_DISABLED_OFF
 
 
 def retired_acceptance_disabled_message() -> str:

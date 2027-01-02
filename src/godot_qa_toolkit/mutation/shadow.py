@@ -56,6 +56,7 @@ from godot_qa_toolkit.gutexec.workspace import (  # noqa: F401 — M3 迁移面�
     sha1_file,
     stat_record,
 )
+from godot_qa_toolkit.gutexec.env_config import env_get
 
 ENV_POOL_BUDGET_MB = "GQT_MUTATION_POOL_BUDGET_MB"
 
@@ -200,7 +201,7 @@ def dir_size_bytes(path: Path) -> int:
     return total
 
 def pool_budget_bytes() -> int:
-    raw = os.environ.get(ENV_POOL_BUDGET_MB, "")
+    raw = env_get(ENV_POOL_BUDGET_MB, "")
     try:
         v = int(raw)
     except (TypeError, ValueError):
@@ -213,7 +214,7 @@ def pool_max_slots() -> int:
     缺省路径读模块常量（保持既有 monkeypatch seam）；无效值 stderr 告警后
     回退默认（不静默）；钳制下限 1（与 pool_budget_bytes 的 max(1, v) 先例
     同语义）。"""
-    raw = os.environ.get(ENV_POOL_MAX_SLOTS, "")
+    raw = env_get(ENV_POOL_MAX_SLOTS, "")
     if raw.strip() == "":
         return DEFAULT_POOL_MAX_SLOTS
     try:
@@ -226,7 +227,7 @@ def pool_max_slots() -> int:
 
 def full_census_requested() -> bool:
     """全量 census 仅显式 env / 建槽验收触发（终案 §3.4 规则 6）。"""
-    return os.environ.get(ENV_FULL_CENSUS, "").strip() not in ("", "0", "false")
+    return env_get(ENV_FULL_CENSUS, "").strip() not in ("", "0", "false")
 
 def qa_disk_bytes(project_root: str) -> int:
     """磁盘占用核算：目标项目 .qa-cache + ext4 影子农场树（字节）。

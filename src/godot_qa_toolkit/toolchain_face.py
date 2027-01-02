@@ -146,6 +146,10 @@ def current_report_recipe_hash(project_root: str) -> "str | None":
     orchestrator 建图同源同值（`inject_toolchain` 重算 recipe_hash）。
     本叶保持无缓存纯实现；进程内缓存在消费侧 `map_source` 的 lru
     包装层（缓存键含 `GQT_GODOT_BIN` 选择值：换 bin 指向即换键）。"""
+    # SEE-1836-s3 目标55：函数内导入（与 engine/paths/recipe 同款），
+    # 避免 import 期加载开销；会话槽模块位于 gutexec 包内，首次调用仍
+    # 会执行该包的 __init__（并不规避包初始化）。
+    from godot_qa_toolkit.gutexec import godot_bin_slot
     return current_report_recipe_hash_cached(
         str(_Path(project_root).resolve()),
-        _os.environ.get("GQT_GODOT_BIN", ""))
+        godot_bin_slot.session_godot_bin(_os.environ.get("GQT_GODOT_BIN", "")))

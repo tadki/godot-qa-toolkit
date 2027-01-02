@@ -593,17 +593,12 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-_CLI_PROC_ENV_KEYS = (
-    # SEE-1773 A3：mutation 旗标开关（CHECK_BASELINE/INTOLERANT_TESTS，
-    # 以及从不在枚举的 FAIL_ON_RED_BASELINE）已上收 run_switches 会话槽，
-    # cli 不再写 os.environ。枚举仅保留仍有 src 写点的 GQT_GODOT_BIN
-    # （gutexec 解析链写回）与无写点的防御性恢复键 GQT_ATTRIBUTION_MAP_MODE
-    # （module-map §4.1 登记口径）。新增 os.environ 写点必须登记进本枚举
-    # ——lint E1（tests/unit/lint_rules_see1773.py）强制双向一致：src 写点
-    # ⊆ 枚举，且枚举条目须有写点或在 _DEFENSIVE_RESTORE_KEYS 防御登记。
-    "GQT_ATTRIBUTION_MAP_MODE",
-    "GQT_GODOT_BIN",
-)
+# SEE-1836-s3 §SPEC-010：src 内 os.environ 写点清零——mutation 旗标开关
+# 上收 run_switches 会话槽、GQT_GODOT_BIN 覆盖上收 godot_bin_slot 会话槽
+# （cli_preflight 入口解析门注入），cli 不再写 os.environ，进程级保存-
+# 恢复机制（_CLI_PROC_ENV_KEYS + main() finally 恢复）随之退役。
+# lint E1（tests/unit/lint_rules_see1773.py）改为零容忍：src 内任何
+# os.environ 写点即红。
 
 
 def _drift_tool_name(args: argparse.Namespace) -> str:
@@ -617,10 +612,9 @@ def _drift_tool_name(args: argparse.Namespace) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """C3-R9 退回4（§SPEC-034）CLI 入口层收口：一次 CLI 调用写入的进程
-    环境开关（--check-baseline / --godot-bin 的落点）
-    在调用结束（含异常）后恢复到调用前——同一进程里默认调用与显式调用
-    交错时，各自行为与在新进程里一致。"""
+    """CLI 入口（SEE-1836-s3 §SPEC-010：src 内 os.environ 写点清零——
+    开关落点改走 run_switches / godot_bin_slot 会话槽，进程级保存-恢复
+    机制退役，main() 无环境恢复尾段）。"""
     # C3-R16：gdtoolkit 语法缓存目录并发预热——进程级唯一入口（任何
     # 子命令的第一次 parse() 之前），消除库内裸 makedirs 的并发竞争。
     try:
@@ -630,8 +624,9 @@ def main(argv: list[str] | None = None) -> int:
         pass
     parser = build_parser()
     args = parser.parse_args(argv)
-    saved = {k: os.environ.get(k) for k in _CLI_PROC_ENV_KEYS}
     from godot_qa_toolkit.gutexec import perf as _perf
+    from godot_qa_toolkit.gutexec import godot_bin_slot
+    saved_godot_bin = godot_bin_slot.get_godot_bin()
     try:
         gated = _perf.cli_entry_gate(args)  # SEE-1802 2B：统一入口门
         if gated is not None:
@@ -644,11 +639,12 @@ def main(argv: list[str] | None = None) -> int:
         return emit_error(_drift_tool_name(args), str(e))
     finally:
         _perf.release_entry_plan()  # 2B 返修高 1：早退未消费租约兜底释放
-        for key, old in saved.items():
-            if old is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = old
+        # SEE-1836-s3 §SPEC-010：恢复调用前的会话槽值——进程入口无预置
+        # 槽时走 reset_godot_bin（等价复位）；嵌入用法有预置槽则原值恢复。
+        if saved_godot_bin is None:
+            godot_bin_slot.reset_godot_bin()
+        else:
+            godot_bin_slot.set_godot_bin(saved_godot_bin)
 
 
 if __name__ == "__main__":

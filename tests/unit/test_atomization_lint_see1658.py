@@ -45,7 +45,8 @@ from tests.unit.lint_rules_see1658_s5_s7 import (
 from tests.unit import lint_parse_cache as _CACHE  # noqa: E402
 
 SUPPORT = TESTS_DIR / "support"
-MARKED_COUNT_PIN = 74  # SEE-1806 §SPEC-009 真机标记开关×通道四组 +4
+MARKED_COUNT_PIN = 75  # SEE-1806 §SPEC-009 真机标记开关×通道四组 +4；
+# SEE-1836-s3 阶段③哨兵真机用例 +1（test_see1836_s3_sentinel_real），同 PR 改钉
 
 # S2 白名单：探测/隔离单源只允许在 tests/support 下定义
 _S2_ALLOW_FILES = {"tests/support/real_godot.py"}

@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import os
 
-from godot_qa_toolkit.cli import _CLI_PROC_ENV_KEYS
 from godot_qa_toolkit.measurement.recipe import load_intolerant_config
 from godot_qa_toolkit.cli import main as cli_main
 
@@ -171,18 +170,18 @@ def test_dry_run_declared_counts_all_declaration_rows(tmp_path, capsys):
 
 
 def test_switch_carried_by_run_switches_channel():
-    """SEE-1773 A3 迁移：开关不再走 os.environ 黑板（原断言为该键在
-    _CLI_PROC_ENV_KEYS 进程级恢复枚举内）；改为钉旗标在会话槽通道的字段
-    在场——删 RunSwitches.intolerant_tests 字段或 cmd_mutation 的槽注入
-    即红。"""
+    """SEE-1773 A3 迁移 + SEE-1836-s3 §SPEC-010 写点清零：开关由
+    run_switches 会话槽承载（字段在场钉住）；cli 进程级恢复枚举
+    _CLI_PROC_ENV_KEYS 已随写点清零退役（符号不再存在于 cli）。"""
     from godot_qa_toolkit.run_switches import RunSwitches
+    import godot_qa_toolkit.cli as cli_mod
     assert "intolerant_tests" in RunSwitches.__dataclass_fields__
-    assert "GQT_MEASUREMENT_INTOLERANT_TESTS" not in _CLI_PROC_ENV_KEYS
+    assert not hasattr(cli_mod, "_CLI_PROC_ENV_KEYS")
 
 
-def test_env_restored_after_cli_main(tmp_path, monkeypatch):
-    """§SPEC-016(5)：经 cli.main 全程后，入口设置的 env 复原到调用前
-    状态（先前有值还原值；先前未设则移除）。"""
+def test_env_untouched_after_cli_main(tmp_path, monkeypatch):
+    """SEE-1836-s3 §SPEC-010：src 写点清零后 cli.main 全程不写进程级
+    环境——入口显式设置的值原样保留（不再有保存-恢复机制，天然不变）。"""
     root = _toy_repo(tmp_path)
     draft_path = tmp_path / "draft.json"
     draft_path.write_text(json.dumps({

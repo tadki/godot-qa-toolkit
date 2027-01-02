@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+from godot_qa_toolkit.gutexec import godot_bin_slot  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
 from godot_qa_toolkit.gutexec import paths  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
 from godot_qa_toolkit.measurement import arms_exec  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
 from godot_qa_toolkit.measurement import arms_gate  # noqa: F401 — SEE-1831② 补丁目标随迁（E4a 可见）
@@ -54,9 +55,9 @@ def _fresh_kind_cache():
 
 @pytest.fixture(autouse=True)
 def _env_guard(monkeypatch):
-    # apply_godot_bin_override 直接写 os.environ——经 monkeypatch 登记恢复
-    # 点，防真实全局 GQT_GODOT_BIN（~/.bashrc 导出）跨用例泄漏。
-    monkeypatch.setenv("GQT_GODOT_BIN", os.environ.get("GQT_GODOT_BIN", ""))
+    # 本机 ~/.bashrc 全局导出 GQT_GODOT_BIN——经 monkeypatch 登记恢复
+    # 点，防外部用户配置跨用例泄漏（src 内已无 os.environ 写点）。
+    monkeypatch.setenv("GQT_GODOT_BIN", os.getenv("GQT_GODOT_BIN", ""))
     yield
 
 
@@ -277,7 +278,7 @@ class TestCliGodotBin:
         captured: dict = {}
 
         def fake_run_coverage(**kwargs):
-            captured["env_bin"] = os.environ.get("GQT_GODOT_BIN")
+            captured["env_bin"] = godot_bin_slot.get_godot_bin() or os.getenv("GQT_GODOT_BIN")
             return {"tool": "measure.coverage", "ok": True, "summary": {},
                     "failures": []}
 
@@ -296,7 +297,7 @@ class TestCliGodotBin:
         captured: dict = {}
 
         def fake_run_suite(root, feature_key, timeout_s=120):
-            captured["env_bin"] = os.environ.get("GQT_GODOT_BIN")
+            captured["env_bin"] = godot_bin_slot.get_godot_bin() or os.getenv("GQT_GODOT_BIN")
             return {"tool": "gherkin", "ok": True, "summary": {},
                     "failures": []}
 

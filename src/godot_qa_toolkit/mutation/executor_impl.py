@@ -278,6 +278,10 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
     # spawn/forkserver 子进程的 run_switches 会话槽为空且 env 已不写，
     # 不能靠 fork 继承（worker 内建图/续新消费点 truth_select 读开关）。
     _stamp_worker_switches(chunks)
+    # SEE-1836-s3 §SPEC-010：godot_bin 会话槽同款盖章（单源
+    # merging.stamp_godot_bin，与 caliper._chunk_payloads 共用）。
+    from godot_qa_toolkit.mutation.merging import stamp_godot_bin
+    stamp_godot_bin(chunks)
     return chunks, settled, v2ctx
 
 

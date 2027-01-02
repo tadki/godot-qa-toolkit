@@ -6761,3 +6761,72 @@ pytest_test(
         "@pypi//pytest",
     ],
 )
+
+pytest_test(
+    name = "test_see1836_s3_sentinel_real",
+    srcs = ["test_see1836_s3_sentinel_real.py"],
+    deps = [
+        ":attribution_fixtures",
+        "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit/gutexec",
+        "//tests:conftest",
+        "//tests/support:real_godot",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_godot_bin_propagation_see1836",
+    srcs = ["test_godot_bin_propagation_see1836.py"],
+    deps = [
+        ":attribution_fixtures",
+        ":gherkin_fixtures",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "lint_rules_frozen_see1836",
+    srcs = ["lint_rules_frozen_see1836.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+pytest_test(
+    name = "test_atomization_lint_frozen_see1836",
+    srcs = ["test_atomization_lint_frozen_see1836.py"],
+    deps = [
+        ":lint_rules_frozen_see1836",
+        ":lint_rules_see1773",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)
+
+pytest_test(
+    name = "test_atomization_lint_hard_see1836",
+    srcs = ["test_atomization_lint_hard_see1836.py"],
+    deps = [
+        ":lint_parse_cache",
+        ":lint_rules_see1772",
+        ":lint_rules_see1773",
+        "//tests:conftest",
+    ],
+)
+
+pytest_test(
+    name = "test_godot_bin_slot_hard_see1836",
+    srcs = ["test_godot_bin_slot_hard_see1836.py"],
+    deps = [
+        "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:projectroot",
+        "//src/godot_qa_toolkit/coverage:runner",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/mutation",
+        "//tests:conftest",
+        "@pypi//pytest",
+    ],
+)

@@ -121,6 +121,9 @@
 | [ADR-0032](adr/0032-bazel-ledger-selection-and-two-tier-ci.md) | 账本选测与两层 CI（取代 ADR-0014，关闭 Nx / Turborepo 旧提议） |
 | [ADR-0033](adr/0033-python-baseline-312.md) | Python 基线收敛为 3.12 |
 | [ADR-0035](adr/0035-doc-size-cap-scales-with-pure-code.md) | 文档大小上限按纯代码大小的比例定，只限总量、不限单篇（取代 ADR-0001 的篇幅上限表；篇幅改由 lint 把关） |
+| [ADR-0036](adr/0036-env-readonly-and-godot-bin-override-via-session-slot.md) | `src/` 内环境变量只读不写，Godot 二进制覆盖值改走会话槽 |
+| [ADR-0037](adr/0037-mutable-state-registry-only-shrinks-frozen-at-69.md) | 模块级可变状态登记表只减不增，冻结在 69 条 |
+| [ADR-0038](adr/0038-file-length-gate-drops-baseline-whitelist.md) | 行数门取消基线白名单 |
 
 ### 3.5 操作指南
 

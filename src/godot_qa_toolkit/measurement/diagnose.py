@@ -139,8 +139,10 @@ def _diagnose_baseline_leg(root: Path, gut_args: list[str],
                            timeout_s: int, progress_out: str | None,
                            key: str) -> dict:
     """腿 1：未插桩基线（同题编译套件直跑），附基线腿日志落盘。"""
+    from godot_qa_toolkit.measurement.runplan_gut import run_gut_via_runplan
+
     t0 = time.monotonic()
-    r, _ = _run_one_gut(root, gut_args, timeout_s)
+    r, _ = run_gut_via_runplan(root, gut_args, timeout_s, _run_one_gut)
     wall = time.monotonic() - t0
     out = (r.stdout or "") + "\n" + (r.stderr or "")
     _write_leg_log(progress_out, key, "baseline", out)
@@ -229,7 +231,11 @@ def _diagnose_run_flags_leg(root: Path, gut_args: list[str],
         flusher_abs.write_text(_FLUSHER_GD, encoding="utf-8")
         t0 = time.monotonic()
         try:
-            r, _ = _run_one_gut(root, gut_args, timeout_s)
+            from godot_qa_toolkit.measurement.runplan_gut import (
+                run_gut_via_runplan)
+
+            r, _ = run_gut_via_runplan(root, gut_args, timeout_s,
+                                       _run_one_gut)
             wall = time.monotonic() - t0
             rc = r.returncode
             out = (r.stdout or "") + "\n" + (r.stderr or "")
@@ -299,22 +305,34 @@ def _diagnose_feature_entry(root: Path, key_spec: str,
     entry = {"key": key, "wait_commands": wait_commands,
              "baseline": {}, "instrumented": {}, "attribution": None}
     suite_dir: Path | None = None
+    work: Path = root
+    from godot_qa_toolkit.gutexec import exec_slot
+
     try:
-        suite_dir = create_suite_dir(root)
-        compile_keys_to_suite(root, sub_keys, suite_dir)
-        suite_rel = suite_dir.relative_to(root).as_posix()
-        gut_args = [f"-gdir=res://{suite_rel}/generated"]
-        # 腿 1：未插桩基线
-        entry["baseline"] = _diagnose_baseline_leg(
-            root, gut_args, timeout_s, progress_out, key)
-        # 腿 2：flags 插桩（同题全量文件 + finalizer 注入）
-        run_uuid = make_run_uuid()
-        (backup_dir, started, sink_by_rel, manifest_by_rel,
-         instrumented) = _diagnose_stage_flags(root, sources, run_uuid)
-        timed_out, out, rc, wall = _diagnose_run_flags_leg(
-            root, gut_args, timeout_s, backup_dir, started, instrumented)
-        probes_total, hit_files = _diagnose_collect_hits(
-            root, sink_by_rel, manifest_by_rel)
+        # U3：诊断插桩与双腿全部在 exec_slot 隔离实拷槽内执行，
+        # 真实根 project.godot 与生产 .gd 源树零改动。
+        with exec_slot.acquire_synced_exec_slot(str(root)) as (slot, _disc):
+            work = Path(slot.root)
+            slot_sources = {
+                str(work / _rel_within_root(Path(abs_p), root)): text
+                for abs_p, text in sources.items()}
+            suite_dir = create_suite_dir(work)
+            compile_keys_to_suite(work, sub_keys, suite_dir)
+            suite_rel = suite_dir.relative_to(work).as_posix()
+            gut_args = [f"-gdir=res://{suite_rel}/generated"]
+            # 腿 1：未插桩基线
+            entry["baseline"] = _diagnose_baseline_leg(
+                work, gut_args, timeout_s, progress_out, key)
+            # 腿 2：flags 插桩（同题全量文件 + finalizer 注入）
+            run_uuid = make_run_uuid()
+            (backup_dir, started, sink_by_rel, manifest_by_rel,
+             instrumented) = _diagnose_stage_flags(work, slot_sources,
+                                                   run_uuid)
+            timed_out, out, rc, wall = _diagnose_run_flags_leg(
+                work, gut_args, timeout_s, backup_dir, started,
+                instrumented)
+            probes_total, hit_files = _diagnose_collect_hits(
+                work, sink_by_rel, manifest_by_rel)
         # SEE-1666 §SPEC-007 / Atlas 复核 R1：插桩腿日志写失败与基线
         # 腿/进度同款转 MeasurementError（不裸 OSError）；progress_out
         # 缺省由 _write_leg_log 自行短路，与基线腿调用点同形。
@@ -328,7 +346,7 @@ def _diagnose_feature_entry(root: Path, key_spec: str,
         entry["attribution"] = f"suite_error:{e}"
     finally:
         if suite_dir is not None:
-            cleanup_suite_dir(suite_dir, root)
+            cleanup_suite_dir(suite_dir, work)
     if entry["attribution"] is None:
         _diagnose_attribute(entry, wait_commands, timeout_s)
     return entry

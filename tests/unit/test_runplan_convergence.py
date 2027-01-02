@@ -16,7 +16,6 @@ ALLOWANCES: dict[tuple[str, str], int] = {
     ("src/godot_qa_toolkit/gutrun.py", "G1:godot_qa_toolkit.gutexec.open_session"): 1,
     ("src/godot_qa_toolkit/gutrun.py", "G1:godot_qa_toolkit.gutexec.run_legs"): 2,
     ("src/godot_qa_toolkit/measurement/arms.py", "G1:godot_qa_toolkit.measurement.shadowio._run_one_gut"): 1,
-    ("src/godot_qa_toolkit/measurement/diagnose.py", "G1:godot_qa_toolkit.measurement.shadowio._run_one_gut"): 2,
     ("src/godot_qa_toolkit/measurement/increment_runner.py", "G1:godot_qa_toolkit.measurement.shadowio._run_one_gut"): 3,
     ("src/godot_qa_toolkit/measurement/shadowio.py", "G1:godot_qa_toolkit.gutexec.cold.run_once"): 1,
     ("src/godot_qa_toolkit/mutation/runner.py", "G1:godot_qa_toolkit.gutexec.cold.run_once"): 1,
@@ -100,7 +99,7 @@ def test_rp_g_positive_runplan_call_not_flagged():
 
 def test_rp_g_allowlist_only_shrinks():
     baseline = {
-        "G1": 9, "G2": 0, "G3": 16,
+        "G1": 8, "G2": 0, "G3": 16,
     }
     for rule, expected in baseline.items():
         assert sum(1 for (_r, k) in ALLOWANCES if k.startswith(rule + ":")) <= expected

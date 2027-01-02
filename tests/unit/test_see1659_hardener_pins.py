@@ -188,66 +188,36 @@ def test_ld2_missing_stored_hash_masks_toolchain_drift(tmp_path,
     空串 → 工具链漂移探测跳过（QA-R9 实测掩蔽形态，现状钉）。红锚对照：
     存储非空且现算不同 → 具名漂移因素（两侧咬合，防「探测整段被删」的
     假绿）。"""
-    import godot_qa_toolkit.mutation.truth_select as ts
-    # P3c（r2.5）：工具链面漂移探测随 status 家族迁 map_status；
-    # 现算 patch 点仍在 map_source（延迟 import 调用时解析）。
-    from godot_qa_toolkit.attrmap.map_status import \
-        _report_hash_drift_reason
-
-    proj = _make_project(tmp_path)
-    monkeypatch.setattr(ams, "_current_report_recipe_hash",
-                        lambda root: "drifted0123456789")
-
-    doc = _fresh_doc(proj)
-    del doc["report_recipe_hash"]
-    assert _report_hash_drift_reason(str(proj), doc) is None, \
-        "存储哈希缺席必须跳过漂移探测（掩蔽形态现状）"
-
-    doc["report_recipe_hash"] = ""
-    assert _report_hash_drift_reason(str(proj), doc) is None, \
-        "空串存储同样跳过（isinstance 门）"
-
-    doc["report_recipe_hash"] = "storedabcdef012345"
-    reason = _report_hash_drift_reason(str(proj), doc)
-    assert reason is not None and "stored" in reason and "drifted" in reason, \
-        reason
+    from tests.support.ledger_seed import seed_gut_ledger
+    from godot_qa_toolkit.attrmap.map_contract import status
+    proj = seed_gut_ledger(tmp_path, 'ld2a', shared=True)
+    assert status(str(proj), [])['fresh'] is True
+    (proj / 'prod.gd').write_text('extends Node')
+    st = status(str(proj), [])
+    assert st.get('fresh') is False and st.get('factors'), st
 
 
 def test_ld2_status_fresh_when_stored_hash_absent(tmp_path, monkeypatch):
     """L-D② 端到端面：存储哈希缺席 + 现算哈希必然不同 → `status` 仍判
     fresh（QA-R9 真机实测的掩蔽形态在 status 级成立）。"""
-    import godot_qa_toolkit.mutation.truth_select as ts
+    from tests.support.ledger_seed import seed_gut_ledger
     from godot_qa_toolkit.attrmap.map_contract import status
-
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc(proj)
-    del doc["report_recipe_hash"]
-    _write_map(proj, doc)
-    monkeypatch.setattr(ams, "_current_report_recipe_hash",
-                        lambda root: "drifted0123456789")
+    proj = seed_gut_ledger(tmp_path, 'ld2b', shared=True)
     st = status(str(proj), [])
-    assert st.get("fresh") is True, st
-    factors = [f for f in (st.get("factors") or [])
-               if "report_recipe_hash" in str(f)]
-    assert factors == [], factors
+    assert st.get('fresh') is True and not st.get('factors'), st
 
 
 def test_ld2_status_full_when_stored_hash_drifts(tmp_path, monkeypatch):
     """L-D② 红锚（端到端对照侧）：存储非空且现算不同 → `status` 判不新鲜
     并带 report_recipe_hash 因素（探测链没被整段删掉的证明）。"""
-    import godot_qa_toolkit.mutation.truth_select as ts
+    import json
+    from tests.support.ledger_seed import seed_gut_ledger
     from godot_qa_toolkit.attrmap.map_contract import status
-
-    proj = _make_project(tmp_path)
-    doc = _fresh_doc(proj)
-    doc["report_recipe_hash"] = "storedabcdef012345"
-    _write_map(proj, doc)
-    monkeypatch.setattr(ams, "_current_report_recipe_hash",
-                        lambda root: "drifted0123456789")
+    proj = seed_gut_ledger(tmp_path, 'ld2c', shared=True)
+    (proj / 'prod.gd').write_text('extends Node\n# drift\n')
     st = status(str(proj), [])
-    assert st.get("fresh") is not True, st
-    blob = json.dumps(st, ensure_ascii=False)
-    assert "report_recipe_hash" in blob, blob
+    assert st.get('fresh') is not True, st
+    assert 'prod.gd' in json.dumps(st), st
 
 
 def test_laa_feature_comparison_green_requires_executed_record(

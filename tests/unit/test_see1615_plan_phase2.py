@@ -118,8 +118,6 @@ def _spy_all(monkeypatch):
 
 
 def _run_core_dry_run(root, target, monkeypatch, jobs=None):
-    from tests.support.ledger_seed import bridge_warm_to_legacy_refresh
-    bridge_warm_to_legacy_refresh(monkeypatch)
     from godot_qa_toolkit.mutation import planner as planner_mod
     from godot_qa_toolkit.mutation import runner as runner_mod
     from godot_qa_toolkit.mutation.ops import _collect_mutations
@@ -233,40 +231,56 @@ def test_missing_map_would_renew_named_missing_and_cost(tmp_path,
 def test_stale_map_would_renew_named(tmp_path, monkeypatch):
     """旧 map（full 模式不触发 fail-loud）：would_renew=True + 具名新鲜度
     缺失；零续新。"""
-    root, target = _fixture_project(
-        tmp_path, with_map={"src_game/cell.gd": []})
-    target.write_text(_SRC + "\n# drift\n", encoding="utf-8")  # 映射过期
+    from tests.support.ledger_seed import seed_gut_ledger
+    
+    proj = seed_gut_ledger(tmp_path, "st_prev", shared=True)
+    
+    target = proj / "prod.gd"
+    
+    target.write_text("extends RefCounted\nfunc f(a, b):\n\treturn a + b\n", encoding="utf-8")
+    
     calls = _spy_all(monkeypatch)
-    from godot_qa_toolkit.attrmap import ledger_entry as le
-    from godot_qa_toolkit.attrmap import map_contract as mc
-    monkeypatch.setattr(le, "freshness_state",
-                        lambda r, files=None, **kw: mc.status(r, []))
-    s = _run_core_dry_run(root, target, monkeypatch)["summary"]
+    
+    s = _run_core_dry_run(str(proj), target, monkeypatch)["summary"]
+    
     block = s["execution_plan_meta"]["map_state"]
+    
     assert block["would_renew"] is True
+    
     assert block["present"] is True
+    
     assert block["fresh"] is False
+    
     assert "attribution_map_freshness" in block["missing"]
+    
     assert calls.get("renew", []) == []
 
 
 def test_fresh_map_no_would_renew(tmp_path, monkeypatch):
     """新鲜 map：would_renew=False、无映射缺失（fixture 无预导入证明，
     prewarm_proof 可在缺失名单——属需 import 的具名披露，非映射缺失）。"""
-    root, target = _fixture_project(
-        tmp_path, with_map={"src_game/cell.gd": []})
+    from tests.support.ledger_seed import seed_gut_ledger
+    
+    proj = seed_gut_ledger(tmp_path, "fr_prev", shared=True)
+    
+    target = proj / "prod.gd"
+    
     calls = _spy_all(monkeypatch)
-    from godot_qa_toolkit.attrmap import ledger_entry as le
-    from godot_qa_toolkit.attrmap import map_contract as mc
-    monkeypatch.setattr(le, "freshness_state",
-                        lambda r, files=None, **kw: mc.status(r, []))
-    s = _run_core_dry_run(root, target, monkeypatch)["summary"]
+    
+    s = _run_core_dry_run(str(proj), target, monkeypatch)["summary"]
+    
     block = s["execution_plan_meta"]["map_state"]
+    
     assert block["would_renew"] is False
+    
     assert block["present"] is True
+    
     assert block["fresh"] is True
+    
     assert "attribution_map" not in block["missing"]
+    
     assert "attribution_map_freshness" not in block["missing"]
+    
     assert calls.get("renew", []) == []
 
 

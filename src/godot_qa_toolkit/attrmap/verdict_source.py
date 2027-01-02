@@ -15,7 +15,6 @@ map 源下 parity 失配由 runner 升级为具名 fail-loud（见 runner）。
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
 
 ENV_BASELINE_SOURCE = "GQT_MUTATION_BASELINE_SOURCE"
@@ -28,45 +27,16 @@ from godot_qa_toolkit.map_error_types import BaselineSourceError
 # assert_map_fresh→增量腿装填后校验、_assert_fresh→基线合成与装填复检、
 # _production_universe→prepare 宇宙）；非 map_fresh 兼容再导出层——
 # r2.3 已撤除，断言/drift 助手消费方直取 attrmap.map_fresh。
-from godot_qa_toolkit.attrmap.map_fresh import assert_map_fresh, _production_universe
+from godot_qa_toolkit.attrmap.map_fresh import assert_map_fresh
 _assert_fresh = assert_map_fresh  # 内部历史调用点别名
 # P3b（r2.4）：视图契约三断言与可执行红集读取逻辑归 `map_view` 值对象
-# 家（自本模块/map_plan 迁入），本模块只保留消费。
+# 家（自本模块/map_plan 迁入），本模块只保留消费与命名接口再导出。
 from godot_qa_toolkit.attrmap.map_view import _red_entries, check_view_contract
-# P3c（r2.5）：map 装载与漂移面归类分别迁 `map_source._load_map_doc` 与
-# `map_fresh._prepare_drift_state`（读侧基座/新鲜度域），本模块只保留
-# 消费绑定（patch 缝：c2r2 对本模块属性手工置/还原 _load_map_doc）。
-from godot_qa_toolkit.attrmap.map_source import _load_map_doc
 
 
 def baseline_source() -> str:
     raw = os.environ.get(ENV_BASELINE_SOURCE, "map").strip().lower()
     return raw if raw in ("map", "cold") else "map"
-
-
-def _synthesize_tail(red_pairs: "set[tuple[str, str]]") -> str:
-    """合成 GUT 输出形态的 tail：`res://script` 头 + `* test` + `[Failed]`
-    行——`_parse_failing_tests` / `parse_failures_with_scripts` 逐位可解析
-    （下游零改动消费）。"""
-    lines: list[str] = []
-    by_script: dict[str, list[str]] = {}
-    for (script, name) in sorted(red_pairs):
-        # §SPEC-032/D13：header 用 res://<basename>——合成身份与行选面
-        # wrapper / 失败差集三处按 basename 对齐（header 需 res:// + .gd
-        # 才被 parse_failures_with_scripts 识别为脚本标题行）
-        by_script.setdefault(script if script.startswith("res://")
-                             else f"res://{script}", []).append(name)
-    for script, names in sorted(by_script.items()):
-        lines.append(script)  # script 已是 res://<original>（完整路径）
-        for name in names:
-            lines.append(f"* {name}")
-            lines.append(f"[Failed] {name}")
-    lines.append("Run Summary")
-    for script, names in sorted(by_script.items()):
-        for name in names:
-            lines.append(f"- {name}")
-            lines.append(f"[Failed] {name}")
-    return "\n".join(lines) + "\n"
 
 
 def map_baseline_snapshots(files: list[str], project_root: str,
@@ -92,37 +62,7 @@ from godot_qa_toolkit.map_facts import (ATTRIBUTION_SCHEMA,  # noqa: F401 — �
                          features_disk_sha256)  # noqa: F401 — 同上
 
 
-def _prepare_build_missing(project_root: str, files: list[str],
-                           timeout_s: int, *,
-                           reason: str = "attribution map missing",
-                           renew_deadline: "float | None" = None,
-                           renew_budget_s: "int | float | None" = None,
-                           renew_budget_source: str = "",
-                           shard_width: int = 6,
-                           gherkin_shards: int = 4) -> str:
-    """阶梯第一级：map 缺失 → `ensure_map` 全脸自动建图（measure run
-    同形态；宇宙 = §SPEC-031 清单 production 全集）。L-Q：`reason` 由
-    调用方给实际触发原因（O-1 的不可装载重建 ≠ 缺失），stderr 不误报。
-    SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段边界。"""
-    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
-    from godot_qa_toolkit.attrmap.map_build import ensure_map
-
-    build_files = _production_universe(project_root, files)
-    print(f"mutation prepare: {reason} — building "
-          f"(universe={len(build_files)} production .gd, §SPEC-021/029)",
-          file=sys.stderr)
-    try:
-        ensure_map(project_root, build_files, timeout_s=timeout_s,
-                   renew_deadline=renew_deadline,
-                   renew_budget_s=renew_budget_s,
-                   renew_budget_source=renew_budget_source,
-                   shard_width=shard_width, gherkin_shards=gherkin_shards)
-    except MutationSelectionError as e:
-        raise BaselineSourceError(
-            f"prepare renewal failed (map build): {e}") from e
-    return _verify_prepared(project_root, build_files)
-
-
+# 过渡保留：仍供 ledger_renew 旧单轮调用，B09/B10 随 ledger_renew 退役删除。
 def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
                                changed: list[str], timeout_s: int, *,
                                plan: "object" = None,
@@ -227,40 +167,12 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
         Path(tmp).unlink(missing_ok=True)
 
 
-def _prepare_full_rebuild(project_root: str, files: list[str], path: str,
-                          timeout_s: int, *,
-                          renew_deadline: "float | None" = None,
-                          renew_budget_s: "int | float | None" = None,
-                          renew_budget_source: str = "",
-                          shard_width: int = 6,
-                          gherkin_shards: int = 4) -> None:
-    """全脸重建（measure run 同形态；recipe pristine 失配/结构性漂移
-    不可增量）——宇宙 = §SPEC-031 清单 production 全集（§SPEC-029）。
-
-    C3-R3 项2：**不删旧 map**——ensure_map(force=True) 直接原子替换
-    默认位置目标路径；生成/校验失败时旧 map 字节不变。
-    SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段边界。"""
-    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
-    from godot_qa_toolkit.attrmap.map_build import ensure_map
-
-    build_files = _production_universe(project_root, files)
-    try:
-        ensure_map(project_root, build_files, timeout_s=timeout_s,
-                   force=True,
-                   renew_deadline=renew_deadline,
-                   renew_budget_s=renew_budget_s,
-                   renew_budget_source=renew_budget_source,
-                   shard_width=shard_width, gherkin_shards=gherkin_shards)
-    except MutationSelectionError as e:
-        raise BaselineSourceError(
-            f"prepare renewal failed (rebuild): {e}") from e
-
-
 # prepare_map_for_baseline（§SPEC-021/032 薄适配器）自 P3d（r2.6）迁
 # `attrmap/map_contract.py` 公共门面——verdict_source 不再回指 refresh
 # （本模块对 map_contract 的 import 边清零）。
 
 
+# 过渡保留：旧复检桩仍由 test_see1666_ledger_mode_shape 钉，B09/B10 清理。
 def _verify_prepared(project_root: str, files: list[str]) -> str:
     """续新后一致性复检：失配即具名 fail-loud（不静默进入 run）。"""
     from godot_qa_toolkit.attrmap.map_source import load_map, map_path

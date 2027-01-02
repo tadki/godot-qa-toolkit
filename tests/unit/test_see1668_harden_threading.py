@@ -262,46 +262,59 @@ class TestRenewTripleThreading:
 
     def test_prepare_build_missing_forwards_triple_to_ensure_map(
             self, tmp_path, monkeypatch):
-        """`_prepare_build_missing` → `ensure_map`：三元组透传。"""
+        """B08-3b 改钉：旧 `_prepare_build_missing` 删除后，mc.refresh 原生续新
+        零调旧 ensure_map / measure_map_doc，且只经一次 ledger_entry.refresh_ledger。"""
+        from godot_qa_toolkit.attrmap import ledger_entry as le, map_generate
+        from tests.support import ledger_seed as seed
+
+        seed.install_no_map_perf_wrap(monkeypatch)
         root = tmp_path / "proj"
         root.mkdir()
-        target = root / "a.gd"
-        target.write_text("func a():\n\tpass\n")
-        files = [str(target)]
-        captured = {}
-        monkeypatch.setattr(vs_mod, "_production_universe",
-                            lambda project_root, files_: list(files_))
-        monkeypatch.setattr(vs_mod, "_verify_prepared",
-                            lambda project_root, files_: str(root))
-        monkeypatch.setattr(amb_mod, "ensure_map", _spy_kwargs_stop(captured))
-        with pytest.raises(SystemExit):
-            vs_mod._prepare_build_missing(
-                str(root), files, 10, renew_deadline=123.5,
-                renew_budget_s=60, renew_budget_source="derived")
-        assert captured["renew_deadline"] == pytest.approx(123.5)
-        assert captured["renew_budget_s"] == 60
-        assert captured["renew_budget_source"] == "derived"
+        calls = {"le": 0, "ensure": 0, "measure": 0}
+        kw_seen = {}
+
+        def _spy_le(*a, **kw):
+            calls["le"] += 1
+            kw_seen.update(kw)
+            return {"fresh": True, "already_fresh": False}
+
+        def _forbid_ensure(*a, **kw):
+            calls["ensure"] += 1
+            raise AssertionError("不得回退旧 ensure_map")
+
+        def _forbid_measure(*a, **kw):
+            calls["measure"] += 1
+            raise AssertionError("不得回退旧 measure_map_doc")
+
+        monkeypatch.setattr(le, "refresh_ledger", _spy_le)
+        monkeypatch.setattr(amb_mod, "ensure_map", _forbid_ensure)
+        monkeypatch.setattr(map_generate, "measure_map_doc", _forbid_measure)
+        monkeypatch.setattr(mc_mod, "view", lambda _r: SimpleNamespace())
+        out = mc_mod.refresh(str(root), ["a.gd"], timeout_s=10,
+                             renew_budget_s=60)
+        assert out["fresh"] is True
+        assert calls == {"le": 1, "ensure": 0, "measure": 0}
+        assert kw_seen["timeout_s"] == 10 and kw_seen["renew_budget_s"] == 60
 
     def test_prepare_full_rebuild_forwards_triple_to_ensure_map(
             self, tmp_path, monkeypatch):
-        """`_prepare_full_rebuild` → `ensure_map(force=True)`：三元组透传。"""
+        """B08-3b 改钉：旧 `_prepare_full_rebuild` 删除后，现役薄适配器
+        `prepare_map_for_baseline` 把 timeout_s 穿线至原生 refresh 并返回账本标识。"""
         root = tmp_path / "proj"
         root.mkdir()
-        target = root / "a.gd"
-        target.write_text("func a():\n\tpass\n")
-        files = [str(target)]
         captured = {}
-        monkeypatch.setattr(vs_mod, "_production_universe",
-                            lambda project_root, files_: list(files_))
         monkeypatch.setattr(amb_mod, "ensure_map", _spy_kwargs_stop(captured))
-        with pytest.raises(SystemExit):
-            vs_mod._prepare_full_rebuild(
-                str(root), files, "map.json", 10, renew_deadline=123.5,
-                renew_budget_s=60, renew_budget_source="derived")
-        assert captured["renew_deadline"] == pytest.approx(123.5)
-        assert captured["renew_budget_s"] == 60
-        assert captured["renew_budget_source"] == "derived"
-        assert captured["force"] is True
+
+        def _spy_refresh(*a, **kw):
+            captured.update(kw)
+            return {"fresh": True}
+
+        monkeypatch.setattr(mc_mod, "refresh", _spy_refresh)
+        led = mc_mod.prepare_map_for_baseline(str(root), ["a.gd"],
+                                              timeout_s=123.5)
+        assert captured["timeout_s"] == pytest.approx(123.5)
+        assert "ensure_map" not in captured
+        assert led.endswith("ledger-v1")
 
     def test_prepare_increment_forwards_triple_to_fallback_full_face(
             self, tmp_path, monkeypatch):

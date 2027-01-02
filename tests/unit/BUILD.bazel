@@ -6763,6 +6763,7 @@ pytest_test(
         "//src/godot_qa_toolkit/measurement:recipe",
         "//src/godot_qa_toolkit/mutation",
         "//tests:conftest",
+        "//tests/support:ledger_seed",
         "@pypi//pytest",
     ],
 )
@@ -7715,6 +7716,8 @@ pytest_test(
     deps = [
         "//src/godot_qa_toolkit:map_error_types",
         "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:ledger_legs",
+        "//src/godot_qa_toolkit/measurement:recipe",
         "//tests:conftest",
         "//tests/support:ledger_seed",
         "@pypi//pytest",
